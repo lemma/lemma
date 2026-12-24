@@ -2551,20 +2551,6 @@ impl Graph {
         for i in e.table.ids() {
             let location = e.table.source(i).map(span);
             let at = location.as_ref().unwrap_or(at);
-            // Keep the public diagnostic until query and must are verified.
-            if let ExpressionKind::ResultIsVeto(operand) = e.table.kind(i) {
-                let mut diagnostic = at.clone();
-                diagnostic.end = e
-                    .table
-                    .source(*operand)
-                    .expect("BUG: authored veto operand must have a source")
-                    .span
-                    .end;
-                return Err(error(
-                    &diagnostic,
-                    "state the condition that prevents the value and guard the read with unless",
-                ));
-            }
             let id = match e.table.kind(i) {
                 ExpressionKind::ListType { element } => {
                     let ParentType::List { inner } = element else {

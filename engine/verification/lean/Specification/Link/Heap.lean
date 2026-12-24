@@ -371,7 +371,7 @@ precision, which the Rust decides: the program, the annotations of the plan and 
 keys are paths of the heap. -/
 def CtxRep (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) : Prop :=
   ProgramRep ctx.program c.prog ∧ AnnRep ctx.annotations c.prog c.ann ∧
-    RequestRep heap ctx.request c.req
+    RequestRep heap ctx.request c.req ∧ SizeNodesRust ctx.program c.prog
 
 /-! ## Well formed data -/
 

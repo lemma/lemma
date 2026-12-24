@@ -46,14 +46,15 @@ def TotalStorage.model (b : TotalStorage host m live word entry place)
   visit := by
     rintro state ⟨before,trace,here,paid⟩ named ctx c es π heap memo root hd he all db num has
       rates valid work trail key budget env sub rep member kept inv
-    refine spec_mono (checked_total_visit paid (b.visit here paid) width named hd he all db
+    obtain ⟨active,running,supply,start,back⟩ := b.visit here paid
+    refine spec_mono (checked_total_visit_live paid supply start width named hd he all db
       num has valid work trail key budget env sub rep member kept inv) ?_
     rintro ⟨result,h,table,keptTrail⟩ post
     cases result with
     | Err reason => exact .visit trace paid post.1
     | Ok next =>
       obtain ⟨run,stack,xs,hist,pass,top⟩ := post
-      exact ⟨⟨_,.visit trace hist,b.resume here hist,pass⟩,run⟩
+      exact ⟨⟨_,.visit trace (supply.active.mp hist).1,back hist,pass⟩,run⟩
   start := by
     rintro state empty ⟨before,trace,here,paid⟩ ordinary
     have charge : TotalWrites E.length W (typeStart word.val) := .processed (.start b.wordSize)

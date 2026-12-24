@@ -100,7 +100,7 @@ theorem holds_member_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
     simp only [bind_ok]
     have hlm : NatRep l md.label := by rw [hml]; exact hl
     obtain ⟨a, hae, ha⟩ := Lemma.Proofs.spec_imp_exists
-      (PremMemberAnn_rep hann d l dl D md hd hD hmmem hlm)
+      (PremMemberAnn_rep hann harep d l dl D md hd hD hmmem hlm)
     rw [root_annotation_eq E.hsh.indexes.roots, hae]
     simp only [bind_ok]
     have hhas : P.HasExpr md.expr :=
@@ -116,7 +116,7 @@ theorem holds_member_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
       simp only [vec_idx d get,bind_ok,hv]
       obtain ⟨b,hb,hbi⟩ := scopeA_scope_ok_decides E.hin E.hsh.indexes.members
         (alloc.vec.Vec.deref sh.facts.sealed) (by simpa using E.hsh.sealed)
-        d mr.expr a v dl md.expr (A.member dl ll) hhas hd hrep2.2.2.2 ha hvr
+        d mr.expr a v dl md.expr (A.member dl ll) hhas hd hrep2.2.2.2.1 ha hvr
       refine ⟨b,hb.thenCall (Checks.pure _) ?_ ?_,hbi⟩
       · intro M inst state mid h
         simp [h,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
@@ -130,7 +130,7 @@ theorem holds_member_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
       simp only [Spot.Holds] at hsc
       rw [forall_member_iff P dl ll D md hD hm] at hsc
       obtain ⟨b, hb, hbi⟩ := rk_ranked (typedAs_proof tyDec_tmNeeds) rp ra P A sh.members sh.roots d mr.expr a dl md.expr (A.member dl ll)
-        E.hin E.hA E.hsh.indexes.members E.hsh.indexes.roots hd hrep2.2.2.2 ha ⟨A.member dl ll, hsc.1, by
+        E.hin E.hA E.hsh.indexes.members E.hsh.indexes.roots hd hrep2.2.2.2.1 ha ⟨A.member dl ll, hsc.1, by
           have := member_tree_lt harep hD hmmem; rwa [hml] at this⟩
       refine ⟨b,hb.thenCall (Checks.pure _) ?_ ?_,hbi⟩
       · intro M inst state mid h

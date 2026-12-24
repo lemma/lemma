@@ -31,7 +31,7 @@ theorem StrictHost.find_step {a : Usize} (b : StrictHost host m live)
     (plain : steps_lists.step_find ctx h memo place a e k = ok (step,out)) :
     ∃ writes, FindWrites h.cells.val.length limit writes ∧ ∃ next,
       (steps_lists.try_step_find (steps_lists.FindBuffer.Blanket host)
-        ctx h memo place ⟨a,e⟩ k state = ok (.Ok step,out,next) ∧ Passed m (prior ++ writes)) ∨
+        ctx h memo place ⟨a,e⟩ k state = ok (.Ok step,out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, steps_lists.try_step_find (steps_lists.FindBuffer.Blanket host)
         ctx h memo place ⟨a,e⟩ k state = ok (.Err reason,partialHeap,next) ∧
         HeapExtends h partialHeap ∧ WfHeap ctx.program.exprs.nodes.val partialHeap ∧
@@ -56,13 +56,13 @@ theorem StrictHost.find_step {a : Usize} (b : StrictHost host m live)
   cases lr with
   | Need p =>
     cases ok_injective ordinary
-    exact ⟨[],.bodies .none,state,.inl ⟨rfl,by simpa using paid⟩⟩
+    exact ⟨[],.bodies .none,state,.inl ⟨rfl,by simpa using here,by simpa using paid⟩⟩
   | Pass p o =>
     obtain ⟨rs,reads,next,⟨run,alive,pass⟩ | ⟨reason,run,stop⟩⟩ := b.one_read width here paid p
     · simp only [reads,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch] at ordinary
       cases ok_injective ordinary
       exact ⟨_,.bodies (.buffer b.placeSize (Nat.le_add_left _ limit)),next,.inl ⟨by simp [run,uncurry,
-        core.result.Result.Insts.CoreOpsTry.branch],pass⟩⟩
+        core.result.Result.Insts.CoreOpsTry.branch],alive,pass⟩⟩
     · exact ⟨_,.bodies (.buffer b.placeSize (Nat.le_add_left _ limit)),next,.inr ⟨reason,h,by simp [run,uncurry,
         core.result.Result.Insts.CoreOpsTry.branch,core.convert.FromSame.from,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual],

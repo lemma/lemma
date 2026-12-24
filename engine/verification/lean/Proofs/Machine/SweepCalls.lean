@@ -54,7 +54,7 @@ theorem PlaceHost.size_places (b : PlaceHost host m live word entry place)
     (physical : StrictHost host m live) (width : m.bits = Usize.numBits)
     {prior : List Event} {state : M} (here : live state prior) (paid : Passed m prior)
     {ctx : eval.context.Ctx} {P : Program}
-    (hp : ProgramRep ctx.program P) (hn : WfExprs ctx.program.exprs.nodes.val)
+    (hp : ProgramRep ctx.program P) (sizes : SizeNodesRust ctx.program P) (hn : WfExprs ctx.program.exprs.nodes.val)
     (hTs : TablesRep ctx.program ctx.annotations ctx.tables)
     (heap : eval.heap.Heap) (places : eval.machine.PlaceSet) (inst : Usize)
     {J : Instance} {D : Definition} {ps0 : List Place}
@@ -80,7 +80,7 @@ theorem PlaceHost.size_places (b : PlaceHost host m live word entry place)
             CellsSmall r.1 ∧ r.1.cells.val.length + ps0.length ≤ heap.cells.val.length + ps'.length ⦄ := by
   let writer := b.sweep physical width prior (heap.cells.val.length + Bd) _ hBp
   have start : writer.live state := ⟨[],.empty,by simpa using here,by simpa using paid⟩
-  refine spec_mono (try_size_places_spec hp hn hTs heap places inst hD hw hcs hi hps hnd hBd hBp hcard
+  refine spec_mono (try_size_places_spec hp sizes hn hTs heap places inst hD hw hcs hi hps hnd hBd hBp hcard
     writer state start le_rfl le_rfl) ?_
   rintro ⟨result,h,set,next⟩ post
   cases result with

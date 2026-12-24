@@ -32,7 +32,7 @@ theorem StrictHost.selected (b : StrictHost host m live)
       h memo p t () = ok (.Ok step,())) (bound : Nat) :
     ∃ writes, StrictWrites bound 2 writes ∧ ∃ next,
       (steps_lists.end_force (plan.premises.TableBuffer.Blanket outcome.Place host) h memo p t state =
-        ok (.Ok step,next) ∧ Passed m (prior ++ writes)) ∨
+        ok (.Ok step,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason, steps_lists.end_force (plan.premises.TableBuffer.Blanket outcome.Place host)
         h memo p t state = ok (.Err reason,next) ∧ GrowthStop m (prior ++ writes) reason := by
   unfold steps_lists.end_force at ordinary ⊢
@@ -40,7 +40,7 @@ theorem StrictHost.selected (b : StrictHost host m live)
   simp only [run,bind_ok]
   cases pick with
   | Ok v =>
-    obtain ⟨rs,reads,next,⟨call,_,pass⟩ | ⟨reason,call,stop⟩⟩ := b.one_read width here paid p
+    obtain ⟨rs,reads,next,⟨call,pass⟩ | ⟨reason,call,stop⟩⟩ := b.one_read width here paid p
     · simp only [reads,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch] at rest
       cases ok_injective rest
       exact ⟨_,b.one_place,next,.inl ⟨by simp [call,uncurry,
@@ -55,14 +55,14 @@ theorem StrictHost.selected (b : StrictHost host m live)
     cases hit with
     | none =>
       cases ok_injective rest
-      exact ⟨[],no_storage,state,.inl ⟨rfl,by simpa using paid⟩⟩
+      exact ⟨[],no_storage,state,.inl ⟨rfl,by simpa using here,by simpa using paid⟩⟩
     | some o =>
       simp only [plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,uncurry,
         bind_ok,core.result.Result.Insts.CoreOpsTry.branch] at rest
       obtain ⟨r,push,rest⟩ := (bind_eq_ok ..).mp rest
       obtain ⟨s,more,rest⟩ := (bind_eq_ok ..).mp rest
       cases ok_injective rest
-      obtain ⟨next,⟨call,_,pass⟩ | ⟨reason,call,bytes,denied⟩⟩ :=
+      obtain ⟨next,⟨call,pass⟩ | ⟨reason,call,bytes,denied⟩⟩ :=
         CopyTrace.checked_fresh b.places width ⟨here,paid⟩ 2#usize
       all_goals change plan.premises.TableBuffer.Blanket.fresh outcome.Place host state 2#usize = _ at call
       · exact ⟨_,.fresh b.placeSize,next,.inl ⟨by simp [call,push,more,uncurry,
@@ -83,7 +83,7 @@ theorem StrictHost.endpoint (b : StrictHost host m live)
     (ordinary : steps_lists.step_end ctx h memo place a first = ok (step,out)) :
     ∃ writes, StrictWrites h.cells.val.length 2 writes ∧ ∃ next,
       (steps_lists.try_step_end (steps_lists.EndBuffer.Blanket host) ctx h memo place a first state =
-        ok (.Ok step,out,next) ∧ Passed m (prior ++ writes)) ∨
+        ok (.Ok step,out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, steps_lists.try_step_end (steps_lists.EndBuffer.Blanket host)
         ctx h memo place a first state = ok (.Err reason,partialHeap,next) ∧
         HeapExtends h partialHeap ∧ WfHeap ctx.program.exprs.nodes.val partialHeap ∧
@@ -103,9 +103,9 @@ theorem StrictHost.endpoint (b : StrictHost host m live)
   | Need p =>
     simp only [uncurry,bind_ok] at ordinary
     cases ok_injective ordinary
-    exact ⟨[],no_storage,state,.inl ⟨rfl,by simpa using paid⟩⟩
+    exact ⟨[],no_storage,state,.inl ⟨rfl,by simpa using here,by simpa using paid⟩⟩
   | Pass p o =>
-    obtain ⟨rs,reads,next,⟨run,_,pass⟩ | ⟨reason,run,stop⟩⟩ := b.one_read width here paid p
+    obtain ⟨rs,reads,next,⟨run,pass⟩ | ⟨reason,run,stop⟩⟩ := b.one_read width here paid p
     · simp only [reads,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch] at ordinary
       cases ok_injective ordinary
       exact ⟨_,b.one_place,next,.inl ⟨by simp [run,uncurry,
@@ -135,7 +135,7 @@ theorem StrictHost.endpoint (b : StrictHost host m live)
         (by omega) .empty raised
       refine ⟨_,b.one_place.append charge,next,?_⟩
       rw [← List.append_assoc]
-      rcases ret with ⟨call,_,passed⟩ | ⟨reason,partialHeap,call,ext,wf',stop⟩
+      rcases ret with ⟨call,passed⟩ | ⟨reason,partialHeap,call,ext,wf',stop⟩
       · exact .inl ⟨by simp [empty,readRun,uncurry,steps_lists.EndBuffer.Blanket.empty_list,call,
           core.result.Result.Insts.CoreOpsTry.branch],passed⟩
       · exact .inr ⟨reason,partialHeap,by simp [empty,readRun,uncurry,

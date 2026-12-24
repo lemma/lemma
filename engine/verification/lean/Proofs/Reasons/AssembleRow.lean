@@ -55,7 +55,7 @@ theorem holds_row_spec {rp : ir.program.Program} {ra : ir.annotations.Annotation
   have hm' : NatRep m T.measure := by rw [hTm]; exact hm
   have hu' : NatRep u R.name := by rw [hRu]; exact hu
   obtain ⟨a, hae, ha⟩ := Lemma.Proofs.spec_imp_exists
-    (PremSizeAnn_rep hann d m u dl D T R hd hD hTmem hRmem hm' hu')
+    (PremSizeAnn_rep hann harep d m u dl D T R hd hD hTmem hRmem hm' hu')
   rw [hTm, hRu] at ha
   have hhas : P.HasExpr R.size :=
     ⟨D, List.mem_of_getElem? hD, Or.inr ⟨T, hTmem, R, hRmem, Or.inl Relation.ReflTransGen.refl⟩⟩

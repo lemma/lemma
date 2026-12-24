@@ -74,3 +74,29 @@ rule Total: price
     assert!(formatted.contains("data price"));
     assert!(formatted.contains("rule total"));
 }
+
+#[test]
+fn conversion_target_matches_declared_unit_case() {
+    let answer = document::evaluate(
+        "spec parcel
+data mass: measure -> unit gram: 1
+data weight: 500 gram
+rule total: weight as Gram",
+        "parcel",
+    );
+    assert_eq!(answer["total"].format(), Some("500 gram"));
+}
+
+#[test]
+fn both_literal_range_endpoints_match_declared_unit_case() {
+    let answer = document::evaluate(
+        "spec parcel
+data mass: measure -> unit gram: 1
+data band: 1 Gram...5 GRAM
+rule light: lower band
+rule heavy: upper band",
+        "parcel",
+    );
+    assert_eq!(answer["light"].format(), Some("1 gram"));
+    assert_eq!(answer["heavy"].format(), Some("5 gram"));
+}

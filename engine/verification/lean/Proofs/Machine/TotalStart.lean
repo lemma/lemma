@@ -46,7 +46,7 @@ theorem total_instance (access : TotalStorage host m live word entry place)
   have max : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
   have wf := hwf.2.2.1
   obtain ⟨id,out,made,ext,len,valid,rep,cells⟩ :=
-    make_instance_small (gvInternAt_of hwf.1.1) wf (by omega) small hrep.1.2.2.1
+    make_instance_small (gvInternAt_of hwf.1.1) wf (by omega) small hrep.1.2.2
       (show PathRep heap (0#usize).val [] from .nil wf.1)
   unfold eval.cells.make_instance at made
   obtain ⟨xs,cost,next,attempt⟩ := access.strict.arguments.complete
@@ -88,7 +88,7 @@ theorem total_roots (access : TotalStorage host m live word entry place)
   obtain ⟨raw,atRoot,decl⟩ := scan_forall₂_get? hrep.1.1 c.prog.root D hD
   have count : rootMembers c = D.members.length := by simp [rootMembers,hD]
   refine ⟨raw,?_,?_⟩
-  · simp [alloc.vec.Vec.index_slice_index,alloc.vec.Vec.index_usize,hrep.1.2.2.1.1,atRoot]
+  · simp [alloc.vec.Vec.index_slice_index,alloc.vec.Vec.index_usize,hrep.1.2.2.1,atRoot]
   have max : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
   have space := fits.1.items
   have members : D.members.length ≤ c.prog.memberCount :=

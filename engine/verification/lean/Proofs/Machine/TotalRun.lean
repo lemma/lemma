@@ -17,10 +17,24 @@ variable {M : Type} {host : eval.storage.Storage M} {m : Execution.Machine}
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry}
     {state : M} {prior : List Event} {roots : alloc.vec.Vec eval.outcome.Place}
 
+private theorem maximum_perm {xs ys : List Nat} (perm : xs.Perm ys) : maxOf xs = maxOf ys := by
+  induction perm with
+  | nil => rfl
+  | cons x _ ih => exact congrArg (max x) ih
+  | swap x y zs => exact max_left_comm y x (maxOf zs)
+  | trans _ _ left right => exact left.trans right
+
+private theorem rate_perm {es ts : List Entry} (perm : es.Perm ts) :
+    entryRate c es = entryRate c ts := by
+  unfold entryRate pushRate
+  simp only [maximum_perm (perm.map _)]
+
 structure TotalResult (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (before : eval.heap.Heap) : Prop where
   extendsHeap : HeapExtends before heap
   result : ∃ es, AnswerEnv ctx heap c memo es ∧ TotalLaw c es
+  cells : ∀ ts, TotalLaw c ts → heap.cells.val.length ≤
+    answerWork c ts + (before.cells.val.length - (c.requestCost + c.requestPaths))
 
 theorem checked_total_run (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
     (access : TotalStorage host m live word entry place) (width : m.bits = Usize.numBits)
@@ -61,8 +75,18 @@ theorem checked_total_run (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, De
   | Err => exact post
   | Ok =>
     refine ⟨post.1,?_⟩
-    obtain ⟨es,ext,_,endEnv,_,closed,covers⟩ := post.2
-    exact ⟨HeapSpec.heapExtends_trans hext ext,es,endEnv,
-      totalLaw_of_cover endEnv.2.2.2.2.2.2.1 closed covers⟩
+    obtain ⟨es,ext,used,endEnv,_,closed,covers⟩ := post.2
+    have result := totalLaw_of_cover endEnv.2.2.2.2.2.2.1 closed covers
+    refine ⟨HeapSpec.heapExtends_trans hext ext,⟨es,endEnv,result⟩,?_⟩
+    intro ts law
+    have perm : es.Perm ts := (List.perm_ext_iff_of_nodup (List.Nodup.of_map _ result.1.1)
+      (List.Nodup.of_map _ law.1.1)).mpr (TotalLaw.unique result law)
+    have ref : E.Perm ts := (List.perm_ext_iff_of_nodup (List.Nodup.of_map _ hE.1.1)
+      (List.Nodup.of_map _ law.1.1)).mpr (TotalLaw.unique hE law)
+    have supplied := supSum_le_ref (c := c) (E := ts) result.1.1
+      (fun e he => ⟨e,perm.mem_iff.mp he,rfl⟩)
+    simp only [ratesOf,rate_perm ref,perm.length_eq,ref.length_eq] at used
+    simp only [answerWork,Nat.add_mul]
+    omega
 
 end Lemma.Machine

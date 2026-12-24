@@ -20,9 +20,10 @@
 //!   A node of a context stands for every path of edges from node 0 to it, so a graph of the size
 //!   of the closure spells the keys of every instance of every region class.
 
-use crate::eval::context::Ctx;
+use crate::eval::context::{Ctx, DimensionBuffer, SearchBuffer};
+use crate::eval::given::KnownPath;
 use crate::eval::heap::{Cell, Heap, Seg};
-use crate::eval::paths::{known_above, PathIndex, Paths};
+use crate::eval::paths::{ascend_to_known, PathBuffer, PathIndex, Paths};
 use crate::eval::query::hnf::{from_sign_magnitude, try_member, zero, Integer, Pivot};
 use crate::eval::query::machine::{Closed, Closure, GivenAt};
 use crate::eval::query::table::IdSet;
@@ -37,6 +38,7 @@ use crate::plan::measures::{dim_wide, try_dim_wide, try_wide_of, wide_of, Wide, 
 use crate::plan::occurrences::Direct;
 use crate::plan::premises::TableBuffer;
 use crate::plan::scope::{reset, successor_rows};
+use crate::plan::types::copied;
 use crate::plan::typing::Slot;
 
 /// A part of a key that an edge of a key graph spells: a label, an application, a position in
@@ -115,7 +117,14 @@ impl KeyGraph {
 
     /// The indices of the edges out of each node, in the order of the edges.
     fn out_edges(&self) -> Vec<Vec<usize>> {
-        let mut outs: Vec<Vec<usize>> = Vec::new();
+        copied(self.try_out_edges(&mut Direct))
+    }
+
+    fn try_out_edges<M: TableBuffer<Vec<usize>> + Slot<usize>>(
+        &self,
+        host: &mut M,
+    ) -> Result<Vec<Vec<usize>>, Stop> {
+        let mut outs: Vec<Vec<usize>> = host.fresh(self.nodes)?;
         let mut n = 0;
         while n < self.nodes {
             outs.push(Vec::new());
@@ -123,29 +132,49 @@ impl KeyGraph {
         }
         let mut e = 0;
         while e < self.edges.len() {
-            outs[self.edges[e].0].push(e);
+            host.store(&mut outs[self.edges[e].0], e)?;
             e += 1;
         }
-        outs
+        Ok(outs)
     }
 
     /// The nodes that an edge spelling a part of a key leads to from some node of `from`.
     fn follow(&self, outs: &[Vec<usize>], from: &IdSet, s: Seg) -> IdSet {
-        let mut next = IdSet::new();
+        copied(self.try_follow(outs, from, s, &mut Direct))
+    }
+
+    fn try_follow<M: IndexBuffer>(
+        &self,
+        outs: &[Vec<usize>],
+        from: &IdSet,
+        s: Seg,
+        host: &mut M,
+    ) -> Result<IdSet, Stop> {
+        let mut next = IdSet::try_new(host)?;
         let mut i = 0;
         while i < from.items.len() {
-            let es = &outs[from.items[i]];
-            let mut j = 0;
-            while j < es.len() {
-                let (_, p, to) = self.edges[es[j]];
-                if seg_spells(p, s) {
-                    next.insert(to);
-                }
-                j += 1;
-            }
+            self.try_follow_row(&outs[from.items[i]], s, &mut next, host)?;
             i += 1;
         }
-        next
+        Ok(next)
+    }
+
+    fn try_follow_row<M: IndexBuffer>(
+        &self,
+        edges: &[usize],
+        s: Seg,
+        next: &mut IdSet,
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        let mut j = 0;
+        while j < edges.len() {
+            let (_, p, to) = self.edges[edges[j]];
+            if seg_spells(p, s) {
+                next.try_insert(to, host)?;
+            }
+            j += 1;
+        }
+        Ok(())
     }
 
     /// Whether a key may end at some node of a set.
@@ -161,11 +190,15 @@ impl KeyGraph {
 
     /// The start of the graph, when it has a node.
     fn start(&self) -> IdSet {
-        let mut at = IdSet::new();
+        copied(self.try_start(&mut Direct))
+    }
+
+    fn try_start<M: IndexBuffer>(&self, host: &mut M) -> Result<IdSet, Stop> {
+        let mut at = IdSet::try_new(host)?;
         if self.nodes > 0 {
-            at.insert(0);
+            at.try_insert(0, host)?;
         }
-        at
+        Ok(at)
     }
 
     /// The graph spells a key (Lean `KeyGraph.Spells`): the nodes reached from the start along
@@ -194,40 +227,53 @@ struct Spelling {
 }
 
 impl Spelling {
-    fn new(graph: KeyGraph) -> Spelling {
+    fn try_new<M: IndexBuffer + PathBuffer + TableBuffer<Vec<usize>> + Slot<IdSet>>(
+        graph: KeyGraph,
+        host: &mut M,
+    ) -> Result<Spelling, Stop> {
         let mut index = PathIndex::new();
-        index.insert(0, 0, 0);
-        let start = graph.start();
-        let outs = graph.out_edges();
+        host.register(&mut index, 0, 0)?;
+        let start = graph.try_start(host)?;
+        let outs = graph.try_out_edges(host)?;
         let mut spelling = Spelling {
             graph,
             outs,
             index,
             sets: Vec::new(),
         };
-        spelling.sets.push(start);
-        spelling
+        host.store(&mut spelling.sets, start)?;
+        Ok(spelling)
     }
 
     /// The position in `sets` of the nodes of a key.
-    fn at(&mut self, heap: &Heap, path: usize) -> usize {
-        let (mut k, steps) = known_above(heap, &self.index, 0, path);
+    fn try_at<M: IndexBuffer + PathBuffer + Slot<IdSet>>(
+        &mut self,
+        heap: &Heap,
+        path: usize,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        let (mut k, steps) = ascend_to_known(heap, &self.index, 0, path, host)?;
         let mut i = steps.len();
         while i > 0 {
             i -= 1;
             let (p, _, s) = steps[i];
-            let next = self.graph.follow(&self.outs, &self.sets[k], s);
+            let next = self.graph.try_follow(&self.outs, &self.sets[k], s, host)?;
             k = self.sets.len();
-            self.index.insert(p, 0, k);
-            self.sets.push(next);
+            host.register(&mut self.index, p, k)?;
+            host.store(&mut self.sets, next)?;
         }
-        k
+        Ok(k)
     }
 
     /// The graph spells a key, given as a path.
-    fn spells(&mut self, heap: &Heap, path: usize) -> bool {
-        let k = self.at(heap, path);
-        self.graph.ends_in(&self.sets[k])
+    fn try_spells<M: IndexBuffer + PathBuffer + Slot<IdSet>>(
+        &mut self,
+        heap: &Heap,
+        path: usize,
+        host: &mut M,
+    ) -> Result<bool, Stop> {
+        let k = self.try_at(heap, path, host)?;
+        Ok(self.graph.ends_in(&self.sets[k]))
     }
 }
 
@@ -248,19 +294,60 @@ pub struct GraphBuilder {
     ends: IdSet,
 }
 
+pub(super) trait EdgeBuffer:
+    IndexBuffer + Slot<SegPat> + Slot<(usize, usize, usize)>
+{
+}
+impl EdgeBuffer for Direct {}
+impl<M: storage::Storage> EdgeBuffer for M {}
+
+type Edge = (usize, SegPat, usize);
+type Adjacency = (Vec<Vec<usize>>, Vec<Vec<usize>>);
+
+pub(super) trait PruneBuffer:
+    TableBuffer<Vec<usize>>
+    + TableBuffer<bool>
+    + TableBuffer<usize>
+    + TableBuffer<Option<usize>>
+    + Slot<usize>
+    + Slot<Edge>
+{
+}
+
+impl PruneBuffer for Direct {}
+impl<M: storage::Storage> PruneBuffer for M {}
+
+fn kept_number(number: Option<usize>) -> usize {
+    match number {
+        Some(id) => id,
+        None => panic!("BUG: a node on a path from the start to an end is kept"),
+    }
+}
+
+pub(super) fn unmarked(mut marks: Vec<bool>, count: usize) -> Vec<bool> {
+    while marks.len() < count {
+        marks.push(false);
+    }
+    marks
+}
+
 impl GraphBuilder {
     /// A builder with the start only.
     pub fn new() -> GraphBuilder {
-        GraphBuilder {
+        copied(Self::try_new(&mut Direct))
+    }
+
+    fn try_new<M: IndexBuffer>(host: &mut M) -> Result<GraphBuilder, Stop> {
+        Ok(GraphBuilder {
             nodes: 1,
             last: None,
             paths: PathIndex::new(),
             pats: Vec::new(),
-            pat_index: KeyTable::new(),
+            pat_index: host.index()?,
             edges: Vec::new(),
-            edge_index: KeyTable::new(),
-            ends: IdSet::new(),
-        }
+            edge_index: host.index()?,
+            ends: IdSet::try_new(host)?,
+        })
     }
 
     /// A new node.
@@ -270,48 +357,68 @@ impl GraphBuilder {
     }
 
     /// The position of a part in `pats`.
-    fn pat(&mut self, p: SegPat) -> usize {
+    fn try_pat<M: EdgeBuffer>(&mut self, p: SegPat, host: &mut M) -> Result<usize, Stop> {
         let k = pat_key(p);
         match self.pat_index.get(k) {
-            Some(i) => i,
+            Some(i) => Ok(i),
             None => {
-                self.pats.push(p);
-                self.pat_index.insert(k, self.pats.len() - 1);
-                self.pats.len() - 1
+                host.store(&mut self.pats, p)?;
+                let i = self.pats.len() - 1;
+                host.remember(&mut self.pat_index, k, i)?;
+                Ok(i)
             }
         }
     }
 
     /// Add an edge. Whether it was not there.
     pub fn edge(&mut self, from: usize, p: SegPat, to: usize) -> bool {
+        copied(self.try_edge(from, p, to, &mut Direct))
+    }
+
+    /// Discard the unfinished builder if a new pattern or edge is refused.
+    fn try_edge<M: EdgeBuffer>(
+        &mut self,
+        from: usize,
+        p: SegPat,
+        to: usize,
+        host: &mut M,
+    ) -> Result<bool, Stop> {
         if from >= self.nodes || to >= self.nodes {
             panic!("BUG: an edge is between nodes of the builder");
         }
-        let i = self.pat(p);
-        let added = self.edge_index.insert((from, i, to), self.edges.len());
+        let i = self.try_pat(p, host)?;
+        let added = host.remember(&mut self.edge_index, (from, i, to), self.edges.len())?;
         if added {
-            self.edges.push((from, i, to));
+            host.store(&mut self.edges, (from, i, to))?;
         }
-        added
+        Ok(added)
     }
 
     /// Let a key end at a node. Whether it could not.
     pub fn end(&mut self, n: usize) -> bool {
+        copied(self.try_end(n, &mut Direct))
+    }
+
+    fn try_end<M: IndexBuffer>(&mut self, n: usize, host: &mut M) -> Result<bool, Stop> {
         if n >= self.nodes {
             panic!("BUG: an end is a node of the builder");
         }
-        self.ends.insert(n)
+        self.ends.try_insert(n, host)
     }
 
     /// The end node: one node with no edge out, where every key that ends after a last part goes.
     pub fn end_node(&mut self) -> usize {
+        copied(self.try_end_node(&mut Direct))
+    }
+
+    fn try_end_node<M: IndexBuffer>(&mut self, host: &mut M) -> Result<usize, Stop> {
         match self.last {
-            Some(n) => n,
+            Some(n) => Ok(n),
             None => {
                 let n = self.fresh();
                 self.last = Some(n);
-                self.end(n);
-                n
+                self.try_end(n, host)?;
+                Ok(n)
             }
         }
     }
@@ -319,32 +426,55 @@ impl GraphBuilder {
     /// The node after the parts of a path from the start. The paths share the nodes of the paths above
     /// them. A node made for a path has one edge in, from the node of the path above it, so the one
     /// key that leads to it is its path.
-    fn after(&mut self, heap: &Heap, path: usize) -> usize {
-        self.paths.insert(0, 0, 0);
-        let (mut at, steps) = known_above(heap, &self.paths, 0, path);
+    fn try_after<M: EdgeBuffer + PathBuffer>(
+        &mut self,
+        heap: &Heap,
+        path: usize,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        host.register(&mut self.paths, 0, 0)?;
+        let (mut at, steps) = ascend_to_known(heap, &self.paths, 0, path, host)?;
         let mut i = steps.len();
         while i > 0 {
             i -= 1;
             let (p, _, s) = steps[i];
             let next = self.fresh();
-            self.edge(at, of_segment(s), next);
-            self.paths.insert(p, 0, next);
+            self.try_edge(at, of_segment(s), next, host)?;
+            host.register(&mut self.paths, p, next)?;
             at = next;
         }
-        at
+        Ok(at)
     }
 
     /// The chain of a path of the world (at least one part) from the start to the end node: an edge
     /// for each part, through the nodes of the paths above it (`after`).
     pub fn chain(&mut self, heap: &Heap, path: usize) {
+        copied(self.try_chain(heap, path, &mut Direct))
+    }
+
+    fn try_chain<M: EdgeBuffer + PathBuffer>(
+        &mut self,
+        heap: &Heap,
+        path: usize,
+        host: &mut M,
+    ) -> Result<(), Stop> {
         match heap.cells[path] {
-            Cell::PathPush(before, s) => {
-                let at = self.after(heap, before);
-                let e = self.end_node();
-                self.edge(at, of_segment(s), e);
-            }
+            Cell::PathPush(before, s) => self.try_chain_part(heap, before, s, host),
             _ => panic!("BUG: a chain of a key has a part"),
         }
+    }
+
+    fn try_chain_part<M: EdgeBuffer + PathBuffer>(
+        &mut self,
+        heap: &Heap,
+        before: usize,
+        part: Seg,
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        let at = self.try_after(heap, before, host)?;
+        let e = self.try_end_node(host)?;
+        self.try_edge(at, of_segment(part), e, host)?;
+        Ok(())
     }
 
     /// The number of nodes made so far.
@@ -356,26 +486,25 @@ impl GraphBuilder {
     /// they were made; the edges between them and the ends among them, in the order they were
     /// added. A node on no such path spells no key, so the graph spells the keys of the builder.
     pub fn finish(&self) -> KeyGraph {
+        copied(self.try_finish(&mut Direct))
+    }
+
+    fn try_finish<M: PruneBuffer>(&self, host: &mut M) -> Result<KeyGraph, Stop> {
         let n = self.nodes;
-        let mut outs: Vec<Vec<usize>> = Vec::new();
-        let mut ins: Vec<Vec<usize>> = Vec::new();
+        let mut outs: Vec<Vec<usize>> = host.fresh(n)?;
+        let mut ins: Vec<Vec<usize>> = host.fresh(n)?;
         let mut i = 0;
         while i < n {
             outs.push(Vec::new());
             ins.push(Vec::new());
             i += 1;
         }
-        let mut e = 0;
-        while e < self.edges.len() {
-            let (from, _, to) = self.edges[e];
-            outs[from].push(to);
-            ins[to].push(from);
-            e += 1;
-        }
+        let (outs, ins) = self.try_neighbors(outs, ins, host)?;
         // from the start
-        let mut ahead = vec![false; n];
+        let mut ahead = unmarked(host.fresh(n)?, n);
         ahead[0] = true;
-        let mut stack = Vec::new();
+        // A node is marked before its only push in each traversal.
+        let mut stack: Vec<usize> = host.fresh(n)?;
         stack.push(0);
         while !stack.is_empty() {
             let k = stack.len();
@@ -392,7 +521,7 @@ impl GraphBuilder {
             }
         }
         // to an end
-        let mut behind = vec![false; n];
+        let mut behind = unmarked(host.fresh(n)?, n);
         let mut j = 0;
         while j < self.ends.items.len() {
             let x = self.ends.items[j];
@@ -417,7 +546,7 @@ impl GraphBuilder {
             }
         }
         // the nodes kept, numbered in order, the start first
-        let mut number: Vec<Option<usize>> = Vec::new();
+        let mut number: Vec<Option<usize>> = host.fresh(n)?;
         while number.len() < n {
             number.push(None);
         }
@@ -430,35 +559,69 @@ impl GraphBuilder {
             }
             x += 1;
         }
+        let edges = self.try_kept_edges(&ahead, &behind, &number, host)?;
+        let ends = self.try_kept_ends(&ahead, &number, host)?;
+        Ok(KeyGraph {
+            nodes: kept,
+            edges,
+            ends,
+        })
+    }
+
+    fn try_neighbors<M: Slot<usize>>(
+        &self,
+        mut outs: Vec<Vec<usize>>,
+        mut ins: Vec<Vec<usize>>,
+        host: &mut M,
+    ) -> Result<Adjacency, Stop> {
+        let mut e = 0;
+        while e < self.edges.len() {
+            let (from, _, to) = self.edges[e];
+            host.store(&mut outs[from], to)?;
+            host.store(&mut ins[to], from)?;
+            e += 1;
+        }
+        Ok((outs, ins))
+    }
+
+    fn try_kept_edges<M: Slot<Edge>>(
+        &self,
+        ahead: &[bool],
+        behind: &[bool],
+        number: &[Option<usize>],
+        host: &mut M,
+    ) -> Result<Vec<Edge>, Stop> {
         let mut edges = Vec::new();
         let mut e = 0;
         while e < self.edges.len() {
             let (from, p, to) = self.edges[e];
             if ahead[from] && behind[from] && ahead[to] && behind[to] {
-                match (number[from], number[to]) {
-                    (Some(a), Some(b)) => edges.push((a, self.pats[p], b)),
-                    _ => panic!("BUG: a node on a path from the start to an end is kept"),
-                }
+                let a = kept_number(number[from]);
+                let b = kept_number(number[to]);
+                host.store(&mut edges, (a, self.pats[p], b))?;
             }
             e += 1;
         }
+        Ok(edges)
+    }
+
+    fn try_kept_ends<M: Slot<usize>>(
+        &self,
+        ahead: &[bool],
+        number: &[Option<usize>],
+        host: &mut M,
+    ) -> Result<Vec<usize>, Stop> {
         let mut ends = Vec::new();
         let mut j = 0;
         while j < self.ends.items.len() {
             let x = self.ends.items[j];
             if ahead[x] {
-                match number[x] {
-                    Some(a) => ends.push(a),
-                    None => panic!("BUG: an end reached from the start is kept"),
-                }
+                let a = kept_number(number[x]);
+                host.store(&mut ends, a)?;
             }
             j += 1;
         }
-        KeyGraph {
-            nodes: kept,
-            edges,
-            ends,
-        }
+        Ok(ends)
     }
 }
 
@@ -491,13 +654,25 @@ fn has_fallback(ctx: Ctx, d: usize, l: usize) -> bool {
 /// reads a position only as at least 1, so every key a key of the world matches is one or none
 /// is.
 pub fn key_of_fallback(ctx: Ctx, heap: &Heap, paths: &mut Paths, key: usize) -> bool {
-    match heap.cells[key] {
-        Cell::PathPush(before, Seg::Label(l)) => match paths.at(ctx, heap, before).site {
-            Some(d) => has_fallback(ctx, d, l),
-            None => false,
-        },
+    copied(try_key_of_fallback(ctx, heap, paths, key, &mut Direct))
+}
+
+fn try_key_of_fallback<M: PathBuffer>(
+    ctx: Ctx,
+    heap: &Heap,
+    paths: &mut Paths,
+    key: usize,
+    host: &mut M,
+) -> Result<bool, Stop> {
+    Ok(match heap.cells[key] {
+        Cell::PathPush(before, Seg::Label(l)) => {
+            match paths.read_path(ctx, heap, before, host)?.site {
+                Some(d) => has_fallback(ctx, d, l),
+                None => false,
+            }
+        }
         _ => false,
-    }
+    })
 }
 
 /// The parts one part below a site of each definition (Lean `Site`): an application of it, to the
@@ -702,21 +877,31 @@ struct SiteWalk {
 
 impl SiteWalk {
     /// The node of the definition `f`: a new one, to be walked from, when it has none.
-    fn node_of(&mut self, b: &mut GraphBuilder, f: usize) -> usize {
+    fn try_node_of<M: IndexBuffer + Slot<(usize, usize)>>(
+        &mut self,
+        b: &mut GraphBuilder,
+        f: usize,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
         match self.at.get((f, 0, 0)) {
-            Some(y) => y,
+            Some(y) => Ok(y),
             None => {
                 let y = b.fresh();
-                self.at.insert((f, 0, 0), y);
-                self.stack.push((f, y));
-                y
+                host.remember(&mut self.at, (f, 0, 0), y)?;
+                host.store(&mut self.stack, (f, y))?;
+                Ok(y)
             }
         }
     }
 
     /// The walk from every node on the stack, until none is left; each node taken from it needs the
     /// room of `site_walk`.
-    fn run(&mut self, ctx: Ctx, b: &mut GraphBuilder) -> Result<(), Stop> {
+    fn try_run<M: EdgeBuffer + Slot<(usize, usize)>>(
+        &mut self,
+        ctx: Ctx,
+        b: &mut GraphBuilder,
+        host: &mut M,
+    ) -> Result<(), Stop> {
         while !self.stack.is_empty() {
             storage::room(b.nodes)?;
             storage::room(b.edges.len())?;
@@ -724,44 +909,109 @@ impl SiteWalk {
             let k = self.stack.len();
             let (d, x) = self.stack[k - 1];
             self.stack.resize(k - 1, (0, 0));
-            self.walk(ctx, b, d, x);
+            self.try_walk(ctx, b, d, x, host)?;
         }
         Ok(())
     }
 
     /// The site edges of the definition `d` that lead to a target, from its node `x`.
-    fn walk(&mut self, ctx: Ctx, b: &mut GraphBuilder, d: usize, x: usize) {
+    fn try_walk<M: EdgeBuffer + Slot<(usize, usize)>>(
+        &mut self,
+        ctx: Ctx,
+        b: &mut GraphBuilder,
+        d: usize,
+        x: usize,
+        host: &mut M,
+    ) -> Result<(), Stop> {
         let mut j = 0;
         while j < self.edges[d].len() {
-            let (seg, f) = self.edges[d][j];
-            if self.leads[f] {
-                match seg {
-                    Seg::Application(name) => {
-                        let y = self.node_of(b, f);
-                        b.edge(x, SegPat::Application(name), y);
-                    }
-                    Seg::Label(l) => {
-                        if self.ends == Ends::All || has_fallback(ctx, d, l) {
-                            let e = b.end_node();
-                            b.edge(x, SegPat::Label(l), e);
-                        }
-                        let a = match self.after.get((x, l, 0)) {
-                            Some(a) => a,
-                            None => {
-                                let a = b.fresh();
-                                self.after.insert((x, l, 0), a);
-                                a
-                            }
-                        };
-                        b.edge(x, SegPat::Label(l), a);
-                        let y = self.node_of(b, f);
-                        b.edge(a, SegPat::AnyPosition, y);
-                    }
-                    Seg::Position(_) => panic!("BUG: a site edge is an application or a row"),
-                }
+            let step = self.edges[d][j];
+            if self.leads[step.1] {
+                self.try_link(ctx, b, d, x, step, host)?;
             }
             j += 1;
         }
+        Ok(())
+    }
+
+    /// Only labels selected for this graph terminate a key.
+    fn try_site_end<M: EdgeBuffer>(
+        &self,
+        ctx: Ctx,
+        b: &mut GraphBuilder,
+        d: usize,
+        x: usize,
+        l: usize,
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        if self.ends == Ends::All || has_fallback(ctx, d, l) {
+            let e = b.try_end_node(host)?;
+            b.try_edge(x, SegPat::Label(l), e, host)?;
+        }
+        Ok(())
+    }
+
+    /// Keep a single intermediate node for each row label at a site.
+    fn try_after_label<M: IndexBuffer>(
+        after: &mut KeyTable,
+        b: &mut GraphBuilder,
+        x: usize,
+        l: usize,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        match after.get((x, l, 0)) {
+            Some(a) => Ok(a),
+            None => {
+                let a = b.fresh();
+                host.remember(after, (x, l, 0), a)?;
+                Ok(a)
+            }
+        }
+    }
+
+    fn try_link<M: EdgeBuffer + Slot<(usize, usize)>>(
+        &mut self,
+        ctx: Ctx,
+        b: &mut GraphBuilder,
+        d: usize,
+        x: usize,
+        step: (Seg, usize),
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        let (seg, f) = step;
+        match seg {
+            Seg::Application(name) => {
+                let y = self.try_node_of(b, f, host)?;
+                b.try_edge(x, SegPat::Application(name), y, host)?;
+            }
+            Seg::Label(l) => {
+                self.try_site_end(ctx, b, d, x, l, host)?;
+                let a = Self::try_after_label(&mut self.after, b, x, l, host)?;
+                b.try_edge(x, SegPat::Label(l), a, host)?;
+                let y = self.try_node_of(b, f, host)?;
+                b.try_edge(a, SegPat::AnyPosition, y, host)?;
+            }
+            Seg::Position(_) => panic!("BUG: a site edge is an application or a row"),
+        }
+        Ok(())
+    }
+}
+
+/// The graph already owns its target flags. It only needs the adjacency rows.
+pub(super) trait SiteEdges {
+    fn adjacency(&mut self, ctx: Ctx) -> Result<SiteRows, Stop>;
+}
+
+impl SiteEdges for Direct {
+    fn adjacency(&mut self, ctx: Ctx) -> Result<SiteRows, Stop> {
+        Ok(site_edges(ctx))
+    }
+}
+
+impl<M: storage::Storage> SiteEdges for M {
+    fn adjacency(&mut self, ctx: Ctx) -> Result<SiteRows, Stop> {
+        let (edges, _) = try_site_rows(ctx, self)?;
+        Ok(edges)
     }
 }
 
@@ -785,13 +1035,24 @@ pub fn site_walk(
     targets: Vec<bool>,
     ends: Ends,
 ) -> Result<(), Stop> {
+    try_site_walk(ctx, b, from, targets, ends, &mut Direct)
+}
+
+fn try_site_walk<M: EdgeBuffer + Slot<(usize, usize)> + SiteEdges>(
+    ctx: Ctx,
+    b: &mut GraphBuilder,
+    from: usize,
+    targets: Vec<bool>,
+    ends: Ends,
+    host: &mut M,
+) -> Result<(), Stop> {
     if !any_target(&targets) {
         return Ok(());
     }
     storage::step_room(ctx.program.definitions.len())?;
     storage::step_room(ctx.tables.members.entries.len())?;
     storage::step_room(ctx.tables.application_of.entries.len())?;
-    let edges = site_edges(ctx);
+    let edges = host.adjacency(ctx)?;
     let leads = leads_to(&edges, targets);
     let root = ctx.program.root;
     if !leads[root] {
@@ -801,12 +1062,12 @@ pub fn site_walk(
         edges,
         leads,
         ends,
-        at: KeyTable::new(),
-        after: KeyTable::new(),
+        at: host.index()?,
+        after: host.index()?,
         stack: Vec::new(),
     };
-    w.stack.push((root, from));
-    w.run(ctx, b)
+    host.store(&mut w.stack, (root, from))?;
+    w.try_run(ctx, b, host)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1178,39 +1439,78 @@ fn dense<M: TableBuffer<u32> + TableBuffer<Integer>>(
 
 /// The keys of the lists that a path passes through a row of, outermost first, without those on a
 /// path of `seen`, which gets the path and every path above it.
-fn push_row_keys(heap: &Heap, path: usize, seen: &mut PathIndex, out: &mut Vec<usize>) {
-    seen.insert(0, 0, 0);
-    let (_, steps) = known_above(heap, seen, 0, path);
+fn try_push_row_keys<M: PathBuffer + Slot<usize>>(
+    heap: &Heap,
+    path: usize,
+    seen: &mut PathIndex,
+    out: &mut Vec<usize>,
+    host: &mut M,
+) -> Result<(), Stop> {
+    host.register(seen, 0, 0)?;
+    let (_, steps) = ascend_to_known(heap, seen, 0, path, host)?;
     let mut i = steps.len();
     while i > 0 {
         i -= 1;
         let (p, before, s) = steps[i];
-        seen.insert(p, 0, 0);
+        host.register(seen, p, 0)?;
         if matches!(s, Seg::Position(_))
             && matches!(heap.cells[before], Cell::PathPush(_, Seg::Label(_)))
         {
-            out.push(before);
+            host.store(out, before)?;
         }
     }
+    Ok(())
 }
 
 /// The row keys of the paths of the factors of an amount (`push_row_keys` of each).
-fn factor_row_keys(heap: &Heap, fs: &[ReqFactor], seen: &mut PathIndex, out: &mut Vec<usize>) {
+fn try_factor_row_keys<M: PathBuffer + Slot<usize>>(
+    heap: &Heap,
+    fs: &[ReqFactor],
+    seen: &mut PathIndex,
+    out: &mut Vec<usize>,
+    host: &mut M,
+) -> Result<(), Stop> {
     let mut i = 0;
     while i < fs.len() {
-        push_row_keys(heap, fs[i].path, seen, out);
+        try_push_row_keys(heap, fs[i].path, seen, out, host)?;
         i += 1;
     }
+    Ok(())
 }
 
 /// Push the items of a list, the last first, so that the first is on top. Each push needs room
 /// for one more value on the stack.
-fn push_items_back(stack: &mut Vec<usize>, items: &[usize]) -> Result<(), Stop> {
+fn try_push_items_back<M: Slot<usize>>(
+    stack: &mut Vec<usize>,
+    items: &[usize],
+    host: &mut M,
+) -> Result<(), Stop> {
     let mut i = items.len();
     while i > 0 {
         i -= 1;
         storage::room(stack.len())?;
-        stack.push(items[i]);
+        host.store(stack, items[i])?;
+    }
+    Ok(())
+}
+
+fn try_row_value<M: PathBuffer + Slot<usize>>(
+    value: &ReqVal,
+    heap: &Heap,
+    seen: &mut PathIndex,
+    out: &mut Vec<usize>,
+    stack: &mut Vec<usize>,
+    host: &mut M,
+) -> Result<(), Stop> {
+    match value {
+        ReqVal::Amount(_, fs) => try_factor_row_keys(heap, fs, seen, out, host)?,
+        ReqVal::Range(a, b) => {
+            storage::room(stack.len())?;
+            host.store(stack, *b)?;
+            host.store(stack, *a)?;
+        }
+        ReqVal::List(items) => try_push_items_back(stack, items, host)?,
+        _ => {}
     }
     Ok(())
 }
@@ -1219,24 +1519,28 @@ fn push_items_back(stack: &mut Vec<usize>, items: &[usize]) -> Result<(), Stop> 
 /// list it passes through a row of, also in a range and in a list. Each as a path id, in order,
 /// except those on a path of `seen`, which gets the paths read. The stack of the values still to
 /// read needs room for each value pushed on it.
-fn row_keys(ctx: Ctx, heap: &Heap, rv: usize, seen: &mut PathIndex) -> Result<Vec<usize>, Stop> {
+fn try_row_keys<M: PathBuffer + Slot<usize>>(
+    ctx: Ctx,
+    heap: &Heap,
+    rv: usize,
+    seen: &mut PathIndex,
+    host: &mut M,
+) -> Result<Vec<usize>, Stop> {
     let mut out = Vec::new();
     let mut stack = Vec::new();
-    stack.push(rv);
+    host.store(&mut stack, rv)?;
     while !stack.is_empty() {
         let n = stack.len();
         let x = stack[n - 1];
         stack.resize(n - 1, 0);
-        match &ctx.request.values[x] {
-            ReqVal::Amount(_, fs) => factor_row_keys(heap, fs, seen, &mut out),
-            ReqVal::Range(a, b) => {
-                storage::room(stack.len())?;
-                stack.push(*b);
-                stack.push(*a);
-            }
-            ReqVal::List(items) => push_items_back(&mut stack, items)?,
-            _ => {}
-        }
+        try_row_value(
+            &ctx.request.values[x],
+            heap,
+            seen,
+            &mut out,
+            &mut stack,
+            host,
+        )?;
     }
     Ok(out)
 }
@@ -1252,11 +1556,16 @@ pub struct Consulted {
 
 impl Consulted {
     pub fn new(ctx: Ctx) -> Consulted {
-        Consulted {
-            members: KeyTable::new(),
+        copied(Self::try_new(ctx, &mut Direct))
+    }
+
+    fn try_new<M: IndexBuffer + TableBuffer<bool>>(ctx: Ctx, host: &mut M) -> Result<Self, Stop> {
+        let n = ctx.program.definitions.len();
+        Ok(Consulted {
+            members: host.index()?,
             paths: PathIndex::new(),
-            targets: vec![false; ctx.program.definitions.len()],
-        }
+            targets: unmarked(host.fresh(n)?, n),
+        })
     }
 }
 
@@ -1272,13 +1581,22 @@ impl Consulted {
 ///
 /// With `Ends::Fallback`, only the row keys whose member has a fallback. It stops when the
 /// supplied value has no room to be walked, or the stack of `row_keys` has no room.
-pub fn consults_rows(
+fn try_consults_rows<
+    M: EdgeBuffer
+        + PathBuffer
+        + Slot<KnownPath>
+        + SearchBuffer
+        + DimensionBuffer
+        + UnitBuffer
+        + TableBuffer<Pivot>,
+>(
     world: &mut World,
     heap: &Heap,
     b: &mut GraphBuilder,
     g: &GivenAt,
     met: &mut Consulted,
     ends: Ends,
+    host: &mut M,
 ) -> Result<(), Stop> {
     if world.kind != Kind::Widening {
         panic!("BUG: Consults is read in the world of the requests that widen the request");
@@ -1287,11 +1605,9 @@ pub fn consults_rows(
     if ctx.member(g.definition, g.label).is_none() {
         return Ok(());
     }
-    if let Some(rv) = g.supplied {
-        supplied_rows(world, heap, b, g, rv, &mut met.paths, ends)?;
-    }
+    try_supplied_rows(world, heap, b, g, &mut met.paths, ends, host)?;
     if g.open {
-        open_units(ctx, g, met)?;
+        try_open_units(ctx, g, met, host)?;
     }
     Ok(())
 }
@@ -1299,48 +1615,72 @@ pub fn consults_rows(
 /// The row keys of the value `rv` that the request supplies at the key of a `given` met, each a
 /// chain, when the value has the shape of the member (`chain_keys`). It stops when the value has no
 /// room to be walked, or the stack of `row_keys` has no room.
-fn supplied_rows(
+fn try_supplied_rows<
+    M: EdgeBuffer + PathBuffer + Slot<KnownPath> + SearchBuffer + DimensionBuffer,
+>(
     world: &mut World,
     heap: &Heap,
     b: &mut GraphBuilder,
     g: &GivenAt,
-    rv: usize,
     seen: &mut PathIndex,
     ends: Ends,
+    host: &mut M,
 ) -> Result<(), Stop> {
-    let frame = world.table.place(g.place).frame;
-    if world.shape(heap, frame, g.label, rv)? {
-        let keys = row_keys(world.ctx, heap, rv, seen)?;
-        chain_keys(world.ctx, heap, &mut world.paths, b, &keys, ends);
+    if let Some(rv) = g.supplied {
+        let frame = world.table.place(g.place).frame;
+        if world.try_shape(heap, frame, g.label, rv, host)? {
+            let keys = try_row_keys(world.ctx, heap, rv, seen, host)?;
+            try_chain_keys(world.ctx, heap, &mut world.paths, b, &keys, ends, host)?;
+        }
     }
     Ok(())
 }
 
 /// Each key of `keys` as a chain; with `Ends::Fallback`, only the keys whose member has a
 /// fallback.
-fn chain_keys(
+fn try_chain_keys<M: EdgeBuffer + PathBuffer>(
     ctx: Ctx,
     heap: &Heap,
     paths: &mut Paths,
     b: &mut GraphBuilder,
     keys: &[usize],
     ends: Ends,
-) {
+    host: &mut M,
+) -> Result<(), Stop> {
     let mut j = 0;
     while j < keys.len() {
-        if ends == Ends::All || key_of_fallback(ctx, heap, paths, keys[j]) {
-            b.chain(heap, keys[j]);
-        }
+        try_chain_key(ctx, heap, paths, b, keys[j], ends, host)?;
         j += 1;
     }
+    Ok(())
+}
+
+fn try_chain_key<M: EdgeBuffer + PathBuffer>(
+    ctx: Ctx,
+    heap: &Heap,
+    paths: &mut Paths,
+    b: &mut GraphBuilder,
+    key: usize,
+    ends: Ends,
+    host: &mut M,
+) -> Result<(), Stop> {
+    if ends == Ends::All || try_key_of_fallback(ctx, heap, paths, key, host)? {
+        b.try_chain(heap, key, host)?;
+    }
+    Ok(())
 }
 
 /// The definitions of the units that an amount of the shape of the member of an open `given` may
 /// name, as targets of the site walk, once per member. It stops when the integers of `member` have
 /// no room.
-fn open_units(ctx: Ctx, g: &GivenAt, met: &mut Consulted) -> Result<(), Stop> {
-    if met.members.insert((g.definition, g.label, 0), 0) {
-        let units = nameable_units(ctx, g.definition, g.label)?;
+fn try_open_units<M: IndexBuffer + UnitBuffer + TableBuffer<Pivot>>(
+    ctx: Ctx,
+    g: &GivenAt,
+    met: &mut Consulted,
+    host: &mut M,
+) -> Result<(), Stop> {
+    if IndexBuffer::remember(host, &mut met.members, (g.definition, g.label, 0), 0)? {
+        let units = try_nameable_units(ctx, g.definition, g.label, host)?;
         mark_units(&mut met.targets, &units);
     }
     Ok(())
@@ -1349,14 +1689,6 @@ fn open_units(ctx: Ctx, g: &GivenAt, met: &mut Consulted) -> Result<(), Stop> {
 // ---------------------------------------------------------------------------------------------
 // The graphs of `needed` and `known`
 
-/// The chain of the key of a `given` from the start to the end node: the path of its instance, then its
-/// label.
-fn end_given(heap: &Heap, b: &mut GraphBuilder, g: &GivenAt) {
-    let last = b.after(heap, g.instance);
-    let e = b.end_node();
-    b.edge(last, SegPat::Label(g.label), e);
-}
-
 /// `needed` of a place (Lean `Needed`) from the closure `Pending` from it: the key of every
 /// `given` met with no fallback that no argument binds, unless the request supplies it.
 ///
@@ -1364,21 +1696,39 @@ fn end_given(heap: &Heap, b: &mut GraphBuilder, g: &GivenAt) {
 /// of those nodes and one for each `given`, so a heap and a closure that each hold at most an eighth
 /// of the indices there are leave indices for all of them.
 pub fn needed_graph(heap: &Heap, closed: &Closed) -> Result<KeyGraph, Stop> {
+    try_needed_graph(heap, closed, &mut Direct)
+}
+
+pub(super) fn try_needed_graph<M: EdgeBuffer + PathBuffer + PruneBuffer>(
+    heap: &Heap,
+    closed: &Closed,
+    host: &mut M,
+) -> Result<KeyGraph, Stop> {
     if closed.closure != Closure::Pending {
         panic!("BUG: needed is read from the closure Pending");
     }
     storage::room(heap.cells.len())?;
     storage::room(closed.givens.len())?;
-    let mut b = GraphBuilder::new();
+    let mut b = GraphBuilder::try_new(host)?;
+    try_needed_keys(heap, closed, &mut b, host)?;
+    b.try_finish(host)
+}
+
+fn try_needed_keys<M: EdgeBuffer + PathBuffer>(
+    heap: &Heap,
+    closed: &Closed,
+    b: &mut GraphBuilder,
+    host: &mut M,
+) -> Result<(), Stop> {
     let mut i = 0;
     while i < closed.givens.len() {
         let g = closed.givens[i];
         if !g.fallback && g.supplied.is_none() {
-            end_given(heap, &mut b, &g);
+            b.try_chain_part(heap, g.instance, Seg::Label(g.label), host)?;
         }
         i += 1;
     }
-    Ok(b.finish())
+    Ok(())
 }
 
 /// `known` of a place (Lean `Known`) from the closure `Reaches` from it: the keys of the reach
@@ -1390,28 +1740,66 @@ pub fn needed_graph(heap: &Heap, closed: &Closed) -> Result<KeyGraph, Stop> {
 /// key of the request. A key is a cell of the heap, so the room that the reach checks leaves
 /// indices for them.
 pub fn known_graph(world: &mut World, heap: &Heap, closed: &Closed) -> Result<KeyGraph, Stop> {
-    let spelled = reach_graph(world, heap, closed)?;
+    try_known_graph(world, heap, closed, &mut Direct)
+}
+
+pub(super) fn try_known_graph<
+    M: EdgeBuffer
+        + PathBuffer
+        + PruneBuffer
+        + Slot<KnownPath>
+        + Slot<(usize, usize)>
+        + SearchBuffer
+        + DimensionBuffer
+        + UnitBuffer
+        + SiteEdges
+        + TableBuffer<Pivot>
+        + Slot<IdSet>,
+>(
+    world: &mut World,
+    heap: &Heap,
+    closed: &Closed,
+    host: &mut M,
+) -> Result<KeyGraph, Stop> {
+    let spelled = try_reach_graph(world, heap, closed, host)?;
     let ctx = world.ctx;
-    let mut known = GraphBuilder::new();
-    let mut met = Consulted::new(ctx);
-    givens_rows(world, heap, &mut known, closed, &mut met, Ends::Fallback)?;
-    known_entries(ctx, heap, &mut known, spelled);
-    site_walk(ctx, &mut known, 0, met.targets, Ends::Fallback)?;
-    Ok(known.finish())
+    let mut known = GraphBuilder::try_new(host)?;
+    let mut met = Consulted::try_new(ctx, host)?;
+    try_givens_rows(
+        world,
+        heap,
+        &mut known,
+        closed,
+        &mut met,
+        Ends::Fallback,
+        host,
+    )?;
+    try_known_entries(ctx, heap, &mut known, spelled, host)?;
+    try_site_walk(ctx, &mut known, 0, met.targets, Ends::Fallback, host)?;
+    known.try_finish(host)
 }
 
 /// `given_rows` of every `given` met, in order.
-fn givens_rows(
+fn try_givens_rows<
+    M: EdgeBuffer
+        + PathBuffer
+        + Slot<KnownPath>
+        + SearchBuffer
+        + DimensionBuffer
+        + UnitBuffer
+        + TableBuffer<Pivot>,
+>(
     world: &mut World,
     heap: &Heap,
     b: &mut GraphBuilder,
     closed: &Closed,
     met: &mut Consulted,
     ends: Ends,
+    host: &mut M,
 ) -> Result<(), Stop> {
     let mut i = 0;
     while i < closed.givens.len() {
-        given_rows(world, heap, b, &closed.givens[i], met, ends)?;
+        try_given_rows(world, heap, b, &closed.givens[i], met, ends, host)?;
         i += 1;
     }
     Ok(())
@@ -1419,47 +1807,81 @@ fn givens_rows(
 
 /// The own key of a `given` met, with `Ends::Fallback` only when its member has a fallback, and
 /// what it consults (`consults_rows`).
-fn given_rows(
+fn try_given_rows<
+    M: EdgeBuffer
+        + PathBuffer
+        + Slot<KnownPath>
+        + SearchBuffer
+        + DimensionBuffer
+        + UnitBuffer
+        + TableBuffer<Pivot>,
+>(
     world: &mut World,
     heap: &Heap,
     b: &mut GraphBuilder,
     g: &GivenAt,
     met: &mut Consulted,
     ends: Ends,
+    host: &mut M,
 ) -> Result<(), Stop> {
-    if own_end(world, heap, g, ends) {
-        end_given(heap, b, g);
+    if try_own_end(world, heap, g, ends, host)? {
+        b.try_chain_part(heap, g.instance, Seg::Label(g.label), host)?;
     }
-    consults_rows(world, heap, b, g, met, ends)
+    try_consults_rows(world, heap, b, g, met, ends, host)
 }
 
 /// Add every key that the request supplies and that the graph `spelled` spells to the known keys.
-fn known_entries(ctx: Ctx, heap: &Heap, known: &mut GraphBuilder, spelled: KeyGraph) {
-    let mut spelling = Spelling::new(spelled);
+fn try_known_entries<M: EdgeBuffer + PathBuffer + TableBuffer<Vec<usize>> + Slot<IdSet>>(
+    ctx: Ctx,
+    heap: &Heap,
+    known: &mut GraphBuilder,
+    spelled: KeyGraph,
+    host: &mut M,
+) -> Result<(), Stop> {
+    let mut spelling = Spelling::try_new(spelled, host)?;
     let mut i = 0;
     while i < ctx.request.entries.len() {
-        known_entry(ctx, heap, known, &mut spelling, i);
+        try_known_entry(ctx, heap, known, &mut spelling, i, host)?;
         i += 1;
     }
+    Ok(())
 }
 
 /// The own key of a `given` met ends a chain: with `Ends::All` always, with `Ends::Fallback` when
 /// its member has a fallback.
-fn own_end(world: &mut World, heap: &Heap, g: &GivenAt, ends: Ends) -> bool {
-    let fallback = match world.facts(heap, g.instance).site {
+fn try_own_end<M: PathBuffer>(
+    world: &mut World,
+    heap: &Heap,
+    g: &GivenAt,
+    ends: Ends,
+    host: &mut M,
+) -> Result<bool, Stop> {
+    let fallback = match world
+        .paths
+        .read_path(world.ctx, heap, g.instance, host)?
+        .site
+    {
         Some(d) => has_fallback(world.ctx, d, g.label),
         None => false,
     };
-    ends == Ends::All || fallback
+    Ok(ends == Ends::All || fallback)
 }
 
 /// Add the key of the entry `i` of the request to the known keys, when the entry is the first of its
 /// key and the graph of `spelling` spells the key.
-fn known_entry(ctx: Ctx, heap: &Heap, known: &mut GraphBuilder, spelling: &mut Spelling, i: usize) {
+fn try_known_entry<M: EdgeBuffer + PathBuffer + Slot<IdSet>>(
+    ctx: Ctx,
+    heap: &Heap,
+    known: &mut GraphBuilder,
+    spelling: &mut Spelling,
+    i: usize,
+    host: &mut M,
+) -> Result<(), Stop> {
     let k = ctx.request.entries[i].0;
-    if first_entry_is(ctx, k, i) && spelling.spells(heap, k) {
-        known.chain(heap, k);
+    if first_entry_is(ctx, k, i) && spelling.try_spells(heap, k, host)? {
+        known.try_chain(heap, k, host)?;
     }
+    Ok(())
 }
 
 /// The entry `i` of the request is the first of its key `k`.
@@ -1478,16 +1900,36 @@ fn first_entry_is(ctx: Ctx, k: usize, i: usize) -> bool {
 /// and what the site walk adds (`site_walk`), so a heap and a closure that each hold at most an
 /// eighth of the indices there are leave indices for all of them.
 pub fn reach_graph(world: &mut World, heap: &Heap, closed: &Closed) -> Result<KeyGraph, Stop> {
+    try_reach_graph(world, heap, closed, &mut Direct)
+}
+
+pub(super) fn try_reach_graph<
+    M: EdgeBuffer
+        + PathBuffer
+        + PruneBuffer
+        + Slot<KnownPath>
+        + Slot<(usize, usize)>
+        + SearchBuffer
+        + DimensionBuffer
+        + UnitBuffer
+        + SiteEdges
+        + TableBuffer<Pivot>,
+>(
+    world: &mut World,
+    heap: &Heap,
+    closed: &Closed,
+    host: &mut M,
+) -> Result<KeyGraph, Stop> {
     if closed.closure != Closure::Reaches {
         panic!("BUG: the reach is read from the closure Reaches");
     }
     storage::room(heap.cells.len())?;
     storage::room(closed.givens.len())?;
-    let mut reach = GraphBuilder::new();
-    let mut met = Consulted::new(world.ctx);
-    givens_rows(world, heap, &mut reach, closed, &mut met, Ends::All)?;
-    site_walk(world.ctx, &mut reach, 0, met.targets, Ends::All)?;
-    Ok(reach.finish())
+    let mut reach = GraphBuilder::try_new(host)?;
+    let mut met = Consulted::try_new(world.ctx, host)?;
+    try_givens_rows(world, heap, &mut reach, closed, &mut met, Ends::All, host)?;
+    try_site_walk(world.ctx, &mut reach, 0, met.targets, Ends::All, host)?;
+    reach.try_finish(host)
 }
 
 #[cfg(test)]

@@ -9,17 +9,20 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Ir Lemma.Proofs
 
 namespace Lemma.Link.RoomUnit
 
-def ChecksBinding (ctx : eval.context.Ctx) (app : Option (Usize × Usize))
+def ChecksBinding (ctx : eval.context.Ctx) (edge : Option (Usize × eval.heap.Seg))
     (free : Nat → Prop) : Prop :=
-  match app with
+  match edge with
   | none => ∀ l, free l
-  | some (parent,n) => ∀ l : Usize, ∃ b, ctx.application_binds parent n l = ok b ∧
+  | some (parent,seg) => ∀ l : Usize, ∃ b, (match seg with
+      | .Label list => ctx.row_binds parent list l
+      | .Application n => ctx.application_binds parent n l
+      | .Position _ => fail .panic) = ok b ∧
       (b = false ↔ free l.val)
 
 theorem unbound_list_spec (ctx : eval.context.Ctx) {P : Program} (prog : ProgramRep ctx.program P)
-    (d : Usize) (valid : d.val < P.definitions.length) (app : Option (Usize × Usize))
-    (free : Nat → Prop) (binding : ChecksBinding ctx app free) :
-    plan.input_lists.unbound_list ctx d app ⦃ r => match r with
+    (d : Usize) (valid : d.val < P.definitions.length) (edge : Option (Usize × eval.heap.Seg))
+    (free : Nat → Prop) (binding : ChecksBinding ctx edge free) :
+    plan.input_lists.unbound_list ctx d edge ⦃ r => match r with
       | none => ∀ l, ¬MissingAt P d.val free l
       | some l => MissingAt P d.val free l.val ⦄ := by
   have hd := List.getElem?_eq_getElem valid
@@ -29,8 +32,8 @@ theorem unbound_list_spec (ctx : eval.context.Ctx) {P : Program} (prog : Program
   unfold plan.input_lists.unbound_list
   simp only [vec_at d hrd,bind_ok,plan.input_lists.unbound_list_loop]
   apply loop.spec_decr_nat
-    (measure := fun q : Option (Usize × Usize) × Usize => ms.length - q.2.val)
-    (inv := fun q => q.1 = app ∧ q.2.val ≤ ms.length ∧
+    (measure := fun q : Option (Usize × eval.heap.Seg) × Usize => ms.length - q.2.val)
+    (inv := fun q => q.1 = edge ∧ q.2.val ≤ ms.length ∧
       ∀ m ∈ ms.take q.2.val, m.MissingList → ¬free m.label)
   · rintro ⟨a,i⟩ ⟨rfl,le,prior⟩
     simp only at le prior ⊢
@@ -67,16 +70,18 @@ theorem unbound_list_spec (ctx : eval.context.Ctx) {P : Program} (prog : Program
         | some pair =>
           obtain ⟨parent,n⟩ := pair
           obtain ⟨bound,call,freeAt⟩ := binding rm.label
-          cases bound with
-          | false =>
-            simp only [↓reduceIte,call,bind_ok,uncurry,Bool.false_eq_true,spec_ok]
-            exact found (freeAt.mp rfl) (hb.mp rfl)
-          | true =>
-            simp only [↓reduceIte,call,bind_ok,uncurry]
-            step as ⟨j,hj⟩
-            refine ⟨by omega,?_,by omega⟩
-            rw [hj]
-            exact next (fun _ h => Bool.false_ne_true (freeAt.mpr (repM.1.1.symm ▸ h)).symm)
+          cases n <;> simp only at call
+          all_goals
+           cases bound with
+           | false =>
+             simp only [↓reduceIte,call,bind_ok,uncurry,Bool.false_eq_true,spec_ok]
+             exact found (freeAt.mp rfl) (hb.mp rfl)
+           | true =>
+             simp only [↓reduceIte,call,bind_ok,uncurry]
+             step as ⟨j,hj⟩
+             refine ⟨by omega,?_,by omega⟩
+             rw [hj]
+             exact next (fun _ h => Bool.false_ne_true (freeAt.mpr (repM.1.1.symm ▸ h)).symm)
     · have stop : ¬ i < alloc.vec.Vec.len rd.members := by
         simpa [alloc.vec.Vec.len,UScalar.lt_equiv,len] using hi
       rw [List.take_of_length_le (by omega : ms.length ≤ i.val)] at prior

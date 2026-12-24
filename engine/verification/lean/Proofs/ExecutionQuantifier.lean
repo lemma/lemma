@@ -29,7 +29,7 @@ theorem StrictHost.quantifier {op : Expr} {absorb : Bool} {cursor : Usize} (c : 
     ∃ writes, BodyWrites h.cells.val.length limit writes ∧ ∃ next,
       (steps_lists.try_step_quantifier (steps_lists.QuantifierBuffer.Blanket host)
         h memo place {l := a,expr := b} absorb cursor state =
-        ok (.Ok step,out,next) ∧ Passed m (prior ++ writes)) ∨
+        ok (.Ok step,out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, steps_lists.try_step_quantifier (steps_lists.QuantifierBuffer.Blanket host)
         h memo place {l := a,expr := b} absorb cursor state = ok (.Err reason,partialHeap,next) ∧
         HeapExtends h partialHeap ∧ WfHeap nodes partialHeap ∧
@@ -59,7 +59,7 @@ theorem StrictHost.quantifier {op : Expr} {absorb : Bool} {cursor : Usize} (c : 
   cases rows with
   | Return step =>
     cases ok_injective rest
-    exact ⟨_,charge,next,.inl ⟨rfl,pass⟩⟩
+    exact ⟨_,charge,next,.inl ⟨rfl,active,pass⟩⟩
   | Ready thunks reads os =>
     obtain ⟨same,_,⟨xs,reps,_⟩,_⟩ := post
     subst mid
@@ -73,7 +73,7 @@ theorem StrictHost.quantifier {op : Expr} {absorb : Bool} {cursor : Usize} (c : 
       (by have := space.slack; omega) (by simpa only [deref_val] using reps) decideAnswer 0
     refine ⟨_,.append charge (.result decision),last,?_⟩
     rw [← List.append_assoc]
-    rcases outcome with ⟨decide,_,paid4⟩ | ⟨reason,decide,denied⟩
+    rcases outcome with ⟨decide,paid4⟩ | ⟨reason,decide,denied⟩
     · exact .inl ⟨by simp [steps_lists.QuantifierBuffer.Blanket.decide,decide,uncurry],paid4⟩
     · exact .inr ⟨reason,h,by simp [steps_lists.QuantifierBuffer.Blanket.decide,decide,uncurry,
         core.convert.FromSame.from,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual],

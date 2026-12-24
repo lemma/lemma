@@ -85,7 +85,7 @@ theorem StrictHost.list_item (b : StrictHost host m live) (width : m.bits = Usiz
     · simp [inserted,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
     intro after ext valid
     exact gv_reads_elem_stable ctx h dst after c memo memo es es known _ e u Φ Φ.instance
-      label (.list E) E value _ _ model (sizeNodes_of_program model.1.1) member source typed
+      label (.list E) E value _ _ model (sizeNodes_of_program model.1.2.2.2) member source typed
       rep (by cases ind <;> trivial) read.read ext
       (ga_stepEnv_ext model (heapExtends_trans read.grows.1 ext) valid) (List.prefix_refl _)
   · obtain ⟨reason,part,call,rest⟩ := stop

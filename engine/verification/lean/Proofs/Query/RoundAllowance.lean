@@ -25,15 +25,15 @@ variable {D : Place → Prop} {st : List Nat}
 
 /-- Every intermediate top sees the unspent part of the initial round's
 allowance. This includes the return to a suspended caller. -/
-theorem Sized.prefix (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
+theorem Sized.prefix_priced (mode : RetryMode) (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
     (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t) (Z : Sized C ctx nodes c w w₀ S D wd heap ps st)
     {dst : eval.query.world.World} {hp : eval.heap.Heap} (reached : RoundPrefix wd heap dst hp) :
     ∃ qs ss, Sized C ctx nodes c w w₀ S D dst hp qs ss ∧
-      due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+      mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K)
         dst hp qs ss ≤
-      due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+      mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K)
         wd heap ps st := by
   induction reached with
   | start => exact ⟨_,_,Z,le_rfl⟩
@@ -49,8 +49,9 @@ theorem Sized.prefix (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag
     have hr := round_step_spec hS hrep hδ hag Z1.rep Z1.wf hτ Z1.asked
     rw [step,spec_ok] at hr
     obtain ⟨g,d,hg0,hd0,⟨-,f2⟩,m2,h2⟩ :=
-      (round_step_size hS hrep hδ hag hs B hC he ht Z1.rep Z1.wf Z1.asked hτ hmτ
-        Z1.made Z1.elems Z1.held).out step
+      (round_step_size_priced hS hrep hδ hag hs B hC he ht Z1.rep Z1.wf Z1.asked hτ hmτ
+        Z1.made Z1.elems Z1.held
+        ⟨mode.rate w₀ c.ann S C e P N τ,mode.floor hC B e τ⟩).out step
     dsimp only at hr f2 m2 h2
     have hfree := Z1.free hs B
     obtain ⟨σ, hσ, -, hf⟩ := Z1.rep.todo _ List.mem_cons_self
@@ -62,13 +63,23 @@ theorem Sized.prefix (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag
     obtain ⟨hE2, hG⟩ := h2 _ rfl
     have Z2 := Z1.step hs hτ R2 hask2 H2 hbr f2.caps hE2
     have hlt := stepsLeft_lt (rest := rest) hfree (Z2.free hs B) hfur
-    have hle := spare_step (k := stepAdds C e c.requestPaths t P N W K)
-      (M := metLen W K) (J := runLen C e P N) hlt hg0 m2
-      (asksDone_gain H2.places (List.getElem?_eq_some_iff.mp hτ).1 hf' hd0 hG)
-      (asksDone_top Z2.rep.core.table.2.1 B.places.1 (Z2.paid hs))
+    have hle := mode.step (C := C) (e := e) (N := N) (k := stepAdds C e c.requestPaths t P N W K)
+      (M := metLen W K) hlt hg0 m2 H2.places hτ hf' hd0 hG Z2.rep.core.table.2.1 B.places.1 (Z2.paid hs)
     refine ⟨_,_,Z2,le_trans ?_ hm1⟩
-    unfold due
+    unfold RetryMode.due
     omega
+
+theorem Sized.prefix (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
+    (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
+    (he : NodesWithin nodes c.prog junctionLen e)
+    (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t) (Z : Sized C ctx nodes c w w₀ S D wd heap ps st)
+    {dst : eval.query.world.World} {hp : eval.heap.Heap} (reached : RoundPrefix wd heap dst hp) :
+    ∃ qs ss, Sized C ctx nodes c w w₀ S D dst hp qs ss ∧
+      due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+        dst hp qs ss ≤
+      due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+        wd heap ps st :=
+  Sized.prefix_priced .uniform hS hrep hδ hag hs B hC he ht Z reached
 
 open Lemma.Ir.Execution (ReadBudget LateBudget stored_record_space record_parts_space)
 open Lemma.Link.WorldId

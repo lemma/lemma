@@ -798,13 +798,16 @@ rule shipment_status: "Cleared for export"
   unless can_ship is veto then "BLOCKED"
 "#;
     engine.load(("allergen.lemma", code)).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("allergen_check") else {
-        panic!("expected a planning diagnostic")
-    };
-    assert_eq!(&code[at.start..at.end], "can_ship");
-    assert_eq!(
-        message,
-        "state the condition that prevents the value and guard the read with unless"
+    let answer = engine
+        .evaluate(
+            "allergen_check",
+            "2026",
+            "2026",
+            data! {"destination":"JP", "contains_allergen_a":true},
+        )
+        .unwrap();
+    assert!(
+        matches!(answer["shipment_status"].value(),Some(lemma_engine::Value::Text(text)) if text == "BLOCKED")
     );
 }
 

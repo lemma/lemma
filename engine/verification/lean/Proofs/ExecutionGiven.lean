@@ -233,7 +233,7 @@ private theorem unsupplied_key (b : StrictHost host m live)
       gv_path_push_small (Lemma.Machine.gvInternAt_of wf.1.1) valid room hbase
         (show SegRep (.Label lu) (.label l) from hl) small
     obtain ⟨result,lookup,status⟩ := s1_spec_exists
-      (given_request_lookup valid' (gv_requestRep_ext ext env.2.2) rep)
+      (given_request_lookup valid' (gv_requestRep_ext ext env.2.2.1) rep)
     have empty : result = none := by
       rcases status with ⟨rfl,_⟩ | ⟨_,_,_,_,someValue⟩
       · rfl
@@ -524,7 +524,7 @@ theorem StrictHost.given_step (b : StrictHost host m live)
     (ordinary : np.step ctx h memo pending.place pending.cursor keep = ok (r,named,out)) :
     let attempt := np.try_given host ctx h memo pending (lu,fb) state
     ∃ writes, InputWrites h.cells.val.length limit m.bits writes ∧ ∃ next,
-      (attempt = ok (r,named,out,next) ∧ Passed m (prior ++ writes)) ∨
+      (attempt = ok (r,named,out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap cache, attempt = ok (.Err reason,cache,partialHeap,next) ∧ HeapExtends h partialHeap ∧
         WfHeap ctx.program.exprs.nodes.val partialHeap ∧ GrowthStop m (prior ++ writes) reason := by
   have env := model.1
@@ -556,7 +556,7 @@ theorem StrictHost.given_step (b : StrictHost host m live)
         · obtain ⟨ps,inv⟩ := cached
           obtain ⟨empty,create,base⟩ := Lemma.Machine.KnownBase.new (c := c) (heap := h)
           obtain ⟨_,pathsCost,u,dst,known,walk⟩ := b.resolve_amounts current paid'
-            ⟨valid,agree,env.2.2⟩ inv base (by omega) rep fit collect
+            ⟨valid,agree,env.2.2.1⟩ inv base (by omega) rep fit collect
           rcases walk with ⟨run,plain,names,ready,pass⟩ | ⟨reason,run,denied⟩
           · have memberStep : Step c seen ⟨π.frame,.given l fallback⟩ reads result := by
               rw [← form]; exact rule
@@ -599,7 +599,7 @@ theorem StrictHost.given_step (b : StrictHost host m live)
                 | Err missing =>
                   simp [paths.NamedPaths.step_supplied] at remaining
                   obtain ⟨rfl,rfl⟩ := remaining
-                  exact ⟨_,pathPaid,next,.inl ⟨rfl,by simpa only [List.append_assoc] using passed'⟩⟩
+                  exact ⟨_,pathPaid,next,.inl ⟨rfl,by simpa only [List.append_assoc] using And.intro activeRoute passed'⟩⟩
                 | Ok kn =>
                 simp only [paths.NamedPaths.step_supplied,uncurry_apply_pair] at remaining
                 obtain ⟨checkedRoom,allowed,remaining⟩ := (bind_eq_ok ..).mp remaining
@@ -608,7 +608,7 @@ theorem StrictHost.given_step (b : StrictHost host m live)
                 | Err reason =>
                   simp [core.result.Result.Insts.CoreOpsTry.branch,WorldId.from_err] at remaining
                   obtain ⟨rfl,rfl⟩ := remaining
-                  refine ⟨_,pathPaid,next,.inl ⟨?_,by simpa only [List.append_assoc] using passed'⟩⟩
+                  refine ⟨_,pathPaid,next,.inl ⟨?_,by simpa only [List.append_assoc] using And.intro activeRoute passed'⟩⟩
                   simp [WorldId.from_err]
                 | Ok passRoom =>
                 simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at remaining ⊢
@@ -639,7 +639,7 @@ theorem StrictHost.given_step (b : StrictHost host m live)
                   obtain ⟨_,charge,t,report⟩ := b.raise_single width activeRoute passed' model.1 model.2.1
                     operand.1 (by omega) (.shape setup program typed wellformed) raise
                   refine ⟨_,pathPaid.wrong charge,t,?_⟩
-                  rcases report with ⟨made,_,grants⟩ | ⟨why,partialHeap,denied,ext,wf',stop⟩
+                  rcases report with ⟨made,grants⟩ | ⟨why,partialHeap,denied,ext,wf',stop⟩
                   · refine .inl ⟨?_,by simpa only [List.append_assoc] using grants⟩
                     simp [given.try_wrong,frame,made,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
                   · refine .inr ⟨why,partialHeap,named,?_,ext,wf',?_⟩
@@ -674,7 +674,7 @@ theorem StrictHost.given_step (b : StrictHost host m live)
                   hD hm lookup atIndex (gv_reqValRep_ext extended rep) fit heapBound source
                   (shape.mp rfl) resolved.2.1.rep post direct
                 refine ⟨_,charge _ _ pathPaid,t,?_⟩
-                rcases report with ⟨made,_,grants⟩ | ⟨why,part,denied,grows,wf',stop⟩
+                rcases report with ⟨made,grants⟩ | ⟨why,part,denied,grows,wf',stop⟩
                 · exact .inl ⟨by simp [made,uncurry],by simpa only [List.append_assoc] using grants⟩
                 · exact .inr ⟨why,part,named,by simp [denied,uncurry],
                     heapExtends_trans extended grows,wf',by simpa only [List.append_assoc] using stop⟩
@@ -703,7 +703,7 @@ theorem StrictHost.given_step (b : StrictHost host m live)
       | Err reason =>
         simp [core.result.Result.Insts.CoreOpsTry.branch,WorldId.from_err] at ordinary
         obtain ⟨rfl,rfl,rfl⟩ := ordinary
-        refine ⟨_,.tree cost,next,.inl ⟨?_,passed⟩⟩
+        refine ⟨_,.tree cost,next,.inl ⟨?_,alive,passed⟩⟩
         simp [paths.NamedPaths.try_given,read,uncurry,checked,
           core.result.Result.Insts.CoreOpsTry.branch,WorldId.from_err]
     · refine ⟨_,.tree cost,next,.inr ⟨reason,h,np,?_,heapExtends_refl _,valid,stop⟩⟩
@@ -715,7 +715,7 @@ theorem StrictHost.given_step (b : StrictHost host m live)
     obtain ⟨⟨step,dst⟩,direct,done⟩ := (bind_eq_ok ..).mp ordinary
     cases ok_injective done
     obtain ⟨known,_,direct⟩ := (bind_eq_ok ..).mp direct
-    obtain ⟨_,charge,next,⟨both,_,passed⟩ | ⟨reason,part,both,ext,wf',stop⟩⟩ :=
+    obtain ⟨_,charge,next,⟨both,passed⟩ | ⟨reason,part,both,ext,wf',stop⟩⟩ :=
       b.local_given width here paid env wf operand hl room small meaning direct
     · exact ⟨_,.localInput charge,next,.inl ⟨both.1 np,passed⟩⟩
     · exact ⟨_,.localInput charge,next,.inr ⟨reason,part,np,both.1 np,ext,wf',stop⟩⟩

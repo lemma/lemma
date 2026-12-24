@@ -76,7 +76,7 @@ theorem rr_member_reasons (hTy : Decide.typedAs)
     · obtain ⟨rm, hrm, hmrep⟩ := forall₂_getElem?' hdr.1 hm'
       have hmmem := Lemma.Ir.member_mem_label hmem
       rw [root_annotation_eq indexes.roots]
-      step with Lemma.Link.member_ann_rep hin.2.2.1 hDl hmmem.1 d l hd.1 (by rw [hl.1]; exact hmmem.2.symm)
+      step with Lemma.Link.member_ann_rep hin.2.2.1 hin.2.2.2.2.2.1 hDl hmmem.1 d l hd.1 (by rw [hl.1]; exact hmmem.2.symm)
         as ⟨ann, hann⟩
       rw [hmmem.2] at hann
       simp only [vec_idx d hrd', bind_ok]
@@ -89,7 +89,7 @@ theorem rr_member_reasons (hTy : Decide.typedAs)
       by_cases hfb : fit = true
       · have hFit : Ann.Fits (A.member dl ll) m.expr := hfiti.mp hfb
         have hts : (A.member dl ll).size < nodeLimit := by
-          have := annSize_ref_lt hin.2.2.2.2.2.2 hin.2.2.2.1 hann
+          have := annSize_ref_lt hann
           have eq := ty_annSize_eq _ (A.member dl ll) le_rfl
           omega
         simp only [hfb, ↓reduceIte]
@@ -240,7 +240,7 @@ theorem rr_size_reasons_of (hTy : Decide.typedAs)
     have hay : any = true := by
       obtain ⟨-, tb, htb, hmt, rw, hrw, hn, -⟩ := (hAgg'.2.1 g hg).1
       exact hanyx.mpr ⟨tb, htb, hmt, rw, hrw, hn⟩
-    have hsz := annSize_ref_lt hin.2.2.2.2.2.2 hin.2.2.2.1 (hann' hay)
+    have hsz := annSize_ref_lt (hann' hay)
     obtain ⟨-, tb, -, -, rw, -, -, hf⟩ := (hAgg'.2.1 g hg).1
     have := rr_follow_idx g.1 _ (rr_failsAt_follow hf) i hi
     omega
@@ -248,7 +248,7 @@ theorem rr_size_reasons_of (hTy : Decide.typedAs)
     have hlen := congrArg List.length hfs
     simp only [List.length_map] at hlen
     by_cases hay : any = true
-    · have hsz := annSize_ref_lt hin.2.2.2.2.2.2 hin.2.2.2.1 (hann' hay)
+    · have hsz := annSize_ref_lt (hann' hay)
       have hnd : (fs.map (·.1)).Nodup := by
         rw [List.Nodup, List.pairwise_map]; exact hAgg'.1
       have := SC.paths_le (A.size dl ml ul) (fs.map (·.1)) hnd (fun q hq => by

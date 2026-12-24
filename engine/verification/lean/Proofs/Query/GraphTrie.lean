@@ -7,7 +7,7 @@ public import Proofs.Steps.GivenRequest
 public import Proofs.CommonRust
 
 /-! What a builder of a key graph stands for when it is given the keys of paths
-(`GraphBuilder::after`, `GraphBuilder::end_node`, `end_given` of
+(`GraphBuilder::try_after`, `GraphBuilder::end_node`, `end_given` of
 `engine/src/core/eval/query/graph.rs`): the paths it holds (`m`, each with its node) form a trie
 from the start, each node reached by the parts of its path only, and the edges into the end node
 leave nodes of paths. So the graph spells exactly the keys that end with a part an edge into the
@@ -438,16 +438,21 @@ theorem TrieRep.root_spec {nodes : List ir.program.Node} (hw : WfHeap nodes heap
 /-- The builder of a state of the loop of `after`. -/
 def afterB (s : Usize × Option Usize × eval.paths.PathIndex × alloc.vec.Vec eval.query.graph.SegPat ×
     eval.table.KeyTable × alloc.vec.Vec (Usize × Usize × Usize) × eval.table.KeyTable ×
-    eval.query.table.IdSet × Usize × Usize) : eval.query.graph.GraphBuilder :=
+    eval.query.table.IdSet × Unit × Usize × Usize) : eval.query.graph.GraphBuilder :=
   { nodes := s.1, last := s.2.1, paths := s.2.2.1, pats := s.2.2.2.1, pat_index := s.2.2.2.2.1,
     edges := s.2.2.2.2.2.1, edge_index := s.2.2.2.2.2.2.1, ends := s.2.2.2.2.2.2.2.1 }
 
-/-- The builder that `after` returns from its loop. -/
-def afterR (r : Usize × Option Usize × eval.paths.PathIndex × alloc.vec.Vec eval.query.graph.SegPat ×
-    eval.table.KeyTable × alloc.vec.Vec (Usize × Usize × Usize) × eval.table.KeyTable ×
-    eval.query.table.IdSet × Usize) : eval.query.graph.GraphBuilder :=
-  { nodes := r.1, last := r.2.1, paths := r.2.2.1, pats := r.2.2.2.1, pat_index := r.2.2.2.2.1,
-    edges := r.2.2.2.2.2.1, edge_index := r.2.2.2.2.2.2.1, ends := r.2.2.2.2.2.2.2.1 }
+open plan.occurrences.Direct.Insts Lemma.Link.QueryTable
+
+theorem direct_builder_result {T : Type}
+    {call : Result (core.result.Result T eval.storage.Stop × eval.query.graph.GraphBuilder × Unit)}
+    {x : T} {dst : eval.query.graph.GraphBuilder}
+    (h : (do let (r,b,_) ← call; let v ← plan.types.copied r; ok (v,b)) = ok (x,dst)) :
+    call = ok (.Ok x,dst,()) := by
+  obtain ⟨⟨r,b,⟨⟩⟩,run,eq⟩ := (bind_eq_ok ..).mp h
+  cases r <;> simp [uncurry,plan.types.copied] at eq
+  obtain ⟨rfl,rfl⟩ := eq
+  exact run
 
 /-- **The loop of `after`**: from the nearest path above that the builder holds, down the way to
 the path, a node for each path on the way, each after the node of the path above it. -/
@@ -457,30 +462,33 @@ theorem after_loop_spec (steps : alloc.vec.Vec (Usize × Usize × eval.heap.Seg)
     (hnot : ∀ st ∈ steps.val, st.1 ∉ m1.map (·.1)) {at0 p0 : Usize} (hat : (p0, at0) ∈ m1)
     (hp0 : PathRep heap p0.val (κ.take (κ.length - steps.val.length)))
     (hroom : heap.cells.val.length + c + 4 ≤ Usize.max) :
-    eval.query.graph.GraphBuilder.after_loop b1.nodes b1.last b1.paths b1.pats b1.pat_index
-      b1.edges b1.edge_index b1.ends at0 steps (alloc.vec.Vec.len steps) ⦃ r =>
-        ∃ m', m1 <+: m' ∧ TrieRep heap (afterR r) m' c ∧ (afterR r).last = b1.last ∧
-          (∀ k, EndLang heap (afterR r) m' k ↔ EndLang heap b1 m1 k) ∧
-          ∃ p, (p, r.2.2.2.2.2.2.2.2) ∈ m' ∧ PathRep heap p.val κ ⦄ := by
-  unfold eval.query.graph.GraphBuilder.after_loop
+    eval.query.graph.GraphBuilder.try_after_loop directEdges Lemma_irEvalPathsPathBuffer
+      b1.nodes b1.last b1.paths b1.pats b1.pat_index b1.edges b1.edge_index b1.ends ()
+      at0 steps (alloc.vec.Vec.len steps) ⦃ r =>
+        ∃ (idx : Usize) (dst : eval.query.graph.GraphBuilder), r = (.Ok idx,dst,()) ∧
+        ∃ m', m1 <+: m' ∧ TrieRep heap dst m' c ∧ dst.last = b1.last ∧
+          (∀ k, EndLang heap dst m' k ↔ EndLang heap b1 m1 k) ∧
+          ∃ p, (p, idx) ∈ m' ∧ PathRep heap p.val κ ⦄ := by
+
+  unfold eval.query.graph.GraphBuilder.try_after_loop
   have hsl : steps.val.length ≤ κ.length := hway.1
   apply loop.spec_decr_nat
     (measure := fun (s : Usize × Option Usize × eval.paths.PathIndex ×
       alloc.vec.Vec eval.query.graph.SegPat × eval.table.KeyTable ×
-      alloc.vec.Vec (Usize × Usize × Usize) × eval.table.KeyTable × eval.query.table.IdSet ×
-      Usize × Usize) => s.2.2.2.2.2.2.2.2.2.val)
-    (inv := fun s => s.2.2.2.2.2.2.2.2.2.val ≤ steps.val.length ∧
-      ∃ m', m1 <+: m' ∧ m'.length = m1.length + (steps.val.length - s.2.2.2.2.2.2.2.2.2.val) ∧
+      alloc.vec.Vec (Usize × Usize × Usize) × eval.table.KeyTable × eval.query.table.IdSet × Unit ×
+      Usize × Usize) => s.2.2.2.2.2.2.2.2.2.2.val)
+    (inv := fun s => s.2.2.2.2.2.2.2.2.2.2.val ≤ steps.val.length ∧
+      ∃ m', m1 <+: m' ∧ m'.length = m1.length + (steps.val.length - s.2.2.2.2.2.2.2.2.2.2.val) ∧
         TrieRep heap (afterB s) m' c ∧ (afterB s).last = b1.last ∧
         (∀ k, EndLang heap (afterB s) m' k ↔ EndLang heap b1 m1 k) ∧
-        (∃ p, (p, s.2.2.2.2.2.2.2.2.1) ∈ m' ∧
-          PathRep heap p.val (κ.take (κ.length - s.2.2.2.2.2.2.2.2.2.val))) ∧
-        ∀ (j : Nat) st, j < s.2.2.2.2.2.2.2.2.2.val → steps.val[j]? = some st →
+        (∃ p, (p, s.2.2.2.2.2.2.2.2.2.1) ∈ m' ∧
+          PathRep heap p.val (κ.take (κ.length - s.2.2.2.2.2.2.2.2.2.2.val))) ∧
+        ∀ (j : Nat) st, j < s.2.2.2.2.2.2.2.2.2.2.val → steps.val[j]? = some st →
           st.1 ∉ m'.map (·.1))
-  · rintro ⟨nn, ll, pi, pp, pk, ee, ek, en, nd, i⟩ ⟨hi, m', hpre, hlen, hrep, hlast, hlang,
+  · rintro ⟨nn, ll, pi, pp, pk, ee, ek, en, ⟨⟩, nd, i⟩ ⟨hi, m', hpre, hlen, hrep, hlast, hlang,
       ⟨pa, hpa, hpak⟩, hfree⟩
     simp only at hi hlen hpa hpak hfree ⊢
-    unfold eval.query.graph.GraphBuilder.after_loop.body
+    unfold eval.query.graph.GraphBuilder.try_after_loop.body
     by_cases hc : i > 0#usize
     · have hi0 : 0 < i.val := by simpa using hc
       simp only [hc, ↓reduceIte]
@@ -490,15 +498,8 @@ theorem after_loop_spec (steps : alloc.vec.Vec (Usize × Usize × eval.heap.Seg)
       obtain ⟨⟨p, before, sg⟩, hst⟩ : ∃ st, steps.val[i2.val]? = some st :=
         ⟨_, List.getElem?_eq_getElem hi2l⟩
       rw [vec_index_ok hst, bind_ok]
-      show (do
-          let (next, self) ← eval.query.graph.GraphBuilder.fresh
-            { nodes := nn, last := ll, paths := pi, pats := pp, pat_index := pk, edges := ee,
-              edge_index := ek, ends := en }
-          let sp ← eval.query.graph.of_segment sg
-          let (_, self1) ← eval.query.graph.GraphBuilder.edge self nd sp next
-          let (_, pi1) ← eval.paths.PathIndex.insert self1.paths p 0#usize next
-          ok (cont (self1.nodes, self1.last, pi1, self1.pats, self1.pat_index, self1.edges,
-            self1.edge_index, self1.ends, next, i2))) ⦃ _ ⦄
+      simp only [uncurry]
+
       obtain ⟨hpk, -, -, ⟨g, hg, hsg⟩, -, -⟩ := hway.2 i2.val _ hst
       simp only at hpk hsg
       have hkey : κ.take (κ.length - i2.val) = κ.take (κ.length - i.val) ++ [g] := by
@@ -512,7 +513,7 @@ theorem after_loop_spec (steps : alloc.vec.Vec (Usize × Usize × eval.heap.Seg)
         simp [Option.some.inj hgj]
       rw [hkey] at hpk
       have hpnot : p ∉ m'.map (·.1) := hfree i2.val _ (by rw [hi2v]; simp; omega) hst
-      set B := afterB (nn, ll, pi, pp, pk, ee, ek, en, nd, i) with hB
+      set B := afterB (nn, ll, pi, pp, pk, ee, ek, en, (), nd, i) with hB
       have hml := hrep.length_le
       have hnl := hrep.nodes_le
       have hel := hrep.edges_le
@@ -527,16 +528,11 @@ theorem after_loop_spec (steps : alloc.vec.Vec (Usize × Usize × eval.heap.Seg)
         { nodes := nn, last := ll, paths := pi, pats := pp, pat_index := pk, edges := ee,
           edge_index := ek, ends := en } = eval.query.graph.GraphBuilder.fresh B from rfl,
         hfr, bind_ok]
-      show (do
-          let sp ← eval.query.graph.of_segment sg
-          let (_, self1) ← eval.query.graph.GraphBuilder.edge B1 nd sp next
-          let (_, pi1) ← eval.paths.PathIndex.insert self1.paths p 0#usize next
-          ok (cont (self1.nodes, self1.last, pi1, self1.pats, self1.pat_index, self1.edges,
-            self1.edge_index, self1.ends, next, i2))) ⦃ _ ⦄
+
       simp only at hnext hn1 hl1 hpa1 hpp1 hpk1 hee1 hek1 hen1
       -- the part
       obtain ⟨sp, hsp, hspv⟩ := spec_imp_exists (of_segment_spec hsg)
-      rw [hsp, bind_ok]
+      simp only [hsp, bind_ok, uncurry]
       -- the edge
       have ht1 : GraphTables B1 :=
         tables_of hrep.tables (by omega) hpp1 hpk1 hee1 hek1
@@ -547,20 +543,20 @@ theorem after_loop_spec (steps : alloc.vec.Vec (Usize × Usize × eval.heap.Seg)
       obtain ⟨⟨added, B2⟩, hed, hn2, hl2, hpa2, hen2, hpk2, hpl2, hps2, hel2, ht2, hE2, -⟩ :=
         spec_imp_exists (edge_raw_spec ht1 hndlt hnxlt sp
           (by rw [hpp1]; omega) (by rw [hee1]; omega))
-      rw [hed, bind_ok]
-      show (do
-          let (_, pi1) ← eval.paths.PathIndex.insert B2.paths p 0#usize next
-          ok (cont (B2.nodes, B2.last, pi1, B2.pats, B2.pat_index, B2.edges,
-            B2.edge_index, B2.ends, next, i2))) ⦃ _ ⦄
+      have he := direct_builder_result
+        (call := eval.query.graph.GraphBuilder.try_edge directEdges B1 nd sp next ()) hed
+      simp only [directEdges] at he
+      simp only [he, uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
+
       simp only at hn2 hl2 hpa2 hen2 hpk2 hpl2 hps2 hel2 ht2 hE2
       -- the index
       have hix1 : IxMap B2.paths m' := by rw [hpa2, hpa1]; exact hrep.ix
       have hroomix : m'.length + 1 ≤ Usize.max := by omega
       obtain ⟨⟨added2, pi1⟩, hins, -, hix⟩ :=
         spec_imp_exists (ix_insert_map hix1 p next hpnot hroomix)
-      rw [hins, bind_ok]
+      simp only [Lemma_irEvalPathsPathBuffer.register, hins, uncurry, bind_ok]
       show (ok (cont (B2.nodes, B2.last, pi1, B2.pats, B2.pat_index, B2.edges,
-            B2.edge_index, B2.ends, next, i2)) : Result _) ⦃ _ ⦄
+            B2.edge_index, B2.ends, (), next, i2)) : Result _) ⦃ _ ⦄
       rw [spec_ok]
       simp only at hix
       have hg1 : (builderGraph B1).edges = (builderGraph B).edges :=
@@ -595,42 +591,41 @@ theorem after_loop_spec (steps : alloc.vec.Vec (Usize × Usize × eval.heap.Seg)
         have : ¬ 0 < i.val := by simpa using hc
         omega
       rw [hi0, Nat.sub_zero, List.take_length] at hpak
-      exact ⟨m', hpre, hrep, hlast, hlang, pa, hpa, hpak⟩
+      exact ⟨nd, _, rfl, m', hpre, hrep, hlast, hlang, pa, hpa, hpak⟩
   · refine ⟨by simp, m1, List.prefix_refl _, by simp, h1, rfl, fun k => Iff.rfl, ⟨p0, hat, ?_⟩, ?_⟩
     · simpa using hp0
     · intro j st _ hjs
       exact hnot st (List.mem_of_getElem? hjs)
 
-/-- **`GraphBuilder::after`**: the node of a path, after the nodes of the paths above it; the builder
+/-- **`GraphBuilder::try_after`**: the node of a path, after the nodes of the paths above it; the builder
 holds the path and spells the same keys. -/
 theorem after_spec {nodes : List ir.program.Node} (hw : WfHeap nodes heap)
     (h : TrieRep heap b m c) (path : Usize) {κ : Key} (hp : PathRep heap path.val κ)
     (hroom : heap.cells.val.length + c + 4 ≤ Usize.max) :
-    eval.query.graph.GraphBuilder.after b heap path ⦃ r =>
+    (do let (r,dst,_) ← eval.query.graph.GraphBuilder.try_after directEdges
+          Lemma_irEvalPathsPathBuffer b heap path ()
+        let nd ← plan.types.copied r
+        ok (nd,dst)) ⦃ r =>
       ∃ m', m <+: m' ∧ TrieRep heap r.2 m' c ∧ r.2.last = b.last ∧
         (∀ k, EndLang heap r.2 m' k ↔ EndLang heap b m k) ∧ (path, r.1) ∈ m' ⦄ := by
-  unfold eval.query.graph.GraphBuilder.after
-  refine spec_bind (h.root_spec hw) ?_
-  rintro ⟨added, pi⟩ ⟨m1, hpre1, h01, -, h1, hl1⟩
-  show (do
-    let (nd, steps) ← eval.paths.known_above heap pi 0#usize path
-    let (i1, o, pi1, v, kt, v1, kt1, ens, at1) ←
-      eval.query.graph.GraphBuilder.after_loop b.nodes b.last pi b.pats b.pat_index b.edges
-        b.edge_index b.ends nd steps (alloc.vec.Vec.len steps)
-    ok (at1, afterR (i1, o, pi1, v, kt, v1, kt1, ens, at1))) ⦃ _ ⦄
-  refine spec_bind (known_above_spec_of hw (fun p => p ∈ m1.map (·.1)) (fun p v => (p, v) ∈ m1)
-    (ix_get_map h1.ix) (List.mem_map.mpr ⟨_, h01, rfl⟩) path κ hp) ?_
-  rintro ⟨nd, steps⟩ ⟨hway, hnot, p0, hp0, hpr0, -⟩
-  show (do
-    let (i1, o, pi1, v, kt, v1, kt1, ens, at1) ←
-      eval.query.graph.GraphBuilder.after_loop b.nodes b.last pi b.pats b.pat_index b.edges
-        b.edge_index b.ends nd steps (alloc.vec.Vec.len steps)
-    ok (at1, afterR (i1, o, pi1, v, kt, v1, kt1, ens, at1))) ⦃ _ ⦄
-  refine spec_bind (after_loop_spec (b1 := { b with paths := pi }) steps hway h1 hnot hp0 hpr0
-    hroom) ?_
-  rintro ⟨i1, o, pi1, v, kt, v1, kt1, ens, at1⟩ ⟨m', hpre, hrep, hlast, hlang, p, hpm, hpk⟩
-  show (ok (at1, afterR (i1, o, pi1, v, kt, v1, kt1, ens, at1)) : Result _) ⦃ _ ⦄
-  rw [spec_ok]
+  unfold directEdges eval.query.graph.GraphBuilder.try_after
+  obtain ⟨⟨added, pi⟩, hi, m1, hpre1, h01, -, h1, hl1⟩ := spec_imp_exists (h.root_spec hw)
+  obtain ⟨⟨nd, steps⟩, hk, hway, hnot, p0, hp0, hpr0, -⟩ := spec_imp_exists
+    (known_above_spec_of hw (fun p => p ∈ m1.map (·.1)) (fun p v => (p, v) ∈ m1)
+      (ix_get_map h1.ix) (List.mem_map.mpr ⟨_, h01, rfl⟩) path κ hp)
+  have ha : eval.paths.ascend_to_known Lemma_irEvalPathsPathBuffer heap pi 0#usize path () =
+      ok (.Ok (nd,steps),()) := by
+    unfold eval.paths.known_above at hk
+    obtain ⟨⟨r,⟨⟩⟩,run,eq⟩ := (bind_eq_ok ..).mp hk
+    cases r <;> simp [uncurry] at eq
+    subst_vars
+    exact run
+  obtain ⟨_, he, at1, dst, rfl, m', hpre, hrep, hlast, hlang, p, hpm, hpk⟩ :=
+    spec_imp_exists (after_loop_spec (b1 := { b with paths := pi }) steps hway h1 hnot hp0 hpr0
+      hroom)
+  simp only [directEdges] at he
+  simp only [Lemma_irEvalPathsPathBuffer.register, hi, uncurry, bind_ok,
+    core.result.Result.Insts.CoreOpsTry.branch, ha, he, plan.types.copied, spec_ok]
   have hpp : p = path := UScalar.eq_of_val_eq (hw.2.2.1 _ _ _ hpk hp)
   subst hpp
   exact ⟨m', hpre1.trans hpre, hrep, hlast, fun k => (hlang k).trans (hl1 k), hpm⟩
@@ -642,13 +637,12 @@ theorem end_node_spec (h : TrieRep heap b m c) (hm : m ≠ [])
     eval.query.graph.GraphBuilder.end_node b ⦃ r =>
       TrieRep heap r.2 m c ∧ r.2.last = some r.1 ∧
         ∀ k, EndLang heap r.2 m k ↔ EndLang heap b m k ⦄ := by
-  unfold eval.query.graph.GraphBuilder.end_node
+  unfold eval.query.graph.GraphBuilder.end_node eval.query.graph.GraphBuilder.try_end_node
   have hlast := h.last
   cases hl : b.last with
   | some n =>
-    show (ok (n, b) : Result _) ⦃ _ ⦄
-    rw [spec_ok]
-    exact ⟨h, hl, fun k => Iff.rfl⟩
+    simp only [uncurry, bind_ok, plan.types.copied, spec_ok]
+    exact ⟨h, hl, fun k => True.intro⟩
   | none =>
     simp only
     rw [hl] at hlast
@@ -666,12 +660,12 @@ theorem end_node_spec (h : TrieRep heap b m c) (hm : m ≠ [])
     obtain ⟨⟨added, b2⟩, hend, -, hends2, hb2⟩ :=
       spec_imp_exists (end_raw_spec hends1 (n := n) (by show n.val < b1.nodes.val; rw [hn]; omega)
         (by simp; scalar_tac))
-    show (do
-      let (_, self2) ← eval.query.graph.GraphBuilder.end { b1 with last := some n } n
-      ok (n, self2)) ⦃ _ ⦄
-    rw [hend, bind_ok]
-    show (ok (n, b2) : Result _) ⦃ _ ⦄
-    rw [spec_ok]
+    have he := direct_builder_result
+      (call := eval.query.graph.GraphBuilder.try_end directIds { b1 with last := some n } n ()) hend
+    simp only [directIds] at he
+    simp only [he, uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch,
+      plan.types.copied, spec_ok]
+
     simp only at hends2 hb2
     simp only [List.not_mem_nil, ↓reduceIte, List.nil_append] at hends2
     have hg : (builderGraph b2).edges = (builderGraph b).edges := by
@@ -802,56 +796,72 @@ theorem TrieRep.mono (h : TrieRep heap b m c) {c' : Nat} (hc : c ≤ c') : TrieR
     edges_le := le_trans h.edges_le (by omega)
     pats_le := le_trans h.pats_le (by omega) }
 
-/-- A key ends with a label exactly when it is a key the label follows. -/
-theorem matches_label_iff {κ k : Key} {l : Nat} :
-    Key.Matches (κ ++ [Segment.label l]) k ↔
-      ∃ w s, k = w ++ [s] ∧ Key.Matches κ w ∧ (SegPat.label l).Spells s := by
+/-- A key ends with a part exactly when it is a key the part's pattern follows. -/
+theorem matches_segment_iff {κ k : Key} {x : Segment} :
+    Key.Matches (κ ++ [x]) k ↔
+      ∃ w s, k = w ++ [s] ∧ Key.Matches κ w ∧ (SegPat.ofSegment x).Spells s := by
   constructor
   · intro hm
     obtain ⟨w, s, rfl, hw, hs⟩ := Lemma.Ir.QueryDepthW.Rank.RKP.matches_snoc hm
     exact ⟨w, s, rfl, hw, (SegPat.ofSegment_spells _ _).mpr hs⟩
   · rintro ⟨w, s, rfl, hw, hs⟩
-    exact matches_snoc hw ((SegPat.ofSegment_spells (.label l) s).mp hs)
+    exact matches_snoc hw ((SegPat.ofSegment_spells x s).mp hs)
+
+theorem chain_part_spec {nodes : List ir.program.Node} (hw : WfHeap nodes heap)
+    (h : TrieRep heap b m c) {p : Usize} {κ : Key} (hp : PathRep heap p.val κ)
+    {s : eval.heap.Seg} {g : Segment} {sp : eval.query.graph.SegPat}
+    (ho : eval.query.graph.of_segment s = ok sp) (hsp : decodeSegPat sp = SegPat.ofSegment g)
+    (hroom : heap.cells.val.length + c + 4 ≤ Usize.max) :
+    (do let (r,dst,_) ← eval.query.graph.GraphBuilder.try_chain_part
+          Lemma_irEvalQueryGraphEdgeBuffer Lemma_irEvalPathsPathBuffer b heap p s ()
+        plan.types.copied r
+        ok dst) ⦃ r =>
+      ∃ m', m <+: m' ∧ TrieRep heap r m' (c + 1) ∧
+        ∀ k, EndLang heap r m' k ↔ EndLang heap b m k ∨ Key.Matches (κ ++ [g]) k ⦄ := by
+  obtain ⟨⟨nd, b1⟩, ha, m', hpre, h1, hl1, hlang1, hmem⟩ :=
+    spec_imp_exists (after_spec hw h p hp hroom)
+  have hm' : m' ≠ [] := List.ne_nil_of_mem hmem
+  obtain ⟨⟨e, b2⟩, hn, h2, hl2, hlang2⟩ :=
+    spec_imp_exists (end_node_spec h1 hm' (by omega))
+  obtain ⟨⟨added, b3⟩, he, h3, -, hlang3⟩ :=
+    spec_imp_exists (end_edge_spec h2 hl2 ⟨_, hmem, rfl⟩ sp (by omega))
+  have ra := direct_builder_result
+    (call := eval.query.graph.GraphBuilder.try_after directEdges
+      plan.occurrences.Direct.Insts.Lemma_irEvalPathsPathBuffer b heap p ()) ha
+  have rn := direct_builder_result
+    (call := eval.query.graph.GraphBuilder.try_end_node directIds b1 ()) hn
+  have re := direct_builder_result
+    (call := eval.query.graph.GraphBuilder.try_edge directEdges b2 nd sp e ()) he
+  simp only [directEdges, directIds] at ra rn re
+  simp only [eval.query.graph.GraphBuilder.try_chain_part, bind_ok, uncurry, ra, rn, ho, re, core.result.Result.Insts.CoreOpsTry.branch,
+    plan.types.copied]
+  rw [spec_ok]
+  refine ⟨m', hpre, h3, fun k => ?_⟩
+  rw [hlang3 k, hlang2 k, hlang1 k, matches_segment_iff, hsp]
+  apply or_congr_right
+  constructor
+  · rintro ⟨q, hq, hqn, κ', w, s', hk, hkw, hw', hs'⟩
+    have : q = (p, nd) := h1.apart q hq _ hmem (UScalar.eq_of_val_eq hqn)
+    subst this
+    obtain rfl := given_pathRep_functional hp hk
+    exact ⟨w, s', hkw, hw', hs'⟩
+  · rintro ⟨w, s', hkw, hw', hs'⟩
+    exact ⟨_, hmem, rfl, κ, w, s', hp, hkw, hw', hs'⟩
 
 /-- **`end_given`**: the chain of the key of a `given` (the path of its instance, then its label)
 to the end node; the builder spells the keys it spelled and those that the key matches. -/
 theorem end_given_spec {nodes : List ir.program.Node} (hw : WfHeap nodes heap)
     (h : TrieRep heap b m c) (g : eval.query.machine.GivenAt) {κ : Key}
     (hp : PathRep heap g.instance.val κ) (hroom : heap.cells.val.length + c + 4 ≤ Usize.max) :
-    eval.query.graph.end_given heap b g ⦃ r =>
+    (do let (r,dst,_) ← eval.query.graph.GraphBuilder.try_chain_part
+          Lemma_irEvalQueryGraphEdgeBuffer Lemma_irEvalPathsPathBuffer b heap g.instance (.Label g.label) ()
+        plan.types.copied r
+        ok dst) ⦃ r =>
       ∃ m', m <+: m' ∧ TrieRep heap r m' (c + 1) ∧
         ∀ k, EndLang heap r m' k ↔ EndLang heap b m k ∨
           Key.Matches (κ ++ [Segment.label g.label.val]) k ⦄ := by
-  unfold eval.query.graph.end_given
-  refine spec_bind (after_spec hw h g.instance hp hroom) ?_
-  rintro ⟨nd, b1⟩ ⟨m', hpre, h1, hl1, hlang1, hmem⟩
-  show (do
-    let (e, b2) ← eval.query.graph.GraphBuilder.end_node b1
-    let (_, b3) ← eval.query.graph.GraphBuilder.edge b2 nd
-      (eval.query.graph.SegPat.Label g.label) e
-    ok b3) ⦃ _ ⦄
-  have hm' : m' ≠ [] := List.ne_nil_of_mem hmem
-  refine spec_bind (end_node_spec h1 hm' (by omega)) ?_
-  rintro ⟨e, b2⟩ ⟨h2, hl2, hlang2⟩
-  show (do
-    let (_, b3) ← eval.query.graph.GraphBuilder.edge b2 nd
-      (eval.query.graph.SegPat.Label g.label) e
-    ok b3) ⦃ _ ⦄
-  refine spec_bind (end_edge_spec h2 hl2 ⟨_, hmem, rfl⟩ (.Label g.label) (by omega)) ?_
-  rintro ⟨added, b3⟩ ⟨h3, -, hlang3⟩
-  show (ok b3 : Result _) ⦃ _ ⦄
-  rw [spec_ok]
-  refine ⟨m', hpre, h3, fun k => ?_⟩
-  rw [hlang3 k, hlang2 k, hlang1 k, matches_label_iff]
-  apply or_congr_right
-  constructor
-  · rintro ⟨q, hq, hqn, κ', w, s, hk, hkw, hw', hs⟩
-    have : q = (g.instance, nd) := h1.apart q hq _ hmem (UScalar.eq_of_val_eq hqn)
-    subst this
-    obtain rfl := given_pathRep_functional hp hk
-    exact ⟨w, s, hkw, hw', hs⟩
-  · rintro ⟨w, s, hkw, hw', hs⟩
-    exact ⟨_, hmem, rfl, κ, w, s, hp, hkw, hw', hs⟩
+  exact chain_part_spec hw h hp (s := .Label g.label) (g := .label g.label.val)
+    (sp := .Label g.label) rfl rfl hroom
 
 end Trie
 

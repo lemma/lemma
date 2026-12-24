@@ -49,7 +49,92 @@ pub fn run(workspace: &Path) -> Result<(), String> {
         Command::new("lake").arg("build").current_dir(&verified),
         "lake build",
     )?;
-    check_lean_output(&output)
+    check_lean_output(&output)?;
+    let source = fs::read_to_string(verified.join("Proofs/Axioms.lean"))
+        .map_err(|e| format!("read Proofs/Axioms.lean: {e}"))?;
+    check_reports(&source, &output)?;
+    audit_declarations(workspace, &verified)?;
+    eprintln!("xtask: kernel replay of all modules and their dependencies");
+    run_tool(
+        Command::new("lake")
+            .args(["env", "leanchecker", "--fresh", "--verbose", "CheckAxioms"])
+            .current_dir(&verified),
+        "leanchecker",
+    )?;
+    Ok(())
+}
+
+/// Import every source module, including proofs outside the public import graph.
+fn audit_declarations(workspace: &Path, verified: &Path) -> Result<(), String> {
+    let mut source = String::from("import Lean\n");
+    for library in ["Generated", "Specification", "Proofs"] {
+        for file in crate::source_files(&verified.join(library), "lean")? {
+            let path = file
+                .strip_prefix(verified)
+                .expect("BUG: file outside Lean source tree");
+            let module = utf8(&path.with_extension(""))?.replace(std::path::MAIN_SEPARATOR, ".");
+            source.push_str(&format!("import {module}\n"));
+        }
+    }
+    source.push_str(include_str!("check_axioms.lean"));
+    let file = workspace.join("target/verified/CheckAxioms.lean");
+    fs::write(&file, source).map_err(|e| format!("write {}: {e}", file.display()))?;
+    run_tool(
+        Command::new("lake")
+            .args(["env", "lean", "-R"])
+            .arg(workspace.join("target/verified"))
+            .arg("-o")
+            .arg(verified.join(".lake/build/lib/lean/CheckAxioms.olean"))
+            .arg(file)
+            .current_dir(verified),
+        "Lean declaration audit",
+    )?;
+    Ok(())
+}
+
+fn check_reports(source: &str, output: &str) -> Result<(), String> {
+    let mut expected = std::collections::BTreeMap::new();
+    for name in source
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("#print axioms "))
+    {
+        *expected.entry(name.trim()).or_insert(0usize) += 1;
+    }
+    for name in [
+        "Lemma.Proofs.answering",
+        "Lemma.Link.planRefines",
+        "Lemma.Proofs.listsRefines",
+        "Lemma.Proofs.queryCorrect",
+        "Lemma.Proofs.mustCorrect",
+        "Lemma.Proofs.queryWork",
+        "Lemma.Proofs.mustWork",
+        "Lemma.Proofs.admitted_runtime",
+        "Lemma.Proofs.admitted_completion",
+        "Lemma.Link.Admission.validated_verdict",
+    ] {
+        if !expected.contains_key(name) {
+            return Err(format!("Proofs/Axioms.lean omits {name}"));
+        }
+    }
+    for line in output.lines() {
+        let Some((prefix, _)) = line
+            .split_once("' depends on axioms: [")
+            .or_else(|| line.split_once("' does not depend on any axioms"))
+        else {
+            continue;
+        };
+        if let Some((_, name)) = prefix.rsplit_once('\'') {
+            if let Some(count) = expected.get_mut(name) {
+                *count = count.saturating_sub(1);
+            }
+        }
+    }
+    for (name, count) in expected {
+        if count != 0 {
+            return Err(format!("missing axiom report for {name}"));
+        }
+    }
+    Ok(())
 }
 
 /// Translates the entire IR through its extraction harness to Lean and fails on anything it cannot translate.
@@ -286,6 +371,32 @@ mod tests {
 
     const AXIOMS_OK: &str =
         "info: Proofs/Axioms.lean:3:0: 'x' depends on axioms: [propext, Quot.sound]\n";
+
+    #[test]
+    fn each_named_report_is_required() {
+        let source = fs::read_to_string(
+            crate::versions::workspace_root()
+                .join(LEAN_REL)
+                .join("Proofs/Axioms.lean"),
+        )
+        .unwrap();
+        let reports = source
+            .lines()
+            .filter_map(|line| line.strip_prefix("#print axioms "))
+            .map(|name| format!("'{name}' does not depend on any axioms\n"))
+            .collect::<String>();
+        assert_eq!(check_reports(&source, &reports), Ok(()));
+        let other = reports.replace("Lemma.Proofs.answering'", "Lemma.Proofs.queryWork'");
+        assert_eq!(
+            check_reports(&source, &other),
+            Err("missing axiom report for Lemma.Proofs.answering".into())
+        );
+        let omitted = source.replace("#print axioms Lemma.Proofs.answering\n", "");
+        assert_eq!(
+            check_reports(&omitted, &reports),
+            Err("Proofs/Axioms.lean omits Lemma.Proofs.answering".into())
+        );
+    }
 
     #[test]
     fn checks_full_wrapped_axiom_reports() {

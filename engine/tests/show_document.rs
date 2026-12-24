@@ -568,3 +568,264 @@ fn input_kinds_follow_writable_members_through_rows_and_applications() {
     assert!(plan.input_kind("2026", "total").is_err());
     assert!(plan.input_kind("2026", "unknown").is_err());
 }
+
+#[test]
+fn written_lists_and_supplied_lists_can_be_nested_in_either_order() {
+    use lemma_engine::{data, parsing::PrimitiveKind::Number, InputKind::Scalar};
+    let mut engine = Engine::new();
+    engine
+        .load(
+            r#"
+spec stock_item
+data name: text
+data price: number
+
+spec aisle
+data name: text
+data products: stock_item list
+  -> with name: "tea", price: 2
+  -> with name: "milk"
+data extras: stock_item list
+rule total: (products -> sum price) + (extras -> sum price)
+
+spec warehouse
+data aisles: aisle list
+  -> with name: "south"
+data overflow: aisle list
+rule total: (aisles -> sum total) + (overflow -> sum total)
+"#,
+        )
+        .unwrap();
+    let plan = engine.plan("warehouse").unwrap();
+    let price = "aisles.1.products.3.price";
+    assert_eq!(
+        plan.input_kind_in_rows("2026", price, &[1, 3]).unwrap(),
+        Scalar(Number)
+    );
+    // Replacing only the outer array leaves the two written products in place.
+    assert!(plan.input_kind_in_rows("2026", price, &[1]).is_err());
+    for invalid in [&[3, 1][..], &[1, 1], &[2], &[5]] {
+        assert!(plan.input_kind_in_rows("2026", price, invalid).is_err());
+    }
+    for path in ["aisles.1.extras.2.price", "overflow.2.products.2.price"] {
+        assert_eq!(
+            plan.input_kind("2026", path).unwrap(),
+            Scalar(Number),
+            "{path}"
+        );
+    }
+    for path in [
+        "aisles.1.name",
+        "aisles.2.name",
+        "overflow.1.products.1.price",
+        "overflow.1.products.3.price",
+    ] {
+        assert!(plan.input_kind("2026", path).is_err(), "{path}");
+    }
+    let supplied = plan
+        .evaluate(
+            "2026",
+            "2026",
+            data! {
+                "aisles.1.products.2.price":3,
+                "aisles.1.extras":[{"price":4},{"price":5}],
+                "overflow":[{"products.2.price":6}]
+            },
+        )
+        .unwrap();
+    assert_eq!(supplied["total"], 22);
+    assert!(plan
+        .evaluate("2026", "2026", data! {"aisles.1.products.3.price":7})
+        .is_err());
+    let replaced = plan
+        .evaluate(
+            "2026",
+            "2026",
+            data! {
+                "aisles":[{"products":[{"price":7},{"price":8},{"price":9}]}]
+            },
+        )
+        .unwrap();
+    assert_eq!(replaced["total"], 24);
+}
+
+#[test]
+fn recursive_rows_keep_their_parent_binding_in_the_input_schema() {
+    use lemma_engine::{parsing::PrimitiveKind::Number, InputKind::Scalar};
+    let mut engine = Engine::new();
+    engine
+        .load(
+            "spec folder
+uses folder -> with depth: next_depth
+data depth: number
+data size: number
+data folders: folder list
+rule next_depth: depth + 1
+rule total: size + (folders -> sum folders.total)",
+        )
+        .unwrap();
+    let plan = engine.plan("folder").unwrap();
+    assert_eq!(plan.input_kind("2026", "depth").unwrap(), Scalar(Number));
+    assert_eq!(
+        plan.input_kind("2026", "folders.1.size").unwrap(),
+        Scalar(Number)
+    );
+    assert!(plan.input_kind("2026", "folders.1.depth").is_err());
+    let schema = plan.input_schema("2026").unwrap();
+    assert!(schema["properties"].get("depth").is_some());
+    let row = &schema["$defs"]["LemmaRow_folder"];
+    assert!(row["properties"].get("size").is_some(), "{schema}");
+    assert!(row["properties"].get("depth").is_none(), "{schema}");
+    let mut supplied = json!({"depth":"1","size":"2","folders":[{"size":"3"}]});
+    assert_eq!(schema_errors(&schema, &supplied), Vec::<String>::new());
+    supplied["folders"][0]["depth"] = json!("2");
+    assert!(!schema_errors(&schema, &supplied).is_empty());
+}
+
+#[test]
+fn numbered_rows_inside_an_open_list_keep_only_their_unbound_fields() {
+    use lemma_engine::{data, parsing::PrimitiveKind::Number, InputKind::Scalar};
+    let mut engine = Engine::new();
+    engine
+        .load(
+            r#"
+spec fee
+data extra: number -> with 0
+
+spec line
+uses fee
+data name: text
+data price: number
+rule cost: price + fee.extra
+
+spec cart
+data items: line list
+  -> with name: "cut"
+  -> with name: "drill"
+rule total: items -> sum cost
+
+spec shipment
+data destination: text -> with "Leiden"
+uses c: cart -> with items.2.price: 7, items.2.fee.extra: 1
+rule total: c.total
+
+spec deliveries
+data reserved: shipment list
+  -> with destination: "Utrecht"
+data shipments: shipment list
+rule total: shipments -> sum total
+rule reserved_total: reserved -> sum reserved.total
+"#,
+        )
+        .unwrap();
+    let plan = engine.plan("deliveries").unwrap();
+    assert_eq!(
+        plan.input_kind("2026", "shipments.1.c.items.1.price")
+            .unwrap(),
+        Scalar(Number)
+    );
+    assert_eq!(
+        plan.input_kind("2026", "shipments.1.c.items.1.fee.extra")
+            .unwrap(),
+        Scalar(Number)
+    );
+    for path in [
+        "shipments.1.c.items.2.fee.extra",
+        "reserved.1.destination",
+        "reserved.2.c.items.1.price",
+        "shipments.1.c.items.1.name",
+        "shipments.1.c.items.2.price",
+        "shipments.1.c.items.3.price",
+        "shipments.1.c.items",
+    ] {
+        assert!(plan.input_kind("2026", path).is_err(), "{path}");
+    }
+    let supplied = plan
+        .evaluate("2026", "2026", data! {"shipments":[{"c.items.1.price":5}]})
+        .unwrap();
+    assert_eq!(supplied["total"], 13);
+    let replaced = plan
+        .evaluate(
+            "2026",
+            "2026",
+            data! {
+                "reserved": [{"destination":"Delft","c.items.1.price": 6}]
+            },
+        )
+        .unwrap();
+    assert_eq!(replaced["reserved_total"], 14);
+    assert!(plan
+        .evaluate("2026", "2026", data! {"shipments":[{"c.items.2.price":5}]})
+        .is_err());
+    assert!(plan
+        .evaluate(
+            "2026",
+            "2026",
+            data! {"shipments":[{"c.items.2.fee.extra":5}]}
+        )
+        .is_err());
+    let schema = plan.input_schema("2026").unwrap();
+    let row = &schema["$defs"]["LemmaRow_shipment"];
+    assert_eq!(
+        schema["properties"]["reserved"]["items"],
+        schema["properties"]["shipments"]["items"]
+    );
+    assert!(row["properties"].get("destination").is_some());
+    assert_eq!(
+        row["properties"]["c.items.1.price"]["type"], "string",
+        "{schema}"
+    );
+    assert_eq!(row["properties"]["c.items.1.fee.extra"]["type"], "string");
+    assert_eq!(row["properties"].as_object().unwrap().len(), 3);
+    assert!(plan
+        .evaluate(
+            "2026",
+            "2026",
+            data! {"shipments":[{"c.items":[{"price":9}]}]}
+        )
+        .is_err());
+    let mut supplied = json!({"shipments":[{"c.items.1.price":"5"}]});
+    assert_eq!(schema_errors(&schema, &supplied), Vec::<String>::new());
+    supplied["shipments"][0]["c.items.2.price"] = json!("6");
+    assert!(!schema_errors(&schema, &supplied).is_empty());
+}
+
+#[test]
+fn fully_bound_rows_accept_only_empty_objects() {
+    use lemma_engine::data;
+    let mut engine = Engine::new();
+    engine
+        .load(
+            "spec ticket
+data price: number
+spec booking
+uses prepaid: ticket -> with price: 7
+data tickets: prepaid list
+rule total: tickets -> sum price",
+        )
+        .unwrap();
+    let plan = engine.plan("booking").unwrap();
+    assert!(plan.input_kind("2026", "tickets.1.price").is_err());
+    let schema = plan.input_schema("2026").unwrap();
+    assert_eq!(
+        schema_errors(&api_show_def(), &schema),
+        Vec::<String>::new()
+    );
+    jsonschema::draft202012::meta::validate(&schema).unwrap();
+    assert_eq!(
+        plan.evaluate("2026", "2026", data! {"tickets":[{}]})
+            .unwrap()["total"],
+        7
+    );
+    assert!(plan
+        .evaluate("2026", "2026", data! {"tickets":[{"price":8}]})
+        .is_err());
+    assert_eq!(
+        schema_errors(&schema, &json!({"tickets":[{}]})),
+        Vec::<String>::new()
+    );
+    assert!(
+        !schema_errors(&schema, &json!({"tickets":[{"price":"8"}]})).is_empty(),
+        "{schema}"
+    );
+}

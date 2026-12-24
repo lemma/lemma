@@ -3,6 +3,7 @@ module
 public import Proofs.Query.RustWorldNew
 public import Proofs.Query.MustLoop
 public import Proofs.Query.WorldStage
+public import Proofs.Query.WorldWide
 public import Proofs.QueryCleanEntry
 
 /-! **`must`** at the place of an entry of an answer, from the world that `World::new` makes: the keys
@@ -29,7 +30,7 @@ theorem entry_state {nodes : List ir.program.Node} {c : Ctx} (hS : Setup c c.ann
   have hd : WorldEnsure.Done W [] = fun _ => False := by
     funext ρ
     simp [WorldEnsure.Done]
-  refine ⟨⟨worldOf c .Accepting, ?_, trivial, ?_, fun _ => ⟨_, _, rfl, ?_⟩, .none⟩, hwf⟩
+  refine ⟨⟨worldOf c .Accepting, ?_, ⟨fun _ => rfl, fun _ => trivial⟩, ?_, fun _ => ⟨_, _, rfl, ?_⟩, .none⟩, hwf⟩
   · exact stage_round hS' rfl (Late.table_empty (bare c) c.rowDepth)
   · exact { hW with named := fun h => by rw [hk] at h; cases h }
   · rw [hd]
@@ -42,25 +43,25 @@ theorem must_entry_spec {nodes : List ir.program.Node} {c : Ctx} {es : List Entr
     (hW : WorldRep nodes c (worldOf c .Accepting) W heap []) (hk : W.kind = .Accepting)
     (hwf : WfHeap nodes heap) {place : eval.outcome.Place} (hp : PlaceRep nodes heap place e.place) :
     eval.query.machine.must W heap place ⦃ r => match r.1 with
-      | .Ok mk => MustGood c e.place r.2.2 mk
+      | .Ok mk => KeyAnswer (Must c c.ann e.place) r.2.2 mk
       | .Err s => s = .Index ⦄ := by
   have hg := CleanEntry.entry_round hS hT (O := fun _ _ => False) (E := fun _ _ => False) he
-  refine must_core (Z := none) (dp := c.rowDepth) (ps := []) (representable_none hrep) hδ .none .none
+  refine must_core (Z := none) (depth := c.rowDepth) (ps := []) (representable_none hrep) hδ .none .none
     (entry_state hS hW hk hwf) hk hp hg.1 hg.2
 
-/-- The viability pass uses the empty request, independently of the widening request. -/
+/-- The viability pass starts at the caller's widening table. -/
 theorem viability_entry_spec {nodes : List ir.program.Node} {c : Ctx} {es : List Entry} {e : Entry}
     (hS : Setup c c.ann) (hT : TotalLaw c es) (he : e ∈ es) (hrep : c.Fits) (hδ : c.δ = δRust)
-    {W : eval.query.world.World} {heap : eval.heap.Heap}
-    (hW : WorldRep nodes c (worldOf c .Accepting) W heap []) (hk : W.kind = .Accepting)
+    {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
+    (hW : WorldRep nodes c (wide c) W heap ps)
     (hwf : WfHeap nodes heap) {place : eval.outcome.Place} (hp : PlaceRep nodes heap place e.place) :
-    eval.query.machine.solve W heap place false ⦃ r => match r.1 with
-      | .Ok result => Solution heap false nodes (bare c) c.rowDepth e.place r.2.1 r.2.2 result
+    eval.query.machine.try_solve plan.occurrences.Direct.Insts.Lemma_irEvalQueryMachineMustBuffer W heap place false () ⦃ r => match r.1 with
+      | .Ok result => Solution ⟨W, heap, ps⟩ false nodes c none e.place r.2.1 r.2.2.1 result
       | .Err s => s = .Index ⦄ := by
   have hg := CleanEntry.entry_round hS hT (O := fun _ _ => False) (E := fun _ _ => False) he
-  refine solve_core false (c := bare c) (Z := none) (dp := c.rowDepth) (ps := []) (representable_none (c := c) hrep) hδ .none .none
-    ?_ hk hp hg.1 hg.2
-  obtain ⟨⟨w, st, cut, rep, calm, -⟩, wf⟩ := entry_state hS hW hk hwf
-  exact ⟨⟨w, st, cut, rep, calm, .none⟩, wf⟩
+  refine solve_core false (c := c) (Z := none) (dp := none) (ps := ps) hrep hδ .none .none
+    ?_ (by simp) hp ?_ hg.2
+  · exact ⟨⟨wide c, stage_wide hS, by change False ↔ false = true; simp, hW, wide_calm, .none⟩, hwf⟩
+  · exact wide_good (QueryDepthW.Rank.answer_good_widening hS _ hT e he)
 
 end Lemma.Link.MustLoop

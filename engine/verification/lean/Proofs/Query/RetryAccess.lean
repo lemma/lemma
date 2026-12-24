@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.DispatchChecked
 public import Proofs.Query.RetryBuffers
-public import Proofs.Query.SizeRun
+public import Proofs.Bounds.Retry
 
 @[expose] public section
 
@@ -48,7 +48,7 @@ inductive RetryPrefix (nodes : List ir.program.Node) (c : Ctx) (w : Late.World)
 
 /-- Each continuation before a fresh dispatch has increased the number
 of distinct places asked for. The initial read pays only for its own list. -/
-theorem RetryPrefix.cost {dst : eval.query.world.World} {h : eval.heap.Heap} {rr : ReadReps}
+theorem RetryPrefix.cost_priced (mode : RetryMode) {dst : eval.query.world.World} {h : eval.heap.Heap} {rr : ReadReps}
     (path : RetryPrefix nodes c w R E id π pi wd heap ps known P dst h rr)
     (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K)
@@ -60,7 +60,7 @@ theorem RetryPrefix.cost {dst : eval.query.world.World} {h : eval.heap.Heap} {rr
     (met : known.met.val.length ≤ P) (hw : Held C ctx wd heap) :
     ∃ i, askedAt wd id.val + i ≤ askedAt dst id.val ∧
       askedAt dst id.val ≤ (w₀.asked c.ann S π).ncard ∧
-      Fit C ctx wd heap (P + i * runLen C e P N) dst h := by
+      Fit C ctx wd heap (P + i * mode.rate w₀ c.ann S C e P N π) dst h := by
   induction path with
   | start len call valid =>
     obtain ⟨_,_,cap⟩ := run_given hs B A hm valid
@@ -76,7 +76,22 @@ theorem RetryPrefix.cost {dst : eval.query.world.World} {h : eval.heap.Heap} {rr
     unfold left at less
     refine ⟨i+1,by omega,cap,?_⟩
     rw [Nat.succ_mul,← Nat.add_assoc]
-    exact prior.trans (step.mono (asked_runLen hC B e π))
+    exact prior.trans (step.mono (mode.floor hC B e π))
+
+theorem RetryPrefix.cost {dst : eval.query.world.World} {h : eval.heap.Heap} {rr : ReadReps}
+    (path : RetryPrefix nodes c w R E id π pi wd heap ps known P dst h rr)
+    (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
+    (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K)
+    {C : Caps} {ctx : eval.context.Ctx}
+    (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e : Nat}
+    (he : NodesWithin nodes c.prog junctionLen e)
+    (A : At nodes c w R E id.val π pi wd heap ps) (hm : Late.MadeP w c.ann S π)
+    (made : MadeAll w c.ann S wd ps) (hk : KnownOk nodes heap w π known)
+    (met : known.met.val.length ≤ P) (hw : Held C ctx wd heap) :
+    ∃ i, askedAt wd id.val + i ≤ askedAt dst id.val ∧
+      askedAt dst id.val ≤ (w₀.asked c.ann S π).ncard ∧
+      Fit C ctx wd heap (P + i * runLen C e P N) dst h :=
+  RetryPrefix.cost_priced .uniform path hS hrep hδ hs B hC he A hm made hk met hw
 
 /-- Appending an entire batch needs the capacity for the final count. The two
     destination vectors can have unrelated spare capacities. -/

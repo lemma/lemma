@@ -1,6 +1,7 @@
 module
 
 public import Proofs.Query.MustAdvance
+public import Proofs.Query.MustNeedsPush
 public import Proofs.Query.Contract
 public import Proofs.Plan.OccParts
 import all Aeneas.Data.List.List
@@ -18,6 +19,7 @@ open Classical
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Link.MustLoop
+open plan.occurrences.Direct.Insts
 
 open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.QueryTable Lemma.Link.WorldEnsure
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Link.Lists
@@ -25,96 +27,9 @@ open Lemma.Ir.MustRule Lemma.Ir.Possible
 open Lemma.Link.QueryMust (KSet)
 open Lemma.Link.WorldId (from_err getElem?_rep_false)
 
-variable {origin : eval.heap.Heap} {collect : Bool} {Z : Option Sizes} {nodes : List ir.program.Node} {c : Ctx} {dp : Nat} {S S0 : Place → Set Key}
+variable {origin : SolveStart} {collect : Bool} {Z : Option Sizes} {nodes : List ir.program.Node} {c : Ctx} {dp : Option Nat} {S S0 : Place → Set Key}
   {ms ms' : eval.query.machine.Musts} {W W' : eval.query.world.World} {heap heap' : eval.heap.Heap}
   {ps ps' : List Place} {π₀ : Place}
-
-/-! ## `push_needs` -/
-
-/-- The ids `stack`, the top last, stand for the places `st`, the top first. -/
-abbrev Ids (ps : List Place) (stack : alloc.vec.Vec Usize) (st : List Place) : Prop :=
-  List.Forall₂ (fun (id : Usize) π => ps[id.val]? = some π) stack.val.reverse st
-
-theorem Ids.mono {stack : alloc.vec.Vec Usize} {st : List Place} (h : Ids ps stack st)
-    (hp : ps <+: ps') : Ids ps' stack st := h.imp fun _ _ h => QueryWays.pre_get hp h
-
-theorem Ids.push {stack stack' : alloc.vec.Vec Usize} {st : List Place} (h : Ids ps stack st)
-    {id : Usize} {π : Place} (hi : ps[id.val]? = some π) (hs : stack'.val = stack.val ++ [id]) :
-    Ids ps stack' (π :: st) := by
-  unfold Ids
-  rw [hs, List.reverse_append]
-  exact .cons hi h
-
-/-- **`push_needs`**: the places needed are on top of the stack, `q` first. -/
-theorem push_needs_spec (hW : WState Z nodes c dp W heap ps) {q : eval.outcome.Place}
-    {more : Slice eval.outcome.Place} {σ : Place} {σs st : List Place}
-    (hq : PlaceRep nodes heap q σ) (hm : List.Forall₂ (PlaceRep nodes heap) more.val σs)
-    {stack : alloc.vec.Vec Usize} (hs : Ids ps stack st)
-    (hroom : stack.val.length + more.val.length + 1 ≤ Usize.max) :
-    eval.query.machine.push_needs W q more stack ⦃ r => match r.1 with
-      | .Ok _ => ∃ ps', WState Z nodes c dp r.2.1 heap ps' ∧ HStep nodes W heap ps r.2.1 heap ps' ∧
-          Ids ps' r.2.2 (σ :: (σs ++ st))
-      | .Err s => s = .Index ⦄ := by
-  have hlen : more.val.length = σs.length := hm.length_eq
-  unfold eval.query.machine.push_needs eval.query.machine.push_needs_loop
-  apply loop.spec_decr_nat (measure := fun x => x.2.2.val)
-    (inv := fun x => x.2.2.val ≤ σs.length ∧
-      x.2.1.val.length + x.2.2.val = stack.val.length + σs.length ∧
-      ∃ ps', WState Z nodes c dp x.1 heap ps' ∧ HStep nodes W heap ps x.1 heap ps' ∧
-        Ids ps' x.2.1 (σs.drop x.2.2.val ++ st))
-  · rintro ⟨W1, st1, k⟩ ⟨hk, hl, ps1, hW1, hst1, hi1⟩
-    dsimp only at hk hl hW1 hst1 hi1 ⊢
-    unfold eval.query.machine.push_needs_loop.body
-    by_cases hpos : k > 0#usize
-    · simp only [hpos, ↓reduceIte]
-      have hk0 : 0 < k.val := by scalar_tac
-      obtain ⟨k1, hk1, hk1v⟩ := spec_imp_exists (Usize.sub_spec (x := k) (y := 1#usize) (by scalar_tac))
-      have hk1' : k1.val + 1 = k.val := by
-        have : k1.val = k.val - 1 := by simpa using hk1v.1
-        omega
-      rw [hk1, bind_ok]
-      have hj : k1.val < σs.length := by omega
-      obtain ⟨p, hp, hpr⟩ := Lemma.Link.forall₂_getElem?' hm (List.getElem?_eq_getElem hj)
-      rw [slice_index_ok hp, bind_ok]
-      refine spec_bind (id_spec hW1 hpr) ?_
-      rintro ⟨r, W2⟩ ⟨ps2, hW2, hst2, hr⟩
-      dsimp only at hW2 hst2 hr
-      simp only [uncurry]
-      cases r with
-      | Err s =>
-        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_err, spec_ok]
-        exact hr
-      | Ok id =>
-        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-        refine spec_bind (alloc.vec.Vec.push_spec st1 id (by omega)) ?_
-        intro st2 hst2v
-        rw [spec_ok]
-        dsimp only
-        refine ⟨⟨by omega, by rw [hst2v, List.length_append]; simp; omega, ps2, hW2, hst1.trans hst2, ?_⟩,
-          by omega⟩
-        rw [List.drop_eq_getElem_cons hj, hk1']
-        exact (hi1.mono hst2.places).push hr hst2v
-    · simp only [hpos, ↓reduceIte]
-      have hk0 : k.val = 0 := by scalar_tac
-      refine spec_bind (id_spec hW1 hq) ?_
-      rintro ⟨r, W2⟩ ⟨ps2, hW2, hst2, hr⟩
-      dsimp only at hW2 hst2 hr
-      simp only [uncurry]
-      cases r with
-      | Err s =>
-        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_err, spec_ok]
-        exact hr
-      | Ok id =>
-        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-        refine spec_bind (alloc.vec.Vec.push_spec st1 id (by omega)) ?_
-        intro st2 hst2v
-        rw [spec_ok]
-        rw [hk0, List.drop_zero] at hi1
-        exact ⟨ps2, hW2, hst1.trans hst2, (hi1.mono hst2.places).push hr hst2v⟩
-  · refine ⟨by simp [hlen], by simp [hlen], ps, hW, hstep_refl hW.wf, ?_⟩
-    have : (Slice.len more).val = σs.length := by simp [hlen]
-    rw [this, List.drop_length]
-    exact hs
 
 /-! ## `must_step` -/
 
@@ -125,7 +40,7 @@ theorem Rnd.more (I : Rnd origin collect Z nodes c dp S0 S ms W heap ps) {N : Pl
 /-- **The invariant of a round** of `must` from the entry place `π₀`: the stack stands for `st`, and the
 places of `act` are those under way. The places of the stack, and those with a set, are known to be made,
 when the sizes are counted. -/
-structure RInv (origin : eval.heap.Heap) (collect : Bool) (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (π₀ : Place) (S0 S : Place → Set Key)
+structure RInv (origin : SolveStart) (collect : Bool) (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Option Nat) (π₀ : Place) (S0 S : Place → Set Key)
     (ms : eval.query.machine.Musts) (W : eval.query.world.World) (heap : eval.heap.Heap)
     (ps : List Place) (stack : alloc.vec.Vec Usize) (st act : List Place) : Prop where
   rnd : Rnd origin collect Z nodes c dp S0 S ms W heap ps
@@ -157,20 +72,36 @@ theorem Ids.pop {stack stack' : alloc.vec.Vec Usize} {π : Place} {st : List Pla
   cases h with
   | cons _ h => exact h
 
+/-- Visits which call `advance` must pay for a fresh top or for finalising
+a pending caller. Popping an already finished duplicate needs neither. -/
+noncomputable def charged (ms : eval.query.machine.Musts) (ps st : List Place) : Nat :=
+  prog ms + if ∃ π ∈ st.head?, Fresh ms ps π then 1 else 0
+
+noncomputable def activeCost (ms : eval.query.machine.Musts) (ps st : List Place) : Nat :=
+  if ∃ π ∈ st.head?, Fin ms ps π then 0 else 1
+theorem exists_on_top {P : Place → Prop} {π : Place} {st : List Place} :
+    (∃ σ ∈ (π :: st).head?, P σ) ↔ P π := by
+  constructor
+  · rintro ⟨σ,h,hs⟩
+    obtain rfl : π = σ := by simpa using h
+    exact hs
+  · exact fun h => ⟨π,rfl,h⟩
+
 /-- **`must_step`**: the round goes on, and is further or has a shorter stack. -/
-theorem must_step_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
+theorem must_step_work_spec (hrep : (requestContext c dp).Fits) (hδ : (requestContext c dp).δ = δRust)
     (hZ : SzEnv Z nodes c dp)
     {stack : alloc.vec.Vec Usize} {st act : List Place}
     (I : RInv origin collect Z nodes c dp π₀ S0 S ms W heap ps stack st act) (hne : st ≠ []) :
-    eval.query.machine.must_step ms W heap stack ⦃ r => match r.1 with
+    eval.query.machine.try_must_step Lemma_irEvalQueryMachineMustBuffer ms W heap stack () ⦃ r => match r.1 with
       | .Ok _ => ∃ N S' ps' st' act',
-          RInv origin collect (more Z N) nodes c dp π₀ S0 S' r.2.1 r.2.2.1 r.2.2.2.1 ps' r.2.2.2.2 st' act' ∧ ps <+: ps' ∧
-          (prog ms < prog r.2.1 ∨ (prog ms ≤ prog r.2.1 ∧ rk r.2.1 ps' st' < rk ms ps st))
+          RInv origin collect (more Z N) nodes c dp π₀ S0 S' r.2.1 r.2.2.1 r.2.2.2.1 ps' r.2.2.2.2.1 st' act' ∧ ps <+: ps' ∧
+          (prog ms < prog r.2.1 ∨ (prog ms ≤ prog r.2.1 ∧ rk r.2.1 ps' st' < rk ms ps st)) ∧
+          charged ms ps st + activeCost ms ps st ≤ charged r.2.1 ps' st'
       | .Err s => s = .Index ⦄ := by
   have hbig := usize_big
   obtain ⟨π, st, rfl⟩ := List.exists_cons_of_ne_nil hne
   have hsl : stack.val.length = st.length + 1 := by simpa using I.ids.length_eq
-  unfold eval.query.machine.must_step
+  unfold eval.query.machine.try_must_step
   dsimp only
   refine spec_bind (Machine.room_spec _) ?_
   intro r hr
@@ -223,9 +154,12 @@ theorem must_step_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
         rw [h3, hi3', ← h4]
         simp
   rw [vec_index_ok htop, bind_ok]
-  refine spec_bind (hold_spec I.rnd.st.musts I.rnd.st.world.room top
+  refine spec_bind (try_hold_spec I.rnd.st.musts I.rnd.st.world.room top
     (List.getElem?_eq_some_iff.mp htopπ).1) ?_
-  rintro ms1 ⟨M1, hpad, hlt⟩
+  rintro ⟨status, ms1, ⟨⟩⟩ ⟨eq, M1, hpad, hlt⟩
+  dsimp only at eq M1 hpad hlt
+  subst status
+  simp only [uncurry, bind_ok]
   have hs1 : Stp nodes ms W heap ps ms1 W heap ps := ⟨hstep_refl I.rnd.st.world.wf, hpad⟩
   have I1 : Rnd origin collect Z nodes c dp S0 S ms1 W heap ps := I.rnd.step ⟨I.rnd.st.world, M1⟩ hs1
   have hnd := I1.nodup
@@ -249,7 +183,7 @@ theorem must_step_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
       fun σ => (hs1.wait I.rnd.st σ).trans (I.wait σ), fun σ h h' => I.apart σ h
         ((hs1.fin I.rnd.st σ).mp h'), ?_, fun σ h => I.made σ (h.imp_left (Or.imp
           (hs1.fin I.rnd.st σ).mp (hs1.wait I.rnd.st σ).mp))⟩, List.prefix_refl _,
-        Or.inr ⟨(prog_pads hpad).ge, ?_⟩⟩
+        Or.inr ⟨(prog_pads hpad).ge, ?_⟩, ?_⟩
     · rcases I.entry with h | h
       · rcases List.mem_cons.mp h with rfl | h
         · exact Or.inr ((flag_at hnd htopπ).mpr hb)
@@ -265,6 +199,10 @@ theorem must_step_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
           exact hF.1 hfin
       dsimp only
       omega
+    · have hnot : ¬ Fresh ms ps π := fun h => h.1 hfin
+      simp only [charged,activeCost,exists_on_top,
+        hfin,hnot,↓reduceIte,prog_pads hpad,Nat.add_zero]
+      exact Nat.le_add_right _ _
   | false =>
   simp only [Bool.false_eq_true, ↓reduceIte]
   have hnf1 : ¬ Fin ms1 ps π := fun h => by
@@ -290,18 +228,18 @@ theorem must_step_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
       rcases hσ.under.1 with h | h
       · exact h
       · exact hσ.under.2 (h1.1.resolve_right fun h' => lt_asymm h h')
-  rintro ⟨r, ms2, W2, heap2, more⟩ hr
+  rintro ⟨r, ms2, W2, heap2, more, ⟨⟩⟩ hr
   simp only [uncurry]
   cases r with
   | Ok u3 =>
-    obtain ⟨ps2, S2, I2, hst2, hF, hWt, hS2, hpr⟩ := hr
-    dsimp only at I2 hst2 hF hWt hpr ⊢
+    obtain ⟨ps2, S2, I2, hst2, hF, hWt, hS2, hpr, htwo⟩ := hr
+    dsimp only at I2 hst2 hF hWt hpr htwo ⊢
     refine spec_bind (alloc.vec.Vec.resize_spec core.clone.CloneUsize stack i3 0#usize (by rfl)) ?_
     intro st1 hst1
     rw [spec_ok]
     refine ⟨fun _ => False, S2, ps2, st, act1, .same ⟨I2, (I.ids.pop (popv hst1)).mono hst2.places,
       fun σ h => I.good σ (by simp [h]), hlay1, fun σ => ?_, fun σ h h' => ?_, ?_, fun σ h => ?_⟩, hst2.places,
-      Or.inl (by dsimp only; rw [← prog_pads hpad]; exact hpr)⟩
+      Or.inl (by dsimp only; rw [← prog_pads hpad]; exact hpr), ?_⟩
     · rw [hWt σ, hwt σ]
       constructor
       · rintro ⟨h1, h2⟩
@@ -323,6 +261,14 @@ theorem must_step_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
         · exact (hs1.fin I.rnd.st σ).mp (((hF σ).mp h).resolve_right he)
         · exact (hs1.wait I.rnd.st σ).mp ((hWt σ).mp h).1
         · rwa [hS2 σ he] at h
+    · simp only [charged,activeCost,exists_on_top,
+        hnf,↓reduceIte]
+      have eq := prog_pads hpad
+      by_cases fr : Fresh ms ps π
+      · have grow := htwo fun h => fr.2 ((hs1.wait I.rnd.st _).mp h)
+        split <;> split <;> omega
+      · rw [ite_eq_right fr]
+        split <;> omega
   | Err h =>
   cases h with
   | Stop s => exact (spec_ok _).mpr hr
@@ -344,7 +290,7 @@ theorem must_step_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
   have hd : (alloc.vec.Vec.deref more).val = more.val := by simp [alloc.vec.Vec.deref]
   refine spec_bind (push_needs_spec I2.st.world hσ.1 (more := alloc.vec.Vec.deref more) (σs := σs)
     (by rw [hd]; exact hσs.imp fun _ _ h => h.1) (I.ids.mono hst2.places) (by rw [hd]; omega)) ?_
-  rintro ⟨r, W3, st3⟩ hr
+  rintro ⟨r, W3, st3, ⟨⟩⟩ hr
   simp only [uncurry]
   cases r with
   | Err s =>
@@ -370,7 +316,7 @@ theorem must_step_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
     ⟨fun h' => h.1 ((hs3.fin I2.st _).mp h'), fun h' => h.2 ((hs3.wait I2.st _).mp h')⟩
   refine ⟨(· ∈ σ :: σs), S, ps3, σ :: (σs ++ π :: st), π :: act1, ⟨I3.more fun τ hτ =>
     ⟨π, hmd, (hall τ hτ).1.step hst3⟩, hids, ?_, ?_, hW3w, ?_, ?_, fun τ h => ?_⟩,
-    hst2.places.trans hst3.places, ?_⟩
+    hst2.places.trans hst3.places, ?_, ?_⟩
   · intro τ hτ
     rw [← List.cons_append] at hτ
     rcases List.mem_append.mp hτ with h | h
@@ -411,10 +357,38 @@ theorem must_step_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
       omega
     · exact Or.inl (hpr' hwπ)
 
+  · have top := hfresh (hall σ (by simp)).2
+    simp only [charged,activeCost,exists_on_top,
+      hnf,top,↓reduceIte]
+    have eq := prog_pads hpad
+    split
+    · rename_i fr
+      have grow := hpr' fun h => fr.2 ((hs1.wait I.rnd.st _).mp h)
+      omega
+    · omega
+
+/-- **`must_step`**: the round goes on, and is further or has a shorter stack. -/
+theorem must_step_spec (hrep : (requestContext c dp).Fits) (hδ : (requestContext c dp).δ = δRust)
+    (hZ : SzEnv Z nodes c dp)
+    {stack : alloc.vec.Vec Usize} {st act : List Place}
+    (I : RInv origin collect Z nodes c dp π₀ S0 S ms W heap ps stack st act) (hne : st ≠ []) :
+    eval.query.machine.try_must_step Lemma_irEvalQueryMachineMustBuffer ms W heap stack () ⦃ r => match r.1 with
+      | .Ok _ => ∃ N S' ps' st' act',
+          RInv origin collect (more Z N) nodes c dp π₀ S0 S' r.2.1 r.2.2.1 r.2.2.2.1 ps' r.2.2.2.2.1 st' act' ∧ ps <+: ps' ∧
+          (prog ms < prog r.2.1 ∨ (prog ms ≤ prog r.2.1 ∧ rk r.2.1 ps' st' < rk ms ps st))
+      | .Err s => s = .Index ⦄ := by
+  refine spec_mono (must_step_work_spec hrep hδ hZ I hne) ?_
+  rintro ⟨r,ms',W',heap',stack',⟨⟩⟩ h
+  cases r with
+  | Err _ => exact h
+  | Ok _ =>
+    obtain ⟨N,S',ps',st',act',inv,pre,progress,_⟩ := h
+    exact ⟨N,S',ps',st',act',inv,pre,progress⟩
+
 /-! ## `must_round` -/
 
 /-- The end of a round: the entry place has its set, and nothing is under way. -/
-structure REnd (origin : eval.heap.Heap) (collect : Bool) (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (π₀ : Place) (S0 S : Place → Set Key)
+structure REnd (origin : SolveStart) (collect : Bool) (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Option Nat) (π₀ : Place) (S0 S : Place → Set Key)
     (ms : eval.query.machine.Musts) (W : eval.query.world.World) (heap : eval.heap.Heap)
     (ps : List Place) : Prop where
   rnd : Rnd origin collect Z nodes c dp S0 S ms W heap ps
@@ -423,27 +397,27 @@ structure REnd (origin : eval.heap.Heap) (collect : Bool) (Z : Option Sizes) (no
   made : ∀ σ, S σ ≠ Set.univ → InG Z σ
 
 /-- **`must_round`** from a state in which no place has its set or is under way. -/
-theorem must_round_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
+theorem must_round_spec (hrep : (requestContext c dp).Fits) (hδ : (requestContext c dp).δ = δRust)
     (hZ : SzEnv Z nodes c dp)
     (I : Rnd origin collect Z nodes c dp S0 S ms W heap ps) (hw : ∀ σ, ¬ Wait ms ps σ) (hf : ∀ σ, ¬ Fin ms ps σ)
     {id0 : Usize} (hi : ps[id0.val]? = some π₀) (hg : Gd c dp π₀) (hs : Sorted π₀.frame)
     (hm : InG Z π₀) (hSm : ∀ σ, S σ ≠ Set.univ → InG Z σ) :
-    eval.query.machine.must_round ms W heap id0 ⦃ r => match r.1 with
-      | .Ok _ => ∃ N S' ps', REnd origin collect (more Z N) nodes c dp π₀ S0 S' r.2.1 r.2.2.1 r.2.2.2 ps' ∧ ps'[id0.val]? = some π₀
+    eval.query.machine.try_must_round Lemma_irEvalQueryMachineMustBuffer ms W heap id0 () ⦃ r => match r.1 with
+      | .Ok _ => ∃ N S' ps', REnd origin collect (more Z N) nodes c dp π₀ S0 S' r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧ ps'[id0.val]? = some π₀
       | .Err s => s = .Index ⦄ := by
   have hbig := usize_big
-  unfold eval.query.machine.must_round
-  refine spec_bind (alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) id0 (by simp; omega)) ?_
-  intro stack hstack
+  unfold eval.query.machine.try_must_round
+  obtain ⟨stack,push,hstack⟩ := spec_imp_exists (alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) id0 (by simp; omega))
+  simp only [Lemma_irPlanTypingSlot.store,push,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   have hstack : stack.val = [id0] := by simpa using hstack
-  unfold eval.query.machine.must_round_loop
+  unfold eval.query.machine.try_must_round_loop
   refine loop_ghost (WellFounded.prod_lex wellFounded_lt wellFounded_lt)
-    (fun x (d : ℕ × ℕ) => ∃ N S ps st act, RInv origin collect (more Z N) nodes c dp π₀ S0 S x.1 x.2.1 x.2.2.1 ps x.2.2.2 st act ∧
+    (fun x (d : ℕ × ℕ) => ∃ N S ps st act, RInv origin collect (more Z N) nodes c dp π₀ S0 S x.1 x.2.1 x.2.2.1 ps x.2.2.2.2 st act ∧
       ps[id0.val]? = some π₀ ∧ d = (3 * (heapRoom + 1) - prog x.1, rk x.1 ps st)) _ _ ?_
-    (3 * (heapRoom + 1) - prog ms, rk ms ps [π₀]) (ms, W, heap, stack) ?_
-  · rintro ⟨ms1, W1, heap1, stack1⟩ d ⟨N1, S1, ps1, st1, act1, I1, hi1, rfl⟩
+    (3 * (heapRoom + 1) - prog ms, rk ms ps [π₀]) (ms, W, heap, (), stack) ?_
+  · rintro ⟨ms1, W1, heap1, ⟨⟩, stack1⟩ d ⟨N1, S1, ps1, st1, act1, I1, hi1, rfl⟩
     dsimp only at I1 hi1 ⊢
-    unfold eval.query.machine.must_round_loop.body
+    unfold eval.query.machine.try_must_round_loop.body
     have hl := I1.ids.length_eq
     rw [List.length_reverse] at hl
     rw [show alloc.vec.Vec.is_empty stack1 = ok (decide (stack1.length = 0)) from rfl, bind_ok]
@@ -463,7 +437,7 @@ theorem must_round_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
       rw [hb]
       simp only [Bool.false_eq_true, ↓reduceIte]
       refine spec_bind (must_step_spec hrep hδ (hZ.more N1) I1 he) ?_
-      rintro ⟨r, ms2, W2, heap2, stack2⟩ hr
+      rintro ⟨r, ms2, W2, heap2, stack2, ⟨⟩⟩ hr
       simp only [uncurry]
       cases r with
       | Err s =>
@@ -499,6 +473,7 @@ structure OInv (ms ms' : eval.query.machine.Musts) (i : Usize) : Prop where
   made : ms'.made = ms.made
   finishedLen : ms'.finished.val.length = ms.finished.val.length
   reliedLen : ms'.relied.val.length = ms.relied.val.length
+  relied : ∀ k : Nat, ms'.relied.val[k]? = some true → ms.relied.val[k]? = some true
   le : i.val ≤ ms.made.val.length
   finished : ∀ k : Nat, ms'.finished.val[k]? = some true → ms.finished.val[k]? = some true ∧
     ∀ (j : Nat) (x : Usize), j < i.val → ms.made.val[j]? = some x → x.val ≠ k
@@ -512,6 +487,7 @@ theorem open_round_spec {ms : eval.query.machine.Musts} (M : MState ms heap ps S
       alloc.vec.Vec Bool × alloc.vec.Vec Bool × alloc.vec.Vec Bool =>
       r.1 = ms.collect_keys ∧ r.2.1 = ms.sets ∧ r.2.2.2.1 = ms.waiting ∧ r.2.2.2.2.1 = ms.possible ∧
       r.2.2.1.val.length = ms.finished.val.length ∧ r.2.2.2.2.2.val.length = ms.relied.val.length ∧
+      (∀ k : Nat, r.2.2.2.2.2.val[k]? = some true → ms.relied.val[k]? = some true) ∧
       ∀ k : Nat, r.2.2.1.val[k]? ≠ some true) ?_ ?_
   · apply loop.spec_decr_nat
       (measure := fun (x : eval.query.machine.Musts × Usize) => ms.made.val.length - x.2.val)
@@ -537,7 +513,12 @@ theorem open_round_spec {ms : eval.query.machine.Musts} (M : MState ms heap ps S
         have hi2 : i2.val = i.val + 1 := by simpa using hi2
         simp only [spec_ok]
         refine ⟨⟨I.mode, I.sets, I.waiting, I.possible, rfl, by simpa using I.finishedLen,
-          by simpa using I.reliedLen, by omega, fun k hk => ?_⟩, by omega⟩
+          by simpa using I.reliedLen, fun k hk => ?_, by omega, fun k hk => ?_⟩, by omega⟩
+        · dsimp only at hk
+          rw [alloc.vec.Vec.set_val_eq, getElem?_set_bool hlr] at hk
+          split at hk
+          · cases hk
+          · exact I.relied k hk
         dsimp only at hk
         rw [alloc.vec.Vec.set_val_eq, getElem?_set_bool hlf] at hk
         split at hk
@@ -552,18 +533,18 @@ theorem open_round_spec {ms : eval.query.machine.Musts} (M : MState ms heap ps S
       · have hlt : ¬ i < alloc.vec.Vec.len ms.made := by scalar_tac
         simp only [alloc.vec.Vec.len] at hlt
         simp only [hlt, ↓reduceIte, spec_ok]
-        refine ⟨I.mode, I.sets, I.waiting, I.possible, I.finishedLen, I.reliedLen, fun k hk => ?_⟩
+        refine ⟨I.mode, I.sets, I.waiting, I.possible, I.finishedLen, I.reliedLen, I.relied, fun k hk => ?_⟩
         obtain ⟨h1, h2⟩ := I.finished k hk
         obtain ⟨x, hx, he⟩ := K.all k h1
         obtain ⟨j, hj, hx⟩ := List.mem_iff_getElem.mp hx
         exact h2 j x (by have := I.le; omega) (List.getElem?_eq_some_iff.mpr ⟨hj, hx⟩) he
-    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp, fun k hk => ⟨hk, fun j x hj => by simp at hj⟩⟩
-  · rintro ⟨b, v, v1, v2, v3, v4⟩ ⟨hb, h1, h2, h3, h4, h5, h6⟩
-    dsimp only at hb h1 h2 h3 h4 h5 h6 ⊢
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ h => h, by simp, fun k hk => ⟨hk, fun j x hj => by simp at hj⟩⟩
+  · rintro ⟨b, v, v1, v2, v3, v4⟩ ⟨hb, h1, h2, h3, h4, h5, back, h6⟩
+    dsimp only at hb h1 h2 h3 h4 h5 back h6 ⊢
     subst hb h1 h2 h3
     simp only [uncurry, spec_ok]
     exact ⟨⟨h4.trans M.finishedLen, M.waitingLen, M.possibleLen, h5.trans M.reliedLen, M.le, M.sets,
-      M.rest, M.out, M.possible⟩, trivial, trivial, rfl, trivial, h6⟩
+      M.rest, M.out, M.possible,fun i π loc bit => M.reliedRow i π loc (back i bit)⟩, trivial, trivial, rfl, trivial, h6⟩
 
 /-- **A round begins** with the sets of the one before. -/
 theorem REnd.open (I : REnd origin collect Z nodes c dp π₀ S0 S ms W heap ps) :
@@ -573,7 +554,7 @@ theorem REnd.open (I : REnd origin collect Z nodes c dp π₀ S0 S ms W heap ps)
   rintro r ⟨M, hw, hc, hm, mode, hf⟩
   have nf : ∀ σ, ¬ Fin r ps σ := fun σ ⟨i, _, h⟩ => hf i h
   refine ⟨⟨⟨I.rnd.st.world, M⟩, ?_, ⟨?_, fun i h => absurd h (hf i), by simp [hm]⟩, fun _ h => h,
-    (fun h => by rw [hc] at h; cases h), mode.trans I.rnd.mode, I.rnd.extendsHeap⟩, fun σ h => I.idle σ ?_, nf⟩
+    (fun h => by rw [hc] at h; cases h), mode.trans I.rnd.mode, I.rnd.extendsWorld⟩, fun σ h => I.idle σ ?_, nf⟩
   · exact I.rnd.round.open.mono (Wait := Wait r ps) (Rel := Rel r ps)
       (fun σ => iff_of_false (nf σ) id) (fun _ h => h) fun _ h => h
   · rw [hm]
@@ -610,10 +591,10 @@ theorem forall₂_exists {heap : eval.heap.Heap} :
     obtain ⟨ys, hys⟩ := forall₂_exists (is := is) fun j hj => h j (List.mem_cons_of_mem _ hj)
     exact ⟨k :: ys, .cons hk hys⟩
 
-/-- The path ids of a set are the answer of `must`, when the set holds the keys of `Must`. -/
-theorem mustGood_keys {s : eval.query.table.IdSet} {is : alloc.vec.Vec Usize}
-    (h : KSet heap (.Keys s) {k | Must c c.ann π₀ k}) (hi : is.val = s.items.val) :
-    MustGood c π₀ heap (.Keys is) := by
+/-- The path ids of a set represent the same predicate as the set. -/
+theorem mustGood_keys {required : Key → Prop} {s : eval.query.table.IdSet} {is : alloc.vec.Vec Usize}
+    (h : KSet heap (.Keys s) {k | required k}) (hi : is.val = s.items.val) :
+    KeyAnswer required heap (.Keys is) := by
   obtain ⟨xs, ⟨hxs, -⟩, hk, hS⟩ := h
   refine ⟨forall₂_exists fun i h => hk i.val (hxs ▸ List.mem_map_of_mem (hi ▸ h)), fun ys hys k => ?_⟩
   rw [forall₂_mem hys k, hi]
@@ -635,39 +616,39 @@ theorem known_le (M : MState ms heap ps S) :
 
 /-- The final accepting round, including every dependency it settled.
 The viability pass uses the same round as the public mandatory-key result. -/
-def Solution (origin : eval.heap.Heap) (collect : Bool) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat)
+def Solution (origin : SolveStart) (collect : Bool) (nodes : List ir.program.Node) (c : Ctx) (dp : Option Nat)
     (π₀ : Place) (W : eval.query.world.World) (heap : eval.heap.Heap)
     (result : eval.query.machine.Musts × Usize) : Prop :=
   ∃ Z S0 S ps, REnd origin collect Z nodes c dp π₀ S0 S result.1 W heap ps ∧
     ps[result.2.val]? = some π₀ ∧ result.1.changed = false
 
 /-- **The rounds of `must`**, after the first: at their end the entry place has the keys of `Must`. -/
-theorem solve_loop_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
+theorem solve_loop_spec (hrep : (requestContext c dp).Fits) (hδ : (requestContext c dp).δ = δRust)
     (hZ : SzEnv Z nodes c dp)
     (I : REnd origin collect Z nodes c dp π₀ S0 S ms W heap ps) {id0 : Usize} (hi : ps[id0.val]? = some π₀)
     (hg : Gd c dp π₀) (hs : Sorted π₀.frame) (hm : InG Z π₀) :
-    eval.query.machine.solve_loop W heap id0 ms ⦃ r => match r.1 with
-      | .Ok res => Solution origin collect nodes c dp π₀ r.2.1 r.2.2 res
+    eval.query.machine.try_solve_loop Lemma_irEvalQueryMachineMustBuffer W heap () id0 ms ⦃ r => match r.1 with
+      | .Ok res => Solution origin collect nodes c dp π₀ r.2.1 r.2.2.1 res
       | .Err s => s = .Index ⦄ := by
-  unfold eval.query.machine.solve_loop
+  unfold eval.query.machine.try_solve_loop
   let known : (Place → Set Key) → Nat := fun S => {σ | S σ ≠ Set.univ}.ncard
   let B := heapRoom + 1
   let size : (Place → Set Key) → eval.query.machine.Musts → Nat := fun S ms =>
     2 * (B - known S) + if ms.changed = true then 1 else 0
   refine loop_ghost (wellFounded_lt (α := ℕ))
-    (fun x d => ∃ N S0 S ps, REnd origin collect (more Z N) nodes c dp π₀ S0 S x.2.2 x.1 x.2.1 ps ∧ ps[id0.val]? = some π₀ ∧
-      d = size S x.2.2) _ _ ?_ (size S ms) (W, heap, ms) ⟨fun _ => False, S0, S, ps,
+    (fun x d => ∃ N S0 S ps, REnd origin collect (more Z N) nodes c dp π₀ S0 S x.2.2.2 x.1 x.2.1 ps ∧ ps[id0.val]? = some π₀ ∧
+      d = size S x.2.2.2) _ _ ?_ (size S ms) (W, heap, (), ms) ⟨fun _ => False, S0, S, ps,
       by rw [more_none]; exact I, hi, rfl⟩
-  rintro ⟨W1, heap1, ms1⟩ d ⟨N1, S1, S2, ps1, I1, hi1, rfl⟩
+  rintro ⟨W1, heap1, ⟨⟩, ms1⟩ d ⟨N1, S1, S2, ps1, I1, hi1, rfl⟩
   dsimp only at I1 ⊢
-  unfold eval.query.machine.solve_loop.body
+  unfold eval.query.machine.try_solve_loop.body
   cases hc : ms1.changed with
   | true =>
     simp only [↓reduceIte]
     refine spec_bind I1.open ?_
     rintro ms2 ⟨I2, hw2, hf2⟩
     refine spec_bind (must_round_spec hrep hδ (hZ.more N1) I2 hw2 hf2 hi1 hg hs (hm.more N1) I1.made) ?_
-    rintro ⟨r, ms3, W3, heap3⟩ hr
+    rintro ⟨r, ms3, W3, heap3, ⟨⟩⟩ hr
     simp only [uncurry]
     cases r with
     | Err s =>
@@ -687,7 +668,7 @@ theorem solve_loop_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
       simp only [size, hc, ↓reduceIte]
       split
       · rename_i hc3
-        obtain ⟨σ, h2, h3⟩ := I3.rnd.shrank hc3
+        obtain ⟨σ, -, h2, h3⟩ := I3.rnd.shrank hc3
         have : known S2 < known S3 := Set.ncard_lt_ncard ⟨hsub, fun h => h h3 h2⟩ hfin
         omega
       · omega
@@ -697,25 +678,34 @@ theorem solve_loop_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
     exact ⟨_, _, _, _, I1, hi1, hc⟩
 
 /-- **`must`** from a world whose table is settled, at a good place. -/
-theorem solve_core (collect : Bool) (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
+theorem solve_core (collect : Bool) (hrep : (requestContext c dp).Fits) (hδ : (requestContext c dp).δ = δRust)
     (hZ : SzEnv Z nodes c dp) (hm : InG Z π₀)
-    (hW : WState Z nodes c dp W heap ps) (hk : W.kind = .Accepting) {place : eval.outcome.Place}
+    (hW : WState Z nodes c dp W heap ps) (hk : collect = true → W.kind = .Accepting) {place : eval.outcome.Place}
     (hp : PlaceRep nodes heap place π₀) (hg : Gd c dp π₀) (hs : Sorted π₀.frame) :
-    eval.query.machine.solve W heap place collect ⦃ r => match r.1 with
-      | .Ok res => Solution heap collect nodes c dp π₀ r.2.1 r.2.2 res
+    eval.query.machine.try_solve Lemma_irEvalQueryMachineMustBuffer W heap place collect () ⦃ r => match r.1 with
+      | .Ok res => Solution ⟨W, heap, ps⟩ collect nodes c dp π₀ r.2.1 r.2.2.1 res
       | .Err s => s = .Index ⦄ := by
-  unfold eval.query.machine.solve
-  rw [hk]
-  refine spec_bind (core.cmp.PartialEq.ne.trait_default.spec _ _ _ ?_) ?_
-  · show eval.query.world.Kind.Insts.CoreCmpPartialEqKind.eq .Accepting .Accepting ⦃ _ ⦄
-    simp [eval.query.world.Kind.Insts.CoreCmpPartialEqKind.eq, eval.query.world.Kind.read_discriminant]
-  intro b hb
-  obtain rfl : b = false := by simpa using hb
-  simp only [bind_ok, massert, Bool.false_eq_true, not_false_eq_true, ↓reduceIte]
-  refine spec_bind (id_spec hW hp) ?_
-  rintro ⟨r, W1⟩ ⟨ps1, hW1, -, hr⟩
-  dsimp only at hW1 hr
-  simp only [uncurry]
+  unfold eval.query.machine.try_solve
+  have guard : (if collect then do
+      let b ← core.cmp.PartialEq.ne.trait_default
+        eval.query.world.Kind.Insts.CoreCmpPartialEqKind W.kind eval.query.world.Kind.Accepting
+      massert (¬ b)
+    else ok ()) = ok () := by
+    cases collect with
+    | false => rfl
+    | true =>
+      rw [hk rfl]
+      have eq : eval.query.world.Kind.Insts.CoreCmpPartialEqKind.eq .Accepting .Accepting ⦃ b => b ↔ (eval.query.world.Kind.Accepting = .Accepting) ⦄ := by
+        simp [eval.query.world.Kind.Insts.CoreCmpPartialEqKind.eq, eval.query.world.Kind.read_discriminant]
+      obtain ⟨b,run,hb⟩ := spec_imp_exists (core.cmp.PartialEq.ne.trait_default.spec
+        eval.query.world.Kind.Insts.CoreCmpPartialEqKind .Accepting .Accepting eq)
+      obtain rfl : b = false := by simpa using hb
+      simp only [↓reduceIte,run,bind_ok,massert,Bool.false_eq_true,not_false_eq_true]
+  rw [guard, bind_ok]
+  obtain ⟨⟨r, W1⟩, call, ps1, hW1, step, hr⟩ := spec_imp_exists (id_spec hW hp)
+  erw [WorldStorage.try_id_eq, call, bind_ok]
+  dsimp only at hW1 step hr
+  simp only [uncurry, bind_ok]
   cases r with
   | Err s =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_err, spec_ok]
@@ -724,18 +714,18 @@ theorem solve_core (collect : Bool) (hrep : (bare c).Fits) (hδ : (bare c).δ = 
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, eval.query.machine.Musts.new]
     have none : ∀ v : alloc.vec.Vec Bool, v.val = [] → ∀ σ, ¬ Flag v ps1 σ := fun v hv σ ⟨i, _, h⟩ => by
       simp [hv] at h
-    have I : Rnd heap collect Z nodes c dp (fun _ => Set.univ) (fun _ => Set.univ)
+    have I : Rnd ⟨W, heap, ps⟩ collect Z nodes c dp (fun _ => Set.univ) (fun _ => Set.univ)
         { collect_keys := collect, sets := alloc.vec.Vec.new eval.query.machine.KeySet, finished := alloc.vec.Vec.new Bool
           waiting := alloc.vec.Vec.new Bool, possible := alloc.vec.Vec.new Bool
           relied := alloc.vec.Vec.new Bool, changed := false, made := alloc.vec.Vec.new Usize }
         W1 heap ps1 := by
       refine ⟨⟨hW1, ⟨rfl, rfl, rfl, rfl, by simp, fun i σ ks _ h => by simp at h, fun _ _ _ _ => rfl,
-        fun _ _ => rfl, fun i σ _ h => by simp at h⟩⟩, ?_, ⟨rfl, fun i h => by simp at h,
-        fun x h => by simp at h⟩, fun _ h => h, (fun h => by cases h), rfl, heapExtends_refl _⟩
-      exact (Round.start c (Rc c) _ _ _ _).mono (fun σ => iff_of_false (none _ rfl σ) fun h => h)
+        fun _ _ => rfl, fun i σ _ h => by simp at h, fun i σ _ h => by simp at h⟩⟩, ?_, ⟨rfl, fun i h => by simp at h,
+        fun x h => by simp at h⟩, fun _ h => h, (fun h => by cases h), rfl, step⟩
+      exact (Round.start c (Rc c dp) _ _ _ _).mono (fun σ => iff_of_false (none _ rfl σ) fun h => h)
         (fun _ h => h) fun _ h => h
     refine spec_bind (must_round_spec hrep hδ hZ I (none _ rfl) (none _ rfl) hr hg hs hm fun _ h => absurd rfl h) ?_
-    rintro ⟨r2, ms2, W2, heap2⟩ hr2
+    rintro ⟨r2, ms2, W2, heap2, ⟨⟩⟩ hr2
     simp only [uncurry]
     cases r2 with
     | Err s =>
@@ -746,49 +736,64 @@ theorem solve_core (collect : Bool) (hrep : (bare c).Fits) (hδ : (bare c).δ = 
       simp only [bind_ok]
       exact solve_loop_spec hrep hδ (hZ.more N3) I3 hi3 hg hs (hm.more N3)
 
+/-- A collecting round records an indexed set for its entry place. -/
+theorem Solution.entry_set {id : Usize}
+    (sol : Solution origin true nodes c dp π₀ W heap (ms,id)) :
+    ∃ ks, ms.sets.val[id.val]? = some ks ∧ KSet heap ks {k | MustFor c (Rc c dp) π₀ k} := by
+  obtain ⟨_,_,_,_,last,loc,unchanged⟩ := sol
+  dsimp only at last loc unchanged
+  have solved := last.rnd.round.solved last.idle (by rw [unchanged]; simp)
+  have exactSet := solved.must (w := receiverWorld c dp) (fun _ _ h => h) π₀ last.entry
+  have sets := last.rnd.st.musts
+  have flag := (flag_at last.rnd.nodup loc).mp last.entry
+  have valid : id.val < ms.sets.val.length := by
+    rw [← sets.finishedLen]
+    exact (List.getElem?_eq_some_iff.mp flag).1
+  have get := List.getElem?_eq_getElem valid
+  have tracked := sets.sets _ _ _ loc get
+  rw [exactSet,last.rnd.mode] at tracked
+  exact ⟨_,get,tracked.full⟩
+
+/-- Output preserves the set and the order of its path identifiers.
+    Copying an existing vector into an empty one always fits. -/
+theorem output_direct (ks : eval.query.machine.KeySet) :
+    ∃ out, eval.query.machine.output Lemma_irEvalQueryMachineMustBuffer ks () = ok (.Ok out,()) ∧
+      ∀ {heap : eval.heap.Heap} {required : Key → Prop},
+        KSet heap ks {k | required k} → KeyAnswer required heap out := by
+  cases ks with
+  | All => exact ⟨.All,rfl,fun keys => Set.eq_univ_iff_forall.mp keys⟩
+  | Keys s =>
+    obtain ⟨⟨r,v,⟨⟩⟩,call,eq,items⟩ := spec_imp_exists (QueryMust.append_parts_spec
+      (alloc.vec.Vec.new _) s.items.deref (by simp [alloc.vec.Vec.deref]))
+    dsimp only at eq items
+    subst r
+    refine ⟨.Keys v,?_,fun keys => mustGood_keys keys ?_⟩
+    · simp only [eval.query.machine.output,call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+    · rw [items]
+      simp [alloc.vec.Vec.deref]
+
 /-- Reading the root set of the completed full round. -/
-theorem must_core (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
-    (hZ : SzEnv Z nodes c dp) (hm : InG Z π₀)
-    (hW : WState Z nodes c dp W heap ps) (hk : W.kind = .Accepting) {place : eval.outcome.Place}
-    (hp : PlaceRep nodes heap place π₀) (hg : Gd c dp π₀) (hs : Sorted π₀.frame) :
+theorem must_core {depth : Nat} (hrep : (requestContext c (some depth)).Fits) (hδ : (requestContext c (some depth)).δ = δRust)
+    (hZ : SzEnv Z nodes c (some depth)) (hm : InG Z π₀)
+    (hW : WState Z nodes c (some depth) W heap ps) (hk : W.kind = .Accepting) {place : eval.outcome.Place}
+    (hp : PlaceRep nodes heap place π₀) (hg : Gd c (some depth) π₀) (hs : Sorted π₀.frame) :
     eval.query.machine.must W heap place ⦃ r => match r.1 with
-      | .Ok mk => MustGood c π₀ r.2.2 mk
+      | .Ok mk => KeyAnswer (Must c c.ann π₀) r.2.2 mk
       | .Err s => s = .Index ⦄ := by
-  unfold eval.query.machine.must
-  refine spec_bind (solve_core true hrep hδ hZ hm hW hk hp hg hs) ?_
-  rintro ⟨r, W1, heap1⟩ hr
+  unfold eval.query.machine.must eval.query.machine.try_must
+  rw [Std.bind_assoc]
+  refine spec_bind (solve_core true hrep hδ hZ hm hW (fun _ => hk) hp hg hs) ?_
+  rintro ⟨r, W1, heap1, ⟨⟩⟩ hr
   simp only [uncurry]
   cases r with
   | Err s =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_err, spec_ok]
+    simp only [uncurry, core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_err, spec_ok]
     exact hr
   | Ok res =>
     obtain ⟨ms1, id0⟩ := res
-    obtain ⟨Z1, S1, S2, ps1, I1, hi1, hc⟩ := hr
-    dsimp only at I1 hi1 hc
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    have T := I1.rnd.round.solved I1.idle (by rw [hc]; simp)
-    have hS := T.must (w := c.accepting c.ann) (fun _ _ h => h) π₀ I1.entry
-    have M := I1.rnd.st.musts
-    obtain ⟨i, h1, h2⟩ := I1.entry
-    obtain rfl := idx_uniq I1.rnd.nodup hi1 h1
-    have hl : id0.val < ms1.sets.val.length := by
-      rw [← M.finishedLen]
-      exact (List.getElem?_eq_some_iff.mp h2).1
-    obtain ⟨ks, hks⟩ : ∃ ks, ms1.sets.val[id0.val]? = some ks := ⟨_, List.getElem?_eq_getElem hl⟩
-    have hK := M.sets _ _ _ hi1 hks
-    rw [hS, I1.rnd.mode] at hK
-    have hK := hK.full
-    rw [vec_index_ok hks, bind_ok]
-    cases ks with
-    | All =>
-      simp only [spec_ok]
-      exact Set.eq_univ_iff_forall.mp hK
-    | Keys s =>
-      simp only
-      refine spec_bind (to_vec_usize_spec _) ?_
-      intro v hv
-      simp only [spec_ok]
-      exact mustGood_keys hK (by rw [hv]; simp [alloc.vec.Vec.deref])
+    obtain ⟨ks,get,keys⟩ := Solution.entry_set hr
+    obtain ⟨out,call,answer⟩ := output_direct ks
+    simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,vec_index_ok get,call,uncurry,spec_ok]
+    exact answer keys
 
 end Lemma.Link.MustLoop

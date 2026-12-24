@@ -116,7 +116,7 @@ theorem unit_size_table {c : Ctx} {es E : List Entry}
 (`StepSide.unitSizes`), so the table of the program has the node of its size. -/
 theorem unit_size_nodes {c : Ctx} {rp : ir.program.Program}
     {fl : List (Expr × Nat × Nat × Int)} {os' : List Outcome}
-    (hP : ProgramRep rp c.prog)
+    (hP : SizeNodesRust rp c.prog)
     (hside : ∀ (j : Nat) (q : Nat × Nat) (I : Instance),
       (fl.map fun f => (f.2.1, f.2.2.1))[j]? = some q → os'[j]? = some (.val (.inst I)) →
       ∃ D ∈ c.prog.definitions, ∃ t ∈ D.tables, t.measure = q.1 ∧ ∃ r ∈ t.rows, r.name = q.2) :
@@ -126,7 +126,7 @@ theorem unit_size_nodes {c : Ctx} {rp : ir.program.Program}
   intro j q o hq ho ⟨I, hI⟩
   subst hI
   obtain ⟨D, hD, t, ht, hmeas, rw, hrw, hname⟩ := hside j q I hq ho
-  obtain ⟨i2, hi2⟩ := hP.2.2.2 D hD t ht rw hrw
+  obtain ⟨i2, hi2⟩ := hP D hD t ht rw hrw
   refine ⟨i2, ?_⟩
   rw [hmeas, hname] at hi2
   exact hi2

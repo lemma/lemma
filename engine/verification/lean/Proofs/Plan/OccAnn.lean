@@ -35,7 +35,7 @@ theorem AnnRefRep.rank {ra : ir.annotations.Annotations} {a : plan.AnnRef} {x : 
     subst this
     exact ⟨0#usize, by simp [plan.ann_rank], rfl⟩
   | Node i =>
-    obtain ⟨n, hn, hr, -⟩ := AnnTreeRep.node_of h
+    obtain ⟨n, hn, hr, -⟩ := AnnTreeRep.node_of h.1
     have hi : i.val < ra.nodes.val.length := by
       have := List.getElem?_eq_some_iff.mp hn
       exact this.1
@@ -50,7 +50,7 @@ theorem AnnRefRep.layer {ra : ir.annotations.Annotations} {a : plan.AnnRef} {x :
     subst this
     exact ⟨0#usize, by simp [plan.ann_layer], rfl⟩
   | Node i =>
-    obtain ⟨n, hn, -, hr, -⟩ := AnnTreeRep.node_of h
+    obtain ⟨n, hn, -, hr, -⟩ := AnnTreeRep.node_of h.1
     refine ⟨n.layer, ?_, hr.1⟩
     simp [plan.ann_layer, alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, hn]
 
@@ -62,7 +62,7 @@ theorem AnnRefRep.parts_len {ra : ir.annotations.Annotations} {a : plan.AnnRef} 
     subst this
     exact ⟨0#usize, by simp [plan.ann_parts_len], rfl⟩
   | Node i =>
-    obtain ⟨n, hn, -, -, hp⟩ := AnnTreeRep.node_of h
+    obtain ⟨n, hn, -, -, hp⟩ := AnnTreeRep.node_of h.1
     refine ⟨alloc.vec.Vec.len n.parts, ?_, ?_⟩
     · simp [plan.ann_parts_len, alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, hn]
     · rw [alloc.vec.Vec.len_val]
@@ -79,7 +79,7 @@ theorem AnnRefRep.part {ra : ir.annotations.Annotations} {a : plan.AnnRef} {x : 
     subst this
     exact absurd hi (by simp [default, Ann.parts])
   | Node k =>
-    obtain ⟨n, hn, -, -, hp⟩ := AnnTreeRep.node_of h
+    obtain ⟨n, hn, -, -, hp⟩ := AnnTreeRep.node_of h.1
     have hlen := hp.length_eq
     simp only [ids, List.length_map] at hlen
     have hi' : i.val < n.parts.val.length := by omega
@@ -96,6 +96,12 @@ theorem AnnRefRep.part {ra : ir.annotations.Annotations} {a : plan.AnnRef} {x : 
     · have e : (ids n.parts)[i.val]'(by simp [ids, hi']) = (n.parts.val[i.val]).val := by
         simp [ids]
       rw [e] at hrep
-      exact hrep
+      have bound : x.size < nodeLimit := h.2
+      have child : x.parts[i.val].size ≤ (x.parts.map Ann.size).sum :=
+        List.le_sum_of_mem (List.mem_map_of_mem (List.getElem_mem hi))
+      have total : x.size = 1 + (x.parts.map Ann.size).sum := by
+        cases x
+        simp [Ann.size, Ann.parts]
+      exact ⟨hrep, by omega⟩
 
 end Lemma.Link

@@ -29,7 +29,7 @@ theorem StrictHost.ratio_item (b : StrictHost host m live) (width : m.bits = Usi
       (item : ItemResult ctx h memo known (gvrSup f i d l e) e u o dst (itemCells e))
       (after : heap.Heap) (ext : HeapExtends dst after) (valid : WfHeap ctx.program.exprs.nodes.val after) :=
     gv_reads_elem_stable ctx h dst after c memo memo es es known _ e u Φ Φ.instance
-      label (.list E) E value _ _ model (sizeNodes_of_program model.1.1) member source typed
+      label (.list E) E value _ _ model (sizeNodes_of_program model.1.2.2.2) member source typed
       rep (by cases ind <;> trivial) item.read ext
       (ga_stepEnv_ext model (heapExtends_trans item.grows.1 ext) valid) (List.prefix_refl _)
   cases ind with

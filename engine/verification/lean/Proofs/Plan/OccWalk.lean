@@ -357,7 +357,7 @@ theorem occ_list_bound {rp : ir.program.Program} {ra : ir.annotations.Annotation
     (Expr.occ x e).length ≤ Usize.max := by
   have hwa := hin.2.2.2.1
   have h1 := occ_length_le x e
-  have h2 := AnnRefRep.size_lt hin.2.2.2.2.2.2 hwa hX
+  have h2 := AnnRefRep.size_lt hX
   have h3 := nodeLimit_room.1
   omega
 

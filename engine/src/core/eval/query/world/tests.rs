@@ -839,7 +839,8 @@ fn a_list_that_may_change_and_its_unknown_element() {
             Place {
                 frame: roots[1].frame,
                 expr: name0
-            }
+            },
+            &mut crate::plan::occurrences::Direct
         )
         .unwrap());
     let lt = crate::eval::cells::thunk_pending(&mut heap, name0, roots[1].frame);
@@ -1195,7 +1196,7 @@ fn the_global_walk_keeps_the_allocation_history_across_row_retries() {
         request.supply(key(&mut heap, &[Seg::Label(0)]), two);
         let ctx = Ctx::new(&program, &request);
         let roots = ctx.root_places(&mut heap);
-        let units = super::nameable_units(ctx, 1, 0)?;
+        let units = nameable_units(ctx, 1, 0)?;
         let mut targets = vec![false; ctx.program.definitions.len()];
         mark_units(&mut targets, &units);
         let leads = leads_to(&site_edges(ctx), targets);
@@ -1239,7 +1240,8 @@ fn unit_discovery_keeps_the_same_host_from_site_rows_through_parent_reads() {
         let mut world = World::new(ctx, Kind::Widening);
         let reads = world.try_unit_places(&mut heap, &units, host)?;
         let mut direct = World::new(ctx, Kind::Widening);
-        let expected = direct.unit_places(&mut heap, &units)?;
+        let expected =
+            direct.try_unit_places(&mut heap, &units, &mut crate::plan::occurrences::Direct)?;
         assert_eq!(reads.items, expected.items);
         let size =
             |heap: &mut Heap, j| row_places(ctx, heap, 1, &[Seg::Label(0), Seg::Position(j)], g).1;
@@ -1251,6 +1253,29 @@ fn unit_discovery_keeps_the_same_host_from_site_rows_through_parent_reads() {
                 world.id(size(&mut heap, 2))?,
             ]
         );
+        Ok(())
+    });
+}
+
+#[test]
+fn global_reads_share_reservations_from_unit_selection_through_the_cache_hit() {
+    let (program, _) = two_lists();
+    crate::eval::storage::Reservations::check_prefixes(|host| {
+        let mut heap = Heap::new();
+        let mut request = Request::new();
+        let two = request.add(ReqVal::Rows(2));
+        request.supply(key(&mut heap, &[Seg::Label(0)]), two);
+        let ctx = Ctx::new(&program, &request);
+        let mut world = World::new(ctx, Kind::Widening);
+        let reads = world.try_global_reads(&mut heap, 1, 0, host)?;
+        assert_eq!(reads.items.len(), 3);
+        assert_eq!(world.global_sets.len(), 1);
+        assert_eq!(world.global_sets[0].items, reads.items);
+        let before = host.sizes.len();
+        let again = world.try_global_reads(&mut heap, 1, 0, host)?;
+        assert!(host.sizes.len() > before);
+        assert_eq!(again.items, reads.items);
+        assert_eq!(world.global_sets.len(), 1);
         Ok(())
     });
 }
@@ -1377,7 +1402,9 @@ fn a_supplied_amount_over_a_size_that_may_change_is_top() {
     let sid = w.id(size).expect("room for a place");
     let at = w.id(roots[0]).expect("room for a place");
     assert!(w.reads_of(at).contains(sid));
-    assert!(w.changes(&mut heap, size).unwrap());
+    assert!(w
+        .changes(&mut heap, size, &mut crate::plan::occurrences::Direct)
+        .unwrap());
     assert!(w.record(&mut heap, roots[1]).unwrap().global);
 }
 

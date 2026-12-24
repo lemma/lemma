@@ -28,7 +28,7 @@ theorem Collector.append_out
     (ordinary : lists.append_out h vs = ok (some answer,out)) :
     ∃ n, n ≤ limit + limit ∧ ∃ writes, Collection (h.cells.val.length + 2 * n) n 8 writes ∧ ∃ next,
       (lists.try_append_out (cells.RowBuffer.Blanket host) (steps.ListBuffer.Blanket host)
-        h vs state = ok (.Ok (some answer),out,next) ∧ Passed m (prior ++ writes)) ∨
+        h vs state = ok (.Ok (some answer),out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, lists.try_append_out (cells.RowBuffer.Blanket host)
         (steps.ListBuffer.Blanket host) h vs state = ok (.Err reason,partialHeap,next) ∧
         HeapExtends h partialHeap ∧ WfHeap nodes partialHeap ∧
@@ -130,7 +130,7 @@ theorem Collector.append_out
     (list_payload all.deref) make
   refine ⟨_,.append (.append (.append (.start c.itemSize) cl) cr) cd,next,?_⟩
   rw [← List.append_assoc,← List.append_assoc,← List.append_assoc]
-  rcases last with ⟨run,_,paid⟩ | ⟨reason,run,stop⟩
+  rcases last with ⟨run,paid⟩ | ⟨reason,run,stop⟩
   · exact .inl ⟨by simp [steps.ListBuffer.Blanket.list,heap.Heap.try_list,run,uncurry],paid⟩
   · exact .inr ⟨reason,h2,by simp [steps.ListBuffer.Blanket.list,heap.Heap.try_list,run,uncurry,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from],

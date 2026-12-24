@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.StableWidening
-public import Proofs.Query.QueryWork
+public import Proofs.Query.StableWideQueryCost
 public import Proofs.Query.MustNeeds
 
 /-! Every structural dependency of widening viability fits the set

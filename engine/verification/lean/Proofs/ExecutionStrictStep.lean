@@ -73,7 +73,7 @@ theorem StrictHost.strict_reads (b : StrictHost host m live)
     (ordinary : S1Phase memo ps h (strictFinish ctx p.frame action) = ok (result,out)) :
     ∃ writes, StrictCost h.cells.val.length n.val limit action writes ∧ ∃ next,
       (steps.try_strict_reads host ctx h memo p action ps state = ok (.Ok result,out,next) ∧
-        Passed m (prior ++ writes)) ∨
+        live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, steps.try_strict_reads host ctx h memo p action ps state =
         ok (.Err reason,partialHeap,next) ∧ HeapExtends h partialHeap ∧
         WfHeap ctx.program.exprs.nodes.val partialHeap ∧ GrowthStop m (prior ++ writes) reason := by
@@ -105,7 +105,7 @@ theorem StrictHost.strict_reads (b : StrictHost host m live)
   cases g with
   | Need first =>
     cases ok_injective ordinary
-    exact ⟨_,.basic paid2,s2,.inl ⟨rfl,p2⟩⟩
+    exact ⟨_,.basic paid2,s2,.inl ⟨rfl,l2,p2⟩⟩
   | Got os =>
   obtain ⟨actual,reps,gets⟩ := post
   have len : os.deref.val.length = n.val := by
@@ -128,7 +128,7 @@ theorem StrictHost.strict_reads (b : StrictHost host m live)
   cases s with
   | Violation o =>
     cases ok_injective ordinary
-    exact ⟨_,.basic paid3,s3,.inl ⟨rfl,p3⟩⟩
+    exact ⟨_,.basic paid3,s3,.inl ⟨rfl,l3,p3⟩⟩
   | Values vs =>
   cases s1_strict_values_heap strict
   obtain ⟨values,mapOk,vr⟩ := relation
@@ -264,7 +264,7 @@ theorem StrictHost.step (b : StrictHost host m live)
       S1Phase memo ps h (strictFinish ctx p.frame action) = ok (result,out)) :
     ∃ writes, StrictCost h.cells.val.length es.val.length limit action writes ∧ ∃ next,
       (steps.try_strict_step host ctx h memo p action es state = ok (.Ok result,out,next) ∧
-        Passed m (prior ++ writes)) ∨
+        live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, steps.try_strict_step host ctx h memo p action es state =
         ok (.Err reason,partialHeap,next) ∧ HeapExtends h partialHeap ∧
         WfHeap ctx.program.exprs.nodes.val partialHeap ∧ GrowthStop m (prior ++ writes) reason := by
@@ -305,7 +305,7 @@ theorem StrictHost.lookup_step (b : StrictHost host m live)
     (ordinary : steps_lists.step_lookup ctx h memo p t ks = ok (result,out)) :
     ∃ writes, StrictWrites h.cells.val.length (ks.val.length + 1) writes ∧ ∃ next,
       (steps_lists.try_step_lookup host ctx h memo p t ks state = ok (.Ok result,out,next) ∧
-        Passed m (prior ++ writes)) ∨
+        live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, steps_lists.try_step_lookup host ctx h memo p t ks state =
         ok (.Err reason,partialHeap,next) ∧ HeapExtends h partialHeap ∧
         WfHeap ctx.program.exprs.nodes.val partialHeap ∧ GrowthStop m (prior ++ writes) reason := by

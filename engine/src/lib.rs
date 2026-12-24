@@ -9,6 +9,8 @@
 
 #[cfg(feature = "core")]
 mod allocation;
+#[cfg(all(feature = "core", not(test)))]
+mod borrowed;
 
 // The extraction harness uses this same module tree as its crate root.
 #[cfg(feature = "core")]

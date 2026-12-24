@@ -675,7 +675,7 @@ theorem add_value_places_spec {M : Type} {limit : Nat} (writer : SweepReader M l
         · exact hps0E π h
         · exact hfound π (hfk π h)
       · exact hin w π hw1 (Or.inr ((hsz π).mpr h))
-    refine spec_bind (sizes_loop_spec hrep.1 hn hTs hszD heap1 instances places1 hw1' hcs1 hinst
+    refine spec_bind (sizes_loop_spec hrep.1 hrep.2.2.2 hn hTs hszD heap1 instances places1 hw1' hcs1 hinst
       hps1' hnd1 (by omega) sizes
       (fun l nd sub => (nodup_places_length_le nd (fun π h => hallE π (sub π h))).trans (by omega))
       writer.toSweepWriter afterMerge mergedLive) ?_

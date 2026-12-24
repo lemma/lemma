@@ -123,7 +123,7 @@ theorem tracks_ranking (physical : FreshHost Usize w.host w.machine w.live w.wor
       rw [hl.1] at hit
       obtain ⟨rm,hrm,rep⟩ := forall₂_getElem?' hdr.1 hm
       obtain ⟨mem,label⟩ := Lemma.Ir.member_mem_label hit
-      obtain ⟨ann,atAnn,hann⟩ := spec_imp_exists (Lemma.Link.member_ann_rep hin.2.2.1
+      obtain ⟨ann,atAnn,hann⟩ := spec_imp_exists (Lemma.Link.member_ann_rep hin.2.2.1 hin.2.2.2.2.2.1
         hD mem d l hd.1 (by rw [hl.1]; exact label.symm))
       rw [label] at hann
       obtain ⟨fit,checked,fits⟩ := member_fits_spec hin indexes hd hD hm
@@ -131,10 +131,10 @@ theorem tracks_ranking (physical : FreshHost Usize w.host w.machine w.live w.wor
       simp only [root_annotation_eq indexes.roots,atAnn,vecIndexOk _ _ defAt,vecIndexOk _ _ hrm,checked,bind_ok]
       cases fit
       · exact w.tracks_stay out
-      · have size := annSize_ref_lt hin.2.2.2.2.2.2 hin.2.2.2.1 hann
+      · have size := annSize_ref_lt hann
         have eq := ty_annSize_eq _ (A.member dl ll) le_rfl
         simp only [ite_true]
-        apply Tracks.rankDiscovery physical width hin ready hAll indexes.members indexes.roots hd rep.2.2.2
+        apply Tracks.rankDiscovery physical width hin ready hAll indexes.members indexes.roots hd rep.2.2.2.1
           hann (fits.mp rfl) (by omega)
         · intro accepted
           rw [← label]

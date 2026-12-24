@@ -10,6 +10,7 @@ spells (`WalkSpells`), or the walk stops for the indices (`site_walk_lang`). -/
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Link.QueryGraph
+open plan.occurrences.Direct.Insts
 
 open Lemma.Ir Lemma.Ir.Closure Lemma.Link Lemma.Link.TableSpec Lemma.Link.HeapSpec
   Lemma.Link.QueryTable Lemma.Link.RoomUnit Lemma.Link.QueryWorld
@@ -326,20 +327,91 @@ def walkSize (ctx : eval.context.Ctx) (cells cnt : Nat) : Nat :=
       (ctx.program.definitions.val.length + 1)) / 8 + 1 +
     (ctx.tables.members.entries.val.length + ctx.tables.application_of.entries.val.length)
 
+theorem site_initial {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap.Heap}
+    {b : eval.query.graph.GraphBuilder} {m : List (Usize × Usize)} {cnt : Nat}
+    (hb : TrieRep heap b m cnt)
+    (Ew : alloc.vec.Vec (alloc.vec.Vec (eval.heap.Seg × Usize))) (lv : alloc.vec.Vec Bool)
+    (ends : eval.query.graph.Ends) {kt : eval.table.KeyTable}
+    (hkte : kt.entries.val = []) (hktw : WfKeyTable kt)
+    {st : alloc.vec.Vec (Usize × Usize)} (hstl : st.val = [(ctx.program.root, 0#usize)]) :
+    WInv Ew lv ends ctx.program.root.val (endsSel c ends) b
+                { edges := Ew, leads := lv, ends := ends, «at» := kt, after := kt, stack := st } b ∧
+    Cover Ew lv (endsSel c ends) ctx.program.root.val
+                { edges := Ew, leads := lv, ends := ends, «at» := kt, after := kt, stack := st } b := by
+  have hkget : ∀ a c' e, keyGet kt a c' e = none := fun a c' e => by
+    simp [keyGet_eq, hkte]
+  constructor
+  · exact
+      { edges := rfl
+        leads := rfl
+        ends := rfl
+        tables := hb.tables
+        wf_at := hktw
+        wf_af := hktw
+        count := by show b.nodes.val + kt.entries.val.length + kt.entries.val.length ≤ _
+                    rw [hkte]; simp
+        at_key := fun a c' e hne => absurd (hkget a c' e) hne
+        at_lt := fun d y hy => by unfold AtR at hy; rw [hkget] at hy; cases hy
+        af_lt := fun x l a hy => by unfold AfR at hy; rw [hkget] at hy; cases hy
+        at_fun := fun d d' y hy => by unfold AtR at hy; rw [hkget] at hy; cases hy
+        af_fun := fun x x' l l' a hy => by unfold AfR at hy; rw [hkget] at hy; cases hy
+        at_af := fun d x l y hy => by unfold AtR at hy; rw [hkget] at hy; cases hy
+        last := Or.inl rfl
+        ends_rep := by
+          have := hb.last
+          unfold EndsRep
+          cases hl : b.last with
+          | none => rw [hl] at this; exact this.1
+          | some n => rw [hl] at this; exact ⟨this.1, this.2.1⟩
+        en_at := fun d y _ hy => by unfold AtR at hy; rw [hkget] at hy; cases hy
+        en_af := fun x l y _ hy => by unfold AfR at hy; rw [hkget] at hy; cases hy
+        mono := fun e he => he
+        sound := fun e he => Or.inl he
+        stack_node := fun p hp => by
+          show NodeOf _ _ p.1.val p.2.val
+          rw [hstl] at hp
+          simp only [List.mem_singleton] at hp
+          subst hp
+          exact Or.inl ⟨rfl, rfl⟩
+        stack_len := by show st.val.length ≤ 1 + kt.entries.val.length; rw [hstl]; simp }
+  ·
+    rintro d x (⟨rfl, rfl⟩ | hA)
+    · exact Or.inl ⟨(ctx.program.root, 0#usize), by show _ ∈ st.val; rw [hstl]; simp,
+        rfl, rfl⟩
+    · unfold AtR at hA
+      rw [hkget] at hA
+      cases hA
+
+/-- The scan adds at most three nodes, edges and patterns per site edge
+of each visited definition. All successful paths share one terminal. -/
+def WalkSpace (ctx : eval.context.Ctx) (b out : eval.query.graph.GraphBuilder) : Prop :=
+  max out.nodes.val (max out.edges.val.length out.pats.val.length) ≤
+    max b.nodes.val (max b.edges.val.length b.pats.val.length) +
+      3 * (ctx.tables.members.entries.val.length + ctx.tables.application_of.entries.val.length) *
+        (ctx.program.definitions.val.length + 1) ∧ out.ends.items.val.length ≤ 1
+
+theorem EndsRep.length {b : eval.query.graph.GraphBuilder} (rep : EndsRep b) :
+    b.ends.items.val.length ≤ 1 := by
+  unfold EndsRep at rep
+  cases eq : b.last <;> rw [eq] at rep
+  · have len := congrArg List.length rep.1; simp at len; simp [len]
+  · have len := congrArg List.length rep.2.1; simp at len; simp [len]
+
 /-- **`site_walk`** from the start of a builder of a trie: the builder then spells the keys of the
 trie and those of the walk to the targets, or the walk stops for the indices. -/
-theorem site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
+theorem try_site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
     {heap : eval.heap.Heap} {c : Ctx} (hw : WfHeap nodes heap) (hctx : CtxRep ctx heap c)
     (hwc : WfCtx ctx heap) (hS : Setup c c.ann) {b : eval.query.graph.GraphBuilder}
     {m : List (Usize × Usize)} {cnt : Nat} (hb : TrieRep heap b m cnt)
     {targets : alloc.vec.Vec Bool} {T : Nat → Prop} (hT : TargetsRep c targets T)
     (ends : eval.query.graph.Ends)
     (hroom : heap.cells.val.length ≤ heapRoom ∧ cnt ≤ Usize.max / 2) :
-    eval.query.graph.site_walk ctx b 0#usize targets ends ⦃ r => match r.1 with
-      | .Ok _ => GraphTables r.2 ∧ 0 < r.2.nodes.val ∧
-          r.2.nodes.val + r.2.edges.val.length + 2 ≤ Usize.max ∧
-          (∀ x ∈ r.2.ends.items.val, x.val < r.2.nodes.val) ∧
-          ∀ k, (builderGraph r.2).Spells k ↔ EndLang heap b m k ∨
+    eval.query.graph.try_site_walk Lemma_irEvalQueryGraphEdgeBuffer
+      (Lemma_irPlanTypingSlot _) Lemma_irEvalQueryGraphSiteEdges ctx b 0#usize targets ends () ⦃ r => match r.1 with
+      | .Ok _ => WalkSpace ctx b r.2.1 ∧ GraphTables r.2.1 ∧ 0 < r.2.1.nodes.val ∧
+          r.2.1.nodes.val + r.2.1.edges.val.length + 2 ≤ Usize.max ∧
+          (∀ x ∈ r.2.1.ends.items.val, x.val < r.2.1.nodes.val) ∧
+          ∀ k, (builderGraph r.2.1).Spells k ↔ EndLang heap b m k ∨
             WalkSpells c T (endsSel c ends) k
       | .Err s => s = .Index ∧
           stepRoom < walkSize ctx heap.cells.val.length cnt ⦄ := by
@@ -348,7 +420,7 @@ theorem site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
   have hTb : TablesRep ctx.program ctx.annotations ctx.tables := hwc.2.2.2.2
   have hA : AppAgree ctx c.prog c.ann := appAgree_of ctx hp hwc.1.1 hTb
   have hAc := hS.planned.toAccepted
-  have hrootv : ctx.program.root.val = c.prog.root := hp.2.2.1.1
+  have hrootv : ctx.program.root.val = c.prog.root := hp.2.2.1
   have hrootl : c.prog.root < c.prog.definitions.length := hS.planned.htyped.1
   have hlt : ∀ d s f, SiteEdge c d s f → f < c.prog.definitions.length := by
     intro d s f h
@@ -361,13 +433,20 @@ theorem site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
     obtain ⟨g, hg, hTg⟩ := leads_target hlt hf (hlt _ _ _ he)
     exact hno g hg hTg
   have htrie := trie_ok hw hb hroom (W := fun _ => False) (fun _ h => h)
-  unfold eval.query.graph.site_walk
+  have noGrowth : WalkSpace ctx b b := by
+    refine ⟨Nat.le_add_right _ _, EndsRep.length ?_⟩
+    have := hb.last
+    unfold EndsRep
+    cases hl : b.last with
+    | none => rw [hl] at this; exact this.1
+    | some n => rw [hl] at this; exact ⟨this.1, this.2.1⟩
+  unfold eval.query.graph.try_site_walk
   refine spec_bind (any_target_spec _) ?_
   intro b1 hb1
   cases b1 with
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-    refine trie_ok hw hb hroom (hnoWalk fun g hg hTg => ?_)
+    refine ⟨noGrowth,trie_ok hw hb hroom (hnoWalk fun g hg hTg => ?_)⟩
     obtain ⟨bb, hbb⟩ : ∃ bb, targets.val[g]? = some bb :=
       ⟨_, List.getElem?_eq_getElem (by rw [hT.1]; exact hg)⟩
     have : bb = true := (hT.2 g bb hbb).mpr hTg
@@ -392,7 +471,8 @@ theorem site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
             (fun d D hD => (hS.planned.htyped.2.2 d D hD).1.1)
           obtain ⟨Ew, hE1, hel, hok, hall, -, hcnt2, happ, hlab⟩ := spec_imp_exists
             (QueryGraphKnown.site_edges_seg_spec ctx c.prog c.ann hTb hp hA (by omega))
-          rw [hE1, bind_ok]
+          simp only [Lemma_irEvalQueryGraphSiteEdges.adjacency,
+            hE1, bind_ok, uncurry]
           have hEl : ∀ (d : Nat) v, (alloc.vec.Vec.deref Ew).val[d]? = some v →
               ∀ x ∈ v.val, x.2.val < (alloc.vec.Vec.deref Ew).val.length := by
             intro d v hv x hx
@@ -423,7 +503,7 @@ theorem site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
           cases br with
           | false =>
             simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-            refine trie_ok hw hb hroom (fun k hk => ?_)
+            refine ⟨noGrowth,trie_ok hw hb hroom (fun k hk => ?_)⟩
             obtain ⟨q, d, l, f, hq, -⟩ := hk
             have hL := leads_leadsE hT hed hlt (walkTo_root hq) hrootl
             rw [hrootv] at hbr
@@ -434,7 +514,9 @@ theorem site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
             obtain ⟨st, hst, hstv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec
               (alloc.vec.Vec.new (Usize × Usize)) (ctx.program.root, 0#usize) (by simp; scalar_tac))
             obtain ⟨kt, hkt, hkte, hktw⟩ := spec_imp_exists new_spec
-            rw [hkt, bind_ok, hst, bind_ok]
+            simp only [Lemma_irEvalQueryGraphEdgeBuffer, Lemma_irEvalTableIndexBuffer,
+              Lemma_irPlanTypingSlot, Lemma_irEvalTableIndexBuffer.index,
+              Lemma_irPlanTypingSlot.store, hkt, hst, bind_ok, uncurry]
             have hE : ∀ v ∈ Ew.val, v.val.length ≤ ctx.tables.members.entries.val.length +
                   ctx.tables.application_of.entries.val.length ∧
                 ∀ e ∈ v.val, e.2.val < Ew.val.length ∧ ∀ k, e.1 ≠ .Position k := by
@@ -449,54 +531,11 @@ theorem site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
                 simpa using this
               · rcases hok d v hd e he with ⟨nm, h1, -⟩ | ⟨lab, D, mm, h1, -⟩ <;>
                   rw [h1] at hk <;> cases hk
-            have hkget : ∀ a c' e, keyGet kt a c' e = none := fun a c' e => by
-              simp [keyGet_eq, hkte]
             have hstl : st.val = [(ctx.program.root, 0#usize)] := by rw [hstv]; simp
-            have hW0 : WInv Ew lv ends ctx.program.root.val (endsSel c ends) b
-                { edges := Ew, leads := lv, ends := ends, «at» := kt, after := kt, stack := st } b :=
-              { edges := rfl
-                leads := rfl
-                ends := rfl
-                tables := hb.tables
-                wf_at := hktw
-                wf_af := hktw
-                count := by show b.nodes.val + kt.entries.val.length + kt.entries.val.length ≤ _
-                            rw [hkte]; simp
-                at_key := fun a c' e hne => absurd (hkget a c' e) hne
-                at_lt := fun d y hy => by unfold AtR at hy; rw [hkget] at hy; cases hy
-                af_lt := fun x l a hy => by unfold AfR at hy; rw [hkget] at hy; cases hy
-                at_fun := fun d d' y hy => by unfold AtR at hy; rw [hkget] at hy; cases hy
-                af_fun := fun x x' l l' a hy => by unfold AfR at hy; rw [hkget] at hy; cases hy
-                at_af := fun d x l y hy => by unfold AtR at hy; rw [hkget] at hy; cases hy
-                last := Or.inl rfl
-                ends_rep := by
-                  have := hb.last
-                  unfold EndsRep
-                  cases hl : b.last with
-                  | none => rw [hl] at this; exact this.1
-                  | some n => rw [hl] at this; exact ⟨this.1, this.2.1⟩
-                en_at := fun d y _ hy => by unfold AtR at hy; rw [hkget] at hy; cases hy
-                en_af := fun x l y _ hy => by unfold AfR at hy; rw [hkget] at hy; cases hy
-                mono := fun e he => he
-                sound := fun e he => Or.inl he
-                stack_node := fun p hp => by
-                  show NodeOf _ _ p.1.val p.2.val
-                  rw [hstl] at hp
-                  simp only [List.mem_singleton] at hp
-                  subst hp
-                  exact Or.inl ⟨rfl, rfl⟩
-                stack_len := by show st.val.length ≤ 1 + kt.entries.val.length; rw [hstl]; simp }
-            have hcov : Cover Ew lv (endsSel c ends) ctx.program.root.val
-                { edges := Ew, leads := lv, ends := ends, «at» := kt, after := kt, stack := st } b := by
-              rintro d x (⟨rfl, rfl⟩ | hA)
-              · exact Or.inl ⟨(ctx.program.root, 0#usize), by show _ ∈ st.val; rw [hstl]; simp,
-                  rfl, rfl⟩
-              · unfold AtR at hA
-                rw [hkget] at hA
-                cases hA
+            obtain ⟨hW0,hcov⟩ := site_initial (ctx := ctx) (c := c) hb Ew lv ends hkte hktw hstl
             refine spec_bind (run_spec hp hTb (endsSel_iff c ends) (by omega) hE (by rw [hll]) hb.start
               (by rw [hel, hrootv]; exact hrootl) hW0 hcov) ?_
-            rintro ⟨r3, w3, b3⟩ hq
+            rintro ⟨r3, w3, b3, ⟨⟩⟩ hq
             simp only [uncurry, spec_ok]
             cases r3 with
             | Err s =>
@@ -514,12 +553,14 @@ theorem site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
               omega
             | Ok u =>
               dsimp only at hq
-              obtain ⟨hI3, hnil, hcov3, hbd⟩ := hq
+              obtain ⟨hI3, hnil, hcov3, hbd, paid⟩ := hq
+              have size := paid.max_le hW0.stack_len hI3.at_le
+              rw [hel, ← hp.1.length_eq] at size
               have hdone : ∀ d x, NodeOf ctx.program.root.val (AtR w3.at) d x →
                   DoneE (endsSel c ends) (EdR Ew) (LdR lv) (AtR w3.at) (AfR w3.after) (EnR b3)
                     (· ∈ (builderGraph b3).edges) d x := fun d x hx =>
                 (hcov3 d x hx).resolve_left (by rintro ⟨p, hp, -⟩; rw [hnil] at hp; cases hp)
-              refine ⟨hI3.tables, by have := hI3.nodes_ge; have := hb.start; omega, ?_, ?_,
+              refine ⟨⟨size,hI3.ends_rep.length⟩,hI3.tables, by have := hI3.nodes_ge; have := hb.start; omega, ?_, ?_,
                 final_lang hw hb hI3 hrootv hbr hed1 hld hld_edge hed hdone⟩
               · rcases hbd with ⟨h1, h2, -⟩ | rfl
                 · omega
@@ -551,5 +592,28 @@ theorem site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
         core.convert.FromSame.from, walkSize] using (⟨hr1.1, by
           have := hr1.2; simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length] at this; unfold walkSize; omega⟩ :
           s1 = .Index ∧ stepRoom < walkSize ctx heap.cells.val.length cnt)
+
+theorem site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
+    {heap : eval.heap.Heap} {c : Ctx} (hw : WfHeap nodes heap) (hctx : CtxRep ctx heap c)
+    (hwc : WfCtx ctx heap) (hS : Setup c c.ann) {b : eval.query.graph.GraphBuilder}
+    {m : List (Usize × Usize)} {cnt : Nat} (hb : TrieRep heap b m cnt)
+    {targets : alloc.vec.Vec Bool} {T : Nat → Prop} (hT : TargetsRep c targets T)
+    (ends : eval.query.graph.Ends)
+    (hroom : heap.cells.val.length ≤ heapRoom ∧ cnt ≤ Usize.max / 2) :
+    eval.query.graph.site_walk ctx b 0#usize targets ends ⦃ r => match r.1 with
+      | .Ok _ => GraphTables r.2 ∧ 0 < r.2.nodes.val ∧
+          r.2.nodes.val + r.2.edges.val.length + 2 ≤ Usize.max ∧
+          (∀ x ∈ r.2.ends.items.val, x.val < r.2.nodes.val) ∧
+          ∀ k, (builderGraph r.2).Spells k ↔ EndLang heap b m k ∨
+            WalkSpells c T (endsSel c ends) k
+      | .Err s => s = .Index ∧
+          stepRoom < walkSize ctx heap.cells.val.length cnt ⦄ := by
+  unfold eval.query.graph.site_walk
+  refine spec_bind (try_site_walk_lang hw hctx hwc hS hb hT ends hroom) ?_
+  rintro ⟨r, w, ⟨⟩⟩ h
+  simp only [uncurry, spec_ok]
+  cases r with
+  | Ok _ => exact h.2
+  | Err _ => exact h
 
 end Lemma.Link.QueryGraph

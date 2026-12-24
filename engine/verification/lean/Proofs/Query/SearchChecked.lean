@@ -69,10 +69,7 @@ theorem ChoiceHost.checked_search {word place dense witness entry : Usize}
     (src : Slice outcome.Entry) (more : alloc.vec.Vec outcome.Place)
     (same : src.val = fixed) (hmore : more.val.length ≤ heapRoom)
     {W : Nat} (space : SearchSpace P m.bits word place dense witness more W)
-    (physical : ∀ state prior, live state prior → StepBuffers host m state prior)
-    (retains : ∀ state prior next n writes, live state prior →
-      StepAction host m state prior next π n writes none → Passed m (prior ++ writes) →
-      live next (prior ++ writes)) :
+    (physical : ∀ state prior, live state prior → StepSupply host m state prior live) :
     try_search (SearchBuffer.Blanket host) (SearchStep.Blanket host) initial look target mode src more state
       ⦃ MatchedSearch m live prior P.loop look target more mode src ⦄ := by
   refine b.search_of_branch merge width here paid entries _ P.hyp src more same
@@ -89,7 +86,7 @@ theorem ChoiceHost.checked_search {word place dense witness entry : Usize}
         space.cells space.items
     obtain ⟨E,layout,mem⟩ := space.layout
     exact resume_ordinary width P node came read (fun l fb eq => given ⟨l,fb,eq⟩) P.parts
-      space.program (by omega) (space.weighted fs h memo node) layout mem physical retains
+      space.program (by omega) (space.weighted fs h memo node) layout mem physical
   · intro fs h memo c g ms seen cursor dst result node inv sized hr hm hp call kept fit
     have env := P.env.mono kept.1 kept.2.1 kept.2.2
     exact ⟨env.ctxRep,env.wf,space.turn fs h memo c g ms seen cursor dst result node inv sized hr hm hp

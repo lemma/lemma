@@ -55,7 +55,7 @@ theorem rk_below {ra : ir.annotations.Annotations} {a b : plan.AnnRef} {xa xb : 
 member is. -/
 theorem rk_member_ann {ra : ir.annotations.Annotations} {A : Annotations} (hAll : AnnRepAll ra A)
     (d l : Usize) : plan.member_ann ra d l ⦃ r => AnnRefRep ra r (A.member d.val l.val) ⦄ := by
-  have h1 := hAll.1 d.val l.val
+  obtain ⟨h1, bound⟩ := hAll.1 d.val l.val
   refine spec_mono (PremMemberAnn_spec ra d l) ?_
   intro r hr
   unfold TreeRep at h1
@@ -64,7 +64,7 @@ theorem rk_member_ann {ra : ir.annotations.Annotations} {A : Annotations} (hAll 
   · rw [hroot] at h1
     intro hr; subst hr; exact h1
   · rw [hroot] at h1
-    intro hr; subst hr; exact h1
+    intro hr; subst hr; exact ⟨h1, bound⟩
 
 theorem rk_root_annotation {ra : ir.annotations.Annotations} {A : Annotations}
     (hAll : AnnRepAll ra A) {roots : eval.table.KeyTable}

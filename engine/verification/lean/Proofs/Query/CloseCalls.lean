@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.ClosureFollow
 
 public import Proofs.Query.WorldRep
 public import Proofs.Query.WorldId
@@ -165,11 +166,11 @@ theorem changes_spec {nodes : List ir.program.Node} {c : Ctx} {es : List Entry} 
     (hW : WorldRep nodes c (wide c) W heap ps) (hwf : WfHeap nodes heap)
     {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ)
     (hρ : Reaches (c.widening c.ann) e.place ρ) :
-    eval.query.world.World.changes W heap p ⦃ r => match r.1 with
+    Lemma.Link.WorldStorage.directChanges W heap p ⦃ r => match r.1 with
       | .Ok b => ∃ ps', WStep nodes c W heap ps r.2.1 r.2.2 ps' ∧ WorldEnsure.Done r.2.1 ps' ρ ∧
           (b = true ↔ MayBePresent (c.widening c.ann) ρ)
       | .Err s => s = .Index ⦄ := by
-  unfold eval.query.world.World.changes
+  rw [Lemma.Link.WorldStorage.changes_eq]
   refine spec_bind (record_spec hS hT he hrep hδ hW hwf hp hρ) ?_
   rintro ⟨r, W1, heap1⟩ hr
   simp only [uncurry]

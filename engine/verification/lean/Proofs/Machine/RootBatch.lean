@@ -232,7 +232,7 @@ theorem RequestPaths.root_places (before : RequestPaths h)
       r.2.index.slots.val.length = rootSlots h.index.slots.val.length count ⦄ := by
   have root := setup.planned.htyped.1
   have hd := List.getElem?_eq_getElem root
-  have rootEq := rep.1.2.2.1.1
+  have rootEq := rep.1.2.2.1
   obtain ⟨_,get,d,rfl,_,link⟩ := spec_imp_exists
     (Globals.ctx_definition_spec rep.1 ctx.program.root (by rw [rootEq]; exact hd))
   have distinct := (setup.planned.htyped.2.2 _ _ hd).1.1

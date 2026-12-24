@@ -1075,11 +1075,9 @@ fn veto_probes_add_rejected() {
 data x: number
 rule probe: x is not veto
 rule result: probe + probe"#;
-    document::assert_uncatchable(code, "x is not veto", "x");
-    let with_boolean = code.replace("x is not veto", "x > 0");
     assert_eq!(
-        document::load_err(with_boolean),
-        "source-1.lemma:53..66: Cannot apply '+' to boolean and boolean."
+        document::load_err(code),
+        "source-1.lemma:61..74: Cannot apply '+' to boolean and boolean."
     );
 }
 

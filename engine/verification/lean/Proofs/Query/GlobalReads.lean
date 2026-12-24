@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.GlobalDirect
 
 public import Proofs.Query.GlobalWalk
 public import Proofs.Query.GlobalSeed
@@ -222,7 +223,7 @@ theorem unit_places_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRu
     (hnl : ¬ LeafW (c.widening c.ann) π) {d l : Nat}
     {units : Slice (Usize × Usize × Usize)} (hu : UnitsOk c d l units.val)
     (hgate : Closure.Gate c d l) :
-    eval.query.world.World.unit_places W heap units ⦃ r => match r.1 with
+    WorldStorage.unitPlaces W heap units ⦃ r => match r.1 with
       | .Ok s => ∃ ps', WorldRep nodes c (wide c) r.2.1 r.2.2 ps' ∧ HStep nodes W heap ps r.2.1 r.2.2 ps' ∧
           PlacesOf ps' s (GlobalRead (c.widening c.ann) d l)
       | .Err s => s = .Index ⦄ := by
@@ -233,7 +234,7 @@ theorem unit_places_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRu
   have hwe : WfExprs nodes := by rw [← hW.nodesEq]; exact hW.wfCtx.1.1
   have hdl : W.ctx.program.definitions.val.length = c.prog.definitions.length :=
     hV.prog.1.length_eq
-  unfold eval.query.world.World.unit_places
+  unfold WorldStorage.unitPlaces
   obtain ⟨edges, t0, t1, leads, e1, e2, e3, e4, hL⟩ := unit_leads hS hrep hctx hW.wfCtx hu
   simp only [eval.query.world.World.try_unit_places,Lemma_irEvalQueryGraphUnitSites.unit_sites,
     e1,e2,Std.bind_assoc,uncurry,bind_ok,QueryWorld.branch_ok',alloc.vec.Vec.deref_mut,lift,e3]
@@ -247,7 +248,7 @@ theorem unit_places_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRu
   | Ok _ =>
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
   have hcl : heap.cells.val.length ≤ heapRoom := by simpa using hr0
-  have hrootn : NatRep W.ctx.program.root c.prog.root := hV.prog.2.2.1
+  have hrootn : NatRep W.ctx.program.root c.prog.root := hV.prog.2.2
   obtain ⟨root, heap1, hmk, hext, hlen1, hwf1, hrootr, hsm⟩ := Machine.make_instance_small
     (Machine.gvInternAt_of hwe) hwf (by omega) hW.small hrootn (.nil hwf.1 : PathRep heap (0#usize).val [])
   simp only [Lemma_irEvalStepsApplicationBuffer.instance,hmk,uncurry,bind_ok,
@@ -364,12 +365,12 @@ theorem unit_places_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRu
 theorem keep_globals_spec (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening)
     (d l : Usize) {out : eval.query.table.IdSet}
     (ho : PlacesOf ps out (GlobalRead (c.widening c.ann) d.val l.val)) :
-    eval.query.world.World.keep_globals W d l out ⦃ r => match r.1 with
+    WorldStorage.keepGlobals W d l out ⦃ r => match r.1 with
       | .Ok _ => ∃ g s, r.2 = { W with globals := g, global_sets := s } ∧
           WorldRep nodes c (wide c) r.2 heap ps
       | .Err s => s = .Index ⦄ := by
   have hbig := usize_big
-  unfold eval.query.world.World.keep_globals eval.query.world.World.try_keep_globals
+  unfold WorldStorage.keepGlobals eval.query.world.World.try_keep_globals
   simp only [Std.bind_assoc]
   refine spec_bind (Machine.room_spec _) ?_
   intro r0 hr0
@@ -470,7 +471,10 @@ theorem global_reads_at_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = 
   have hV := RoomUnit.vEnv_of_rep hctx hW.wfCtx hrep hS.planned.hshaped
   have hrefl : HStep nodes W heap ps W heap ps := ⟨heapExtends_refl _, hwf, rfl, rfl,
     List.prefix_refl _, List.prefix_refl _, fun _ h => h⟩
-  unfold eval.query.world.World.global_reads
+  unfold eval.query.world.World.global_reads eval.query.world.World.try_global_reads
+  simp only [Std.bind_assoc, WorldStorage.direct_nameable,
+    WorldStorage.direct_unit_places, WorldStorage.direct_keep_globals, WorldStorage.try_copy_eq,
+    QueryTable.direct_new_ids, uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
   refine spec_bind (get_spec W.globals (d, l, 0#usize) (hW.globals hkind).1.1) ?_
   intro o ho
   cases o with
@@ -479,26 +483,26 @@ theorem global_reads_at_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = 
     obtain ⟨s, xs, h1, h2, h3, h4⟩ := (hW.globals hkind).2 d.val l.val k.val (by simpa using ho.symm)
     have hs : PlacesOf ps s (GlobalRead (c.widening c.ann) d.val l.val) :=
       ⟨xs, h2, h3, fun ρ => (h4 ρ).symm⟩
-    rw [HeapSpec.vec_index_ok h1, bind_ok]
+    simp only [HeapSpec.vec_index_ok h1, bind_ok, Std.bind_assoc, uncurry]
     refine spec_bind (hs.copy hW.placesRoom) ?_
     intro s1 hs1
     rw [spec_ok]
     exact ⟨ps, hW, hrefl, hs1⟩
   | none =>
-  simp only
+  simp only [Std.bind_assoc]
   refine spec_bind (nameable_units_spec hV d l hm) ?_
   intro r hr
   cases r with
   | Err s =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, WorldId.from_err, spec_ok]
+    simp only [bind_ok, WorldId.from_err]
     simpa [Lemma.Link.QueryHnf.IndexOr] using hr
   | Ok units =>
-  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  simp only [bind_ok]
   replace hr : units.val.map vals3 = if NUGate c.prog c.ann d.val l.val then
     nameableUnits c.prog c.ann d.val l.val else [] := hr
   by_cases hne : units.val = []
   · have hemp : alloc.vec.Vec.is_empty units = ok true := by simp [alloc.vec.Vec.is_empty, hne]
-    simp only [hemp, bind_ok, ↓reduceIte]
+    simp only [hemp, bind_ok, ↓reduceIte, Std.bind_assoc]
     refine spec_bind idSet_new_spec ?_
     intro s0 hs0
     have hno := no_global hr hne
@@ -506,11 +510,10 @@ theorem global_reads_at_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = 
       (PlacesOf.empty hs0).congr fun ρ => iff_of_false (hno ρ) not_false
     refine spec_bind (keep_globals_spec hW hkind d l hs) ?_
     rintro ⟨r1, W1⟩ hr1
-    simp only [uncurry]
     cases r1 with
-    | Err s => simp only [bind_ok, WorldId.from_err, spec_ok]; exact hr1
+    | Err s => simp only [bind_ok, WorldId.from_err, uncurry, spec_ok]; exact hr1
     | Ok _ =>
-      simp only [bind_ok, spec_ok]
+      simp only [bind_ok, uncurry, spec_ok]
       obtain ⟨g, s, he, hW1⟩ := hr1
       dsimp only at he
       subst he
@@ -518,7 +521,7 @@ theorem global_reads_at_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = 
         fun _ h => h⟩, hs⟩
   · have hemp : alloc.vec.Vec.is_empty units = ok false := by
       simp [alloc.vec.Vec.is_empty, hne]
-    simp only [hemp, bind_ok, Bool.false_eq_true, ↓reduceIte]
+    simp only [hemp, bind_ok, Bool.false_eq_true, ↓reduceIte, Std.bind_assoc]
     obtain ⟨hgate, hu, hcg⟩ := units_gate hr hne
     have hnl := gate_no_leaf hgate hd (Φ := Φ) (fb := fb)
     obtain ⟨pi, hpiv, hpi⟩ := Lemma.Link.forall₂_getElem?' hW.table.1 hπ
@@ -529,20 +532,18 @@ theorem global_reads_at_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = 
     subst hid
     refine spec_bind (unit_places_spec hS hrep hδ hW hkind hwf hπ hpi hg hnl hu hcg) ?_
     rintro ⟨r1, W1, heap1⟩ hr1
-    simp only [uncurry]
     cases r1 with
-    | Err s => simp only [bind_ok, WorldId.from_err, spec_ok]; exact hr1
+    | Err s => simp only [bind_ok, WorldId.from_err, uncurry, spec_ok]; exact hr1
     | Ok out =>
-    simp only [bind_ok]
+    simp only [bind_ok, Std.bind_assoc]
     obtain ⟨ps1, hW1, hst1, hs⟩ := hr1
     dsimp only at hW1 hst1 hs
     refine spec_bind (keep_globals_spec hW1 (hst1.kind.trans hkind) d l hs) ?_
     rintro ⟨r2, W2⟩ hr2
-    simp only [uncurry]
     cases r2 with
-    | Err s => simp only [bind_ok, WorldId.from_err, spec_ok]; exact hr2
+    | Err s => simp only [bind_ok, WorldId.from_err, uncurry, spec_ok]; exact hr2
     | Ok _ =>
-      simp only [bind_ok, spec_ok]
+      simp only [bind_ok, uncurry, spec_ok]
       obtain ⟨g, s, he, hW2⟩ := hr2
       dsimp only at he
       subst he

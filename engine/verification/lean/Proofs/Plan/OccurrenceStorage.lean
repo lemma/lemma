@@ -55,7 +55,7 @@ theorem occurrence_buffers {expr : Usize} {a e x}
           q.2.2.1.val.length * stride < 2 ^ (Usize.numBits - 1))
           (alloc.vec.Vec.new _,(),stack,1#usize) (.Ok (),v,()) := by
   obtain ⟨v,run,rep,stack,init,trace⟩ := occurrences_history hin hHE hE hX
-  have space := AnnRefRep.size_lt hin.2.2.2.2.2.2 hin.2.2.2.1 hX
+  have space := AnnRefRep.size_lt hX
   have len := rep.length_eq
   have bound := occ_length_le x e
   refine ⟨v,run,occurrence_layout (by omega) size,stack,init,?_⟩
@@ -164,7 +164,7 @@ theorem child_buffers {o : plan.occurrences.Occurrence} {e : Expr} {x : Ann} {wo
   rw [get] at atNode
   cases atNode
   have n := rep.length_eq
-  have tree := AnnRefRep.size_lt hin.2.2.2.2.2.2 hin.2.2.2.1 ann
+  have tree := AnnRefRep.size_lt ann
   have children := flatMap_occOf_length (kidsOf o.in_body x e)
   have total := occB_length_le o.in_body x e
   rw [occB_unfold] at total

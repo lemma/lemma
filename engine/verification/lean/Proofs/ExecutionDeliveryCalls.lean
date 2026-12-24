@@ -164,7 +164,8 @@ theorem Delivered.valid {ctx : eval.context.Ctx} {h : heap.Heap} {next : M}
     (receipt : Delivered host m live cell word entry parts prefixes rows resolve
       state prior h ctx.request next events)
     (meaning : InputMatches parts prefixes rows resolve h c.req)
-    (prog : ProgramRep ctx.program c.prog) (ann : AnnRep ctx.annotations c.prog c.ann)
+    (prog : ProgramRep ctx.program c.prog) (sizes : SizeNodesRust ctx.program c.prog)
+    (ann : AnnRep ctx.annotations c.prog c.ann)
     (code : WfProgram ctx.program) (anns : WfAnnotations ctx.annotations)
     (tables : TablesRep ctx.program ctx.annotations ctx.tables) :
     prior <+: events ∧ live next events ∧ Passed m events ∧
@@ -173,7 +174,7 @@ theorem Delivered.valid {ctx : eval.context.Ctx} {h : heap.Heap} {next : M}
   obtain ⟨keys,paths,table⟩ := built.paths
   obtain ⟨rep,wf⟩ := bound.meaning built.heap.toRequestPaths table
     (meaning ids keys values paths table resolved)
-  exact ⟨built.prefix.trans trace.prefix,alive,paid,built.heap,⟨prog,ann,rep⟩,code,anns,
+  exact ⟨built.prefix.trans trace.prefix,alive,paid,built.heap,⟨prog,ann,rep,sizes⟩,code,anns,
     wfHeap_extend_nodes built.heap.valid List.nil_prefix code.1,wf,tables⟩
 
 end Lemma.Ir.Execution

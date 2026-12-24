@@ -48,9 +48,7 @@ use crate::eval::cells::{
     instance_path, list_len, try_element, FrameBuffer, RowBuffer,
 };
 use crate::eval::context::{Ctx, DimensionBuffer, SearchBuffer};
-use crate::eval::given::{
-    shape_of_member, supplied_member, try_shape_top, KnownPath, KnownPaths, PathClass,
-};
+use crate::eval::given::{supplied_member, try_shape_top, KnownPath, KnownPaths, PathClass};
 use crate::eval::heap::{Cell, Heap, Seg};
 use crate::eval::intake::may_supply;
 use crate::eval::keyed::{key_len, try_key_place};
@@ -64,7 +62,8 @@ use crate::eval::query::astep::{
     SupplyBuffer,
 };
 use crate::eval::query::decide::{find_reads, found_at, may_bool};
-use crate::eval::query::graph::{leads_to, mark_units, nameable_units, UnitSites};
+use crate::eval::query::graph::{leads_to, mark_units, try_nameable_units, UnitBuffer, UnitSites};
+use crate::eval::query::hnf::Pivot;
 use crate::eval::query::table::{room, Halt, IdSet, Parts, PlaceTable, Record, Rep};
 use crate::eval::query::ways::{Link, NeedStack, Way, Ways};
 use crate::eval::request::ReqVal;
@@ -81,7 +80,7 @@ use crate::plan::types::copied;
 use crate::plan::typing::Slot;
 
 /// The place index, parallel state vectors and record copies use one allocation history.
-trait RecordBuffer: Slot<bool> + Slot<Record> + Slot<Vec<Place>> {
+pub(super) trait RecordBuffer: Slot<bool> + Slot<Record> + Slot<Vec<Place>> {
     fn intern_place(&mut self, table: &mut PlaceTable, p: Place) -> Result<usize, Stop>;
     fn blank(&mut self) -> Result<Record, Stop>;
     fn duplicate(&mut self, record: &Record) -> Result<Record, Stop>;
@@ -125,7 +124,7 @@ impl<M: Storage> RecordBuffer for M {
 }
 
 /// The outcome table and missing operands belong to the same run as the records they read.
-trait ReadBuffer: RecordBuffer + Slot<Place> {
+pub(super) trait ReadBuffer: RecordBuffer + Slot<Place> {
     fn provide(&mut self, reps: &mut ReadReps, p: Place, rep: Rep) -> Result<(), Stop>;
 }
 
@@ -143,7 +142,7 @@ impl<M: Storage> ReadBuffer for M {
 }
 
 /// A run replays the operands of earlier attempts before it asks for more.
-trait RunBuffer: ReadBuffer + DispatchBuffer {
+pub(super) trait RunBuffer: ReadBuffer + DispatchBuffer {
     fn start_reads(&mut self, followed: Followed) -> Result<ReadReps, Stop>;
     fn snapshot(&mut self, places: &[Place]) -> Result<Vec<Place>, Stop>;
     fn extend_places(&mut self, into: &mut Vec<Place>, more: &[Place]) -> Result<(), Stop>;
@@ -185,7 +184,7 @@ impl<M: Storage> RunBuffer for M {
 }
 
 /// A projection of an unknown instance reads both this round and the preceding round.
-trait ProjectionBuffer: RunBuffer + IndexBuffer + FrameBuffer {
+pub(super) trait ProjectionBuffer: RunBuffer + IndexBuffer + FrameBuffer {
     fn possible_row(&mut self, heap: &mut Heap) -> Result<usize, Stop>;
 }
 
@@ -202,7 +201,7 @@ impl<M: Storage> ProjectionBuffer for M {
 }
 
 /// All operands, saved records, and links of a round share the caller's storage.
-trait RoundBuffer:
+pub(super) trait RoundBuffer:
     ProjectionBuffer
     + SupplyBuffer
     + MapBuffer
@@ -513,7 +512,7 @@ pub struct Reached {
 /// A walk along a path (`AInstanceAt`): the instance at it, with the way to it (an id of `Ways`),
 /// and the way of the reads of `UnitReads.list` on it (the lists of rows read before each row of
 /// the path). There is at most one instance at a path, by one way.
-struct Walk {
+pub(super) struct Walk {
     state: Option<(usize, usize)>,
     lists: usize,
 }
@@ -904,6 +903,7 @@ fn append_named<M: Slot<NamedUnit>>(
 }
 
 /// The instances of the values of a set.
+#[cfg(test)]
 pub(super) fn insts_of(heap: &Heap, rep: &Rep) -> Vec<usize> {
     match try_insts_of(heap, rep, &mut Direct) {
         Ok(values) => values,
@@ -911,7 +911,11 @@ pub(super) fn insts_of(heap: &Heap, rep: &Rep) -> Vec<usize> {
     }
 }
 
-fn try_insts_of<M: Slot<usize>>(heap: &Heap, rep: &Rep, host: &mut M) -> Result<Vec<usize>, Stop> {
+pub(super) fn try_insts_of<M: Slot<usize>>(
+    heap: &Heap,
+    rep: &Rep,
+    host: &mut M,
+) -> Result<Vec<usize>, Stop> {
     let values = rep.instances();
     let mut out = Vec::new();
     let mut i = 0;
@@ -1023,7 +1027,7 @@ impl<'c> World<'c> {
         copied(Self::try_new(ctx, kind, &mut Direct))
     }
 
-    fn try_new<M: IndexBuffer + VisitBuffer + Slot<Way>>(
+    pub(super) fn try_new<M: IndexBuffer + VisitBuffer + Slot<Way>>(
         ctx: Ctx<'c>,
         kind: Kind,
         host: &mut M,
@@ -1077,7 +1081,11 @@ impl<'c> World<'c> {
         self.try_id(p, &mut Direct)
     }
 
-    fn try_id<M: RecordBuffer>(&mut self, p: Place, host: &mut M) -> Result<usize, Stop> {
+    pub(super) fn try_id<M: RecordBuffer>(
+        &mut self,
+        p: Place,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
         storage::room(self.table.len())?;
         let id = host.intern_place(&mut self.table, p)?;
         // Interning adds at most one place. A refusal discards the unfinished world.
@@ -1136,7 +1144,11 @@ impl<'c> World<'c> {
         copied(self.try_reads_of(id, &mut Direct))
     }
 
-    fn try_reads_of<M: IndexBuffer>(&self, id: usize, host: &mut M) -> Result<IdSet, Stop> {
+    pub(super) fn try_reads_of<M: IndexBuffer>(
+        &self,
+        id: usize,
+        host: &mut M,
+    ) -> Result<IdSet, Stop> {
         let r = self.table.record(id);
         let mut reads = r.reads.try_copy(host)?;
         self.ways.try_places(&r.ways, &mut reads, host)?;
@@ -1362,7 +1374,7 @@ impl<'c> World<'c> {
         self.try_record(heap, p, &mut Direct)
     }
 
-    fn try_record<M: RoundBuffer>(
+    pub(super) fn try_record<M: RoundBuffer>(
         &mut self,
         heap: &mut Heap,
         p: Place,
@@ -1374,8 +1386,13 @@ impl<'c> World<'c> {
 
     /// Whether the list of a place may change (`World.Changes`): a good place changes exactly when
     /// it may have a `present` source (`FamilyUnobserved.changes`, `World.IsFix`).
-    pub fn changes(&mut self, heap: &mut Heap, p: Place) -> Result<bool, Stop> {
-        Ok(self.record(heap, p)?.rep.is_top())
+    pub(super) fn changes<M: RoundBuffer>(
+        &mut self,
+        heap: &mut Heap,
+        p: Place,
+        host: &mut M,
+    ) -> Result<bool, Stop> {
+        Ok(self.try_record(heap, p, host)?.rep.is_top())
     }
 
     // ---------------------------------------------------------------------------------------
@@ -1395,7 +1412,7 @@ impl<'c> World<'c> {
         copied(self.try_supplies(heap, frame, l, &mut Direct))
     }
 
-    fn try_supplies<M: PathBuffer + ApplicationBuffer>(
+    pub(super) fn try_supplies<M: PathBuffer + ApplicationBuffer>(
         &mut self,
         heap: &mut Heap,
         frame: usize,
@@ -1492,9 +1509,19 @@ impl<'c> World<'c> {
 
     /// The request value `rv` has the shape of the member `l` of the instance of a frame.
     /// It stops when the value has no room to be walked.
-    pub fn shape(&mut self, heap: &Heap, frame: usize, l: usize, rv: usize) -> Result<bool, Stop> {
-        let known = self.known_paths(heap, rv, &mut Direct)?;
-        Ok(shape_of_member(self.ctx, heap, frame, l, rv, &known))
+    pub(super) fn try_shape<
+        M: PathBuffer + Slot<KnownPath> + Slot<usize> + SearchBuffer + DimensionBuffer,
+    >(
+        &mut self,
+        heap: &Heap,
+        frame: usize,
+        l: usize,
+        rv: usize,
+        host: &mut M,
+    ) -> Result<bool, Stop> {
+        let known = self.known_paths(heap, rv, host)?;
+        let member = supplied_member(self.ctx, heap, frame, l);
+        try_shape_top(self.ctx, &known, member, &self.ctx.request.values[rv], host)
     }
 
     /// Reading a unit along a path reads the list of the member `l` of an instance
@@ -1846,25 +1873,38 @@ impl<'c> World<'c> {
     /// every key of its site. So the reads are those of the instances `AInstanceAt` reaches at the
     /// sites of such units, and of the lists of rows on the ways to them.
     pub fn global_reads(&mut self, heap: &mut Heap, d: usize, l: usize) -> Result<IdSet, Stop> {
+        self.try_global_reads(heap, d, l, &mut Direct)
+    }
+
+    pub(super) fn try_global_reads<M>(
+        &mut self,
+        heap: &mut Heap,
+        d: usize,
+        l: usize,
+        host: &mut M,
+    ) -> Result<IdSet, Stop>
+    where
+        M: RoundBuffer
+            + UnitSites
+            + UnitBuffer
+            + TableBuffer<Pivot>
+            + Slot<IdSet>
+            + Slot<(usize, usize, IdSet)>,
+    {
         if let Some(k) = self.globals.get((d, l, 0)) {
-            return Ok(self.global_sets[k].copy());
+            return self.global_sets[k].try_copy(host);
         }
-        let ctx = self.ctx;
-        let units = nameable_units(ctx, d, l)?;
+        let units = try_nameable_units(self.ctx, d, l, host)?;
         let out = if units.is_empty() {
-            IdSet::new()
+            IdSet::try_new(host)?
         } else {
-            self.unit_places(heap, &units)?
+            self.try_unit_places(heap, &units, host)?
         };
-        self.keep_globals(d, l, &out)?;
+        self.try_keep_globals(d, l, &out, host)?;
         Ok(out)
     }
 
-    /// Keep the global reads of the `given` of the member `l` of the definition `d` (`globals`).
-    fn keep_globals(&mut self, d: usize, l: usize, out: &IdSet) -> Result<(), Stop> {
-        self.try_keep_globals(d, l, out, &mut Direct)
-    }
-
+    /// Keep the global reads of the member for later visits.
     fn try_keep_globals<M: IndexBuffer + Slot<IdSet>>(
         &mut self,
         d: usize,
@@ -1880,14 +1920,6 @@ impl<'c> World<'c> {
 
     /// What reading a unit of `units` at a key of its site may read: the places of the global walk
     /// on a way to an instance that reads a size or a list, and those sizes and lists.
-    fn unit_places(
-        &mut self,
-        heap: &mut Heap,
-        units: &[(usize, usize, usize)],
-    ) -> Result<IdSet, Stop> {
-        self.try_unit_places(heap, units, &mut Direct)
-    }
-
     fn try_unit_places<M: RoundBuffer + UnitSites + Slot<IdSet> + Slot<(usize, usize, IdSet)>>(
         &mut self,
         heap: &mut Heap,

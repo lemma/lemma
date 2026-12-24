@@ -2,6 +2,7 @@ module
 public import Proofs.Query.MustWork
 
 @[expose] public section
+open Lemma.plan.occurrences.Direct.Insts
 
 open Aeneas Aeneas.Std Lemma.Proofs
 
@@ -22,7 +23,7 @@ theorem accepting_goes (R : Rest C ctx nodes c S wd heap ps)
   have g : GStep nodes wd heap ps wd heap' ps :=
     ⟨⟨he, hwf, rfl, rfl, List.prefix_refl _, List.prefix_refl _, fun _ h => h⟩, rfl⟩
   apply g.goes (R.longer he hwf hsm)
-  unfold owed wideDue due held
+  unfold owed wideDue held
   omega
 
 /-- For an unchanged widening world, the least continuation charge is
@@ -34,7 +35,7 @@ theorem accepting_goes_iff (R : Rest C ctx nodes c S wd heap ps)
   constructor
   · intro step
     have size := step.size
-    unfold owes owed wideDue due held at size
+    unfold owes owed wideDue held at size
     omega
   · exact fun h => accepting_goes R he wf small (by omega)
 
@@ -68,7 +69,7 @@ theorem widening_reserve (V : WideEnv C ctx nodes c S P rt b)
     (R : Rest C ctx nodes c S wd heap ps) :
     heap.cells.val.length + (P + 1) ≤ owes c S P rt b gl wd heap ps := by
   have bound := heap_places_le_cut (P := P) R.rep.toWorldCore V.one
-  unfold owes owed wideDue due
+  unfold owes owed wideDue
   unfold owedCut at bound
   omega
 
@@ -81,19 +82,20 @@ theorem accepting_solve {es : List Entry} {e : Entry} (hT : TotalLaw c es) (he :
     (hA : WorldRep wd.ctx.program.exprs.nodes.val c (worldOf c .Accepting) A heap [])
     (ways : A.ways.ways.val.length = 1) (glob : A.global_sets.val = []) (prev : A.prev.val = [])
     (hp : PlaceRep wd.ctx.program.exprs.nodes.val heap pi e.place) :
-    Post (eval.query.machine.solve A heap pi false) fun r =>
+    Post (eval.query.machine.try_solve Lemma_irEvalQueryMachineMustBuffer A heap pi false ()) fun r =>
       OnErr r.1 (Full (owes c S P rt b gl wd heap ps + selectionCharge c e.place P)) ∧
       ∀ u, r.1 = .Ok u →
-        r.2.2.cells.val.length - heap.cells.val.length ≤ selectionCharge c e.place P ∧
-        ∀ k, Goes C ctx wd.ctx.program.exprs.nodes.val c S P rt b gl k wd heap ps wd r.2.2 ps ↔
-          r.2.2.cells.val.length - heap.cells.val.length ≤ k := by
+        r.2.2.1.cells.val.length - heap.cells.val.length ≤ selectionCharge c e.place P ∧
+        ∀ k, Goes C ctx wd.ctx.program.exprs.nodes.val c S P rt b gl k wd heap ps wd r.2.2.1 ps ↔
+          r.2.2.1.cells.val.length - heap.cells.val.length ≤ k := by
   obtain ⟨z,Q,t,hQ,E,WS,made,paid⟩ := accepting_start_at V.setup hT he V.rep V.step
     R.rep.ctx R.rep.wfCtx hc hk hA ways glob prev
   have ent := CleanEntry.entry_round V.setup hT (O := fun _ _ => False) (E := fun _ _ => False) he
-  refine post_mono (post_and (post_spec (viability_entry_spec V.setup hT he V.rep V.step hA hk R.wf hp))
+  refine post_mono (post_and (post_spec (solve_core false (representable_none V.rep) V.step
+      (fun _ h => by cases h; exact ⟨Q,t,E⟩) (fun _ h => by cases h; exact made) WS (by simp) hp ent.1 ent.2))
     (solve_retained false E (representable_none V.rep) V.step WS hp ent.1 ent.2 made
       (needs_within _ _))) ?_
-  rintro ⟨r,A1,heap1⟩ ⟨hr,err,growth⟩
+  rintro ⟨r,A1,heap1,⟨⟩⟩ ⟨hr,err,growth⟩
   dsimp only at hr err growth ⊢
   constructor
   · have reserve := widening_reserve (gl := gl) V R

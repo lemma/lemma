@@ -1480,7 +1480,7 @@ impl Heap {
 }
 
 /// Keep the same doubling schedule as individual cell insertions.
-fn root_slots(mut slots: usize, count: usize) -> usize {
+pub(crate) fn root_slots(mut slots: usize, count: usize) -> usize {
     assert!(slots > 0, "BUG: a heap must have an index");
     while count > slots / 2 && slots < usize::MAX {
         slots = grown_count(slots);

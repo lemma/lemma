@@ -246,16 +246,13 @@ theorem open_round_size (hw : Held C ctx wd heap) (hE : ElemsIn nodes w₀ c.ann
 
 /-! ## A round over the places read late -/
 
-theorem Sized.seed {W1 : eval.query.world.World} {heap1 : eval.heap.Heap} {ps1 : List Place}
+private theorem Sized.seed_steps {W1 : eval.query.world.World} {heap1 : eval.heap.Heap} {ps1 : List Place}
     (Z1 : Sized C ctx nodes c w w₀ S D W1 heap1 ps1 [])
     (hπ : ps1[id.val]? = some π) (hmπ : Late.MadeP w c.ann S π)
     (hb : W1.finished.val[id.val]? = some false) {ns : eval.query.ways.NeedStack}
-    (hns : NeedStackSpec.StackRep ns [id.val]) (P k M J : Nat) :
+    (hns : NeedStackSpec.StackRep ns [id.val]) (P : Nat) :
     Sized C ctx nodes c w w₀ S D {W1 with stack := ns} heap1 ps1 [id.val] ∧
-    spare w₀ c.ann S P k M J {W1 with stack := ns} ps1 [id.val] =
-      spare w₀ c.ann S P k M J W1 ps1 [] ∧
-    due w₀ c.ann S P k M J {W1 with stack := ns} heap1 ps1 [id.val] =
-      due w₀ c.ann S P k M J W1 heap1 ps1 [] := by
+    stepsLeft P { W1 with stack := ns } [id.val] = stepsLeft P W1 [] := by
   obtain ⟨rep,asked⟩ := round_seed Z1.rep Z1.asked hπ hmπ.1 hb hns
   have hnw : ∀ j : Nat, W1.waiting.val[j]? ≠ some true := fun j h => by cases Z1.rep.waits j h
   have e0 : stepsLeft P { W1 with stack := ns } [id.val] = stepsLeft P W1 [] := by
@@ -271,6 +268,24 @@ theorem Sized.seed {W1 : eval.query.world.World} {heap1 : eval.heap.Heap} {ps1 :
       cases h
     unfold stepsLeft
     rw [h1, h2]
+  refine ⟨⟨rep,asked,Z1.wf,Z1.made,Z1.elems,Z1.held.carry rfl rfl rfl rfl List.prefix_rfl,?_,
+    Z1.later⟩,e0⟩
+  intro i hi
+  simp only [List.mem_singleton] at hi
+  subst hi
+  exact ⟨π,hπ,hmπ⟩
+
+theorem Sized.seed {W1 : eval.query.world.World} {heap1 : eval.heap.Heap} {ps1 : List Place}
+    (Z1 : Sized C ctx nodes c w w₀ S D W1 heap1 ps1 [])
+    (hπ : ps1[id.val]? = some π) (hmπ : Late.MadeP w c.ann S π)
+    (hb : W1.finished.val[id.val]? = some false) {ns : eval.query.ways.NeedStack}
+    (hns : NeedStackSpec.StackRep ns [id.val]) (P k M J : Nat) :
+    Sized C ctx nodes c w w₀ S D {W1 with stack := ns} heap1 ps1 [id.val] ∧
+    spare w₀ c.ann S P k M J {W1 with stack := ns} ps1 [id.val] =
+      spare w₀ c.ann S P k M J W1 ps1 [] ∧
+    due w₀ c.ann S P k M J {W1 with stack := ns} heap1 ps1 [id.val] =
+      due w₀ c.ann S P k M J W1 heap1 ps1 [] := by
+  obtain ⟨Z,e0⟩ := Z1.seed_steps hπ hmπ hb hns P
   have e1 : spare w₀ c.ann S P k M J { W1 with stack := ns } ps1 [id.val] =
       spare w₀ c.ann S P k M J W1 ps1 [] := by
     unfold spare
@@ -281,33 +296,51 @@ theorem Sized.seed {W1 : eval.query.world.World} {heap1 : eval.heap.Heap} {ps1 :
     unfold due
     rw [e1]
     rfl
-  refine ⟨⟨rep,asked,Z1.wf,Z1.made,Z1.elems,Z1.held.carry rfl rfl rfl rfl List.prefix_rfl,?_,
-    Z1.later⟩,e1,e2⟩
-  intro i hi
-  simp only [List.mem_singleton] at hi
-  subst hi
-  exact ⟨π,hπ,hmπ⟩
+  exact ⟨Z,e1,e2⟩
 
-theorem round_place_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
+theorem Sized.seed_mode {W1 : eval.query.world.World} {heap1 : eval.heap.Heap} {ps1 : List Place}
+    (Z1 : Sized C ctx nodes c w w₀ S D W1 heap1 ps1 [])
+    (hπ : ps1[id.val]? = some π) (hmπ : Late.MadeP w c.ann S π)
+    (hb : W1.finished.val[id.val]? = some false) {ns : eval.query.ways.NeedStack}
+    (hns : NeedStackSpec.StackRep ns [id.val]) (P k M e N : Nat) (mode : RetryMode) :
+    Sized C ctx nodes c w w₀ S D {W1 with stack := ns} heap1 ps1 [id.val] ∧
+    mode.left w₀ c.ann S C e P N k M {W1 with stack := ns} ps1 [id.val] =
+      mode.left w₀ c.ann S C e P N k M W1 ps1 [] ∧
+    mode.due w₀ c.ann S C e P N k M {W1 with stack := ns} heap1 ps1 [id.val] =
+      mode.due w₀ c.ann S C e P N k M W1 heap1 ps1 [] := by
+  obtain ⟨Z,e0⟩ := Z1.seed_steps hπ hmπ hb hns P
+  have e1 : mode.left w₀ c.ann S C e P N k M { W1 with stack := ns } ps1 [id.val] =
+      mode.left w₀ c.ann S C e P N k M W1 ps1 [] := by
+    cases mode with
+    | uniform => unfold RetryMode.left spare; rw [e0]; rfl
+    | perPlace => unfold RetryMode.left weightedSpare; rw [e0]; rfl
+  have e2 : mode.due w₀ c.ann S C e P N k M { W1 with stack := ns } heap1 ps1 [id.val] =
+      mode.due w₀ c.ann S C e P N k M W1 heap1 ps1 [] := by
+    unfold RetryMode.due
+    rw [e1]
+    rfl
+  exact ⟨Z,e1,e2⟩
+
+theorem round_place_size_priced (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
     (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t) (Z : Sized C ctx nodes c w w₀ S D wd heap ps [])
-    (hπ : ps[id.val]? = some π) (hmπ : Late.MadeP w c.ann S π) :
+    (hπ : ps[id.val]? = some π) (hmπ : Late.MadeP w c.ann S π)
+    (mode : RetryMode) :
     Post (eval.query.world.World.round_place Lemma_irEvalQueryWorldRoundBuffer wd heap id ()) fun r =>
-      (OnErr r.1 (Full (due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+      (OnErr r.1 (Full (mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K)
           wd heap ps [])) ∧
-        Fit C ctx wd heap (spare w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+        Fit C ctx wd heap (mode.left w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K)
           wd ps []) r.2.1 r.2.2.1) ∧
         ∀ u, r.1 = .Ok u → ∃ ps', Sized C ctx nodes c w w₀ S D r.2.1 r.2.2.1 ps' [] ∧
-          due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+          mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K)
             r.2.1 r.2.2.1 ps' [] ≤
-          due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N) wd heap ps [] := by
+          mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K) wd heap ps [] := by
   have hstep : ∀ {wd : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {st : List Nat},
       Sized C ctx nodes c w w₀ S D wd heap ps st → _ :=
-    fun Z => round_loop_size hS hrep hδ hag hs B hC he ht Z
+    fun Z => round_loop_size_priced hS hrep hδ hag hs B hC he ht Z mode
   generalize stepAdds C e c.requestPaths t P N W K = k at *
   generalize metLen W K = M at *
-  generalize runLen C e P N = J at *
   unfold eval.query.world.World.round_place
   refine post_bind (Aeneas_Std_alloc_vec_Vec_index _ _) fun b hb => ?_
   cases b with
@@ -325,7 +358,7 @@ theorem round_place_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) 
     dsimp only at hrstack hns
     subst rstack
     simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
-    obtain ⟨Z0,e1,e2⟩ := Z.seed hπ hmπ hb (ns := ns) (by simpa using hns) P k M J
+    obtain ⟨Z0,e1,e2⟩ := Z.seed_mode hπ hmπ hb (ns := ns) (by simpa using hns) P k M e N mode
     refine post_mono (hstep Z0) ?_
     rintro ⟨r, W2, heap2,⟨⟩⟩ ⟨⟨g1, g2⟩, g3⟩
     rw [e1] at g2
@@ -335,29 +368,29 @@ theorem round_place_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) 
       exact ⟨ps', a1, a3⟩⟩
 
 /-- **`World::round_places`** -/
-theorem round_places_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
+theorem round_places_size_priced (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
-    (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t) (Z : Sized C ctx nodes c w w₀ S D wd heap ps []) :
+    (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t) (Z : Sized C ctx nodes c w w₀ S D wd heap ps [])
+    (mode : RetryMode) :
     Post (eval.query.world.World.round_places Lemma_irEvalQueryWorldRoundBuffer wd heap ()) fun r =>
-      (OnErr r.1 (Full (due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+      (OnErr r.1 (Full (mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K)
           wd heap ps [])) ∧
-        Fit C ctx wd heap (spare w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+        Fit C ctx wd heap (mode.left w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K)
           wd ps []) r.2.1 r.2.2.1) ∧
         ∀ u, r.1 = .Ok u → ∃ ps', Sized C ctx nodes c w w₀ S D r.2.1 r.2.2.1 ps' [] ∧
-          due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+          mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K)
             r.2.1 r.2.2.1 ps' [] ≤
-          due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N) wd heap ps [] := by
+          mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K) wd heap ps [] := by
   have visit := fun {wd heap ps} {id : Usize} {π : Place}
       (Z : Sized C ctx nodes c w w₀ S D wd heap ps []) (atKey : ps[id.val]? = some π)
-      (made : Late.MadeP w c.ann S π) => round_place_size hS hrep hδ hag hs B hC he ht Z atKey made
+      (made : Late.MadeP w c.ann S π) => round_place_size_priced hS hrep hδ hag hs B hC he ht Z atKey made mode
   generalize stepAdds C e c.requestPaths t P N W K = k at *
   generalize metLen W K = M at *
-  generalize runLen C e P N = J at *
   unfold eval.query.world.World.round_places eval.query.world.World.round_places_loop
   refine post_loop (fun x => ∃ ps1, Sized C ctx nodes c w w₀ S D x.1 x.2.1 ps1 [] ∧
-    due w₀ c.ann S P k M J x.1 x.2.1 ps1 [] ≤ due w₀ c.ann S P k M J wd heap ps [] ∧
-      Fit C ctx wd heap (spare w₀ c.ann S P k M J wd ps []) x.1 x.2.1)
+    mode.due w₀ c.ann S C e P N k M x.1 x.2.1 ps1 [] ≤ mode.due w₀ c.ann S C e P N k M wd heap ps [] ∧
+      Fit C ctx wd heap (mode.left w₀ c.ann S C e P N k M wd ps []) x.1 x.2.1)
     ⟨ps, Z, Nat.le_refl _, (Fit.refl Z.held _).mono (Nat.zero_le _)⟩ ?_
   rintro ⟨W1, heap1,⟨⟩,i⟩ ⟨ps1, Z1, hm1, f1⟩
   dsimp only at Z1 hm1 f1
@@ -376,13 +409,13 @@ theorem round_places_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     have hdue := a2.trans hm1
     refine post_bind (post_true _) fun k1 _ => post_ok.mpr ⟨ps2, Z2, hdue, g2.caps, f1.cells.trans g2.cells, ?_,
       f1.met.trans g2.met, g2.globals.trans f1.globals⟩
-    unfold due at hdue
+    unfold RetryMode.due at hdue
     dsimp only
     omega
   · have y1 := g2.size
     refine post_residual (post_ok.mpr ⟨⟨OnErr.mono g1 fun h => h.mono hm1,
       g2.caps, f1.cells.trans g2.cells, ?_, f1.met.trans g2.met, g2.globals.trans f1.globals⟩, fun _ h => by cases h⟩)
-    unfold due at hm1
+    unfold RetryMode.due at hm1
     dsimp only
     omega
 
@@ -419,28 +452,28 @@ theorem spare_le {A : Annotations} {K0 M J : Nat} (wd : eval.query.world.World) 
   omega
 
 /-- **`World::ensure_round`** -/
-theorem ensure_round_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
+theorem ensure_round_size_priced (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
     (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t)
-    (Z : Sized C ctx nodes c w w₀ S D { wd with changed := false, made := alloc.vec.Vec.new Usize } heap ps []) :
+    (Z : Sized C ctx nodes c w w₀ S D { wd with changed := false, made := alloc.vec.Vec.new Usize } heap ps [])
+    (mode : RetryMode) :
     Post (eval.query.world.World.ensure_round Lemma_irEvalQueryWorldRoundBuffer wd heap ()) fun r =>
-      (OnErr r.1 (Full (due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+      (OnErr r.1 (Full (mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K)
           wd heap ps [])) ∧
-        Fit C ctx wd heap (spare w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+        Fit C ctx wd heap (mode.left w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K)
           wd ps []) r.2.1 r.2.2.1) ∧
         ∀ b, r.1 = .Ok b → ∃ ps', Left nodes w w₀ c.ann S r.2.1 r.2.2.1 ps' ∧ (b = false →
-          due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+          mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K)
             r.2.1 r.2.2.1 ps' [] ≤
-          due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N) wd heap ps []) := by
+          mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K) wd heap ps []) := by
   unfold eval.query.world.World.ensure_round
-  refine post_bind (round_places_size hS hrep hδ hag hs B hC he ht Z) ?_
+  refine post_bind (round_places_size_priced hS hrep hδ hag hs B hC he ht Z mode) ?_
   generalize stepAdds C e c.requestPaths t P N W K = k at *
   generalize metLen W K = M at *
-  generalize runLen C e P N = J at *
   rintro ⟨r, W1, heap1,⟨⟩⟩ ⟨⟨g1, g2⟩, g3⟩
   dsimp only at g1 g2 g3 ⊢
-  have g2 : Fit C ctx wd heap (spare w₀ c.ann S P k M J wd ps []) W1 heap1 := ⟨g2.caps, g2.cells, g2.size, g2.met, g2.globals⟩
+  have g2 : Fit C ctx wd heap (mode.left w₀ c.ann S C e P N k M wd ps []) W1 heap1 := ⟨g2.caps, g2.cells, g2.size, g2.met, g2.globals⟩
   refine post_branch (fun o hr' => ?_) (fun e hr' => ?_) <;> subst hr'
   swap
   · exact post_residual (post_ok.mpr ⟨⟨g1, g2⟩, fun _ h => by cases h⟩)
@@ -533,53 +566,94 @@ def ensureLen (C : Caps) (e q t P N W K Q : Nat) : Nat :=
   1 + (1 + P * (4 * (C.insts + C.lists) + 5 + C.elems)) * roundAdds C e q t P N W K Q
 
 /-- `World::id` leaves what a world may still add. -/
-theorem id_spare {K0 M J : Nat} {A : Annotations} (hW : WorldCore nodes c w wd heap ps)
+private theorem id_nonincreasing
+    (f : eval.query.world.World → List Place → Nat)
+    (keep : ∀ {wd' ps'}, stepsLeft P wd' [] ≤ stepsLeft P wd [] →
+      wd.met.entries.val.length ≤ wd'.met.entries.val.length → ps <+: ps' →
+      Keeps wd wd' → f wd' ps' ≤ f wd ps)
+    (hW : WorldCore nodes c w wd heap ps)
     (hp : PlaceRep nodes heap pi π) :
     Post (eval.query.world.World.id wd pi) fun r => ∀ ps1, PlaceTableRep nodes heap r.2.table ps1 →
-      spare w₀ A S P K0 M J r.2 ps1 [] ≤ spare w₀ A S P K0 M J wd ps [] := by
+      f r.2 ps1 ≤ f wd ps := by
   refine post_mono (post_and (post_spec (WorldId.world_id_core hW hp)) (id_keeps wd pi)) ?_
   rintro ⟨r, W1⟩ ⟨⟨ps1, added, hpre, hlen, hW1, he, hfi, hwt, -, hask, -, hr⟩, hk⟩ ps2 h2
   dsimp only at hW1 he hfi hwt hk h2 ⊢
   obtain rfl := places_unique hW1.table h2
-  refine spare_keeps (le_of_eq ?_) (le_of_eq (by rw [he])) hpre hk
+  refine keep (le_of_eq ?_) (le_of_eq (by rw [he])) hpre hk
   unfold stepsLeft headWaits
   rw [hfi, hwt, count_app_false, count_app_false]
   simp
 
+theorem id_spare {K0 M J : Nat} {A : Annotations} (hW : WorldCore nodes c w wd heap ps)
+    (hp : PlaceRep nodes heap pi π) :
+    Post (eval.query.world.World.id wd pi) fun r => ∀ ps1, PlaceTableRep nodes heap r.2.table ps1 →
+      spare w₀ A S P K0 M J r.2 ps1 [] ≤ spare w₀ A S P K0 M J wd ps [] :=
+  id_nonincreasing (P := P) (fun u xs => spare w₀ A S P K0 M J u xs []) spare_keeps hW hp
+
+theorem id_weighted {K0 M e N : Nat} {A : Annotations} (hW : WorldCore nodes c w wd heap ps)
+    (hp : PlaceRep nodes heap pi π) :
+    Post (eval.query.world.World.id wd pi) fun r => ∀ ps1, PlaceTableRep nodes heap r.2.table ps1 →
+      weightedSpare w₀ A S C e P N K0 M r.2 ps1 [] ≤ weightedSpare w₀ A S C e P N K0 M wd ps [] :=
+  id_nonincreasing (P := P) (fun u xs => weightedSpare w₀ A S C e P N K0 M u xs []) weightedSpare_keeps hW hp
+
+noncomputable def RetryMode.round (mode : RetryMode) (w₀ : World) (A : Annotations)
+    (S : Start) (C : Caps) (e q t P N W K : Nat) : Nat :=
+  3 * P * stepAdds C e q t P N W K + P * metLen W K + mode.total w₀ A S C e P N
+
+noncomputable def RetryMode.ensure (mode : RetryMode) (w₀ : World) (A : Annotations)
+    (S : Start) (C : Caps) (e q t P N W K : Nat) : Nat :=
+  1 + (1 + P * (4 * (C.insts + C.lists) + 5 + C.elems)) * mode.round w₀ A S C e q t P N W K
+
+theorem RetryMode.left_le (mode : RetryMode) {A : Annotations} {e q t : Nat}
+    (wd : eval.query.world.World) (ps : List Place) :
+    mode.left w₀ A S C e P N (stepAdds C e q t P N W K) (metLen W K) wd ps [] ≤
+      mode.round w₀ A S C e q t P N W K := by
+  cases mode
+  · exact spare_le wd ps
+  · exact Nat.add_le_add (Nat.add_le_add (Nat.mul_le_mul_right _ (stepsLeft_le wd))
+      (Nat.mul_le_mul_right _ (Nat.sub_le _ _))) (Nat.sub_le _ _)
+
+theorem RetryMode.id_left (mode : RetryMode) {K0 M e N : Nat} {A : Annotations} (hW : WorldCore nodes c w wd heap ps)
+    (hp : PlaceRep nodes heap pi π) :
+    Post (eval.query.world.World.id wd pi) fun r => ∀ ps1, PlaceTableRep nodes heap r.2.table ps1 →
+      mode.left w₀ A S C e P N K0 M r.2 ps1 [] ≤ mode.left w₀ A S C e P N K0 M wd ps [] :=
+  id_nonincreasing (P := P) (fun u xs => mode.left w₀ A S C e P N K0 M u xs []) mode.keeps hW hp
+
 /-- **`World::ensure`** of a made place. -/
-theorem ensure_size {n : Nat} (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
+theorem ensure_size_priced {n : Nat} (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
     (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t)
     (hseen : ∀ w' D, Stage c w' → Next w w' → Calm c n w' D → Late.MadeTable w' c.ann S →
       Seen w' w₀ c.ann S)
     (R : Rested C ctx nodes c w w₀ S wd heap ps) (hcalm : Calm c n w (Done wd ps))
-    (hp : PlaceRep nodes heap pi π) (hm : Late.MadeP w c.ann S π) :
+    (hp : PlaceRep nodes heap pi π) (hm : Late.MadeP w c.ann S π)
+    (mode : RetryMode) :
     Post (eval.query.world.World.ensure wd heap pi) fun r =>
-      (OnErr r.1 (Full (held wd heap + ensureLen C e c.requestPaths t P N W K (w₀.asks c.ann S))) ∧
-        Fit C ctx wd heap (ensureLen C e c.requestPaths t P N W K (w₀.asks c.ann S)) r.2.1 r.2.2) ∧
-        (¬ w.cut → OnErr r.1 (Full (due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+      (OnErr r.1 (Full (held wd heap + mode.ensure w₀ c.ann S C e c.requestPaths t P N W K)) ∧
+        Fit C ctx wd heap (mode.ensure w₀ c.ann S C e c.requestPaths t P N W K) r.2.1 r.2.2) ∧
+        (¬ w.cut → OnErr r.1 (Full (mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K)
           wd heap ps [] + 1))) ∧
         ∀ id, r.1 = .Ok id → ∃ w' ps', Stage c w' ∧ Next w w' ∧ Rested C ctx nodes c w' w₀ S r.2.1 r.2.2 ps' ∧
           Calm c n w' (Done r.2.1 ps') ∧ HStep nodes wd heap ps r.2.1 r.2.2 ps' ∧
           ps'[id.val]? = some π ∧ r.2.1.finished.val[id.val]? = some true ∧
           (∀ σ, Late.MadeP w c.ann S σ → Late.MadeP w' c.ann S σ) ∧
-          (¬ w.cut → due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+          (¬ w.cut → mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K)
               r.2.1 r.2.2 ps' [] ≤
-            due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N) wd heap ps [] + 1) := by
+            mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K) wd heap ps [] + 1) := by
   unfold eval.query.world.World.ensure
   refine post_bind (P := fun r =>
-      (OnErr r.1 (Full (held wd heap + ensureLen C e c.requestPaths t P N W K (w₀.asks c.ann S))) ∧
-        Fit C ctx wd heap (ensureLen C e c.requestPaths t P N W K (w₀.asks c.ann S)) r.2.1 r.2.2.1) ∧
-        (¬ w.cut → OnErr r.1 (Full (due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+      (OnErr r.1 (Full (held wd heap + mode.ensure w₀ c.ann S C e c.requestPaths t P N W K)) ∧
+        Fit C ctx wd heap (mode.ensure w₀ c.ann S C e c.requestPaths t P N W K) r.2.1 r.2.2.1) ∧
+        (¬ w.cut → OnErr r.1 (Full (mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K)
           wd heap ps [] + 1))) ∧
         ∀ id, r.1 = .Ok id → ∃ w' ps', Stage c w' ∧ Next w w' ∧ Rested C ctx nodes c w' w₀ S r.2.1 r.2.2.1 ps' ∧
           Calm c n w' (Done r.2.1 ps') ∧ HStep nodes wd heap ps r.2.1 r.2.2.1 ps' ∧
           ps'[id.val]? = some π ∧ r.2.1.finished.val[id.val]? = some true ∧
           (∀ σ, Late.MadeP w c.ann S σ → Late.MadeP w' c.ann S σ) ∧
-          (¬ w.cut → due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+          (¬ w.cut → mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K)
               r.2.1 r.2.2.1 ps' [] ≤
-            due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N) wd heap ps [] + 1)) ?_ ?_
+            mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K) wd heap ps [] + 1)) ?_ ?_
   swap
   · rintro ⟨r,t,g,⟨⟩⟩ h
     exact post_ok.mpr h
@@ -589,23 +663,23 @@ theorem ensure_size {n : Nat} (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δR
     ⟨by rw [R.rep.table.2.2.1, R.rep.table.1.length_eq], R.elems⟩
   refine post_bind (post_and (post_spec (world_id_rep R.rep R.wf hp))
     (post_and (eval_query_world_World_id R.held pi) (post_and (id_recs elemsOk_empty hT pi)
-      (id_spare (K0 := stepAdds C e c.requestPaths t P N W K) (M := metLen W K) (J := runLen C e P N)
+      (mode.id_left (C := C) (e := e) (N := N) (K0 := stepAdds C e c.requestPaths t P N W K) (M := metLen W K)
         (w₀ := w₀) (A := c.ann) (S := S) (P := P) R.rep.toWorldCore hp)))) ?_
   rintro ⟨r, W1⟩ ⟨⟨ps1, hW1, hst1, hdone, hr⟩, ⟨e1, z1⟩, hT1, hsp⟩
   dsimp only at hW1 hst1 hdone hr e1 z1 hT1 hsp ⊢
   simp only [uncurry,bind_ok]
   replace hsp := hsp ps1 hW1.table
-  have hdue : due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
-      W1 heap ps1 [] ≤ due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+  have hdue : mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K)
+      W1 heap ps1 [] ≤ mode.due w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K)
         wd heap ps [] + 1 := by
     have := z1.size
-    unfold due
+    unfold RetryMode.due
     omega
-  have hone : 1 ≤ ensureLen C e c.requestPaths t P N W K (w₀.asks c.ann S) := by unfold ensureLen; omega
+  have hone : 1 ≤ mode.ensure w₀ c.ann S C e c.requestPaths t P N W K := by unfold RetryMode.ensure; omega
   refine post_branch (fun id hr' => ?_) (fun e hr' => ?_) <;> subst hr'
   swap
   · exact post_residual (post_ok.mpr ⟨⟨OnErr.mono e1 fun h => h.mono (by omega), z1.mono hone⟩,
-      fun _ => OnErr.mono e1 fun h => h.mono (by unfold due; omega), fun _ h => by cases h⟩)
+      fun _ => OnErr.mono e1 fun h => h.mono (by unfold RetryMode.due; omega), fun _ h => by cases h⟩)
   dsimp only at hr
   have hM1 : MadeAll w c.ann S W1 ps1 := fun i ρ hi hf => by
     have h : Done W1 ps1 ρ := ⟨i, hi, hf⟩
@@ -640,25 +714,24 @@ theorem ensure_size {n : Nat} (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δR
       later := ⟨_, his1, fun i hi => ⟨π, by rw [List.mem_singleton.mp hi]; exact hr, hm.1⟩⟩ }
   unfold eval.query.world.World.try_ensure_loop
   set M := P * (4 * (C.insts + C.lists) + 5 + C.elems) with hMdef
-  have hlen : ensureLen C e c.requestPaths t P N W K (w₀.asks c.ann S) =
-    1 + (1 + M) * roundAdds C e c.requestPaths t P N W K (w₀.asks c.ann S) := rfl
+  have hlen : mode.ensure w₀ c.ann S C e c.requestPaths t P N W K =
+    1 + (1 + M) * mode.round w₀ c.ann S C e c.requestPaths t P N W K := rfl
   rw [hlen]
   have hround : ∀ {w1 : Late.World} {D : Place → Prop} {wd : eval.query.world.World}
       {heap : eval.heap.Heap} {ps : List Place}, Stage c w1 → Again w1 → Seen w1 w₀ c.ann S →
       Sized C ctx nodes c w1 w₀ S D { wd with changed := false, made := alloc.vec.Vec.new Usize } heap ps [] → _ :=
-    fun h1 h2 h3 Z => ensure_round_size h1 hrep hδ h2 h3 B hC he ht Z
-  have hsl : ∀ wd ps, spare w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
-      wd ps [] ≤ roundAdds C e c.requestPaths t P N W K (w₀.asks c.ann S) := fun wd ps => spare_le wd ps
+    fun h1 h2 h3 Z => ensure_round_size_priced h1 hrep hδ h2 h3 B hC he ht Z mode
+  have hsl : ∀ wd ps, mode.left w₀ c.ann S C e P N (stepAdds C e c.requestPaths t P N W K) (metLen W K)
+      wd ps [] ≤ mode.round w₀ c.ann S C e c.requestPaths t P N W K := fun wd ps => mode.left_le wd ps
   clear hlen hone hsp
   generalize stepAdds C e c.requestPaths t P N W K = K0 at *
   generalize metLen W K = M0 at *
-  generalize runLen C e P N = J at *
-  generalize roundAdds C e c.requestPaths t P N W K (w₀.asks c.ann S) = k at *
+  generalize mode.round w₀ c.ann S C e c.requestPaths t P N W K = k at *
   refine post_loop (fun x => ∃ w1 ps2 m, Stage c w1 ∧ Next w w1 ∧ Rested C ctx nodes c w1 w₀ S x.1 x.2.1 ps2 ∧
       (∀ i ∈ x.1.later.items.val.map (·.val), ∃ ρ, ps2[i]? = some ρ ∧ Late.MadeP w1 c.ann S ρ) ∧
       HStep nodes wd heap ps x.1 x.2.1 ps2 ∧ ps2[id.val]? = some π ∧
       (∀ σ, Late.MadeP w c.ann S σ → Late.MadeP w1 c.ann S σ) ∧ Fit C ctx wd heap (1 + m * k) x.1 x.2.1 ∧
-      (¬ w.cut → due w₀ c.ann S P K0 M0 J x.1 x.2.1 ps2 [] ≤ due w₀ c.ann S P K0 M0 J wd heap ps [] + 1) ∧
+      (¬ w.cut → mode.due w₀ c.ann S C e P N K0 M0 x.1 x.2.1 ps2 [] ≤ mode.due w₀ c.ann S C e P N K0 M0 wd heap ps [] + 1) ∧
       ((x.2.2.2 = false ∧ m ≤ 1 + M ∧ Calm c n w1 (Done x.1 ps2) ∧ x.1.finished.val[id.val]? = some true) ∨
         (x.2.2.2 = true ∧ (w1.cut → m ≤ total (C.insts + C.lists) w1 ps2) ∧ (¬ w1.cut → m = 0) ∧
           Calm c n w1 C0 ∧ (∀ σ, C0 σ → σ ∈ ps2) ∧
@@ -712,7 +785,7 @@ theorem ensure_size {n : Nat} (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δR
     rw [Nat.succ_mul]; omega
   refine post_branch (fun more' hr' => ?_) (fun e hr' => ?_) <;> subst hr'
   swap
-  · exact post_residual (post_ok.mpr ⟨⟨OnErr.mono e3 fun h => h.mono (by unfold due; omega),
+  · exact post_residual (post_ok.mpr ⟨⟨OnErr.mono e3 fun h => h.mono (by unfold RetryMode.due; omega),
       f3.mono (by rw [Nat.succ_mul]; omega)⟩, fun hc => OnErr.mono e3 fun h => h.mono (hdue2 hc),
       fun _ h => by cases h⟩)
   obtain ⟨w2, ps3, hS2, hN2, hW3, hst3, hlat, hno, hyes⟩ := hr3
@@ -736,5 +809,76 @@ theorem ensure_size {n : Nat} (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δR
       exact absurd hcut hc
     · have := hmt hcut
       omega
+
+/-! Uniform specializations preserve the existing bounds and callers. -/
+
+theorem round_place_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
+    (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
+    (he : NodesWithin nodes c.prog junctionLen e)
+    (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t) (Z : Sized C ctx nodes c w w₀ S D wd heap ps [])
+    (hπ : ps[id.val]? = some π) (hmπ : Late.MadeP w c.ann S π) :
+    Post (eval.query.world.World.round_place Lemma_irEvalQueryWorldRoundBuffer wd heap id ()) fun r =>
+      (OnErr r.1 (Full (due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+          wd heap ps [])) ∧
+        Fit C ctx wd heap (spare w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+          wd ps []) r.2.1 r.2.2.1) ∧
+        ∀ u, r.1 = .Ok u → ∃ ps', Sized C ctx nodes c w w₀ S D r.2.1 r.2.2.1 ps' [] ∧
+          due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+            r.2.1 r.2.2.1 ps' [] ≤
+          due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N) wd heap ps [] :=
+  round_place_size_priced hS hrep hδ hag hs B hC he ht Z hπ hmπ .uniform
+
+theorem round_places_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
+    (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
+    (he : NodesWithin nodes c.prog junctionLen e)
+    (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t) (Z : Sized C ctx nodes c w w₀ S D wd heap ps []) :
+    Post (eval.query.world.World.round_places Lemma_irEvalQueryWorldRoundBuffer wd heap ()) fun r =>
+      (OnErr r.1 (Full (due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+          wd heap ps [])) ∧
+        Fit C ctx wd heap (spare w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+          wd ps []) r.2.1 r.2.2.1) ∧
+        ∀ u, r.1 = .Ok u → ∃ ps', Sized C ctx nodes c w w₀ S D r.2.1 r.2.2.1 ps' [] ∧
+          due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+            r.2.1 r.2.2.1 ps' [] ≤
+          due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N) wd heap ps [] :=
+  round_places_size_priced hS hrep hδ hag hs B hC he ht Z .uniform
+
+theorem ensure_round_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
+    (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
+    (he : NodesWithin nodes c.prog junctionLen e)
+    (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t)
+    (Z : Sized C ctx nodes c w w₀ S D { wd with changed := false, made := alloc.vec.Vec.new Usize } heap ps []) :
+    Post (eval.query.world.World.ensure_round Lemma_irEvalQueryWorldRoundBuffer wd heap ()) fun r =>
+      (OnErr r.1 (Full (due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+          wd heap ps [])) ∧
+        Fit C ctx wd heap (spare w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+          wd ps []) r.2.1 r.2.2.1) ∧
+        ∀ b, r.1 = .Ok b → ∃ ps', Left nodes w w₀ c.ann S r.2.1 r.2.2.1 ps' ∧ (b = false →
+          due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+            r.2.1 r.2.2.1 ps' [] ≤
+          due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N) wd heap ps []) :=
+  ensure_round_size_priced hS hrep hδ hag hs B hC he ht Z .uniform
+
+theorem ensure_size {n : Nat} (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
+    (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
+    (he : NodesWithin nodes c.prog junctionLen e)
+    (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t)
+    (hseen : ∀ w' D, Stage c w' → Next w w' → Calm c n w' D → Late.MadeTable w' c.ann S →
+      Seen w' w₀ c.ann S)
+    (R : Rested C ctx nodes c w w₀ S wd heap ps) (hcalm : Calm c n w (Done wd ps))
+    (hp : PlaceRep nodes heap pi π) (hm : Late.MadeP w c.ann S π) :
+    Post (eval.query.world.World.ensure wd heap pi) fun r =>
+      (OnErr r.1 (Full (held wd heap + ensureLen C e c.requestPaths t P N W K (w₀.asks c.ann S))) ∧
+        Fit C ctx wd heap (ensureLen C e c.requestPaths t P N W K (w₀.asks c.ann S)) r.2.1 r.2.2) ∧
+        (¬ w.cut → OnErr r.1 (Full (due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+          wd heap ps [] + 1))) ∧
+        ∀ id, r.1 = .Ok id → ∃ w' ps', Stage c w' ∧ Next w w' ∧ Rested C ctx nodes c w' w₀ S r.2.1 r.2.2 ps' ∧
+          Calm c n w' (Done r.2.1 ps') ∧ HStep nodes wd heap ps r.2.1 r.2.2 ps' ∧
+          ps'[id.val]? = some π ∧ r.2.1.finished.val[id.val]? = some true ∧
+          (∀ σ, Late.MadeP w c.ann S σ → Late.MadeP w' c.ann S σ) ∧
+          (¬ w.cut → due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
+              r.2.1 r.2.2 ps' [] ≤
+            due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N) wd heap ps [] + 1) :=
+  ensure_size_priced hS hrep hδ B hC he ht hseen R hcalm hp hm .uniform
 
 end Lemma.Size

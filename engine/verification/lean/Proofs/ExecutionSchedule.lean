@@ -349,6 +349,50 @@ structure StepBuffers (host : Storage M) (m : Machine) (state : M) (events : Lis
     ∀ h : heap.Heap, h.cells.val.length + 2 ≤ Usize.max → ∀ keep answer,
       Nonempty (InspectionBuffers host m state events h keep answer)
 
+/-- The selected operator returns the actual post-allocation invariant.
+    A StepAction records cost and call, but cannot by itself establish
+    which successful writes occurred. -/
+structure StepSupply (host : Storage M) (m : Machine) (state : M) (events : List Event)
+    (resume : M → List Event → Prop) : Prop where
+  list :
+    ∃ (live : M → List Event → Prop) (cell word header stride : Usize),
+      live state events ∧ (∀ {t xs}, live t xs → resume t xs) ∧ Collector Usize host m live heap.Heap.ids cell word header stride 8
+  keyed :
+    ∃ live : M → List Event → Prop, live state events ∧ (∀ {t xs}, live t xs → resume t xs) ∧ Nonempty (KeyRowsHost host m live) ∧
+      Nonempty (TableHost host m live)
+  strict :
+    ∃ live : M → List Event → Prop, live state events ∧ (∀ {t xs}, live t xs → resume t xs) ∧ Nonempty (StrictHost host m live)
+  application :
+    ∃ (live : M → List Event → Prop) (cell word header stride : Usize),
+      live state events ∧ (∀ {t xs}, live t xs → resume t xs) ∧ Collector heap.Arg host m live heap.Heap.args cell word header stride 16
+  reference :
+    ∀ h : heap.Heap, h.cells.val.length + 2 ≤ Usize.max → ReferenceSupply host m state events h resume
+  literal :
+    ∀ h : heap.Heap, h.cells.val.length + 2 ≤ Usize.max → ∀ {d length limit}, Literal d length limit →
+      ∃ b : LiteralBuffers host m state events h d length, ∀ {t xs}, b.live t xs → resume t xs
+  inspect :
+    ∀ h : heap.Heap, h.cells.val.length + 2 ≤ Usize.max → ∀ keep answer,
+      ∃ b : InspectionBuffers host m state events h keep answer, ∀ {t xs}, b.live t xs → resume t xs
+
+theorem StepBuffers.supply (b : StepBuffers host m state events) :
+    StepSupply host m state events (fun _ _ => True) := by
+  constructor
+  · obtain ⟨live,c,w,h,k,here,buf⟩ := b.list
+    exact ⟨live,c,w,h,k,here,fun _ => trivial,buf⟩
+  · obtain ⟨live,here,keys⟩ := b.keyed
+    exact ⟨live,here,fun _ => trivial,keys⟩
+  · obtain ⟨live,here,runtime⟩ := b.strict
+    exact ⟨live,here,fun _ => trivial,runtime⟩
+  · obtain ⟨live,c,w,h,k,here,buf⟩ := b.application
+    exact ⟨live,c,w,h,k,here,fun _ => trivial,buf⟩
+  · exact fun h room => (b.reference h room).supply
+  · intro h room d length limit shape
+    obtain ⟨buf⟩ := b.literal h room shape
+    exact ⟨buf,fun _ => trivial⟩
+  · intro h room keep answer
+    obtain ⟨buf⟩ := b.inspect h room keep answer
+    exact ⟨buf,fun _ => trivial⟩
+
 structure EvalHost (host : Storage M) (m : Machine) (initial : M) (tracing : Bool := false) : Prop where
   stack : StackHost host m initial tracing
   list : ∀ {state s events}, StackHistory host m initial tracing state s events →
@@ -380,6 +424,38 @@ theorem EvalHost.buffers (b : EvalHost host m initial tracing)
     (history : StackHistory host m initial tracing state s events) :
     StepBuffers host m state events :=
   ⟨b.list history, b.keyed history, b.strict history, b.application history, b.reference history, b.literal history, b.inspect history⟩
+
+/-- Stack storage and the caller's invariant travel together. The
+    original evaluator projects to the stack history, while callers
+    that continue allocating keep a live observation of the same host. -/
+structure EvalSupply (host : Storage M) (m : Machine) (initial : M) (tracing : Bool)
+    (live : M → List Event → Prop) (running : M → stacks.PlaceStack → List Event → Prop) : Prop where
+  active : ∀ {state s events}, running state s events ↔
+    StackHistory host m initial tracing state s events ∧ live state events
+  stack : ∀ {state s events}, running state s events → ∃ b : Buffer,
+    b.At host state s.items s.top m events ∧
+    ∀ {p t next}, stacks.PlaceStack.try_push host s state p = ok (.Ok (),t,next) →
+      Passed m (events ++ b.events s.top) → live next (events ++ b.events s.top)
+  buffers : ∀ {state s events}, running state s events → StepSupply host m state events live
+  start : ∀ {state s events}, running state s events → ∃ b : MemoBuffers host m state events,
+    ∀ {t xs}, b.live t xs → live t xs
+  write : ∀ {state s events}, running state s events → ∀ e : outcome.Memo,
+    ∃ (b : MemoBuffers host m state events) (capacity : Nat),
+      AtCapacity capacity host m b.live b.entry state events e.entries ∧
+      ∀ {t xs}, b.live t xs → live t xs
+
+theorem EvalHost.supply (b : EvalHost host m initial tracing) :
+    EvalSupply host m initial tracing (fun _ _ => True) (StackHistory host m initial tracing) := by
+  refine ⟨by simp,?_,fun hist => (b.buffers hist).supply,?_,?_⟩
+  · intro state s xs hist
+    obtain ⟨buf,observed⟩ := b.stack hist
+    exact ⟨buf,observed,fun _ _ => trivial⟩
+  · intro state s xs hist
+    obtain ⟨buf⟩ := b.start hist
+    exact ⟨buf,fun _ => trivial⟩
+  · intro state s xs hist memo
+    obtain ⟨buf,cap,observed⟩ := b.write hist memo
+    exact ⟨buf,cap,observed,fun _ => trivial⟩
 
 /-- The extra heap layout is relevant only when an inspection is reached. -/
 def InspectionLayout (bits : Nat) (E : List Entry) (work : Nat) : Prop :=
@@ -691,6 +767,28 @@ theorem StackStop.native {reason : Stop} (failure : StackStop host m initial (2^
       decide)
   rw [stride hist observed] at denied
   exact ⟨refused,state,s,events,b,hist,observed,lt,grow,denied⟩
+
+theorem EvalSupply.schedule {invariant : M → List Event → Prop}
+    {running : M → stacks.PlaceStack → List Event → Prop}
+    (physical : EvalSupply host m initial tracing invariant running)
+    (ready : running state s events) (width : m.bits = Usize.numBits)
+    (live : s.top.val ≤ s.items.val.length) {bound : Nat} (lt : s.top.val < bound) (p : stacks.Pending) :
+    stacks.PlaceStack.try_push host s state p ⦃ r => match r.1 with
+      | .Err reason => r.2.1 = s ∧ StackStop host m initial bound reason tracing
+      | .Ok _ => stacks.PlaceStack.push s p = ok r.2.1 ∧
+        ∃ later, running r.2.2 r.2.1 later ⦄ := by
+  have history := (physical.active.mp ready).1
+  obtain ⟨b,observed,back⟩ := physical.stack ready
+  obtain ⟨⟨result,t,next⟩,call,post⟩ := spec_imp_exists
+    (try_stack_push_spec host state s p b history.passed width live observed)
+  rw [call]
+  apply (spec_ok _).mpr
+  cases result with
+  | Err reason => exact ⟨post.1,state,s,events,b,history,lt,observed,post.2⟩
+  | Ok val =>
+    cases val
+    obtain ⟨_,_,_,push,pass,reserved⟩ := post
+    exact ⟨push,_,physical.active.mpr ⟨history.push observed reserved push pass,back call pass⟩⟩
 
 theorem StackHistory.schedule (history : StackHistory host m initial tracing state s events)
     (physical : StackHost host m initial tracing) (width : m.bits = Usize.numBits)

@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.GlobalDirect
 
 public import Proofs.Query.SizeWide
 public import Proofs.Query.GlobalReadWrites
@@ -32,11 +33,11 @@ theorem owed_add (wd : eval.query.world.World) (heap : eval.heap.Heap) :
   unfold owed; rw [Nat.mul_add]; omega
 
 /-- A rule at a place leaves what a world may still add. -/
-theorem move_spare {A : Annotations} {w₀ : World} {w : Late.World} {K0 M0 J : Nat} {id n : Nat}
+theorem move_spare {A : Annotations} {w₀ : World} {w : Late.World} {K0 M0 e N : Nat} {id n : Nat}
     (M : Move nodes c w id wd heap ps wd' heap' ps' n)
     (hm : wd.met.entries.val.length ≤ wd'.met.entries.val.length) :
-    spare w₀ A S P K0 M0 J wd' ps' [] ≤ spare w₀ A S P K0 M0 J wd ps [] := by
-  refine spare_keeps (le_of_eq ?_) hm M.step.places ⟨fun _ => Move.askedAt M, fun i hi => ?_⟩
+    weightedSpare w₀ A S C e P N K0 M0 wd' ps' [] ≤ weightedSpare w₀ A S C e P N K0 M0 wd ps [] := by
+  refine weightedSpare_keeps (le_of_eq ?_) hm M.step.places ⟨fun _ => Move.askedAt M, fun i hi => ?_⟩
   · unfold stepsLeft headWaits
     rw [M.finished, M.step.waiting, count_app_false, count_app_false]
     simp
@@ -111,8 +112,8 @@ theorem global_step_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
     refine ⟨?_, ⟨h1, h2, h3⟩, hl⟩
     dsimp only
     have hsp := move_spare (w₀ := c.widening c.ann) (A := c.ann) (S := S) (P := P) (K0 := rt.step) (M0 := rt.path)
-      (J := rt.ask) M z2.met
-    unfold owed wideDue due at hn ⊢
+      (C := rt.caps) (e := rt.parts) (N := rt.runs) M z2.met
+    unfold owed wideDue at hn ⊢
     rw [hcnt]
     omega
   | Err h =>
@@ -133,8 +134,8 @@ theorem global_step_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
     have hroom := Rested.room V R2 hmρ hunf'
     have hle2 : owed c S P rt b W2 heap2 ps2 + (P - W2.finished.val.count true) * g ≤ owed c S P rt (b + g) W1 heap1 ps1 + g := by
       have hsp := move_spare (w₀ := c.widening c.ann) (A := c.ann) (S := S) (P := P) (K0 := rt.step)
-        (M0 := rt.path) (J := rt.ask) M z2.met
-      rw [← owed_add]; unfold owed wideDue due; rw [hcnt]; omega
+        (M0 := rt.path) (C := rt.caps) (e := rt.parts) (N := rt.runs) M z2.met
+      rw [← owed_add]; unfold owed wideDue; rw [hcnt]; omega
     have hg1 : g ≤ (P - W2.finished.val.count true) * g := Nat.le_mul_of_pos_left _ (by omega)
     simp only [try_ensure_direct, Std.bind_assoc,uncurry,bind_ok]
     refine post_bind (ensure_owed V R2 hp hmρ) ?_
@@ -301,7 +302,7 @@ theorem unit_places_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
     (hm : Late.MadeP (wide c) c.ann S π) (hnl : ¬ LeafW (c.widening c.ann) π) {d l : Nat}
     {units : Slice (Usize × Usize × Usize)} (hu : UnitsOk c d l units.val)
     (hg : globalChildren C units.val.length ≤ g) :
-    Post (eval.query.world.World.unit_places wd heap units) fun r =>
+    Post (WorldStorage.unitPlaces wd heap units) fun r =>
       OnErr r.1 (Full (owed c S P rt (b + g) wd heap ps + unitAdds C g)) ∧
         ∀ u, r.1 = .Ok u → ∃ ps', Rest C ctx nodes c S r.2.1 r.2.2 ps' ∧
           owed c S P rt (b + g) r.2.1 r.2.2 ps' ≤ owed c S P rt (b + g) wd heap ps + unitAdds C g ∧
@@ -310,7 +311,7 @@ theorem unit_places_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
   have hctx : CtxRep wd.ctx heap c := R.rep.ctx
   have hV := RoomUnit.vEnv_of_rep hctx R.rep.wfCtx V.rep V.setup.planned.hshaped
   have hwe : WfExprs nodes := by rw [← R.rep.nodesEq]; exact R.rep.wfCtx.1.1
-  unfold eval.query.world.World.unit_places unitAdds
+  unfold WorldStorage.unitPlaces unitAdds
   obtain ⟨edges, t0, t1, leads, e1, e2, e3, e4, hL⟩ := unit_leads V.setup V.rep hctx R.rep.wfCtx hu
   simp only [eval.query.world.World.try_unit_places,Lemma_irEvalQueryGraphUnitSites.unit_sites,
     e1,e2,Std.bind_assoc,uncurry,bind_ok,QueryWorld.branch_ok',alloc.vec.Vec.deref_mut,lift,e3]
@@ -326,7 +327,7 @@ theorem unit_places_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
     simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length]
     omega
   have hcl : heap.cells.val.length ≤ heapRoom := by simpa using hr0
-  have hrootn : NatRep wd.ctx.program.root c.prog.root := hV.prog.2.2.1
+  have hrootn : NatRep wd.ctx.program.root c.prog.root := hV.prog.2.2
   obtain ⟨root, heap1, hmk, hext, hlen1, hwf1, hrootr, hsm⟩ := Machine.make_instance_small
     (Machine.gvInternAt_of hwe) R.wf (by omega) R.rep.small hrootn (.nil R.wf.1 : PathRep heap (0#usize).val [])
   simp only [Lemma_irEvalStepsApplicationBuffer.instance,hmk,uncurry,bind_ok,
@@ -334,7 +335,7 @@ theorem unit_places_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
     Std.bind_assoc,QueryWorld.branch_ok']
   have R1 := R.longer hext hwf1 hsm
   have h1 : owed c S P rt (b + g) wd heap1 ps ≤ owed c S P rt (b + g) wd heap ps + 1 := by
-    unfold owed wideDue due held; omega
+    unfold owed wideDue held; omega
   refine post_bind (post_spec TableSpec.new_spec) ?_
   rintro kt ⟨hkte, hktw⟩
   refine post_bind (Aeneas_Std_alloc_vec_Vec_push _ _) fun v hvv => ?_
@@ -375,14 +376,14 @@ theorem unit_places_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
 theorem keep_globals_owed (R : Rest C ctx nodes c S wd heap ps) (hkind : wd.kind = .Widening) (d l : Usize)
     (hnew : keyGet wd.globals d.val l.val 0 = none) {out : eval.query.table.IdSet}
     (ho : PlacesOf ps out (GlobalRead (c.widening c.ann) d.val l.val)) :
-    Post (eval.query.world.World.keep_globals wd d l out) fun r => OnErr r.1 (Full (owed c S P rt b wd heap ps)) ∧
+    Post (WorldStorage.keepGlobals wd d l out) fun r => OnErr r.1 (Full (owed c S P rt b wd heap ps)) ∧
       ∀ u, r.1 = .Ok u → Rest C ctx nodes c S r.2 heap ps ∧ owed c S P rt b r.2 heap ps ≤ owed c S P rt b wd heap ps + 1 ∧
         HStep nodes wd heap ps r.2 heap ps ∧
         ∃ v, Inserted wd.globals (d, l, 0#usize) v (true, r.2.globals) := by
-  have hsize : Post (eval.query.world.World.keep_globals wd d l out) fun r =>
+  have hsize : Post (WorldStorage.keepGlobals wd d l out) fun r =>
       OnErr r.1 (Full (owed c S P rt b wd heap ps)) ∧ held r.2 heap ≤ held wd heap + 1 ∧
         ∀ u, r.1 = .Ok u → ∃ v, Inserted wd.globals (d, l, 0#usize) v (true, r.2.globals) := by
-    unfold eval.query.world.World.keep_globals eval.query.world.World.try_keep_globals
+    unfold WorldStorage.keepGlobals eval.query.world.World.try_keep_globals
     simp only [Std.bind_assoc]
     refine post_bind (post_and (post_spec (Machine.room_spec _)) (eval_storage_room _)) ?_
     rintro r0 ⟨hr0, h0⟩
@@ -425,9 +426,9 @@ theorem keep_globals_owed (R : Rest C ctx nodes c S wd heap ps) (hkind : wd.kind
   subst hr
   obtain ⟨g, s, rfl, hW⟩ := h1
   exact ⟨⟨hW, R.wf, R.made, R.elems, ⟨R.held.same, R.held.prog, R.held.records, R.held.prev, R.held.finished, R.held.named⟩, R.outs, R.table⟩, by
-      have e := Nat.add_le_add_right h3 (spare (c.widening c.ann) c.ann S P rt.step rt.path rt.ask wd ps [] +
+      have e := Nat.add_le_add_right h3 (weightedSpare (c.widening c.ann) c.ann S rt.caps rt.parts P rt.runs rt.step rt.path wd ps [] +
         (P - wd.finished.val.count true) * b)
-      refine le_trans (le_of_eq ?_) (e.trans (le_of_eq ?_)) <;> unfold owed wideDue due
+      refine le_trans (le_of_eq ?_) (e.trans (le_of_eq ?_)) <;> unfold owed wideDue
       · exact Nat.add_assoc _ _ _
       · omega,
     ⟨heapExtends_refl _, R.wf, rfl, rfl, List.prefix_refl _, List.prefix_refl _, fun _ h => h⟩, hk⟩
@@ -544,7 +545,10 @@ theorem global_reads_owed {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nod
   have hV := RoomUnit.vEnv_of_rep hW.ctx hW.wfCtx V.rep V.setup.planned.hshaped
   have hrefl : HStep nodes wd heap ps wd heap ps := ⟨heapExtends_refl _, R.wf, rfl, rfl,
     List.prefix_refl _, List.prefix_refl _, fun _ h => h⟩
-  unfold eval.query.world.World.global_reads
+  unfold eval.query.world.World.global_reads eval.query.world.World.try_global_reads
+  simp only [Std.bind_assoc, WorldStorage.direct_nameable,
+    WorldStorage.direct_unit_places, WorldStorage.direct_keep_globals, WorldStorage.try_copy_eq,
+    QueryTable.direct_new_ids, uncurry, bind_ok]
   refine post_bind (post_spec (TableSpec.get_spec wd.globals (d, l, 0#usize) (hW.globals hkind).1.1)) ?_
   intro o ho
   cases o with
@@ -553,11 +557,11 @@ theorem global_reads_owed {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nod
     have hs : PlacesOf ps s (GlobalRead (c.widening c.ann) d.val l.val) :=
       ⟨xs, h2, h3, fun ρ => (h4 ρ).symm⟩
     dsimp only
-    rw [HeapSpec.vec_index_ok h1, bind_ok]
+    simp only [HeapSpec.vec_index_ok h1, bind_ok, Std.bind_assoc, uncurry]
     refine post_bind (post_spec (hs.copy hW.placesRoom)) fun s1 hs1 => ?_
     exact post_ok.mpr ⟨trivial, fun s hs => by cases hs; exact ⟨ps, R, Nat.le_refl _, hrefl, K, hs1⟩⟩
   | none =>
-  dsimp only
+  simp only [Std.bind_assoc]
   have hnew : keyGet wd.globals d.val l.val 0 = none := by simpa using ho.symm
   have hone := owes_room (S := S) (P := P) (rt := rt) (b := b + walkAdds C U) (a := readsAdds C U)
     (heap := heap) (ps := ps) K (hW.globals hkind).1.1 hmem hnew
@@ -566,7 +570,8 @@ theorem global_reads_owed {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nod
   rintro r ⟨hr, e1, hl⟩
   refine post_branch (fun units h => ?_) (fun e h => ?_) <;> subst h
   swap
-  · exact post_residual (post_ok.mpr ⟨Full.mono e1 (by omega), fun _ h => by cases h⟩)
+  · simp only [WorldId.from_err, bind_ok, uncurry]
+    exact post_ok.mpr ⟨Full.mono e1 (by omega), fun _ h => by cases h⟩
   have hl := hl units rfl
   replace hr : units.val.map vals3 = if NUGate c.prog c.ann d.val l.val then
     nameableUnits c.prog c.ann d.val l.val else [] := hr
@@ -574,6 +579,7 @@ theorem global_reads_owed {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nod
   by_cases hne : units.val = []
   · have hemp : alloc.vec.Vec.is_empty units = ok true := by simp [alloc.vec.Vec.is_empty, hne]
     rw [hemp, bind_ok, ite_eq_left rfl]
+    simp only [Std.bind_assoc, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     refine post_bind (post_spec idSet_new_spec) fun s0 hs0 => ?_
     have hs : PlacesOf ps s0 (GlobalRead (c.widening c.ann) d.val l.val) :=
       (PlacesOf.empty hs0).congr fun ρ => iff_of_false (no_global hr hne ρ) not_false
@@ -582,15 +588,18 @@ theorem global_reads_owed {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nod
     dsimp only at e2 h2 ⊢
     refine post_branch (fun _ h => ?_) (fun e h => ?_) <;> subst h
     swap
-    · exact post_residual (post_ok.mpr ⟨Full.mono e2 (by omega), fun _ h => by cases h⟩)
+    · simp only [WorldId.from_err, bind_ok, uncurry]
+      exact post_ok.mpr ⟨Full.mono e2 (by omega), fun _ h => by cases h⟩
     obtain ⟨h3, h4, h5, _, h6⟩ := h2 _ rfl
     obtain ⟨h7, h8⟩ := owes_keep (heap := heap) (ps := ps) (a := readsAdds C U) K ((h3.rep.globals (h5.kind.trans hkind)).1.1) hmem h6
       (h4.trans (by omega))
+    simp only [bind_ok, uncurry]
     exact post_ok.mpr ⟨trivial, fun s hs' => by
       cases hs'; exact ⟨ps, h3, h7, h5, h8, hs⟩⟩
   · have hemp : alloc.vec.Vec.is_empty units = ok false := by
       simp [alloc.vec.Vec.is_empty, hne]
     rw [hemp, bind_ok, ite_eq_right (by simp)]
+    simp only [Std.bind_assoc]
     obtain ⟨hgate, hu, hcg⟩ := units_gate hr hne
     have hnl := gate_no_leaf hgate hd (Φ := Φ) (fb := fb)
     obtain ⟨pi, hpiv, hpi⟩ := Lemma.Link.forall₂_getElem?' hW.table.1 hπ
@@ -610,21 +619,25 @@ theorem global_reads_owed {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nod
     dsimp only at h1 e2 h2 ⊢
     refine post_branch (fun out h => ?_) (fun e h => ?_) <;> subst h
     swap
-    · exact post_residual (post_ok.mpr ⟨Full.mono e2 (by omega), fun _ h => by cases h⟩)
+    · simp only [WorldId.from_err, bind_ok, uncurry]
+      exact post_ok.mpr ⟨Full.mono e2 (by omega), fun _ h => by cases h⟩
     obtain ⟨ps1, R1, h3, hst1⟩ := h2 _ rfl
     obtain ⟨ps1', hW1, -, hs⟩ := h1
     obtain rfl := places_unique R1.rep.table hW1.table
+    simp only [Std.bind_assoc]
     refine post_bind (keep_globals_owed (c := c) (S := S) (P := P) (rt := rt) (b := b + walkAdds C U) R1 (hst1.kind.trans hkind) d l
       (by rw [hst1.globals]; exact hnew) hs) ?_
     rintro ⟨r2, W2⟩ ⟨e4, h4⟩
     dsimp only at e4 h4 ⊢
     refine post_branch (fun _ h => ?_) (fun e h => ?_) <;> subst h
     swap
-    · exact post_residual (post_ok.mpr ⟨Full.mono e4 (by omega), fun _ h => by cases h⟩)
+    · simp only [WorldId.from_err, bind_ok, uncurry]
+      exact post_ok.mpr ⟨Full.mono e4 (by omega), fun _ h => by cases h⟩
     obtain ⟨h5, h6, h7, _, h8⟩ := h4 _ rfl
     obtain ⟨h9, h10⟩ := owes_keep (wd := wd) (heap := heap) (ps := ps) (a := readsAdds C U) K
       ((h5.rep.globals (h7.kind.trans (hst1.kind.trans hkind))).1.1) hmem (by rw [← hst1.globals]; exact h8)
       (h6.trans (by omega))
+    simp only [bind_ok, uncurry]
     exact post_ok.mpr ⟨trivial, fun s hs' => by
       cases hs'; exact ⟨_, h5, h9, hst1.toHStep.trans h7, h10, hs⟩⟩
 

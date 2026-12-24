@@ -121,7 +121,7 @@ theorem tree_sizes_spec (ns : Slice ir.annotations.AnnNode)
 
 theorem size_of_tree_spec {ra : ir.annotations.Annotations} {sizes : Slice Usize}
     (length : sizes.val.length = ra.nodes.val.length) (trees : TreeSizes ra.nodes.val sizes.val)
-    {r : plan.AnnRef} {a : Ann} (rep : AnnRefRep ra r a) :
+    {r : plan.AnnRef} {a : Ann} (rep : RawAnnRefRep ra r a) :
     plan.room.size_of_tree sizes r ⦃ k => k.val = min a.size (stepRoom + 1) ⦄ := by
   cases r with
   | Default =>

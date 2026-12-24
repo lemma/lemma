@@ -64,32 +64,13 @@ namespace Lemma.Ir.RowFork
 open Lemma.Link Lemma.Link.QueryContract Lemma.Link.QueryTop Lemma.Link.MustLoop
 
 theorem no_accepting_solution (nodes : List ir.program.Node) :
-    ¬ CloseLoop.Solved nodes (context 62) (place 62) := by
+    ¬ ∃ origin A heap res, Solution origin false nodes (bare (context 62))
+      (some (context 62).rowDepth) (place 62) A heap res := by
   rintro ⟨origin,A,heap,res,solution⟩
   have inst := first_row_receiver (c := bare (context 62)) (Φ := frame 62 2)
     (l := 1) (m := rows 62) (d := 62) rfl (root_at 62) rfl rfl (.inl rfl)
   have reached := Relation.ReflTransGen.single (pending 62).2
   exact MemberFork.no_solution (c := bare (context 62)) (d := 62) (owner := 0)
     (fork 62) (reached.tail (.member (l := 0) (m := result (body 62)) inst (level_at (n := 62) le_rfl) rfl)) solution
-
-/-- An empty request and a typed empty fallback require no row in the
-widening world. The accepting search nevertheless exhausts the indices. -/
-theorem query_stop (width : Usize.numBits = 64) :
-    ∃ d : CtxData, ∃ prep ctx memo heap p es final,
-      CtxDataRep d (context 62) ∧ InitialHeap (context 62) d.heap ∧
-      eval.context.Prepared.new d.program d.annotations = .ok (.Ok prep) ∧
-      eval.context.Ctx.new prep d.request = .ok ctx ∧
-      eval.total ctx d.heap = .ok (.Ok memo,heap) ∧
-      QueryInputs ctx heap (context 62) memo es p (place 62) ∧
-      eval.query ctx heap memo p = .ok (.Err .Index,final) := by
-  have target : ∀ es, TotalLaw (context 62) es → HasEntry es (place 62) :=
-    fun es h => h.2.1 _ (.root ⟨root 62,entry 62,root_at 62,by simp [root],rfl⟩)
-  obtain ⟨d,prep,ctx,memo,heap,p,es,data,init,create,make,run,hin⟩ :=
-    prepared_entry width (fits le_rfl) (setup 62) rfl target (by have := total_cost 62; omega)
-  obtain ⟨r,final,call,post⟩ := query_with_solution _ _ _ _ _ _ _ hin
-  refine ⟨d,prep,ctx,memo,heap,p,es,final,data,init,create,make,run,hin,?_⟩
-  cases r with
-  | Err reason => rw [call,show reason = .Index from post]
-  | Ok _ => exact (no_accepting_solution _ (post.2 (pending 62).1)).elim
 
 end Lemma.Ir.RowFork

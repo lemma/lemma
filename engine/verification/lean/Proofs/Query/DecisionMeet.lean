@@ -85,7 +85,7 @@ theorem MergeHost.decision_meet (b : MergeHost host m live word entry)
     ∃ writes, MergeWrites bound writes ∧ ∃ next,
       (∃ dst, try_meet (table.IndexBuffer.Blanket host) x y state = ok (.Ok dst,next) ∧
         live next (prior ++ writes) ∧ Passed m (prior ++ writes) ∧
-        meet x y = ok dst ∧ IdSetRep dst (xs.filter (· ∈ ys))) ∨
+        QueryMust.directKeyMeet x y = ok dst ∧ IdSetRep dst (xs.filter (· ∈ ys))) ∨
       ∃ reason, try_meet (table.IndexBuffer.Blanket host) x y state =
         ok (.Err reason,next) ∧ GrowthStop m (prior ++ writes) reason := by
   obtain ⟨mid,⟨s,call,active,pass,start⟩ | ⟨reason,call,stop⟩⟩ :=
@@ -103,8 +103,8 @@ theorem MergeHost.decision_meet (b : MergeHost host m live word entry)
   rw [← List.append_assoc]
   simp only [try_meet,call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   rcases run with ⟨dst,checked,alive,passed,ordinary⟩ | failed
-  · have eq : meet x y = ok dst := by
-      simp only [meet,try_meet,direct_new_ids,start,ordinary,uncurry,bind_ok,
+  · have eq : QueryMust.directKeyMeet x y = ok dst := by
+      simp only [QueryMust.directKeyMeet,try_meet,direct_new_ids,start,ordinary,uncurry,bind_ok,
         core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied]
     refine .inl ⟨dst,checked,alive,passed,eq,?_⟩
     have h := QueryMust.meet_spec left right (by omega)

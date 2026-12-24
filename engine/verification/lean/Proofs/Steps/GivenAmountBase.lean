@@ -84,8 +84,8 @@ theorem ga_stepEnv_ext {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap} {c
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c memo es)
     (hext : HeapExtends heap heap') (hwf : WfHeap ctx.program.exprs.nodes.val heap') :
     StepEnvCore ctx heap' c memo es := by
-  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
-  refine ⟨⟨hP, hAnn, gv_requestRep_ext hext hReq⟩, ⟨hWP, hWA, hwf, ?_, hT⟩, hRepr, hδ, hSet,
+  obtain ⟨⟨hP, hAnn, hReq, hSizes⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
+  refine ⟨⟨hP, hAnn, gv_requestRep_ext hext hReq, hSizes⟩, ⟨hWP, hWA, hwf, ?_, hT⟩, hRepr, hδ, hSet,
     gv_memoRep_ext hext hMemo, hAns⟩
   obtain ⟨h1, h2⟩ := hWR
   refine ⟨h1, fun e he => ?_⟩

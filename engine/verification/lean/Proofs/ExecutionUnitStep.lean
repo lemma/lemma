@@ -121,7 +121,7 @@ theorem StrictHost.unit_step (b : StrictHost host m live)
     have slack := room.slack
     have data : SizeInputs ctx h terms.names os.deref (fl.map fun f => (f.2.1,f.2.2.1)) os' := by
       refine ⟨env.2.1.2.2.2.2,?_,by rwa [deref_val],
-        Apply.unit_size_nodes env.1.1 (side.unitSizes fl _ rfl gets),by omega⟩
+        Apply.unit_size_nodes env.1.2.2.2 (side.unitSizes fl _ rfl gets),by omega⟩
       simp only [terms,deref_val,nameVals]
       exact Apply.forall₂_map_imp _ _ (fun f x hr => ⟨hr.2.1,hr.2.2.1⟩) rel
     have direct : unitAfterInputs ctx h memo terms inputs os = ok (result,out) := by

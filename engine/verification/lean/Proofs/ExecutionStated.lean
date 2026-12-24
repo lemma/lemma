@@ -323,13 +323,13 @@ theorem StrictHost.stated (b : StrictHost host m live)
     (ordinary : outcomes.raise ctx h f (.Stated goal vs) = ok (answer,out)) :
     ∃ writes, StrictWrites h.cells.val.length vs.val.length writes ∧ ∃ next,
       (outcomes.try_raise_stated host ctx h f goal vs.deref state = ok (.Ok answer,out,next) ∧
-        Passed m (prior ++ writes)) ∨
+        live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, outcomes.try_raise_stated host ctx h f goal vs.deref state =
         ok (.Err reason,partialHeap,next) ∧ HeapExtends h partialHeap ∧
         WfHeap ctx.program.exprs.nodes.val partialHeap ∧ GrowthStop m (prior ++ writes) reason :=
   by
     obtain ⟨_,charge,next,call⟩ := b.raise_single width here paid env wf frame room
       (.stated values) ordinary
-    exact ⟨_,charge,next,call.imp_left (fun h => ⟨h.1,h.2.2⟩)⟩
+    exact ⟨_,charge,next,call⟩
 
 end Lemma.Ir.Execution

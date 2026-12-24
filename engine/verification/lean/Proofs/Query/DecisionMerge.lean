@@ -25,8 +25,8 @@ theorem merge_pair (wf : WfHeap nodes heap)
     (prior : KSet heap acc (Accumulated c A π done))
     (left : KSet heap no {k | SplitMust c A g (.decision false) π k})
     (right : KSet heap yes {k | SplitMust c A g (.decision true) π k}) :
-    (do let both ← eval.query.machine.KeySet.inter no yes
-        eval.query.machine.KeySet.union acc both)
+    (do let both ← directKeyInter no yes
+        directKeyUnion acc both)
       ⦃ next => KSet heap next (Accumulated c A π (done ++ [g])) ⦄ := by
   refine spec_bind (ks_inter_spec wf left right (by omega)) ?_
   intro both shared

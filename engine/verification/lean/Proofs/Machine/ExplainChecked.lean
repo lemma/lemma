@@ -19,12 +19,23 @@ variable {M : Type} {host : eval.storage.Storage M} {m : Execution.Machine} {ini
     {named : NamedModel} {root : eval.outcome.Place}
 
 structure ExplanationHost (host : eval.storage.Storage M) (m : Execution.Machine) (initial : M)
-    (live : M → List Event → Prop) (word entry : Usize) extends VisitHost host m initial where
-  reached : ∀ {state s events}, StackHistory host m initial true state s events → live state events
+    (live : M → List Event → Prop) (word entry : Usize) where
+  visit : ResumableVisit host m initial live
   indices : FreshHost Usize host m live word
   entries : FreshHost eval.outcome.Explained host m live entry
   wordSize : word.val ≤ 8
   entrySize : entry.val ≤ 56
+
+/-- Evaluators with a continuation for every historical witness are
+    still admissible. New callers only supply the realized continuation. -/
+theorem ExplanationHost.ofVisit {live : M → List Event → Prop} {word entry : Usize}
+    (physical : VisitHost host m initial)
+    (reached : ∀ {state s events}, StackHistory host m initial true state s events → live state events)
+    (indices : FreshHost Usize host m live word)
+    (entries : FreshHost eval.outcome.Explained host m live entry)
+    (wordSize : word.val ≤ 8) (entrySize : entry.val ≤ 56) :
+    ExplanationHost host m initial live word entry :=
+  ⟨physical.resumable reached,indices,entries,wordSize,entrySize⟩
 
 /-- A stop during output records the trace that requested the allocation,
 the actual continuation from the traversal and the first failed event. -/
@@ -68,9 +79,11 @@ theorem checked_explanation (F : WalkFix named ctx c memo es heap W)
     CheckedExplanation ctx heap c memo es root π W := by
   intro M host m initial live word entry physical width
   obtain ⟨stack,fresh,_⟩ := spec_imp_exists stack_new
-  let model := checkedVisit physical.toVisitHost width es W
+  obtain ⟨active,running,supply,start,back⟩ := physical.visit
+  let model := checkedVisitLive supply width es W
   obtain ⟨⟨out,h,final⟩,run,ext,wf,result⟩ := spec_imp_exists
-    (trace_spec named F model ⟨stack, initial⟩ ⟨[], StackHistory.start fresh⟩ fresh root hroot hπ)
+    (trace_spec named F model ⟨stack, initial⟩ ⟨[], supply.active.mpr ⟨StackHistory.start fresh,start⟩⟩
+      fresh root hroot hπ)
   dsimp only at result
   unfold eval.try_explain
   rw [fresh, bind_ok, run, bind_ok]
@@ -81,11 +94,12 @@ theorem checked_explanation (F : WalkFix named ctx c memo es heap W)
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from]
   | Ok tr =>
-    obtain ⟨⟨events,hist⟩,small,valid⟩ := result
+    obtain ⟨⟨events,ready⟩,small,valid⟩ := result
+    have hist := (supply.active.mp ready).1
     obtain ⟨xs,answer,length,rep,law,finish⟩ := valid.finish F ext
     obtain ⟨next,⟨okCall,alive⟩ | ⟨reason,denied,failure⟩⟩ := finish
       (CopyTrace.checked_fresh physical.indices width)
-      (CopyTrace.checked_fresh physical.entries width) ⟨physical.reached hist,hist.passed⟩
+      (CopyTrace.checked_fresh physical.entries width) ⟨back ready,hist.passed⟩
     · refine ⟨.Ok xs,h,?_,ext,wf,small,length.le.trans valid.bound,⟨answer,rep,law⟩,
         tr,_,_,events,next,valid,hist,okCall,?_⟩
       · simp [core.result.Result.Insts.CoreOpsTry.branch,okCall]

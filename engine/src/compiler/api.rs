@@ -201,12 +201,7 @@ impl Engine {
     /// Check every loaded root at every boundary of its reachable composition.
     /// Independent field and binding errors are returned in source order.
     pub fn validate(&self) -> Result<(), Vec<Error>> {
-        if self
-            .prepared
-            .read()
-            .expect("BUG: poisoned plan cache")
-            .validated
-        {
+        if self.is_validated() {
             return Ok(());
         }
         let errors: Vec<_> = self
@@ -224,6 +219,13 @@ impl Engine {
         }
     }
 
+    fn is_validated(&self) -> bool {
+        self.prepared
+            .read()
+            .expect("BUG: poisoned plan cache")
+            .validated
+    }
+
     fn mark_validated(&self) {
         self.prepared
             .write()
@@ -233,7 +235,23 @@ impl Engine {
 
     /// Replace a named document atomically. Previously prepared plans remain independent.
     pub fn replace(&mut self, label: &str, source: &str) -> Result<(), Error> {
+        if self.is_validated() && self.unchanged_document(label, source) {
+            // Keep the numbering of subsequent anonymous documents unchanged.
+            self.documents += 1;
+            return Ok(());
+        }
         self.edit(label, Some(source))
+    }
+
+    fn unchanged_document(&self, label: &str, source: &str) -> bool {
+        let mut matches = self.specs().filter(|spec| spec.location.file == label);
+        let Some(first) = matches.next() else {
+            return false;
+        };
+        // One parse shares its source across all its declarations. A label
+        // can occur on several loads, and replacement removes all of them.
+        first.source.as_ref() == source
+            && matches.all(|spec| Arc::ptr_eq(&first.source, &spec.source))
     }
 
     /// Remove a document only when every remaining selection still plans.
@@ -897,6 +915,92 @@ rule total: tariff.fee + 1",
                 );
             }
         }
+    }
+
+    #[test]
+    fn unchanged_catalog_preserves_prepared_rows_until_a_boundary_moves() {
+        let rates = "spec tariff\nrule rate: 2\nspec tariff 2025-06-01\nrule rate: 3";
+        let shop = "spec item
+uses tariff
+data price: number
+rule amount: price * tariff.rate
+spec shop
+uses original: item 2025-01-01
+rule current_items: item list -> with price: 5
+rule original_items: original list -> with price: 5
+rule total: current_items -> sum amount
+rule previous: original_items -> sum amount";
+        let mut engine = Engine::new();
+        engine.load(("rates.lemma", rates)).unwrap();
+        engine.load(("shop.lemma", shop)).unwrap();
+        engine.validate().unwrap();
+        let original = engine.plan("shop").unwrap();
+        engine.replace("rates.lemma", rates).unwrap();
+        let reused = engine.plan("shop").unwrap();
+        assert!(Arc::ptr_eq(&original.catalog, &reused.catalog));
+        assert!(Arc::ptr_eq(&original.execution, &reused.execution));
+
+        engine
+            .replace("rates.lemma", &rates.replace("2025-06-01", "2025-07-01"))
+            .unwrap();
+        let updated = engine.plan("shop").unwrap();
+        assert!(!Arc::ptr_eq(&updated.execution, &original.execution));
+        for (day, first, second) in [
+            ("2025-06-01", 15, 10),
+            ("2025-07-01", 15, 15),
+            ("2025-05-31", 10, 10),
+        ] {
+            for (plan, expected) in [(&original, first), (&updated, second)] {
+                let answer = plan.evaluate(day, "2026", Data::new()).unwrap();
+                assert_eq!(answer["total"], expected);
+                assert_eq!(answer["previous"], 10);
+            }
+        }
+        engine.load("spec stock\nrule quantity: 3").unwrap();
+        assert_eq!(
+            engine
+                .plan("stock")
+                .unwrap()
+                .show("2026")
+                .unwrap()
+                .location
+                .file,
+            "source-5.lemma"
+        );
+    }
+
+    #[test]
+    fn identical_text_still_checks_pending_edits_and_repeated_labels() {
+        let rates = "spec tariff\nrule rate: 2";
+        let mut engine = Engine::new();
+        engine.load(("rates.lemma", rates)).unwrap();
+        engine.validate().unwrap();
+        engine
+            .load((
+                "bill.lemma",
+                "spec bill\nuses tariff\nrule fee: tariff.levy",
+            ))
+            .unwrap();
+        let error = engine.replace("rates.lemma", rates).unwrap_err();
+        let super::Error::Source { at, message } = error else {
+            panic!("expected a missing levy, got {error:?}");
+        };
+        assert_eq!(at.file, "bill.lemma");
+        assert!(message.contains("levy"));
+        engine.remove("bill.lemma").unwrap();
+
+        engine
+            .load(("rates.lemma", "spec tariff 2026\nrule rate: 3"))
+            .unwrap();
+        engine.validate().unwrap();
+        engine.replace("rates.lemma", rates).unwrap();
+        assert_eq!(engine.specs().count(), 1);
+        assert_eq!(
+            engine
+                .evaluate("tariff", "2026", "2026", Data::new())
+                .unwrap()["rate"],
+            2
+        );
     }
 
     #[test]

@@ -58,7 +58,7 @@ theorem PremDirect_lean {rp : ir.program.Program} {ra : ir.annotations.Annotatio
     PremDirectMem rp apps.val labels d i ↔
       (P.root = d ∨ ∃ x ∈ P.applications A, x.2.1 = d ∧ m.label ∉ x.2.2.1.map Prod.fst) := by
   obtain ⟨rd, rm, h1, h2, h3⟩ := PremMemberAt_of_rep hP hD hm
-  have hroot : rp.root.val = P.root := hP.2.2.1.1
+  have hroot : rp.root.val = P.root := hP.2.2.1
   have hlbl : rm.label.val = m.label := h3.1.1
   unfold PremDirectMem PremDirectN
   constructor

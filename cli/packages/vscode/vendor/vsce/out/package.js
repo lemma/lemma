@@ -68,7 +68,7 @@ const util = __importStar(require("./util"));
 const glob_1 = require("glob");
 const minimatch_1 = require("minimatch");
 const markdown_it_1 = __importDefault(require("markdown-it"));
-const cheerio = __importStar(require("cheerio"));
+const { parse } = require("parse5");
 const url = __importStar(require("url"));
 const mime_1 = __importDefault(require("mime"));
 const semver = __importStar(require("semver"));
@@ -628,10 +628,23 @@ class MarkdownProcessor extends BaseProcessor {
             }
         }
         const html = (0, markdown_it_1.default)({ html: true }).render(contents);
-        const $ = cheerio.load(html);
-        if (this.rewriteRelativeLinks) {
-            $('img').each((_, img) => {
-                const rawSrc = $(img).attr('src');
+        const pending = [parse(html)];
+        let hasSvg = false;
+        while (pending.length) {
+            const node = pending.pop();
+            if (node.childNodes) {
+                for (let i = node.childNodes.length - 1; i >= 0; i--) {
+                    pending.push(node.childNodes[i]);
+                }
+            }
+            if (node.content) {
+                pending.push(node.content);
+            }
+            if (node.tagName === 'svg') {
+                hasSvg = true;
+            }
+            if (this.rewriteRelativeLinks && node.tagName === 'img') {
+                const rawSrc = node.attrs.find(attr => attr.name === 'src' && !attr.namespace)?.value;
                 if (!rawSrc) {
                     throw new Error(`Images in ${this.name} must have a source.`);
                 }
@@ -652,11 +665,11 @@ class MarkdownProcessor extends BaseProcessor {
                 if (/\.svg$/i.test(srcUrl.pathname) && !isHostTrusted(srcUrl)) {
                     throw new Error(`SVGs are restricted in ${this.name}; please use other file image formats, such as PNG: ${src}`);
                 }
-            });
+            }
         }
-        $('svg').each(() => {
+        if (hasSvg) {
             throw new Error(`SVG tags are not allowed in ${this.name}.`);
-        });
+        }
         return {
             path: file.path,
             contents: Buffer.from(contents, 'utf8'),

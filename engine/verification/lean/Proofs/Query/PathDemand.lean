@@ -19,19 +19,27 @@ theorem ViableSources.map (need : ViableSources t A π src)
   exact (need.2.2 Φ d test body ty eq).imp (move _) fun arms =>
     arms.imp (And.imp_left (move _)) (And.imp_left (move _))
 
-theorem ExcludesSources.pull (exclude : ExcludesSources c A g r dst π)
-    (prog : t.prog = c.prog) (same : (t.accepting A).ctx = (c.accepting A).ctx)
-    (move : ∀ ρ, src ρ → dst ρ) : ExcludesSources t A g r src π := by
+theorem SourceExclusion.pull {stop next : Place → Prop} {b : GuardResult}
+    (exclude : SourceExclusion c stop g r dst π)
+    (prog : t.prog = c.prog) (blocked : ∀ q, stop q → next q)
+    (compat : ∀ x, b = .decision x → r = .decision x)
+    (move : ∀ ρ, src ρ → dst ρ) : SourceExclusion t next g b src π := by
   induction exclude with
   | absent h => exact .absent fun need => h (move _ need)
-  | blocked h =>
-    apply ExcludesSources.blocked
-    rwa [same]
+  | blocked h => exact .blocked (blocked _ h)
   | prim _ ih => exact .prim ih
   | «name» definition member _ ih => exact .name (by rw [prog]; exact definition) member ih
   | branch guard _ _ yes no =>
     exact .branch (fun need => guard (move _ need))
-      (fun h => yes (by rwa [← prog])) (fun h => no (by rwa [← prog]))
+      (fun h => yes (fun eq => compat _ (h (by rwa [prog]))))
+      (fun h => no (fun eq => compat _ (h (by rwa [prog]))))
+
+theorem ExcludesSources.pull (exclude : ExcludesSources c A g r dst π)
+    (prog : t.prog = c.prog) (same : (t.accepting A).ctx = (c.accepting A).ctx)
+    (move : ∀ ρ, src ρ → dst ρ) : ExcludesSources t A g r src π := by
+  refine SourceExclusion.pull exclude prog ?_ (fun _ h => h) move
+  intro q h
+  rwa [same]
 
 theorem PatternNeeded.active (retain : PatternNeeded c A π guards p) :
     PathActive c A π guards p := by

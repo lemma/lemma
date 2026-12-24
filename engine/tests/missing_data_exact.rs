@@ -1,5 +1,7 @@
 #![cfg(feature = "compiler")]
 //! The missing-data contract from 0.11.5, including partial requests.
+#[path = "support/migration.rs"]
+mod migration;
 use indexmap::IndexMap;
 use lemma_engine::{Data, Engine, InputValue, Plan};
 use std::collections::BTreeSet;
@@ -220,22 +222,50 @@ fn a_numeric_sum_can_type_a_veto_without_hiding_operand_sources() {
     );
 }
 
+fn assert_strict_replay(code: &str, failing_branch: bool, sources: &[&str]) {
+    use lemma_engine::runtime::{Input, ReqVal, Requirement, ResultValue};
+
+    let plan = migration::saved_plan(code, "main");
+    assert!(migration::pending(
+        &plan,
+        "r",
+        "b",
+        &["a", "c", "x", "y", "z"]
+    ));
+    let mut input = Input::default();
+    input.set(&plan, "b", ReqVal::Bool(failing_branch)).unwrap();
+    let mut answer = plan.evaluate(input).unwrap();
+    let Some(ResultValue::Violation(violations)) = answer.get("r").unwrap() else {
+        panic!("expected a strict violation")
+    };
+    assert_eq!(violations.len(), sources.len());
+    for (cause, &path) in violations.iter().zip(sources) {
+        assert_eq!(cause.path, path);
+        assert_eq!(
+            cause.requirement,
+            if path == "stop" {
+                Requirement::Stated
+            } else {
+                Requirement::Present
+            }
+        );
+    }
+}
+
 /// A branch that is a veto whatever the missing data is needs none of it.
 #[test]
 fn an_open_branch_that_is_a_veto_anyway_rules_out_its_data() {
-    for body in [
-        "x + stop",
-        "stop + x",
-        "x * stop",
-        "x - stop",
-        "stop / x",
-        "(x + y) * stop",
+    for (body, sources) in [
+        ("x + stop", &["x", "stop"][..]),
+        ("stop + x", &["stop", "x"]),
+        ("x * stop", &["x", "stop"]),
+        ("x - stop", &["x", "stop"]),
+        ("stop / x", &["stop", "x"]),
+        ("(x + y) * stop", &["x", "y", "stop"]),
     ] {
-        assert_missing(
-            &main_spec(&format!("rule r: 1\n  unless b then {body}")),
-            &[],
-            &["b"],
-        );
+        let code = main_spec(&format!("rule r: 1\n  unless b then {body}"));
+        assert_missing(&code, &[], &["b"]);
+        assert_strict_replay(&code, true, sources);
     }
 }
 
@@ -255,11 +285,9 @@ fn an_open_branch_that_has_its_value_rules_out_the_rest() {
 
 #[test]
 fn a_branch_below_that_is_a_veto_anyway_rules_out_its_data() {
-    assert_missing(
-        &main_spec("rule q: 1\n  unless c then x\n  unless stop > 1 then x\nrule p: 2\n  unless y > 1 then 3\nrule r: p + q\n  unless b then 1"),
-        &[],
-        &["b"],
-    );
+    let code = main_spec("rule q: 1\n  unless c then x\n  unless stop > 1 then x\nrule p: 2\n  unless y > 1 then 3\nrule r: p + q\n  unless b then 1");
+    assert_missing(&code, &[], &["b"]);
+    assert_strict_replay(&code, false, &["y", "stop"]);
 }
 
 // =============================================================================
@@ -612,4 +640,19 @@ fn exact_for_a_disjunction() {
 #[test]
 fn exact_for_arithmetic_on_branches() {
     assert_exact("rule q: x\n  unless c then 5\n  unless b then z\nrule r: q + x");
+}
+
+#[test]
+fn the_same_guard_cannot_select_opposite_arms_across_a_reference() {
+    let code = main_spec("rule inner: x unless b then 0\nrule r: 0 unless b then inner");
+    assert_missing(&code, &[], &["b"]);
+    assert_result(&code, &[("b", "true")], "0");
+    assert_result(&code, &[("b", "false")], "0");
+    let plan = migration::saved_plan(&code, "main");
+    assert!(migration::pending(
+        &plan,
+        "r",
+        "b",
+        &["x", "y", "z", "a", "c"]
+    ));
 }

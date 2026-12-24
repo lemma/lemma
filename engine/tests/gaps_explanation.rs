@@ -50,29 +50,13 @@ fn ratio_veto_invalid_ascii() {
         "input_value": -5,
     };
     let original = include_str!("fixtures/explain/ratio_veto_explain.lemma");
-    let mut engine = lemma_engine::Engine::new();
-    engine.load(original).unwrap();
-    let error = engine
-        .plan("validation")
-        .err()
-        .expect("checking a veto is a planning error");
-    assert_eq!(error.to_string(),"source-1.lemma:221..230: state the condition that prevents the value and guard the read with unless");
-    let guarded = original
-        .replace(
-            "validated is not veto",
-            "input_value >= 0 and input_value <= 1_000",
-        )
-        .replace(
-            "validated is veto",
-            "input_value < 0 or input_value > 1_000",
-        );
-    let explanation = explain(&guarded, "validation", "is_invalid", data, "2026");
+    let explanation = explain(original, "validation", "is_invalid", data, "2026");
     assert_eq!(
         explanation.explain().to_string(),
         include_str!("fixtures/explain/ratio_veto_invalid.ascii.txt")
     );
     let rejected = explain(
-        &guarded,
+        original,
         "validation",
         "validated",
         data! {"input_value":-5},

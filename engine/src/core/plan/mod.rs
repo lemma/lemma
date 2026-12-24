@@ -5,6 +5,7 @@
 //! root names has the annotation `Ann.node 0 0 []` (`AnnRef::Default`). A node has parts that
 //! are earlier nodes of the table; a part that is not is a bug of whoever built the table.
 
+pub mod admission;
 mod input_lists;
 pub use input_lists::{missing_list_fallback, try_missing_list_fallback};
 pub mod measures;

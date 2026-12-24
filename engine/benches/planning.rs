@@ -112,18 +112,23 @@ fn catalog(c: &mut Criterion) {
             let engine = LazyCell::force(&prepared);
             b.iter(|| engine.validate().expect("validate catalog"))
         });
-        group.bench_function(BenchmarkId::new("unrelated_edit", consumers), |b| {
-            let engine = LazyCell::force(&prepared);
-            b.iter_batched_ref(
-                || engine.clone(),
-                |edited| {
-                    edited
-                        .replace("store.lemma", "spec store\nrule quantity: 4")
-                        .expect("replace inventory")
-                },
-                BatchSize::PerIteration,
-            )
-        });
+        for (case, label, text) in [
+            ("unchanged_catalog", "catalog.lemma", source.as_str()),
+            (
+                "unrelated_edit",
+                "store.lemma",
+                "spec store\nrule quantity: 4",
+            ),
+        ] {
+            group.bench_function(BenchmarkId::new(case, consumers), |b| {
+                let engine = LazyCell::force(&prepared);
+                b.iter_batched_ref(
+                    || engine.clone(),
+                    |edited| edited.replace(label, text).expect("replace document"),
+                    BatchSize::PerIteration,
+                )
+            });
+        }
     }
     group.finish();
 }

@@ -50,10 +50,7 @@ theorem StepAt.checked_body {M : Type} {host : storage.Storage M}
     (choices : ChoiceHost host m live word place dense witness)
     (entries : FreshHost outcome.Entry host m live dense)
     (width : m.bits = Usize.numBits) (here : live state prior) (paid : Passed m prior)
-    (physical : ∀ state prior, live state prior → StepBuffers host m state prior)
-    (retains : ∀ state prior next n writes, live state prior →
-      StepAction host m state prior next ⟨Φ,x⟩ n writes none → Passed m (prior ++ writes) →
-      live next (prior ++ writes)) :
+    (physical : ∀ state prior, live state prior → StepSupply host m state prior live) :
     lists.try_body_operator (steps_lists.FindBuffer.Blanket host) (SearchBuffer.Blanket host)
         (SearchStep.Blanket host) (plan.typing.Slot.Blanket query.table.Rep host)
         (plan.typing.Slot.Blanket Bool host) (plan.typing.Slot.Blanket Candidate host)
@@ -78,10 +75,10 @@ theorem StepAt.checked_body {M : Type} {host : storage.Storage M}
       lt_of_le_of_lt (fit _) bf,lt_of_le_of_lt (fit _) bi,?_⟩
     intro _ i he
     exact H.body_space P he (limits.smaller_search (by omega) (le_refl 1))
-      (by omega) b choices strict entries width physical retains
+      (by omega) b choices strict entries width physical
   · intro _ s xs src empty active grants S
     exact choices.checked_search strict b entries width active grants S src more empty hmore
       (H.bounds.search_space S ⟨H.seen,(fun h => nomatch h),H.sets,by simp⟩ H.made initial)
-      physical retains
+      physical
 
 end Lemma.Size

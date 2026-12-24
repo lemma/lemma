@@ -64,55 +64,67 @@ def cachePaths (b : StrictHost host m live) (start : List Event) (limit : Nat) :
       obtain ⟨⟨_,hist⟩,eq⟩ := post
       exact ⟨cache_advance b.pathSizes earlier hist,eq⟩
 
+/-- Registration only needs a bound on the number of occupied entries.
+Graph node identifiers may differ from insertion positions. -/
+theorem StrictHost.register_path (b : StrictHost host m live)
+    {state : M} {base ix : paths.PathIndex} {path value : Usize} {added : Bool}
+    (active : CacheLive m live start limit state)
+    (space : ∀ t, cachedTable base t → t.entries.val.length < limit)
+    (direct : base.insert path 0#usize value = ok (added,ix)) :
+    paths.PathBuffer.Blanket.register host state base path value ⦃ r => match r.1 with
+      | .Err reason => CacheStop m start limit reason
+      | .Ok yes => CacheLive m live start limit r.2.1 ∧ yes = added ∧ r.2.2 = ix ⦄ := by
+  obtain ⟨writes,earlier,here,paid⟩ := active
+  obtain ⟨t,out,table,write,eq⟩ := index_input direct
+  have slots : PathWrites limit
+      (if base.table.isNone then freshEvents 16 b.cache.word.val else []) := by
+    split
+    · exact .start b.pathSizes.word
+    · exact .empty
+  obtain ⟨mid,⟨created,active,granted⟩ | ⟨reason,created,stop⟩⟩ :=
+    get_table b.cache table here paid
+  · obtain ⟨g,entries⟩ := b.cache.entries t active
+    have small : t.entries.val.length < limit := space t table
+    have dense : PathWrites limit
+        (keyInsertEvents g b.cache.entry b.cache.word t (path,0#usize,0#usize)) :=
+      .insert b.pathSizes.entry b.pathSizes.word small (Lemma.Bytes.grownSlots_le _)
+    obtain ⟨next,⟨stored,good,pass⟩ | ⟨reason,stored,denied⟩⟩ :=
+      insert_at b.cache.width b.cache.slots active granted (fun _ => entries) write
+    · have checked : paths.PathBuffer.Blanket.register host state base path value =
+          ok (.Ok added,next,ix) := by
+        have same : ix = ⟨some out⟩ := by cases ix; exact congrArg paths.PathIndex.mk eq
+        subst ix
+        cases ht : base.table <;> simp [getTable,ht] at created <;> simp_all only <;>
+          simp [paths.PathBuffer.Blanket.register,ht,core.option.Option.is_none,
+            created,stored,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+      rw [checked,spec_ok]
+      refine ⟨⟨_,(earlier.append slots).append dense,?_,?_⟩,rfl,rfl⟩
+      · simpa only [List.append_assoc] using good
+      · simpa only [List.append_assoc] using pass
+    · have checked : paths.PathBuffer.Blanket.register host state base path value =
+          ok (.Err reason,next,⟨some t⟩) := by
+        cases ht : base.table <;> simp [getTable,ht] at created <;> simp_all only <;>
+          simp [paths.PathBuffer.Blanket.register,ht,core.option.Option.is_none,
+            created,stored,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+      rw [checked,spec_ok]
+      exact ⟨_,(earlier.append slots).append dense,by simpa only [List.append_assoc] using denied⟩
+  · have checked : paths.PathBuffer.Blanket.register host state base path value =
+        ok (.Err reason,mid,base) := by
+      cases ht : base.table <;> simp [getTable,ht] at created
+      simp [paths.PathBuffer.Blanket.register,ht,created,core.option.Option.is_none,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+    rw [checked,spec_ok]
+    exact ⟨_,earlier.append slots,by simpa only [List.append_assoc] using stop⟩
+
 theorem checkedIndex {T : Type} {stride : Usize} (b : StrictHost host m live)
     (start : List Event) (limit : Nat) (slotsAt : SlotsAt T host m live stride)
     (size : stride.val ≤ 96) :
     Lemma.Machine.KnownModel (cachePaths b start limit) (plan.typing.Slot.Blanket T host) where
   register := by
-    rintro state base keys path value added ix ⟨writes,earlier,here,paid⟩ index few direct
-    simp only [paths.PathBuffer.Blanket]
-    obtain ⟨t,out,table,write,eq⟩ := index_input direct
-    have slots : PathWrites limit
-        (if base.table.isNone then freshEvents 16 b.cache.word.val else []) := by
-      split
-      · exact .start b.pathSizes.word
-      · exact .empty
-    obtain ⟨mid,⟨created,active,granted⟩ | ⟨reason,created,stop⟩⟩ :=
-      get_table b.cache table here paid
-    · obtain ⟨g,entries⟩ := b.cache.entries t active
-      have small : t.entries.val.length < limit := by rw [cached_length table index]; exact few
-      have dense : PathWrites limit
-          (keyInsertEvents g b.cache.entry b.cache.word t (path,0#usize,0#usize)) :=
-        .insert b.pathSizes.entry b.pathSizes.word small (Lemma.Bytes.grownSlots_le _)
-      obtain ⟨next,⟨stored,good,pass⟩ | ⟨reason,stored,denied⟩⟩ :=
-        insert_at b.cache.width b.cache.slots active granted (fun _ => entries) write
-      · have checked : paths.PathBuffer.Blanket.register host state base path value =
-            ok (.Ok added,next,ix) := by
-          have same : ix = ⟨some out⟩ := by cases ix; exact congrArg paths.PathIndex.mk eq
-          subst ix
-          cases ht : base.table <;> simp [getTable,ht] at created <;> simp_all only <;>
-            simp [paths.PathBuffer.Blanket.register,ht,core.option.Option.is_none,
-              created,stored,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
-        rw [checked,spec_ok]
-        refine ⟨⟨_,(earlier.append slots).append dense,?_,?_⟩,rfl,rfl⟩
-        · simpa only [List.append_assoc] using good
-        · simpa only [List.append_assoc] using pass
-      · have checked : paths.PathBuffer.Blanket.register host state base path value =
-            ok (.Err reason,next,⟨some t⟩) := by
-          cases ht : base.table <;> simp [getTable,ht] at created <;> simp_all only <;>
-            simp [paths.PathBuffer.Blanket.register,ht,core.option.Option.is_none,
-              created,stored,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
-        rw [checked,spec_ok]
-        exact ⟨_,(earlier.append slots).append dense,by simpa only [List.append_assoc] using denied⟩
-    · have checked : paths.PathBuffer.Blanket.register host state base path value =
-          ok (.Err reason,mid,base) := by
-        cases ht : base.table <;> simp [getTable,ht] at created
-        simp [paths.PathBuffer.Blanket.register,ht,created,core.option.Option.is_none,uncurry,
-          core.result.Result.Insts.CoreOpsTry.branch,
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-          core.convert.FromSame.from]
-      rw [checked,spec_ok]
-      exact ⟨_,earlier.append slots,by simpa only [List.append_assoc] using stop⟩
+    intro state base keys path value added ix active index few direct
+    exact b.register_path active (fun t table => by rw [cached_length table index]; exact few) direct
   store := by
     rintro state row path out ⟨writes,earlier,here,paid⟩ small few pushed
     simp only

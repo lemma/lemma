@@ -103,7 +103,7 @@ theorem fork (n : Nat) : MemberFork (program n) (body n) n := by
 
 theorem pending (n : Nat) :
     MayBePresent ((context n).widening (annotations n)) (place n) ∧
-    MustRule.Needs (bare (context n)) (Rc (bare (context n))) (place n) ⟨frame n 2,field n⟩ :=
+    MustRule.Needs (bare (context n)) (Rc (bare (context n)) (some 0)) (place n) ⟨frame n 2,field n⟩ :=
   missing_guard_pending (c := context n) (Φ := frame n 2) (m := guard)
     rfl (root_at n) rfl rfl rfl (field n) (.boolean true) flag
 

@@ -347,13 +347,11 @@ def SizeNodesRust (rp : ir.program.Program) (P : Program) : Prop :=
   ∀ D ∈ P.definitions, ∀ t ∈ D.tables, ∀ r ∈ t.rows,
     ∃ i, ExprRep rp.exprs.nodes.val i (.sizeOf t.measure r.name)
 
-/-- The Rust program stands for the Lean program. The nodes that no member or size reaches (the
-`sizeOf` nodes that `Prepared::new` adds) are not looked at, but the table has one for every unit of a
-table (`SizeNodesRust`). -/
+/-- Representation at admission. Only member expressions and unit definitions
+need to be present. Preparation interns the synthetic unit reads. -/
 def ProgramRep (rp : ir.program.Program) (P : Program) : Prop :=
   List.Forall₂ (DefRep rp.exprs.nodes.val) rp.definitions.val P.definitions ∧
-    List.Forall₂ MeasureDeclRep rp.measures.val P.measures ∧ NatRep rp.root P.root ∧
-    SizeNodesRust rp P
+    List.Forall₂ MeasureDeclRep rp.measures.val P.measures ∧ NatRep rp.root P.root
 
 /-- The index of the table agrees with its nodes (as `IndexAgrees` for the heap): its slots are more
 than the nodes, a slot holds none (0) or an id plus one, no id is in two slots, and the id of every
@@ -421,9 +419,14 @@ are nodes. -/
 def WfAnnotations (ra : ir.annotations.Annotations) : Prop :=
   (∀ i n, ra.nodes.val[i]? = some n → ∀ j ∈ ids n.parts, j < i) ∧
     (∀ m ∈ ra.members.val, m.root.val < ra.nodes.val.length) ∧
+    (∀ s ∈ ra.sizes.val, s.root.val < ra.nodes.val.length)
+
+/-- The encoder can additionally provide disjoint trees. Admission also accepts
+shared children and repeated roots and counts each expanded use. -/
+def TreeAnnotations (ra : ir.annotations.Annotations) : Prop :=
+  (∀ i n, ra.nodes.val[i]? = some n → ∀ j ∈ ids n.parts, j < i) ∧
+    (∀ m ∈ ra.members.val, m.root.val < ra.nodes.val.length) ∧
     (∀ s ∈ ra.sizes.val, s.root.val < ra.nodes.val.length) ∧
-    -- the trees are trees: a node is a part of at most one node and the root of at most one tree, so
-    -- the occurrences that the evidence walks are no more than its nodes, fewer than 2^32
     ((ra.nodes.val.flatMap fun n => ids n.parts) ++ ra.members.val.map (·.root.val) ++
       ra.sizes.val.map (·.root.val)).Nodup ∧
     ra.nodes.val.length < 2 ^ 32

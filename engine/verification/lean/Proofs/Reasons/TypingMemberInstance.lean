@@ -141,7 +141,7 @@ theorem instance_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
         P.RequestMakes A dl := by
       unfold Program.RequestMakes
       rw [E.hd.1, PremRequestRows_lean hP hsh dl]
-      have hroot : rp.root.val = P.root := hP.2.2.1.1
+      have hroot : rp.root.val = P.root := hP.2.2.1
       constructor
       · rintro (h1 | h1)
         · exact Or.inl (by rw [← hroot, ← h1]; exact E.hd.1.symm)

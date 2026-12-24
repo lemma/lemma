@@ -2,9 +2,7 @@ module
 public import Proofs.Steps.GivenReadsSpecs
 public import Proofs.Steps.GivenContext
 
-/-! `SizeNodes` (`Specification/Link/Reads.lean`) from the fourth conjunct of
-`ProgramRep` (`SizeNodesRust`, `Specification/Link/Static.lean`): every table row of the program
-has its `sizeOf` expression in the table of the program. -/
+/-! Preparation interns every unit size before the first evaluation. -/
 
 @[expose] public section
 
@@ -15,7 +13,7 @@ namespace Lemma.Link
 open Lemma.Ir
 
 theorem sizeNodes_of_program {ctx : eval.context.Ctx} {c : Ctx}
-    (hP : ProgramRep ctx.program c.prog) : SizeNodes ctx c := by
+    (hP : SizeNodesRust ctx.program c.prog) : SizeNodes ctx c := by
   intro dd D m u e hD hs
   have hDmem : D ∈ c.prog.definitions := List.mem_of_getElem? hD
   unfold Definition.size at hs
@@ -30,7 +28,7 @@ theorem sizeNodes_of_program {ctx : eval.context.Ctx} {c : Ctx}
       have hm := List.find?_some hft
       have hn := List.find?_some hfr
       simp only [decide_eq_true_eq] at hm hn
-      obtain ⟨i, hi⟩ := hP.2.2.2 D hDmem tl (List.mem_of_find?_eq_some hft) rl
+      obtain ⟨i, hi⟩ := hP D hDmem tl (List.mem_of_find?_eq_some hft) rl
         (List.mem_of_find?_eq_some hfr)
       rw [hm, hn] at hi
       cases hi with

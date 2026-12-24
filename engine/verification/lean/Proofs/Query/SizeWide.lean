@@ -1,7 +1,8 @@
 module
+public import Proofs.Query.ClosureFollow
 public import Proofs.Query.DirectWorld
 
-public import Proofs.Query.SizeEnsure
+public import Proofs.Bounds.Round
 public import Proofs.Query.WorldWide
 public import Proofs.Query.GlobalReads
 
@@ -21,11 +22,13 @@ open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family
 open Lemma.Link.QueryTable Lemma.Link.HeapSpec Lemma.Link.WorldEnsure Lemma.Ir.Record
 
 /-- What a world of `P` places may still add for each step of a round (`step`), for each path of the request that it
-meets (`path`) and for each place that a rule asks for (`ask`). -/
+meets (`path`) and for each retry at its own consumer. -/
 structure Rate where
   step : Nat
   path : Nat
-  ask : Nat
+  caps : Caps
+  parts : Nat
+  runs : Nat
 
 variable {C : Caps} {ctx : eval.context.Ctx} {S : Start} {P b : Nat} {rt : Rate} {nodes : List ir.program.Node} {c : Ctx}
   {π : Place} {pi : eval.outcome.Place} {wd wd' : eval.query.world.World} {heap heap' : eval.heap.Heap}
@@ -39,7 +42,7 @@ abbrev Rest (C : Caps) (ctx : eval.context.Ctx) (nodes : List ir.program.Node) (
 /-- What the widening world holds, and what it may still add in a round. -/
 noncomputable abbrev wideDue (c : Ctx) (S : Start) (P : Nat) (rt : Rate) (wd : eval.query.world.World)
     (heap : eval.heap.Heap) (ps : List Place) : Nat :=
-  due (c.widening c.ann) c.ann S P rt.step rt.path rt.ask wd heap ps []
+  held wd heap + weightedSpare (c.widening c.ann) c.ann S rt.caps rt.parts P rt.runs rt.step rt.path wd ps []
 
 /-- What a world holds and may still add: what a round may add, and `b` for each made place that is not
 finished. -/
@@ -49,7 +52,7 @@ noncomputable def owed (c : Ctx) (S : Start) (P : Nat) (rt : Rate) (b : Nat) (wd
 
 theorem held_le_owed (wd : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place) :
     held wd heap ≤ owed c S P rt b wd heap ps := by
-  unfold owed wideDue due; omega
+  unfold owed wideDue; omega
 
 /-- What a call of `World::ensure` keeps (`HStep`): it records no global reads. -/
 structure GStep (nodes : List ir.program.Node) (wd : eval.query.world.World) (heap : eval.heap.Heap)
@@ -91,7 +94,7 @@ theorem wideEnv {P I N W L K e t : Nat} (hS : Setup c c.ann) (hrep : c.Fits) (h�
     (hC : CapsOf C P I ((c.widening c.ann).forms c.ann S) L
       ((c.widening c.ann).elems c.ann S)) (he : NodesWithin nodes c.prog junctionLen e)
     (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t) :
-    WideEnv C ctx nodes c S P ⟨stepAdds C e c.requestPaths t P N W K, metLen W K, runLen C e P N⟩ 1 where
+    WideEnv C ctx nodes c S P ⟨stepAdds C e c.requestPaths t P N W K, metLen W K, C, e, N⟩ 1 where
   setup := hS
   rep := hrep
   step := hδ
@@ -103,7 +106,7 @@ theorem wideEnv {P I N W L K e t : Nat} (hS : Setup c c.ann) (hrep : c.Fits) (h�
     exact (Set.ncard_le_ncard (fun a ha => hs.inst (h a (by simpa using ha))) B.insts.1).trans B.insts.2
   one := Nat.le_refl _
   ensure {wd heap ps pi π} R hp hm := by
-    refine post_mono (ensure_size (n := 0) (stage_wide hS) hrep hδ B hC he ht (fun w' D _ hN _ _ => ?_) R
+    refine post_mono (ensure_weighted (n := 0) (stage_wide hS) hrep hδ B hC he ht (fun w' D _ hN _ _ => ?_) R
       wide_calm hp hm) ?_
     · obtain rfl := hN.1 _root_.id
       exact hs
@@ -175,21 +178,21 @@ theorem ensure_finished {w : Late.World} (rep : WorldRep nodes c w wd heap ps) (
     Post (eval.query.world.World.ensure wd heap pi) fun r => OnErr r.1 (Full (held wd heap)) ∧
       held r.2.1 r.2.2 = held wd heap ∧ r.2.1.finished.val.count true = wd.finished.val.count true ∧
         ∀ ps1, PlaceTableRep nodes r.2.2 r.2.1.table ps1 →
-          spare (c.widening c.ann) c.ann S P rt.step rt.path rt.ask r.2.1 ps1 [] ≤
-            spare (c.widening c.ann) c.ann S P rt.step rt.path rt.ask wd ps [] := by
+          weightedSpare (c.widening c.ann) c.ann S rt.caps rt.parts P rt.runs rt.step rt.path r.2.1 ps1 [] ≤
+            weightedSpare (c.widening c.ann) c.ann S rt.caps rt.parts P rt.runs rt.step rt.path wd ps [] := by
   unfold eval.query.world.World.ensure
   refine post_bind (P := fun r => OnErr r.1 (Full (held wd heap)) ∧
       held r.2.1 r.2.2.1 = held wd heap ∧ r.2.1.finished.val.count true = wd.finished.val.count true ∧
         ∀ ps1, PlaceTableRep nodes r.2.2.1 r.2.1.table ps1 →
-          spare (c.widening c.ann) c.ann S P rt.step rt.path rt.ask r.2.1 ps1 [] ≤
-            spare (c.widening c.ann) c.ann S P rt.step rt.path rt.ask wd ps []) ?_ ?_
+          weightedSpare (c.widening c.ann) c.ann S rt.caps rt.parts P rt.runs rt.step rt.path r.2.1 ps1 [] ≤
+            weightedSpare (c.widening c.ann) c.ann S rt.caps rt.parts P rt.runs rt.step rt.path wd ps []) ?_ ?_
   swap
   · rintro ⟨r,t,g,⟨⟩⟩ h
     exact post_ok.mpr h
   unfold eval.query.world.World.try_ensure
   simp only [WorldStorage.try_id_eq,Std.bind_assoc,uncurry,bind_ok]
   refine post_bind (post_and (post_spec (WorldId.world_id_core rep.toWorldCore hp)) (post_and (id_held wd heap pi)
-    (id_spare (K0 := rt.step) (M := rt.path) (J := rt.ask) (w₀ := c.widening c.ann) (A := c.ann) (S := S) (P := P)
+    (id_weighted (K0 := rt.step) (M := rt.path) (C := rt.caps) (e := rt.parts) (N := rt.runs) (w₀ := c.widening c.ann) (A := c.ann) (S := S) (P := P)
       rep.toWorldCore hp))) ?_
   rintro ⟨r, W1⟩ ⟨⟨ps1, added, hpre, hlen, hW1, he, hfi, hwt, -, hask, -, hr⟩, ⟨h1, h2⟩, hsp⟩
   dsimp only at hW1 he hfi hr h1 h2 hsp ⊢
@@ -238,7 +241,7 @@ theorem ensure_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes c
     refine ⟨OnErr.mono h1 fun h => h.mono (held_le_owed _ _ _), fun id hid => ?_⟩
     obtain ⟨ps', g1, g2, g3, g4, -⟩ := h4 id hid
     have := hsp ps' g1.rep.table
-    exact ⟨ps', g1, by unfold owed wideDue due; rw [h2, h3]; omega, g2, g3, g4, fun h => absurd hf (h i hi)⟩
+    exact ⟨ps', g1, by unfold owed wideDue; rw [h2, h3]; omega, g2, g3, g4, fun h => absurd hf (h i hi)⟩
   · have h : ∀ i : Nat, ps[i]? = some π → wd.finished.val[i]? ≠ some true := fun i h1 h2 => h ⟨i, h1, h2⟩
     have hroom := Rested.room V R hm h
     have hb : b ≤ (P - wd.finished.val.count true) * b := Nat.le_mul_of_pos_left _ (by omega)
@@ -275,10 +278,10 @@ theorem record_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes c
 
 theorem changes_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes c S wd heap ps)
     (hp : PlaceRep nodes heap pi π) (hm : Late.MadeP (wide c) c.ann S π) :
-    Post (eval.query.world.World.changes wd heap pi) fun r => OnErr r.1 (Full (owed c S P rt b wd heap ps)) ∧
+    Post (Lemma.Link.WorldStorage.directChanges wd heap pi) fun r => OnErr r.1 (Full (owed c S P rt b wd heap ps)) ∧
         ∀ q, r.1 = .Ok q → ∃ ps', Rest C ctx nodes c S r.2.1 r.2.2 ps' ∧
           owed c S P rt b r.2.1 r.2.2 ps' ≤ owed c S P rt b wd heap ps ∧ GStep nodes wd heap ps r.2.1 r.2.2 ps' := by
-  unfold eval.query.world.World.changes
+  rw [Lemma.Link.WorldStorage.changes_eq]
   refine post_bind (record_owed V R hp hm) ?_
   rintro ⟨r, W1, heap1⟩ ⟨h1, h2⟩
   dsimp only at h1 h2 ⊢

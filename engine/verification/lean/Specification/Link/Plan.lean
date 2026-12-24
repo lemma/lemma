@@ -34,9 +34,15 @@ def PlanInputs (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : 
 /-! ## The evidence and the scopes of the Rust -/
 
 /-- An annotation of the Rust: a node, or the default tree. -/
-def AnnRefRep (ra : ir.annotations.Annotations) : plan.AnnRef → Ann → Prop
+def RawAnnRefRep (ra : ir.annotations.Annotations) : plan.AnnRef → Ann → Prop
   | .Default, a => a = default
   | .Node i, a => AnnTreeRep ra.nodes.val i.val a
+
+/-- A reference reached by the planner after the expanded occurrence check.
+Repeated uses of a shared node each contribute their full subtree. -/
+def AnnRefRep (ra : ir.annotations.Annotations) : plan.AnnRef → Ann → Prop
+  | .Default, a => a = default
+  | .Node i, a => AnnTreeRep ra.nodes.val i.val a ∧ a.size < nodeLimit
 
 /-- An occurrence (`Expr × Bool × Ann`): the expression, whether it is in the body of a list
 operator, and its evidence. -/
@@ -163,7 +169,7 @@ key names, and `A.unitRank d m u` at the unit of a factor, wherever these are: a
 member, a factor whose instance is a row and whose definition has no such unit, or a key with no
 member, `AnnRep` says nothing of `A`, while the Rust reads its entries. -/
 def AnnRepAll (ra : ir.annotations.Annotations) (A : Annotations) : Prop :=
-  (∀ d l, TreeRep ra.nodes.val (memberRoot ra d l) (A.member d l)) ∧
+  (∀ d l, TreeRep ra.nodes.val (memberRoot ra d l) (A.member d l) ∧ (A.member d l).size < nodeLimit) ∧
     ∀ d m u, match unitRankOf ra d m u with
       | some r => WordRep r (A.unitRank d m u)
       | none => A.unitRank d m u = 0

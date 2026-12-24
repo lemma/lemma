@@ -1,5 +1,6 @@
 module
-public import Specification.Link.Plan
+public import Proofs.Plan.ReportsSizes
+public import Proofs.PlanRoom
 
 /-! `AnnRepAll` from `AnnRep` and the evidence at the spots only (`Annotations.OnSpots`).
 
@@ -42,19 +43,23 @@ theorem unitRankOf_none {ra : ir.annotations.Annotations} {P : Program} (hs : An
 
 /-- The evidence of the Rust stands for that of the Lean at every member and every unit. -/
 theorem annRepAll_of {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
-    (hrep : AnnRep ra P A) (hs : AnnAtSpots ra P) (hon : Annotations.OnSpots P A) :
+    (hrep : AnnRep ra P A) (hs : AnnAtSpots ra P) (fit : Annotations.Fits P A) :
     AnnRepAll ra A := by
   refine ⟨fun d l => ?_, fun d m u => ?_⟩
   · by_cases h : ∀ D, P.definitions[d]? = some D → D.member l = none
-    · rw [memberRoot_none hs h, hon.1 d l h]
-      rfl
+    · rw [memberRoot_none hs h, fit.2.2.1 d l h]
+      refine ⟨rfl, ?_⟩
+      have := nodeLimit_large
+      simp [default, Ann.size]
+      omega
     · push Not at h
       obtain ⟨D, hD, hne⟩ := h
       obtain ⟨mm, hmm⟩ := Option.ne_none_iff_exists'.mp hne
       have hmem : mm ∈ D.members := List.mem_of_find?_eq_some hmm
       have hlab : mm.label = l := by simpa using List.find?_some hmm
       have := ((hrep d D hD).1 mm hmem)
-      rwa [hlab] at this
+      rw [← hlab]
+      exact ⟨this, member_tree_lt fit hD hmem⟩
   · by_cases h : ∃ D, P.definitions[d]? = some D ∧ ∃ t ∈ D.tables, t.measure = m ∧
         ∃ r ∈ t.rows, r.name = u
     · obtain ⟨D, hD, t, ht, hm, r, hr, hu⟩ := h
@@ -66,6 +71,6 @@ theorem annRepAll_of {ra : ir.annotations.Annotations} {P : Program} {A : Annota
         intro D hD t ht hm r hr hu
         exact h ⟨D, hD, t, ht, hm, r, hr, hu⟩
       rw [unitRankOf_none hs hno]
-      exact (hon.2 d m u hno).2
+      exact (fit.2.2.2 d m u hno).2
 
 end Lemma.Link

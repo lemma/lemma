@@ -452,18 +452,19 @@ theorem astep_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     | Stop s => exact absurd rfl (hr s)
 
 /-- What the rule of a place from the sets that it reads adds. -/
-def stepOfLen (C : Caps) (e P N : Nat) : Nat := P + runLen C e P N + 2 * C.insts + 2
+def stepOfLen (C : Caps) (e P N : Nat) : Nat := P + runLen C e P N + 1
 
 /-- **`World::step_of`**. -/
-theorem step_of_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
+theorem step_of_size_priced (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
     (A : At nodes c w R E id.val π pi wd heap ps) (hm : Late.MadeP w c.ann S π)
     (hM : MadeAll w c.ann S wd ps) (hfit : WorldEnsure.Fit heap 0) {known : eval.paths.Followed}
     (hk : KnownOk nodes heap w π known) (hmet : known.met.val.length ≤ P)
-    (hw : Held C ctx wd heap) :
+    (hw : Held C ctx wd heap)
+    (price : { n : Nat // runLen { C with insts := askedInstances w₀ c.ann S π } e P N ≤ n }) :
     Post (Lemma.Link.WorldStorage.directStep wd heap id pi known) fun r =>
-      Ran C ctx (w₀.asked c.ann S π).ncard (runLen C e P N) id.val wd heap (stepOfLen C e P N)
+      Ran C ctx (w₀.asked c.ann S π).ncard price.val id.val wd heap (stepOfLen C e P N)
         r.1 r.2.1 r.2.2 ∧ OnOk r.1 fun t => t.reads.val.length ≤ P + C.insts + 1 := by
   rw [Lemma.Link.WorldStorage.step_eq]
   unfold stepOfLen
@@ -490,7 +491,7 @@ theorem step_of_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
       cases h1
     · rintro r ⟨⟨d0, d1, ⟨a, b⟩, d2⟩, d⟩
       have cost := asked_runLen hC B e π
-      have extra := Nat.mul_le_mul_left d0 cost
+      have extra := Nat.mul_le_mul_left d0 price.property
       refine ⟨⟨d0, by omega, ⟨a.mono fun h => h.mono (by have := h3.size; omega),
         (h3.trans b).mono (by omega)⟩, fun h => by have := d2 h; omega⟩, ?_⟩
       obtain ⟨r, r2⟩ := r
@@ -499,6 +500,7 @@ theorem step_of_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
       | Err e => trivial
   | some t =>
     obtain ⟨op, l, orep⟩ := t
+    have budget : 2 * C.insts + 1 ≤ runLen C e P N := by unfold runLen astepLen; omega
     refine post_bind (post_and (post_spec (late_project_spec hS A1 hfit ho))
       (eval_query_world_World_late_project h3.caps op l orep h4)) ?_
     rintro ⟨r,t,h,⟨⟩⟩ ⟨a1, ⟨a, b⟩, d⟩
@@ -508,5 +510,20 @@ theorem step_of_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     cases r with
     | Ok t => exact Nat.le_trans (m := 1 + C.insts) d (by omega)
     | Err e => trivial
+
+/-! Uniform specializations preserve the existing bounds and callers. -/
+
+theorem step_of_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
+    (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e : Nat}
+    (he : NodesWithin nodes c.prog junctionLen e)
+    (A : At nodes c w R E id.val π pi wd heap ps) (hm : Late.MadeP w c.ann S π)
+    (hM : MadeAll w c.ann S wd ps) (hfit : WorldEnsure.Fit heap 0) {known : eval.paths.Followed}
+    (hk : KnownOk nodes heap w π known) (hmet : known.met.val.length ≤ P)
+    (hw : Held C ctx wd heap) :
+    Post (Lemma.Link.WorldStorage.directStep wd heap id pi known) fun r =>
+      Ran C ctx (w₀.asked c.ann S π).ncard (runLen C e P N) id.val wd heap (stepOfLen C e P N)
+        r.1 r.2.1 r.2.2 ∧ OnOk r.1 fun t => t.reads.val.length ≤ P + C.insts + 1 :=
+  step_of_size_priced hS hrep hδ hs B hC he A hm hM hfit hk hmet hw
+    ⟨runLen C e P N, asked_runLen hC B e π⟩
 
 end Lemma.Size

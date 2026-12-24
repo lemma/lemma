@@ -34,7 +34,7 @@ theorem StrictHost.find_loop {state : M} {prior : List Event} {k : Usize} (b : S
     ∃ writes, FindWrites h.cells.val.length limit writes ∧ ∃ next,
       (steps_lists.try_step_find_loop (steps_lists.FindBuffer.Blanket host) .Nothing ctx.program
         ctx.annotations ctx.tables ctx.request h memo place.frame place.expr e state src v n k =
-        ok (.Ok step,out,next) ∧ Passed m (prior ++ writes)) ∨
+        ok (.Ok step,out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, steps_lists.try_step_find_loop (steps_lists.FindBuffer.Blanket host)
         .Nothing ctx.program ctx.annotations ctx.tables ctx.request h memo place.frame place.expr e state
         src v n k = ok (.Err reason,partialHeap,next) ∧ HeapExtends h partialHeap ∧
@@ -71,7 +71,7 @@ theorem StrictHost.find_loop {state : M} {prior : List Event} {k : Usize} (b : S
   | none =>
     cases ok_injective progress
     cases ok_injective ordinary
-    refine ⟨_,.bodies (.scan cost),mid,.inl ⟨?_,pass⟩⟩
+    refine ⟨_,.bodies (.scan cost),mid,.inl ⟨?_,active,pass⟩⟩
     unfold steps_lists.try_step_find_loop
     apply lc_loop_done
     simp [steps_lists.try_step_find_loop.body,lt,call,uncurry,

@@ -288,3 +288,23 @@ fn operator_after_bare_not_operand_is_parse_error() {
         assert!(message.contains(suggestion), "{body}: {message}");
     }
 }
+
+#[test]
+fn unparenthesized_addition_belongs_to_the_range_endpoints() {
+    let answer = document::evaluate(
+        "spec intervals
+rule once: 5+3...10
+rule twice: 5+3...10+3
+rule first_low: lower once
+rule first_high: upper once
+rule second_low: lower twice
+rule second_high: upper twice
+rule width_with_allowance: (5+3...10) + 3",
+        "intervals",
+    );
+    assert_eq!(answer["first_low"], 8);
+    assert_eq!(answer["first_high"], 10);
+    assert_eq!(answer["second_low"], 8);
+    assert_eq!(answer["second_high"], 13);
+    assert_eq!(answer["width_with_allowance"], 5);
+}

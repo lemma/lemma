@@ -44,7 +44,7 @@ theorem list_step (b : Collector Usize host m live heap.Heap.ids cell word heade
     (ordinary : steps.step_list h p es = ok (result,out)) :
     ∃ writes, Collection (h.cells.val.length + es.val.length) es.val.length 8 writes ∧ ∃ next,
       (steps.try_step_list (steps.ListBuffer.Blanket host) h p es state =
-        ok (.Ok result,out,next) ∧ Passed m (prior ++ writes)) ∨
+        ok (.Ok result,out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, steps.try_step_list (steps.ListBuffer.Blanket host) h p es state =
         ok (.Err reason,partialHeap,next) ∧ HeapExtends h partialHeap ∧ WfHeap nodes partialHeap ∧
         GrowthStop m (prior ++ writes) reason := by
@@ -92,7 +92,7 @@ theorem list_step (b : Collector Usize host m live heap.Heap.ids cell word heade
       (length := es.val.length) (by simp [deref_val,len]) (list_payload thunks.deref) value
   refine ⟨_,.append (.append (.start b.itemSize) cost) bill,next,?_⟩
   rw [← List.append_assoc,← List.append_assoc]
-  rcases run with ⟨finish,_,pass⟩ | ⟨reason,finish,stop⟩
+  rcases run with ⟨finish,pass⟩ | ⟨reason,finish,stop⟩
   · exact .inl ⟨by
       simp [steps.try_step_list,beginList,steps.list_thunks,checked,steps.ListBuffer.Blanket.list,
         heap.Heap.try_list,finish,uncurry,core.result.Result.Insts.CoreOpsTry.branch],pass⟩

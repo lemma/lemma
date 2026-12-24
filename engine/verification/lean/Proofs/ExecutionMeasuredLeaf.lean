@@ -84,7 +84,7 @@ theorem StrictHost.measured_leaf (b : StrictHost host m live)
       let A : AmIn := ⟨u.ctx,h,c,u.memo,es,u.known,u.member,Φ,Φ.instance,l,t,q,factors.deref,
         n,fs,.dimension dim,ns⟩
       have okA : AmOk A :=
-        ⟨env.model,env.pending,sizeNodes_of_program env.model.1.1,env.source,
+        ⟨env.model,env.pending,sizeNodes_of_program env.model.1.2.2.2,env.source,
           Rational.valid_iff.mpr ⟨hv,by rw [hq]; exact fit⟩,hq,by simpa [A] using related,
           original,typed,named,known,⟨counts,by dsimp only [A]; omega⟩,safe,room _ .refl,env.small⟩
       have resultSpec := (am_loop amountHelpers A okA A.fl.length (0#usize) (by simp) okA.initial).1

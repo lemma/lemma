@@ -213,20 +213,6 @@ pub fn present_paths(answer: &lemma_engine::Answer, rule: &str) -> Vec<String> {
         .collect()
 }
 
-pub fn assert_uncatchable(code: &str, expression: &str, reported: &str) {
-    let err = plan_all(&mut Engine::new(), code).expect_err("a violation cannot be caught");
-    let Error::Source { at, message } = err else {
-        panic!("{err:?}")
-    };
-    assert_eq!(
-        message,
-        "state the condition that prevents the value and guard the read with unless"
-    );
-    let start = code.find(expression).expect("comparison");
-    assert_eq!(at.start, start);
-    assert_eq!(&code[at.start..at.end], reported);
-}
-
 use rust_decimal::Decimal;
 pub fn assert_close_decimal(actual: &lemma_engine::Outcome, expected: Decimal, tolerance: Decimal) {
     use lemma_engine::core::math::naturals::{at_most, from_u128, multiply};

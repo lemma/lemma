@@ -245,7 +245,7 @@ rule has_discount:
 - Reference members: `alias.field` or `alias.rule_name`.
 - Imported types need the alias: `data country: iso.code`, not bare `code`. A bare name that an import declares is a planning error naming the qualified form(s). Prefer `std.mass` / `std.duration` after `uses lemma std` (see **Units**).
 - Under `uses`, `  -> with path: value` sets imported data (path relative to imported spec). Several pairs on one line are comma-separated (`-> with qty: 3, sku: "latte"`). Do not use `data alias.field`. Standalone `with alias.field: …` is a parse error; nest under `uses`. Local slots use `data`.
-- A rule may return a `uses` alias (`rule chosen: basic unless flag then higher`). Dot on that rule reads the chosen instance (`chosen.rate`). All `unless` branches must be the same spec and resolved version. Do not add, compare, or `with` a spec instance; `is veto` is allowed. The result JSON includes `spec` (name, effective, instance path, `data` evaluation-data texts, `rules`). Feeding `data` back into that spec at the same effective instant reproduces the rules. A bare alias reads the whole imported spec for unpinned drift checks.
+- A rule may return a `uses` alias (`rule chosen: basic unless flag then higher`). Dot on that rule reads the chosen instance (`chosen.rate`). All `unless` branches must be the same spec and resolved version. Do not add, compare, or `with` a spec instance. `is veto` inspects the instance itself without reading its members. The result JSON includes `spec` (name, effective, instance path, `data` evaluation-data texts, `rules`). Feeding `data` back into that spec at the same effective instant reproduces the rules. A bare alias reads the whole imported spec for unpinned drift checks.
 
 **LemmaBase: shared repositories**
 
@@ -465,7 +465,7 @@ Prefer `std.mass`, `std.duration`, `std.length` over redefining units. Convert i
 
 **Qualifying units**
 
-Bare unit when exactly one declarer is in scope (`5 kilogram`, `5 eur`). When two or more types declare the same name (local type beside `uses lemma std`, or two imports), bare use is a planning error: write `Type.unit` or `alias.Type.unit` (not `alias.unit`), e.g. `std.mass.kilogram`, `crate_weight.kilogram`. Same rule for each factor in a compound unit. Builtin `percent` / `permille` (`%` / `%%`) are always bare primitives; `as percent` / `as permille` always works.
+Bare unit when exactly one declarer is in scope (`5 kilogram`, `5 eur`). When two or more types declare the same name (local type beside `uses lemma std`, or two imports), bare use is a planning error: write `Type.unit` or `alias.Type.unit` (or `alias.unit` when unique in the imported spec), e.g. `std.mass.kilogram`, `crate_weight.kilogram`. Same rule for each factor in a compound unit. Builtin `percent` / `permille` (`%` / `%%`) are always bare primitives; `as percent` / `as permille` always works.
 
 **Ranges: half-open intervals**
 
@@ -614,7 +614,7 @@ Postfix `->` in rule expressions: `staff -> sum bonus`, `menu -> find ordered`, 
 - Value lists take no expression; conditions start with the operator: `fares -> where >= 100 eur`.
 - A name on both the row and the enclosing spec must be qualified with the list name (`components.quantity`).
 - Those command words are reserved names (see **Syntax**); do not reuse them for data or rules.
-- Empty: `sum` 0, `count` 0, `any` false, `all` true; `avg`, `product`, `min`, `max`, `first`, `last` veto. Any vetoed row vetoes the reduction. Guard compounding with `count`, not `is veto`.
+- Empty: `sum` 0, `count` 0, `any` false, `all` true; `avg`, `product`, `min`, `max`, `first`, `last` veto. Any vetoed row vetoes the reduction. Guard compounding with `count`. `is veto` returns true for an entirely final violation and false for a value. If any input is missing from the violation, it preserves all causes.
 - Not expressible: running balances, row-to-row comparison on a flat list, group-by over unknown groups. Say so; do not fake them with `unless` chains.
 
 

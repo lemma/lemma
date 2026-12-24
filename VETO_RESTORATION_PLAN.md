@@ -4,7 +4,7 @@
 
 For the stability counterexample, alternatives considered and implications for `query` and `must`, see [Core Work Beyond Lowering](t3-thread://v2/8ad182f9-45a8-4dec-9acd-1f138a066d31/7ba9a126-7505-4a8c-8bcf-51199bcee630) (T3 thread ID `7ba9a126-7505-4a8c-8bcf-51199bcee630`).
 
-This plan covers the 17 violation-inspection cases from the 0.11.5 engine fixtures. Keep the current planning rejection until verified Core admits the operation. The sections below describe obligations within the [Core roadmap](PLAN.md).
+This plan covers the 17 violation-inspection cases from the 0.11.5 engine fixtures. The compiler now lowers the four comparison forms to the Core operation and Boolean negation. The sections below describe obligations within the [Core roadmap](PLAN.md).
 Start with the mathematical specification and audit, integrate evaluator work
 in phase 2 and dependency analysis and lowering in phase 3. Defer the CLI
 and its response format.
@@ -23,7 +23,19 @@ A violation is an outcome without a value. It carries a non-empty, ordered colle
 Every final requirement qualifies, including explicit vetoes, arithmetic violations, failed lookups and constraint violations. Recovery is explicit. Ordinary expressions retain their existing propagation rules.
 
 ```lemma
-rule shipping_price: primary.price
+spec carrier
+
+data price: number
+
+
+spec delivery
+
+uses primary: carrier
+
+uses secondary: carrier
+
+rule shipping_price:
+  primary.price
   unless primary.price is veto then secondary.price
 ```
 
@@ -50,7 +62,7 @@ The design requires no changes to registry resolution, `uses`, temporal selectio
 - [x] Prove [Boolean typing and determinism](engine/verification/lean/Proofs/Veto.lean) for every operand outcome. An unresolved violation has every type.
 - [x] Prove [negation](engine/verification/lean/Proofs/QueryVeto.lean) flips just the Boolean and preserves a duplicate-free ordered violation.
 - [x] Add the expression to the Core grammar, connect its step to the evaluator and prove its admission and execution rules.
-- [ ] Lower `is not veto` through existing Boolean negation of the same operation. Negation propagates violations unchanged.
+- [x] Lower `is not veto` through existing Boolean negation of the same operation. Negation propagates violations unchanged.
 
 For an outcome `o`, define the comparison by cases.
 
@@ -72,7 +84,7 @@ Check the outcome variant first. A value has no sources and therefore satisfies 
   in complete evaluations and explanations. Members, sibling rows and
   unselected alternatives are absent unless a requested place reaches them
   through another read path.
-- [ ] Keep the distinction between an invalid constant and a valid expression
+- [x] Keep the distinction between an invalid constant and a valid expression
   that fails at execution. A constant division by zero remains a planning
   error. A supplied zero divisor can establish a veto.
 
@@ -96,19 +108,33 @@ Check the outcome variant first. A value has no sources and therefore satisfies 
 
 ### Remaining guarantees
 
+The [checked path](engine/verification/lean/Proofs/Bounds/CheckedAnswer.lean)
+preserves the host history from intake through the dependency calls.
+[Granted continuations](engine/verification/lean/Proofs/Bounds/CheckedGrants.lean)
+return the specified results under the host and layout hypotheses.
+[Verification scope](engine/verification/VERIFIED.md) describes the ABI,
+the runtime boundary and the size bounds for 32-bit and 64-bit execution.
+
 - [x] Audit determinism, type soundness, existence of answers, explanation faithfulness, provenance, source order and deduplication.
-- [ ] Prove termination, allocation refusal behaviour, work and storage bounds and correctness on 32-bit and 64-bit machines.
+- [x] Prove termination, allocation refusal behaviour, work and storage bounds and correctness on 32-bit and 64-bit machines.
 
 ## 5. Phase 3. Integrate `query` and `must`
 
 ### Query
 
 ```lemma
+spec order
+
 data quantity: number
 
-rule price: veto "Product discontinued"
-rule total: quantity * price
-rule unavailable: total is veto
+rule price:
+  veto "Product discontinued"
+
+rule total:
+  quantity * price
+
+rule unavailable:
+  total is veto
 ```
 
 | Rule with quantity missing | Required semantic inputs for a value |
@@ -131,22 +157,39 @@ Quantity cannot enable a successful total. Supplying it can establish a Boolean 
   outcome has one. Preserve both possible Boolean results when the evidence
   permits both. Reuse the existing representation when its proof suffices.
 
-- [ ] Verify the table through the public query result. Distinguish values, all-final violations and violations containing missing sources in the analysis.
-- [ ] Reuse [source demand and semantic relevance](engine/verification/lean/Specification/Ir/Query.lean). Preserve the distinction between explanation inputs and inputs that can enable a value.
-- [ ] Cover reachable and unreachable branches, repeated conditions, shared references, imported instances, temporal versions, lists and recursive rows.
+- [x] Verify the table through the public query result. Distinguish values, all-final violations and violations containing missing sources in the analysis.
+- [x] Reuse [source demand and semantic relevance](engine/verification/lean/Specification/Ir/Query.lean). Preserve the distinction between explanation inputs and inputs that can enable a value.
+- [x] Cover reachable and unreachable branches, repeated conditions, shared references, imported instances, temporal versions, lists and recursive rows.
 
 ### Must
 
-- [ ] Extend `CanValueFor` and `MustFor`. An operand that cannot produce a value may still establish a veto. The probe is not strict in its operand's value.
-- [ ] Verify unavoidable inputs and alternatives in recovered branches. When the primary always establishes a veto and the secondary reads an open `alternative_price`, the recovered price requires `alternative_price`.
-- [ ] Preserve the distinction between global necessity across successful requests and request-specific relevance. Check vacuous necessity for operands with no successful input separately from the probe.
+- [x] Prove [both polarities](engine/verification/lean/Proofs/Veto/PublicDemand.lean)
+  against semantic necessity and relevance for scalar inspection trees.
+  The positive probe can be internal to a negative comparison. Check each
+  allocation refusal before and after the mixed failure is settled.
+
+- [x] Use the [inspection rule](engine/verification/lean/Specification/Ir/QuerySplit.lean) in the refinement of `MustFor`. An operand that cannot produce a value may still establish a veto. The probe is not strict in its operand's value.
+- [x] Verify unavoidable inputs and alternatives in recovered branches. When the primary always establishes a veto and the secondary reads an open `alternative_price`, the recovered price requires `alternative_price`.
+- [x] Preserve the distinction between global necessity across successful requests and request-specific relevance. Check vacuous necessity for operands with no successful input separately from the probe.
 
 ### Proof obligations
 
-- [ ] Re-establish Covering, SourceCoverage, Shrinking, Irrelevance, ExplanationIrrelevance, Done, Unavoidable and SourcesComplete.
-- [ ] Audit empty-request guarantees and structural completeness. State precisely which probe expressions the proved fragment covers.
-- [ ] Preserve polynomial complexity objectives. Avoid exhaustive assignment enumeration.
+- [x] Re-establish Covering, SourceCoverage, Shrinking, Irrelevance, ExplanationIrrelevance, Done, Unavoidable and SourcesComplete.
+- [x] Audit empty-request guarantees and structural completeness. State precisely which probe expressions the proved fragment covers.
+- [x] Preserve polynomial complexity objectives. Avoid exhaustive assignment enumeration.
 - [x] Preserve both strict-failure regressions in [missing_data_exact.rs](engine/tests/missing_data_exact.rs). Ordinary expressions must continue to exclude explanation-only inputs under the corrected query semantics.
+
+[Public dependency laws](engine/verification/lean/Proofs/Query/PublicLaws.lean)
+place query between semantic relevance and source demand, and must between
+accepting necessity and semantic necessity. [Inspection completeness](engine/verification/lean/Proofs/Veto/PublicDemand.lean)
+covers both polarities for scalar inspection trees. [Partial requests](engine/verification/lean/Proofs/Veto/PublicProbes.lean)
+include a still-missing condition. The structural proofs use unbound root
+inputs, shared references, strict operations with value witnesses and
+independently realisable branches under a single repeated guard.
+`Answering.supplied_zero_query` proves why this is a restricted claim.
+A supplied zero divisor can leave a guard in the query even when neither
+branch can give a value. The algorithm does not decide general arithmetic
+satisfiability.
 
 ## 6. Phase 4. Rust Core implementation
 
@@ -156,22 +199,36 @@ Quantity cannot enable a successful total. Supplying it can establish a Boolean 
 - [x] Integrate typing, expression traversal, planning, admission and artifact validation.
   Check the encoded operation in [a runtime-only plan](engine/src/runtime/tests.rs)
   with separate missing, final and successful outcomes.
-- [ ] Implement verified dependency analysis and explanation recording. Extend resource accounting and prove Rust correspondence with Lean.
+- [x] Implement verified dependency analysis and explanation recording. Extend resource accounting and prove Rust correspondence with Lean.
 
 Target constant additional work for a value or single source and at most linear work in the number of sources for a violation. Check whether shared storage already provides the classification before adding metadata. Never evaluate speculative completions.
 
 ## 7. Phase 5. Restore language support
 
-- [ ] Replace the [lowering rejection](engine/src/compiler/lower.rs#L2611) with the verified operation. Keep existing precedence and Boolean typing.
-- [ ] Recover the historical operand forms below. Verify parsing, formatting round trips, diagnostics and editor support.
-- [ ] Check compound expressions, imported rules, nested probes and type inference for standalone veto rules. Preserve planning errors where the operand itself is invalid.
+- [x] Lower the [comparison](engine/src/compiler/lower.rs#L2676) to the verified operation. Keep existing precedence and Boolean typing.
+- [x] Recover the historical operand forms below. Verify parsing, formatting round trips, diagnostics and editor support.
+- [x] Check compound expressions, imported rules, nested probes and type inference for standalone veto rules. Preserve planning errors where the operand itself is invalid.
 
 ```lemma
-price is veto
-price is not veto
-veto is price
-not veto is price
-(price * quantity) is veto
+spec order
+
+data price:    number
+data quantity: number
+
+rule failed:
+  price is veto
+
+rule succeeded:
+  price is not veto
+
+rule reversed:
+  price is veto
+
+rule negated:
+  price is not veto
+
+rule compound:
+  price * quantity is veto
 ```
 
 ## 8. Phase 6. Explanations and provenance
@@ -187,9 +244,9 @@ shipping_price                           €18.50
 ```
 
 - [x] Prove [explanation replay](engine/verification/lean/Proofs/ExecutionVetoStep.lean) for the memo step on a larger heap and memo. It returns the original result id and records one read without interning a cell.
-- [ ] Preserve the provider's original outcome, violation subjects and requirements, specification identity, effective version and source locations.
-- [ ] Retain recovered violations in the existing explanation graph. A recovered value has no active violation sources.
-- [ ] Preserve all ordered sources when recovery is unresolved. Verify nested recovery and replacement veto messages without a separate evaluator.
+- [x] Preserve the provider's original outcome, violation subjects and requirements, specification identity, effective version and source locations.
+- [x] Retain recovered violations in the existing explanation graph. A recovered value has no active violation sources.
+- [x] Preserve all ordered sources when recovery is unresolved. Verify nested recovery and replacement veto messages without a separate evaluator.
 
 ## 9. Phase 7. Regression and acceptance tests
 
@@ -206,15 +263,23 @@ Recover deleted tests and tests rewritten to assert rejection from [0.11.5](http
 | One or more missing inputs | Original violation |
 | Mixed missing and final sources | Original violation |
 
-- [ ] Verify both polarities for every row. Invert Boolean answers only. Compare full ordered sources for propagated violations.
+- [x] Verify both polarities for every row. Invert Boolean answers only. Compare full ordered sources for propagated violations.
 
 ### Stability counterexamples
 
 ```lemma
+spec eligibility
+
 data approved: boolean
-rule prohibited: veto "Prohibited"
-rule decision: approved and prohibited
-rule unavailable: decision is veto
+
+rule prohibited:
+  veto "Prohibited"
+
+rule decision:
+  approved and prohibited
+
+rule unavailable:
+  decision is veto
 ```
 
 | Approved | Decision | Unavailable |
@@ -224,27 +289,71 @@ rule unavailable: decision is veto
 | False | `false` | `false` |
 
 - [x] Keep the [Core regression](engine/src/core/eval/outcomes.rs) for missing approval and both absorbing Booleans. Catching any final source would return true before approval was supplied and false afterwards.
-- [ ] Exercise the complete expressions through the compiler and evaluator, including `or`, `any` and `all`.
-- [ ] Test the strict multiplication in phase 3. With quantity missing, retain both sources. Supplying quantity establishes true for the probe.
+- [x] Exercise the complete expressions through the compiler and evaluator, including `or`, `any` and `all`.
+- [x] Test the strict multiplication in phase 3. With quantity missing, retain both sources. Supplying quantity establishes true for the probe.
 
 ### Composition and boundaries
 
 - [x] Check [provider selection and explanation replay](engine/src/core/eval/steps.rs) at the step boundary. An unresolved comparison ignores even a cached secondary. A secondary veto replaces the primary cause in the result and leaves the primary cause available in the memo.
-- [ ] Cover probes of successful and unresolved probes, recovery followed by another violation, several providers, repeated reads and shared dependencies.
-- [ ] Exercise local, cross-repository and registry-qualified imports, named global wrappers, pinned, unpinned and data-driven temporal selection, imported lists, recursive rows and provider-specific dynamic units. Verify identical semantics across origins.
-- [ ] Confirm that invalid specifications, missing repositories, incompatible temporal interfaces, type errors, dependency cycles and invalid artifacts still fail before evaluation. Allocation refusal and internal invariant failures remain outside the operation.
+- [x] Cover probes of successful and unresolved probes, recovery followed by another violation, several providers, repeated reads and shared dependencies.
+- [x] Exercise local, cross-repository and registry-qualified imports, named global wrappers, pinned, unpinned and data-driven temporal selection, imported lists, recursive rows and provider-specific dynamic units. Verify identical semantics across origins.
+- [x] Confirm that invalid specifications, missing repositories, incompatible temporal interfaces, type errors, dependency cycles and invalid artifacts still fail before evaluation. Allocation refusal and internal invariant failures remain outside the operation.
 
 ## 10. Phase 8. Compatibility and release verification
 
-- [ ] Compare restored behaviour with 0.11.5 and record every intentional difference.
-- [ ] Verify direct compilation, serialized artifacts, runtime-only replay, native and WebAssembly execution and SDK behaviour. Defer CLI, HTTP and MCP checks.
-- [ ] Update the language reference, learning material and migration guidance.
-- [ ] Run the complete Lean build, axiom checks, kernel replay and repository precommit gate in the flake shell. Verify resource bounds and scaling.
+- [x] Compare restored behaviour with 0.11.5 and record every intentional difference.
+- [x] Verify direct compilation, serialized artifacts, runtime-only replay, native and WebAssembly execution and SDK behaviour. Defer CLI, HTTP and MCP checks.
+- [x] Update the language reference, learning material and migration guidance.
+- [x] Run the complete Lean build, axiom checks, kernel replay and repository precommit gate in the flake shell. Verify resource bounds and scaling.
+
+Fresh extraction, 11,901 Lake jobs, 3,196 named axiom reports, the audit of
+83,250 declarations and full kernel replay passed. The [repository checks](PLAN.md#integration-checks-on-24-december-2026)
+passed, including the VS Code package audit and all 5,603 workspace tests.
+
+### Compatibility results
+
+[Formatting and evaluation](engine/tests/veto_status_comparison.rs) cover
+both operand orders, negation and compound operands. The Zed grammar parses
+the fixture as six rules. VS Code highlights `veto` as a control keyword
+and `is` and `is not` as comparison operators. Invalid source and cyclic
+artifacts fail before evaluation. The Node and Elixir tests check that a
+mixed violation preserves both causes, a supplied value permits recovery
+and dependency discovery distinguishes a probe from its operand.
+
+Of 1,762 archived sources, 1,760 compiled. Every one of the 2,457 named
+results matched runtime-only replay for the exposed value and ordered causes.
+Both rejected sources attempt to convert currency to mass. The comparisons
+of list lengths and instance tags do not establish equality of hidden elements.
+All seven [strict cases](engine/tests/missing_data_exact.rs) reported only
+`b` in both dependency sets before and after explanation.
+
+- Nine results from seven inspection fixtures stay unresolved with missing
+  data. They cover shipment status, intermediate checks, VAT and the three
+  ratio checks. The archived results treated missing data as a final veto.
+- [Eight results now have values](engine/tests/migration_outcomes.rs).
+  Four use amounts independently of the display scale, one exceeds the
+  previous number limit and three depend on lazy or decisive operands.
+  Two further results require `booking_date` and `x.gewicht`.
+- Of 151 differences in successful result strings, 52 are lists, 16 are
+  instances, 23 are dates or times, 19 reflect unit qualification and four
+  are equivalent conversions. The 32 differences in numeric precision
+  include exact small fractions and approximations of irrational results.
+  The other five reflect two inclusive zero-length time intervals, two
+  version selections ordered by instant and a conversion of ten divided by
+  five seconds to two hertz.
+- The 55 differences in input sets compare immediate missing data with
+  possible dependencies. These include unresolved selections, options,
+  dynamic units and canonical paths for shared inputs.
 
 ### Intentional compatibility change
 
 ```lemma
-rule taxable_income: income
+spec return_calculation
+
+data income: number
+
+rule taxable_income:
+  income
   unless income is veto then 0
 ```
 

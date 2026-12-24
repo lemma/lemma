@@ -44,13 +44,15 @@ theorem unbound_application {ctx : eval.context.Ctx} {P : Program} {A : Annotati
     obtain ⟨_,result,rfl⟩ := spec_imp_exists check
     exact result
   constructor
-  · intro no k hk owner target bound' h
+  · intro no
+    refine ⟨?_, fun _ h => by cases h⟩
+    intro k hk owner target bound' h
     cases hk
     rw [app] at h
     cases h
     exact fun mem => Bool.false_ne_true (no.symm.trans (hb.mpr mem))
   · intro free
-    exact Bool.eq_false_iff.mpr (fun yes => free nm rfl o d args app (hb.mp yes))
+    exact Bool.eq_false_iff.mpr (fun yes => free.1 nm rfl o d args app (hb.mp yes))
 
 theorem input_lists_spec (ctx : eval.context.Ctx) (P : Program) (A : Annotations)
     (hT : TablesRep ctx.program ctx.annotations ctx.tables) (hprog : ProgramRep ctx.program P)

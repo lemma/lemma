@@ -144,8 +144,8 @@ theorem expression_reasons_spec (hL : Decide.leastType)
       ∃ new, out'.val = out0 ++ new ∧ new.length ≤ new0.length + 6 * nodeLimit ∧
         ScAre spot new (fun c => Q0 c ∨ ExprQ P A dl e0 a0 fit c) ⦄ := by
   unfold plan.scope_reasons.expression_reasons
-  have hsz : Ann.size a0 < nodeLimit := AnnRefRep.size_lt hin.2.2.2.2.2.2 hin.2.2.2.1 hA
-  have hbig : annSize a0 < nodeLimit := annSize_ref_lt hin.2.2.2.2.2.2 hin.2.2.2.1 hA
+  have hsz : Ann.size a0 < nodeLimit := AnnRefRep.size_lt hA
+  have hbig : annSize a0 < nodeLimit := annSize_ref_lt hA
   step with ann_positions_spec hin e0 a0 hHE expr ann hE hA as ⟨result,positions,eq,L,hpos,hfol,hpaths,walk,hLlen⟩
   simp only [eq,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.scope_reasons.emit_positions]
   have hL1 : ∀ it ∈ L, follow kidsB it.2 (e0, a0, false) = some it.1 :=

@@ -9,17 +9,17 @@ namespace Lemma.Link.MustLoop
 
 open Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.QueryTable Lemma.Ir.MustRule
 
-variable {origin : eval.heap.Heap} {collect : Bool} {Z : Option Sizes} {nodes : List ir.program.Node}
-  {c : Ctx} {dp : Nat} {S S0 : Place → Set Key}
+variable {origin : SolveStart} {collect : Bool} {Z : Option Sizes} {nodes : List ir.program.Node}
+  {c : Ctx} {dp : Option Nat} {S S0 : Place → Set Key}
   {ms : eval.query.machine.Musts} {W : eval.query.world.World} {heap : eval.heap.Heap}
   {ps : List Place} {π₀ π : Place} {id : Usize}
 
 /-- The final round settles the entry and every operand its rule needs.
-Reading a settled bit decides the accepting world's value predicate. -/
+Reading a settled bit decides the selected world's value predicate. -/
 theorem REnd.viable (I : REnd origin collect Z nodes c dp π₀ S0 S ms W heap ps)
     (hc : ms.changed = false) (hi : ps[id.val]? = some π)
     (hf : Fin ms ps π) :
-    eval.query.machine.Musts.viable ms id ⦃ b => b = true ↔ CanValue c c.ann π ⦄ := by
+    eval.query.machine.Musts.viable ms id ⦃ b => b = true ↔ CanValueFor c (Rc c dp) π ⦄ := by
   have T := I.rnd.round.solved I.idle (by rw [hc]; simp)
   have M := I.rnd.st.musts
   obtain ⟨i, h1, h2⟩ := hf
@@ -35,29 +35,39 @@ theorem REnd.viable (I : REnd origin collect Z nodes c dp π₀ S0 S ms W heap p
   refine spec_bind (is_all_spec (M.sets _ _ _ hi hks)) ?_
   intro b hb
   simp only [spec_ok]
-  have iff : S π ≠ Set.univ ↔ CanValue c c.ann π :=
+  have iff : S π ≠ Set.univ ↔ CanValueFor c (Rc c dp) π :=
     ⟨T.can π, fun h => finite_ne (T.finite h ⟨_, hi, h2⟩)⟩
   simp [← iff, ← hb]
 
 theorem Solution.entry_viable (h : Solution origin collect nodes c dp π₀ W heap (ms, id)) :
-    eval.query.machine.Musts.viable ms id ⦃ b => b = true ↔ CanValue c c.ann π₀ ⦄ := by
+    eval.query.machine.Musts.viable ms id ⦃ b => b = true ↔ CanValueFor c (Rc c dp) π₀ ⦄ := by
   obtain ⟨Z, S0, S, ps, I, hi, hc⟩ := h
   exact I.viable hc hi I.entry
 
 theorem Solution.heap_extension (h : Solution origin collect nodes c dp π₀ W heap (ms, id)) :
-    HeapExtends origin heap ∧ WfHeap nodes heap ∧ CellsSmall heap := by
+    HeapExtends origin.heap heap ∧ WfHeap nodes heap ∧ CellsSmall heap := by
   obtain ⟨_, _, _, _, I, _, _⟩ := h
-  exact ⟨I.rnd.extendsHeap, I.rnd.st.world.wf, I.rnd.st.world.small⟩
+  exact ⟨I.rnd.extendsWorld.heap, I.rnd.st.world.wf, I.rnd.st.world.small⟩
 
-/-- All direct choice operands have a settled slot in the accepting world.
+/-- The selected reads use the solver's own physical ids. -/
+theorem Solution.read_viable (h : Solution origin collect nodes c dp π₀ W heap (ms, id))
+    (table : PlaceTableRep nodes heap W.table ps) {arm : Usize} (loc : ps[arm.val]? = some π)
+    (need : Needs c (Rc c dp) π₀ π) :
+    eval.query.machine.Musts.viable ms arm ⦃ b => b = true ↔ CanValueFor c (Rc c dp) π ⦄ := by
+  obtain ⟨Z, S0, S, ps', I, hi, hc⟩ := h
+  dsimp only at I hi hc
+  obtain rfl := Size.places_unique table I.rnd.st.world.table
+  exact I.viable hc loc ((I.rnd.round.solved I.idle (by rw [hc]; simp)).closed I.entry need)
+
+/-- All direct choice operands have a settled slot in the selected world.
 The physical index is local to this table, even when the widening world
 encountered the same places in a different order. -/
 theorem Solution.operand (h : Solution origin collect nodes c dp π₀ W heap (ms, id))
     (hn : WfExprs nodes) {child : eval.outcome.Place}
     {current : eval.heap.Heap} (hext : HeapExtends heap current) (wf : WfHeap nodes current)
-    (small : CellsSmall current) (hp : PlaceRep nodes current child π) (need : Needs c (Rc c) π₀ π) :
+    (small : CellsSmall current) (hp : PlaceRep nodes current child π) (need : Needs c (Rc c dp) π₀ π) :
     ∃ arm, eval.query.table.PlaceTable.id_of W.table child = ok (some arm) ∧
-      (eval.query.machine.Musts.viable ms arm ⦃ b => b = true ↔ CanValue c c.ann π ⦄) := by
+      (eval.query.machine.Musts.viable ms arm ⦃ b => b = true ↔ CanValueFor c (Rc c dp) π ⦄) := by
   obtain ⟨Z, S0, S, ps, I, hi, hc⟩ := h
   dsimp only at I hi hc
   have settled := (I.rnd.round.solved I.idle (by rw [hc]; simp)).closed I.entry need

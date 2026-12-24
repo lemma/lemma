@@ -81,14 +81,15 @@ theorem family_growth (w : eval.query.world.World) (h : eval.heap.Heap)
 
 set_option maxHeartbeats 8000000 in
 /-- **`World::compute`** at a made place whose finished places are made. -/
-theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
+theorem compute_size_priced (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
     (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t)
     (K0 : Known nodes c w R E id.val wd heap ps) (hπ : ps[id.val]? = some π)
-    (hm : Late.MadeP w c.ann S π) (hM : MadeAll w c.ann S wd ps) (hw : Held C ctx wd heap) :
+    (hm : Late.MadeP w c.ann S π) (hM : MadeAll w c.ann S wd ps) (hw : Held C ctx wd heap)
+    (price : { n : Nat // runLen { C with insts := askedInstances w₀ c.ann S π } e P N ≤ n }) :
     Post (WorldStorage.directCompute wd heap id) fun r =>
-      Spends C ctx P (w₀.asked c.ann S π).ncard (metLen W K) (runLen C e P N) id.val wd heap
+      Spends C ctx P (w₀.asked c.ann S π).ncard (metLen W K) price.val id.val wd heap
         (computeLen C e c.requestPaths t P N W K) r.1 r.2.1 r.2.2 := by
   have hg := hm.1
   have hW := K0.core
@@ -98,7 +99,7 @@ theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   have hq := asked_le hs B hW K0.wf hπ hm fun v hv => (K0.asked v hv).1
   unfold WorldStorage.directCompute
   refine post_bind (P := fun r =>
-    Spends C ctx P (w₀.asked c.ann S π).ncard (metLen W K) (runLen C e P N) id.val wd heap
+    Spends C ctx P (w₀.asked c.ann S π).ncard (metLen W K) price.val id.val wd heap
       len r.1 r.2.1 r.2.2.1) ?_ ?_
   swap
   · rintro ⟨r,t,g,⟨⟩⟩ h
@@ -140,8 +141,8 @@ theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   -- `step_of`
   rw [WorldStorage.try_step_eq,Std.bind_assoc]
   refine post_bind (post_and (post_spec (step_of_spec hS hrep hδ A1 hr2.1 hknown))
-    (step_of_size hS hrep hδ hs B hC he A1 hm (hM.move hW M1) hr2.1 hknown
-      (known_met hS hs B hg hknown) z1.caps)) ?_
+    (step_of_size_priced hS hrep hδ hs B hC he A1 hm (hM.move hW M1) hr2.1 hknown
+      (known_met hS hs B hg hknown) z1.caps price)) ?_
   rintro ⟨r3, W2, heap2⟩ ⟨hr3, ⟨d, d1, ⟨e2, z2⟩, d2⟩, l2⟩
   dsimp only [uncurry] at hr3 e2 z2 l2 d2 ⊢
   simp only [bind_ok,uncurry]
@@ -325,10 +326,10 @@ theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   have y9 := z9.size
   have z10 := z9.caps
   replace a9 := a9 fun s h => by cases h
-  refine post_mono (P := fun r => Adds C ctx wd heap (len + g * metLen W K + d * runLen C e P N) r.1 r.2.1 r.2.2.1 ∧
+  refine post_mono (P := fun r => Adds C ctx wd heap (len + g * metLen W K + d * price.val) r.1 r.2.1 r.2.2.1 ∧
     r.2.1 = W9) ?_ fun r h => ⟨g, d, hg0, hd, h.1, h.2 ▸ m9, fun _ => h.2 ▸ a9⟩
   generalize g * metLen W K = G at *
-  generalize d * runLen C e P N = D at *
+  generalize d * price.val = D at *
   refine post_bind (family_growth W9 heap8 id pi rep4 el2) ?_
   rintro ⟨res,h,el,⟨⟩⟩ ⟨eq,growth⟩
   change res = _ at eq
@@ -344,5 +345,19 @@ theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   refine post_branch (fun o hr => ?_) (fun e hr => ?_) <;> subst hr
   · exact post_ok.mpr ⟨⟨trivial,final⟩,rfl⟩
   · exact post_residual (post_ok.mpr ⟨⟨StopOf.mono cap fun h => h.mono final.size,final⟩,rfl⟩)
+
+/-! Uniform specializations preserve the existing bounds and callers. -/
+
+theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
+    (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
+    (he : NodesWithin nodes c.prog junctionLen e)
+    (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t)
+    (K0 : Known nodes c w R E id.val wd heap ps) (hπ : ps[id.val]? = some π)
+    (hm : Late.MadeP w c.ann S π) (hM : MadeAll w c.ann S wd ps) (hw : Held C ctx wd heap) :
+    Post (WorldStorage.directCompute wd heap id) fun r =>
+      Spends C ctx P (w₀.asked c.ann S π).ncard (metLen W K) (runLen C e P N) id.val wd heap
+        (computeLen C e c.requestPaths t P N W K) r.1 r.2.1 r.2.2 :=
+  compute_size_priced hS hrep hδ hs B hC he ht K0 hπ hm hM hw
+    ⟨runLen C e P N, asked_runLen hC B e π⟩
 
 end Lemma.Size

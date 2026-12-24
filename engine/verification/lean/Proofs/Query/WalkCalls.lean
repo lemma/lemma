@@ -10,7 +10,7 @@ namespace Lemma.Link.WorldStorage
 
 open eval eval.query.table eval.query.world plan.occurrences.Direct.Insts
 
-private theorem restore_four {A B C D : Type} (x : Result (A × B × C × D × Unit)) :
+theorem restore_four {A B C D : Type} (x : Result (A × B × C × D × Unit)) :
     x = (do
       let (a,b,c,d) ← (do let (a,b,c,d,_) ← x; ok (a,b,c,d))
       ok (a,b,c,d,())) := by

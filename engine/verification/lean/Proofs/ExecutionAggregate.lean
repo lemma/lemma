@@ -17,11 +17,11 @@ variable {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List 
     {ctx : context.Ctx} {f : Usize} {vs : Slice Usize} {c : Ctx} {Φ : Frame}
     {answer : outcome.Outcome} {T : Elem} {ty : ir.syntax.Elem} {xs : List Value}
 
-def AggregateRun (m : Machine) (prior : List Event) (ctx : context.Ctx)
+def AggregateRun (m : Machine) (live : M → List Event → Prop) (prior : List Event) (ctx : context.Ctx)
     (h out : heap.Heap) (vs : Slice Usize) (answer : outcome.Outcome)
     (call : Result (core.result.Result (Option outcome.Outcome) storage.Stop × heap.Heap × M)) : Prop :=
   ∃ writes, AggregateWrites h.cells.val.length vs.val.length writes ∧ ∃ next,
-    (call = ok (.Ok (some answer),out,next) ∧ Passed m (prior ++ writes)) ∨
+    (call = ok (.Ok (some answer),out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
     ∃ reason partialHeap, call = ok (.Err reason,partialHeap,next) ∧ HeapExtends h partialHeap ∧
       WfHeap ctx.program.exprs.nodes.val partialHeap ∧ GrowthStop m (prior ++ writes) reason
 
@@ -32,7 +32,7 @@ theorem StrictHost.sum_out (b : StrictHost host m live)
     (rep : ElemRep ty T) (side : FoldSide .add T xs)
     (values : ValuesRep ctx.program.exprs.nodes.val h vs xs)
     (ordinary : lists.sum_out ctx h f ty vs = ok (some answer,out)) :
-    AggregateRun m prior ctx h out vs answer
+    AggregateRun m live prior ctx h out vs answer
       (lists.try_sum_out (lists.FoldBuffer.Blanket host) ctx h f ty vs state) := by
   have valid := lb_sum_out_history pre room f Φ ty T vs xs side
     (fun x _ => F1.dimensionRoom x) frame rep values
@@ -69,7 +69,7 @@ theorem StrictHost.product_out (b : StrictHost host m live)
     (frame : FrameRep ctx.program.exprs.nodes.val h f.val Φ) (room : h.cells.val.length + 18 ≤ Usize.max)
     (side : FoldSide .mul T xs) (values : ValuesRep ctx.program.exprs.nodes.val h vs xs)
     (ordinary : lists.product_out ctx h f vs = ok (some answer,out)) :
-    AggregateRun m prior ctx h out vs answer
+    AggregateRun m live prior ctx h out vs answer
       (lists.try_product_out (lists.FoldBuffer.Blanket host) ctx h f vs state) := by
   have valid := lb_product_out_history pre room f Φ vs xs T side
     (fun x _ => F1.dimensionRoom x) frame values
@@ -83,7 +83,7 @@ theorem StrictHost.product_out (b : StrictHost host m live)
     cases ident
     obtain ⟨_,cost,next,call⟩ := b.raise_single width here paid env wf frame (by omega) .empty raise
     refine ⟨_,.empty cost,next,?_⟩
-    rcases call with ⟨saved,_,pass⟩ | ⟨reason,partialHeap,halt,ext,wf',stop⟩
+    rcases call with ⟨saved,pass⟩ | ⟨reason,partialHeap,halt,ext,wf',stop⟩
     · exact .inl ⟨by simp [yes,lists.FoldBuffer.Blanket.reject,saved,uncurry,
         core.result.Result.Insts.CoreOpsTry.branch],pass⟩
     · exact .inr ⟨reason,partialHeap,by simp [yes,lists.FoldBuffer.Blanket.reject,halt,uncurry,

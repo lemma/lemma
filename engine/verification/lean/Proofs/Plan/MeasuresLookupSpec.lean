@@ -28,7 +28,7 @@ theorem program_root_ok_proof (rp : ir.program.Program) (P : Program) (hrep : Pr
   refine ⟨decide (rp.root < alloc.vec.Vec.len rp.definitions), ?_, ?_⟩
   · simp [plan.premises.program_root_ok]
   · simp only [decide_eq_true_eq, UScalar.lt_equiv]
-    rw [hrep.2.2.1.1]
+    rw [hrep.2.2.1]
     simp [hlen]
 
 end Lemma.Link.Meas

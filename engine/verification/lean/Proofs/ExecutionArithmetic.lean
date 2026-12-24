@@ -63,7 +63,7 @@ theorem StrictHost.primitive (b : StrictHost host m live)
     (ordinary : outcomes.prim_out ctx h f op vs = ok (some answer,out)) :
     ∃ writes, ArithmeticCost op.toIr h.cells.val.length writes ∧ ∃ next,
       (outcomes.try_prim_out host ctx h f op vs state = ok (.Ok answer,out,next) ∧
-        Passed m (prior ++ writes)) ∨
+        live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, outcomes.try_prim_out host ctx h f op vs state =
         ok (.Err reason,partialHeap,next) ∧ HeapExtends h partialHeap ∧
         WfHeap ctx.program.exprs.nodes.val partialHeap ∧ GrowthStop m (prior ++ writes) reason := by
@@ -83,7 +83,7 @@ theorem StrictHost.primitive (b : StrictHost host m live)
   | Undefined => contradiction
   | Value id =>
     cases ok_injective finish
-    exact ⟨_,.evaluated charge,t,.inl ⟨rfl,pass⟩⟩
+    exact ⟨_,.evaluated charge,t,.inl ⟨rfl,alive,pass⟩⟩
   | Fails req =>
     simp only [uncurry] at finish
     obtain ⟨⟨o,d⟩,raise,eq⟩ := (bind_eq_ok ..).mp finish
@@ -95,7 +95,7 @@ theorem StrictHost.primitive (b : StrictHost host m live)
       (heapExtends_frame grow.1 frame) (by omega) cause raise
     refine ⟨_,.failed opNe size small charge tail,next,?_⟩
     rw [← List.append_assoc]
-    rcases attempt with ⟨okCall,_,grants⟩ | ⟨reason,partialHeap,fail,ext,valid,stop⟩
+    rcases attempt with ⟨okCall,grants⟩ | ⟨reason,partialHeap,fail,ext,valid,stop⟩
     · exact .inl ⟨okCall,grants⟩
     · exact .inr ⟨reason,partialHeap,fail,heapExtends_trans grow.1 ext,valid,stop⟩
 

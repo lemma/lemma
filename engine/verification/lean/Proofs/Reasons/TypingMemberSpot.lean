@@ -105,7 +105,7 @@ theorem memberPiece_proof : MemberPiece := by
       simp only [bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
       have declared := hDcl.length
       obtain ⟨walk,get,contents⟩ := definitionWalk_at hshared.indexes.walks E.hd E.hD
-      have allRanks := annRepAll_of rep.2.2.1 rep.2.2.2.2 hA.2.2
+      have allRanks := annRepAll_of rep.2.2.1 rep.2.2.2.2 hA
       obtain ⟨okRows,runRows,validRows⟩ := spec_imp_exists (row_arguments_ok_spec hin allRanks
         (index := some sh.members) (by intro t h; cases h; exact hshared.indexes.members)
         (roots := some sh.roots) (by intro t h; cases h; exact hshared.indexes.roots)

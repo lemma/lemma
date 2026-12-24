@@ -26,7 +26,9 @@ private theorem from_source {o : Outcome} (setup : Setup c A)
   cases hj
   rwa [place] at h
 
-theorem SplitExclusion.reject (exclude : SplitExclusion c A g r k π)
+theorem SourceExclusion.reject {stop : Place → Prop}
+    (exclude : SourceExclusion c stop g r (fun q => SourceDemand c A q k) π)
+    (rejected : ∀ q, stop q → ∀ value, Memo.ofEntries ts q ≠ some (.val value))
     (setup : Setup c A) (valid : Setup w A) (accepted : Setup t A)
     (law : TotalLaw w es) (total : TotalLaw t ts) (ext : Extends c w) (later : Extends w t)
     (fixed : GuardResult.classify (Memo.ofEntries ts g) = r)
@@ -39,8 +41,7 @@ theorem SplitExclusion.reject (exclude : SplitExclusion c A g r k π)
     exact fun _ _ read source _ => h (from_source setup valid law ext read source present key)
   | blocked h =>
     intro o v read source success
-    have absent := accepted.empty_path
-    exact h.noValue accepted total ct.1 ct.2.1 ct.2.2.1 fixed absent _ success v rfl
+    exact rejected _ h _ success
   | prim all ih =>
     intro o v read source success
     obtain ⟨rs,before⟩ := memo_step law read
@@ -109,6 +110,18 @@ theorem SplitExclusion.reject (exclude : SplitExclusion c A g r k π)
               cases tail with
               | default chosen => exact no (same _ _ first last).2 o v arm source chosen
 
+theorem SplitExclusion.reject (exclude : SplitExclusion c A g r k π)
+    (setup : Setup c A) (valid : Setup w A) (accepted : Setup t A)
+    (law : TotalLaw w es) (total : TotalLaw t ts) (ext : Extends c w) (later : Extends w t)
+    (fixed : GuardResult.classify (Memo.ofEntries ts g) = r)
+    (present : s.requirement = .present) (key : s.keyOf = some k) :
+    ∀ o v, Memo.ofEntries es π = some o → s ∈ o.sources →
+      Memo.ofEntries ts π = some (.val v) → False := by
+  refine SourceExclusion.reject exclude ?_ setup valid accepted law total ext later fixed present key
+  intro q h x found
+  have ct := ext.trans later
+  exact h.noValue accepted total ct.1 ct.2.1 ct.2.2.1 fixed accepted.empty_path _ found x rfl
+
 theorem splitQuery_covers (setup : Setup c A) (guards : Set Place) :
     (splitQuery c A π guards).Covers id c A π := by
   rintro guard member result w t ext later
@@ -138,7 +151,7 @@ theorem SplitExclusion.extends (setup : Setup c A) (valid : Setup t A) (ext : Ex
   induction exclude with
   | absent h => exact .absent fun need => h (QueryTheorems.needed_shrinks setup valid ext _ _ need)
   | blocked h =>
-    apply ExcludesSources.blocked
+    apply SourceExclusion.blocked
     rwa [Ctx.accepting_congr ext.1 ext.2.1 ext.2.2.1]
   | prim _ ih => exact .prim ih
   | «name» definition member _ ih =>

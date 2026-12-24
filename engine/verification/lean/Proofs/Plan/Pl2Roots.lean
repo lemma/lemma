@@ -62,7 +62,7 @@ theorem rootsOf_eq (A : Annotations) (dl : Nat) (D : Definition) :
 
 /-- The loop over the members. -/
 theorem roots_members_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (P : Program) (A : Annotations) (hann : AnnRep ra P A)
+    (P : Program) (A : Annotations) (hann : AnnRep ra P A) (fit : Annotations.Fits P A)
     (d : Usize) (dl : Nat) (D : Definition) (rd : ir.program.Definition)
     (hd : NatRep d dl) (hD : P.definitions[dl]? = some D)
     (hrd : rp.definitions.val[d.val]? = some rd) (hdr : DefRep rp.exprs.nodes.val rd D)
@@ -94,7 +94,7 @@ theorem roots_members_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
       simp only [bind_ok]
       have hmem : mm ∈ D.members := List.mem_of_getElem? hmm
       rw [root_annotation_eq ht]
-      step with PremMemberAnn_rep hann d m.label dl D mm hd hD hmem hmrep.1 as ⟨ar, har⟩
+      step with PremMemberAnn_rep hann fit d m.label dl D mm hd hD hmem hmrep.1 as ⟨ar, har⟩
       have hpush : cur.val.length < Usize.max := by omega
       step with alloc.vec.Vec.push_spec cur
         ({ label := some m.label, expr := m.expr, ann := ar, «end» := 0#usize } : plan.occurrences.Root) hpush
@@ -120,7 +120,7 @@ theorem roots_members_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
 
 /-- The loop over the rows of a table. -/
 theorem roots_rows_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (P : Program) (A : Annotations) (hann : AnnRep ra P A)
+    (P : Program) (A : Annotations) (hann : AnnRep ra P A) (fit : Annotations.Fits P A)
     (d t measure : Usize) (dl : Nat) (D : Definition) (rd : ir.program.Definition)
     (rt : ir.program.Table) (tl : Table)
     (hd : NatRep d dl) (hD : P.definitions[dl]? = some D)
@@ -154,7 +154,7 @@ theorem roots_rows_spec (rp : ir.program.Program) (ra : ir.annotations.Annotatio
       rw [vec_idx r hrr]
       simp only [bind_ok]
       have hmem : ur ∈ tl.rows := List.mem_of_getElem? hur
-      step with PremSizeAnn_rep hann d measure rr.name dl D tl ur hd hD htl hmem hm hrrep.1
+      step with PremSizeAnn_rep hann fit d measure rr.name dl D tl ur hd hD htl hmem hm hrrep.1
         as ⟨ar, har⟩
       have hpush : cur.val.length < Usize.max := by omega
       step with alloc.vec.Vec.push_spec cur
@@ -186,7 +186,7 @@ theorem flatMap_take_len (A : Annotations) (dl : Nat) (ts : List Table) (k : Nat
 
 /-- The loop over the tables. -/
 theorem roots_tables_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (P : Program) (A : Annotations) (hann : AnnRep ra P A)
+    (P : Program) (A : Annotations) (hann : AnnRep ra P A) (fit : Annotations.Fits P A)
     (d : Usize) (dl : Nat) (D : Definition) (rd : ir.program.Definition)
     (hd : NatRep d dl) (hD : P.definitions[dl]? = some D)
     (hrd : rp.definitions.val[d.val]? = some rd) (hdr : DefRep rp.exprs.nodes.val rd D)
@@ -229,7 +229,7 @@ theorem roots_tables_spec (rp : ir.program.Program) (ra : ir.annotations.Annotat
         rw [List.take_add_one, htl]; simp [List.flatMap_append]
       have hle := flatMap_take_len A dl D.tables (t.val + 1)
       rw [hsub, List.length_append, tableRoots_length] at hle
-      step with roots_rows_spec rp ra P A hann d t rt.measure dl D rd rt tl hd hD hrd hrt hmem hrep
+      step with roots_rows_spec rp ra P A hann fit d t rt.measure dl D rd rt tl hd hD hrd hrt hmem hrep
         hrep.1 cur (L0 ++ (D.tables.take t.val).flatMap (tableRoots A dl)) hcur
         (by omega) as ⟨cur1, hcur1⟩
       step as ⟨t1, ht1⟩
@@ -282,13 +282,13 @@ theorem roots_length_le_spot {P : Program} {A : Annotations} {dl : Nat} {D : Def
 def WalkInputs (rp : ir.program.Program) (ra : ir.annotations.Annotations)
     (P : Program) (A : Annotations) : Prop :=
   ProgramRep rp P ∧ WfProgram rp ∧ AnnRep ra P A ∧ WfAnnotations ra ∧ P.Fits ∧
-    64 * Annotations.spotNodes P A ≤ Usize.max ∧ DataRoom rp ra
+    64 * Annotations.spotNodes P A ≤ Usize.max ∧ DataRoom rp ra ∧ Annotations.Fits P A
 
 theorem PlanInputs.walk {rp ra P A} (h : PlanInputs rp ra P A) : WalkInputs rp ra P A := by
   obtain ⟨p,w,a,wa,fit,ann,data⟩ := h
   have := nodeLimit_room.1
   have bound := ann.2.1
-  exact ⟨p,w,a,wa,fit,by omega,data⟩
+  exact ⟨p,w,a,wa,fit,by omega,data,ann⟩
 
 theorem roots_count_le (A : Annotations) (dl : Nat) (P : Program)
     (ha : 64 * Annotations.spotNodes P A ≤ Usize.max) (D : Definition) (hD : P.definitions[dl]? = some D) :
@@ -304,12 +304,12 @@ theorem roots_walk_spec (rp : ir.program.Program) (ra : ir.annotations.Annotatio
     (hd : NatRep d dl) (hD : P.definitions[dl]? = some D) :
     plan.occurrences.roots_of rp ra d ⦃ r => List.Forall₂ (RootEntryRep rp ra) r.val (D.rootsOf A dl) ⦄ := by
   have space : ra.members.val.length + 1 ≤ Usize.max := by
-    have bounds := hin'.2.2.2.2.2.2
+    have bounds := hin'.2.2.2.2.2.2.1
     unfold DataRoom at bounds
     have := nodeLimit_room.1
     have := nodeLimit_large
     omega
-  obtain ⟨hprog, hwp, hann, hwa, hrep, harep, -⟩ := hin'
+  obtain ⟨hprog, hwp, hann, hwa, hrep, harep, -, fit⟩ := hin'
   obtain ⟨rd, hrd, hdr⟩ := PremDef_of_rep hprog hd hD
   have hcount := roots_count_le A dl P harep D hD
   unfold plan.occurrences.roots_of
@@ -317,7 +317,7 @@ theorem roots_walk_spec (rp : ir.program.Program) (ra : ir.annotations.Annotatio
     (TableSpec.member_ann_table_spec ra space)
   rw [hindex, bind_ok]
   unfold plan.occurrences.indexed_roots
-  have hm := roots_members_spec rp ra P A hann d dl D rd hd hD hrd hdr index ht (alloc.vec.Vec.new _) []
+  have hm := roots_members_spec rp ra P A hann fit d dl D rd hd hD hrd hdr index ht (alloc.vec.Vec.new _) []
     List.Forall₂.nil (by simp; omega)
   obtain ⟨res, hres0, h⟩ := Lemma.Proofs.spec_imp_exists hm
   rw [hres0]
@@ -328,7 +328,7 @@ theorem roots_walk_spec (rp : ir.program.Program) (ra : ir.annotations.Annotatio
   subst h1 h2 h3 h4
   have hl : out.val.length = D.members.length := by
     rw [h5.length_eq]; simp [memberRoots, memberRootsL]
-  step with roots_tables_spec rp ra P A hann d dl D rd hd hD hrd hdr out
+  step with roots_tables_spec rp ra P A hann fit d dl D rd hd hD hrd hdr out
     (memberRoots A dl D) h5 (by omega) as ⟨res, hres⟩
   rw [rootsOf_eq]
   simpa using hres

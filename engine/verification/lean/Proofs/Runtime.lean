@@ -22,7 +22,7 @@ public import Proofs.ExecutionIntake
 /-! The calls that the runtime makes (`engine/src/runtime/mod.rs`): `plan`, the list check and
 `intake`, then the checked evaluation of the roots, and on its memo `explain`, `total`, `query` and
 `must`. They are stated here apart from `Proofs/Theorems.lean` because they speak of the machine
-(`Proofs/Machine`). A theorem whose proof is missing has the body `sorry`. -/
+(`Proofs/Machine`). -/
 
 @[expose] public section
 
@@ -39,6 +39,30 @@ theorem checkedRoots {M : Type} {host : eval.storage.Storage M}
     Lemma.Machine.CheckedRoots host machine initial :=
   Lemma.Machine.checked_roots stepRefines stepCursor_proof determinism physical width
 
+open Aeneas Aeneas.Std Execution Lemma.Machine in
+/-- An arbitrary caller-supplied stack history needs a resumption law.
+For a root call, `StrictVectors.checked_answer` instead derives the live
+state from the actual execution. -/
+structure StackTotalStorage {M : Type} (host : eval.storage.Storage M)
+    (machine : Execution.Machine) (live : M → List Event → Prop) (word entry place : Usize)
+    extends TotalStorage host machine live word entry place where
+  resume : ∀ {initial prior next stack events}, live initial prior →
+    StackHistory host (machine.after prior) initial false next stack events →
+    live next (prior ++ events)
+
+open Aeneas Aeneas.Std Execution Lemma.Machine in
+def StackTotalStorage.ofVisit {M : Type} {host : eval.storage.Storage M}
+    {machine : Execution.Machine} {live : M → List Event → Prop} {word entry place : Usize}
+    (places : PlaceHost host machine live word entry place)
+    (strict : StrictHost host machine live)
+    (visit : ∀ {state prior}, live state prior → Passed machine prior →
+      VisitHost host (machine.after prior) state)
+    (resume : ∀ {state prior next stack events tracing}, live state prior →
+      StackHistory host (machine.after prior) state tracing next stack events →
+      live next (prior ++ events)) :
+    StackTotalStorage host machine live word entry place :=
+  ⟨TotalStorage.ofVisit places strict visit resume,fun here hist => resume here hist⟩
+
 open Aeneas Aeneas.Std Result WP Execution Lemma.Machine in
 /-- Total evaluation can start at the last host of either the root run
 or a selected family. The successful memo covers every root evaluation. -/
@@ -47,7 +71,7 @@ theorem checkedTotal {M : Type} {host : eval.storage.Storage M}
     {word entry place cell item : Usize} {initial state : M} {prior events : List Event}
     {stack : eval.stacks.PlaceStack} {ctx : eval.context.Ctx}
     {heap : eval.heap.Heap} {c : Ctx} {memo : eval.outcome.Memo} {base : List Entry}
-    (access : TotalStorage host machine live word entry place)
+    (access : StackTotalStorage host machine live word entry place)
     (frames : FrameHost host machine live cell word)
     (entries : FreshHost eval.outcome.Entry host machine live item)
     (width : machine.bits = Usize.numBits) (here : live initial prior)
@@ -61,12 +85,12 @@ theorem checkedTotal {M : Type} {host : eval.storage.Storage M}
   obtain ⟨rep,wf,fits,precision,setup,_,_,small,_⟩ := env
   obtain ⟨T,law⟩ := setup.structural.total
   refine ⟨T,law,spec_mono (checked_total_from stepRefines stepCursor_proof determinism
-    access frames entries width (access.resume here hist) paid rep wf small fits precision setup law) ?_⟩
+    access.toTotalStorage frames entries width (access.resume here hist) paid rep wf small fits precision setup law) ?_⟩
   rintro ⟨result,out⟩ post
   cases result with
   | Err => exact post
   | Ok =>
-    obtain ⟨ext,es,valid,total⟩ := post
+    obtain ⟨ext,⟨es,valid,total⟩,_⟩ := post
     obtain ⟨ss,sweep⟩ := setup.structural.sweep
     exact ⟨ext,es,valid,total,fun roots hr => List.Subset.trans (hr.in_sweep sweep) (sweep.in_total total)⟩
 
@@ -78,7 +102,7 @@ theorem checkedTotal_space {M : Type} {host : eval.storage.Storage M}
     {word entry place cell item : Usize} {initial state : M} {prior events : List Event}
     {stack : eval.stacks.PlaceStack} {ctx : eval.context.Ctx}
     {heap : eval.heap.Heap} {c : Ctx} {memo : eval.outcome.Memo} {base : List Entry}
-    (access : TotalStorage host machine live word entry place)
+    (access : StackTotalStorage host machine live word entry place)
     (frames : FrameHost host machine live cell word)
     (entries : FreshHost eval.outcome.Entry host machine live item)
     (width : machine.bits = Usize.numBits) (here : live initial prior)
@@ -93,7 +117,7 @@ theorem checkedTotal_space {M : Type} {host : eval.storage.Storage M}
           TotalContinuation host machine live state (prior ++ events) ctx heap table r.2 ⦄ := by
   obtain ⟨rep,wf,fits,precision,setup,_,_,small,_⟩ := env
   refine spec_mono (checked_total_resume stepRefines stepCursor_proof determinism
-    access frames entries width (access.resume here hist) paid rep wf small fits precision setup law) ?_
+    access.toTotalStorage frames entries width (access.resume here hist) paid rep wf small fits precision setup law) ?_
   rintro ⟨result,out⟩ post
   cases result with
   | Err reason =>
@@ -113,7 +137,7 @@ theorem checkedTotal_returns {M : Type} {host : eval.storage.Storage M}
     {word entry place cell item : Usize} {initial state : M} {prior events : List Event}
     {stack : eval.stacks.PlaceStack} {ctx : eval.context.Ctx}
     {heap : eval.heap.Heap} {c : Ctx} {memo : eval.outcome.Memo} {base : List Entry}
-    (access : TotalStorage host machine live word entry place)
+    (access : StackTotalStorage host machine live word entry place)
     (frames : FrameHost host machine live cell word)
     (entries : FreshHost eval.outcome.Entry host machine live item)
     (width : machine.bits = Usize.numBits) (here : live initial prior)
@@ -146,7 +170,7 @@ theorem checkedTotal_returns {M : Type} {host : eval.storage.Storage M}
     have yes := grant history bytes pre
     simp [yes] at denied
   | Ok table =>
-    obtain ⟨⟨ext,es,valid,total⟩,next,history,terminal,pre,alive,pass⟩ := post
+    obtain ⟨⟨ext,⟨es,valid,total⟩,_⟩,next,history,terminal,pre,alive,pass⟩ := post
     obtain ⟨ss,sweep⟩ := env.2.2.2.2.1.structural.sweep
     refine ⟨table,out,call,ext,es,valid,total,?_,next,history,terminal,pre,alive,pass,?_⟩
     · exact fun roots hr => List.Subset.trans (hr.in_sweep sweep) (sweep.in_total total)
@@ -359,7 +383,8 @@ theorem checkedInput {M : Type} {host : eval.storage.Storage M}
     (receipt : Delivered host m live cell word entry parts prefixes rows resolve
       state prior heap ctx.request next history)
     (meaning : InputMatches parts prefixes rows resolve heap c.req)
-    (prog : ProgramRep ctx.program c.prog) (ann : AnnRep ctx.annotations c.prog c.ann)
+    (prog : ProgramRep ctx.program c.prog) (sizes : SizeNodesRust ctx.program c.prog)
+    (ann : AnnRep ctx.annotations c.prog c.ann)
     (code : WfProgram ctx.program) (anns : WfAnnotations ctx.annotations)
     (tables : TablesRep ctx.program ctx.annotations ctx.tables)
     (hc : c.Fits) (hd : c.δ = δRust) (plan : Planned c.prog c.ann)
@@ -368,7 +393,7 @@ theorem checkedInput {M : Type} {host : eval.storage.Storage M}
       ∃ slots : RootBuffers, slots.At host m live s events heap (rootMembers c))
     (physical : ∀ {s events}, live s events → Passed m events → EvalHost host (m.after events) s) :
     prior <+: history ∧ CheckedResponse b next history ctx heap c := by
-  obtain ⟨sub,here,paid,data,rep,wf⟩ := receipt.valid meaning prog ann code anns tables
+  obtain ⟨sub,here,paid,data,rep,wf⟩ := receipt.valid meaning prog sizes ann code anns tables
   exact ⟨sub,checkedEvaluation b here paid rep wf hc hd plan data.toRequestPaths data.size
     members buffers physical⟩
 
@@ -548,7 +573,7 @@ theorem admitted_total {d : PlanData} {ctx : eval.context.Ctx} {heap : eval.heap
 
 open Aeneas Aeneas.Std Result in
 /-- `query` and `must` of the Rust at a root place, on the memo of `total`: each returns what
-`SelectedDemand`, `Known` and `Must` say of the place, or stops for its work. -/
+`GuardedDemand`, `Known` and `RequiredKey` say of the place, or stops for its work. -/
 def RootDependencies (W : Works) (ctx : eval.context.Ctx) (c : Ctx)
     (heap : eval.heap.Heap) (memo : eval.outcome.Memo) : Prop :=
   ∀ (place : eval.outcome.Place) (π : Place),
@@ -557,16 +582,16 @@ def RootDependencies (W : Works) (ctx : eval.context.Ctx) (c : Ctx)
       match r with
       | .Err reason => Lemma.Machine.Stopped (heap.cells.val.length + W.query c c.ann π) reason
       | .Ok (gn, gk) =>
-        (∀ k, SelectedDemand c c.ann π k ↔ (decodeGraph gn).Spells k) ∧
+        (∀ k, GuardedDemand c c.ann π Set.univ k ↔ (decodeGraph gn).Spells k) ∧
         (∀ k, Known c c.ann π k ↔ (decodeGraph gk).Spells k)) ∧
     (∃ r next, eval.must ctx heap memo place = ok (r, next) ∧
       match r with
       | .Err reason => Lemma.Machine.Stopped (heap.cells.val.length + W.must c c.ann π) reason
-      | .Ok .All => ∀ k, Must c c.ann π k
+      | .Ok .All => ∀ k, RequiredKey c c.ann π k
       | .Ok (.Keys ks) =>
         (∃ xs, List.Forall₂ (fun i k => PathRep next i.val k) ks.val xs) ∧
         ∀ xs, List.Forall₂ (fun i k => PathRep next i.val k) ks.val xs →
-          ∀ k, Must c c.ann π k ↔ k ∈ xs)
+          ∀ k, RequiredKey c c.ann π k ↔ k ∈ xs)
 
 open Aeneas Aeneas.Std Result in
 /-- `query` and `must` of the Rust answer at every root place on the memo of an answer for every

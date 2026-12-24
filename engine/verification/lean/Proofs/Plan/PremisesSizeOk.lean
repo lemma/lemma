@@ -100,7 +100,7 @@ theorem PremReadsNoGiven_spec (hOcc : Produce.occurrences) {rp : ir.program.Prog
     rw [hx, hx2]
     exact congrArg ok (PremIndex_of_getElem? hrr).2
   simp only [hidx, hidx2, Std.bind_ok]
-  step with PremSizeAnn_rep hA d rt.measure rr.name dl D t r hd hD (List.mem_of_getElem? ht)
+  step with PremSizeAnn_rep hA hI.2.2.2.2.2.1 d rt.measure rr.name dl D t r hd hD (List.mem_of_getElem? ht)
     (List.mem_of_getElem? hr) htr.1 hrr'.1 as ⟨ar, har⟩
   have hocc : plan.occurrences.occurrences rp ra rr.size ar ⦃ v =>
       List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ (A.size dl t.measure r.name) r.size) ⦄ := by

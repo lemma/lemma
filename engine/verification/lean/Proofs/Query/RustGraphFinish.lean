@@ -5,8 +5,7 @@ public import Proofs.CommonRust
 
 /-! `GraphBuilder::finish` of `engine/src/core/eval/query/graph.rs`:
 the graph it returns is well formed and spells exactly the keys that the graph of the builder spells
-(`finish_spec`), so exactly those that what the builder has been given spells
-(`finish_spells`).
+(`finish_spec`). The trace also records each allocation stage in execution order.
 
 `finish` lists the nodes after and before each node, marks the nodes reached from the start
 (`ahead`) and those from which an end is reached (`behind`) by two searches over a stack, numbers in
@@ -24,6 +23,12 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link.QueryGraph
 
 open Lemma.Ir Lemma.Link Lemma.Link.TableSpec Lemma.Link.HeapSpec Lemma.Link.QueryTable
+
+open plan.occurrences.Direct.Insts
+
+private theorem mark_read {α : Type} {v : alloc.vec.Vec α} {u : Usize} {x : α}
+    (h : v.val[u.val]? = some x) : Slice.index_usize v.deref u = ok x :=
+  slice_index_ok (by simpa only [deref_val] using h)
 
 /-! ## Marks -/
 
@@ -158,10 +163,10 @@ theorem ahead_inner_spec (outs : alloc.vec.Vec (alloc.vec.Vec Usize)) {n : Nat}
     (hl : outs.val[x.val]? = some l) (ahead : alloc.vec.Vec Bool) (stack : alloc.vec.Vec Usize)
     {M : Nat} (hI : DfsInv outs.val n ahead.val stack.val (some x.val))
     (hM : 2 * ahead.val.count false + stack.val.length + 1 ≤ M) :
-    eval.query.graph.GraphBuilder.finish_loop2_loop0 outs ahead stack x 0#usize ⦃ r =>
+    eval.query.graph.GraphBuilder.try_finish_loop1_loop0 outs ahead stack x 0#usize ⦃ r =>
       DfsInv outs.val n r.1.val r.2.val none ∧ Mono ahead.val r.1.val ∧
       2 * r.1.val.count false + r.2.val.length + 1 ≤ M ⦄ := by
-  unfold eval.query.graph.GraphBuilder.finish_loop2_loop0
+  unfold eval.query.graph.GraphBuilder.try_finish_loop1_loop0
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec Bool × alloc.vec.Vec Usize × Usize =>
       l.val.length - q.2.2.val)
@@ -170,7 +175,7 @@ theorem ahead_inner_spec (outs : alloc.vec.Vec (alloc.vec.Vec Usize)) {n : Nat}
       2 * q.1.val.count false + q.2.1.val.length + 1 ≤ M)
   · rintro ⟨a, st, j⟩ ⟨hj, hI', hmono, htk, hM'⟩
     dsimp only at hj hI' hmono htk hM' ⊢
-    unfold eval.query.graph.GraphBuilder.finish_loop2_loop0.body
+    unfold eval.query.graph.GraphBuilder.try_finish_loop1_loop0.body
     rw [vec_index_ok hl, bind_ok]
     by_cases hlt : j < alloc.vec.Vec.len l
     · simp only [hlt, ↓reduceIte]
@@ -231,17 +236,17 @@ theorem ahead_inner_spec (outs : alloc.vec.Vec (alloc.vec.Vec Usize)) {n : Nat}
 theorem ahead_outer_spec (outs : alloc.vec.Vec (alloc.vec.Vec Usize)) {n : Nat}
     (hadj : AdjOK outs.val n) (ahead : alloc.vec.Vec Bool) (stack : alloc.vec.Vec Usize)
     (hI : DfsInv outs.val n ahead.val stack.val none) :
-    eval.query.graph.GraphBuilder.finish_loop2 outs ahead stack ⦃ r =>
+    eval.query.graph.GraphBuilder.try_finish_loop1 outs ahead stack ⦃ r =>
       r.1.val.length = n ∧ Mono ahead.val r.1.val ∧ r.2.val = [] ∧
       ∀ (z : Nat), r.1.val[z]? = some true → Closed outs.val r.1.val z ⦄ := by
-  unfold eval.query.graph.GraphBuilder.finish_loop2
+  unfold eval.query.graph.GraphBuilder.try_finish_loop1
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec Bool × alloc.vec.Vec Usize =>
       2 * q.1.val.count false + q.2.val.length)
     (inv := fun q => DfsInv outs.val n q.1.val q.2.val none ∧ Mono ahead.val q.1.val)
   · rintro ⟨a, st⟩ ⟨hI', hmono⟩
     dsimp only at hI' hmono ⊢
-    unfold eval.query.graph.GraphBuilder.finish_loop2.body
+    unfold eval.query.graph.GraphBuilder.try_finish_loop1.body
     unfold alloc.vec.Vec.is_empty
     rw [bind_ok]
     by_cases hemp : st.length = 0
@@ -279,7 +284,7 @@ theorem ahead_outer_spec (outs : alloc.vec.Vec (alloc.vec.Vec Usize)) {n : Nat}
             rw [hst1v']; simp; omega
           omega))
       show (do
-        let r ← eval.query.graph.GraphBuilder.finish_loop2_loop0 outs a st1 x 0#usize
+        let r ← eval.query.graph.GraphBuilder.try_finish_loop1_loop0 outs a st1 x 0#usize
         ok (cont (r.1, r.2))) ⦃ _ ⦄
       rw [hr, bind_ok, spec_ok]
       exact ⟨⟨hrI, hmono.trans hrm⟩, by dsimp only; omega⟩
@@ -289,11 +294,11 @@ theorem ahead_outer_spec (outs : alloc.vec.Vec (alloc.vec.Vec Usize)) {n : Nat}
 
 /-- `finish`, loop 0: an empty list per node. -/
 theorem lists_new_spec (n : Usize) :
-    eval.query.graph.GraphBuilder.finish_loop0 n (alloc.vec.Vec.new (alloc.vec.Vec Usize))
+    eval.query.graph.GraphBuilder.try_finish_loop0 n (alloc.vec.Vec.new (alloc.vec.Vec Usize))
       (alloc.vec.Vec.new (alloc.vec.Vec Usize)) 0#usize ⦃ r =>
       r.1.val = List.replicate n.val (alloc.vec.Vec.new Usize) ∧
       r.2.val = List.replicate n.val (alloc.vec.Vec.new Usize) ⦄ := by
-  unfold eval.query.graph.GraphBuilder.finish_loop0
+  unfold eval.query.graph.GraphBuilder.try_finish_loop0
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec (alloc.vec.Vec Usize) × alloc.vec.Vec (alloc.vec.Vec Usize) ×
       Usize => n.val - q.2.2.val)
@@ -302,7 +307,7 @@ theorem lists_new_spec (n : Usize) :
       q.2.1.val = List.replicate q.2.2.val (alloc.vec.Vec.new Usize))
   · rintro ⟨o, i', i⟩ ⟨hi, ho, hi'⟩
     dsimp only at hi ho hi' ⊢
-    unfold eval.query.graph.GraphBuilder.finish_loop0.body
+    unfold eval.query.graph.GraphBuilder.try_finish_loop0.body
     by_cases hlt : i < n
     · simp only [hlt, ↓reduceIte]
       have hlt' : i.val < n.val := by scalar_tac
@@ -373,55 +378,46 @@ theorem adjOf_push {es : List (Usize × Usize × Usize)} {out : Bool}
           exact hz (by rw [← h1.1, hxy.1])
 
 /-- `finish`, loop 1: the nodes after and before each node. -/
-theorem lists_fill_spec (es : alloc.vec.Vec (Usize × Usize × Usize)) (n : Nat)
+theorem lists_fill_spec (builder : eval.query.graph.GraphBuilder) (es : alloc.vec.Vec (Usize × Usize × Usize)) (n : Nat) (heq : builder.edges = es)
     (hes : ∀ e ∈ es.val, e.1.val < n ∧ e.2.2.val < n)
     (outs ins : alloc.vec.Vec (alloc.vec.Vec Usize))
     (ho : outs.val = List.replicate n (alloc.vec.Vec.new Usize))
     (hi : ins.val = List.replicate n (alloc.vec.Vec.new Usize)) :
-    eval.query.graph.GraphBuilder.finish_loop1 es outs ins 0#usize ⦃ r =>
+    eval.query.graph.GraphBuilder.try_neighbors_loop (Lemma_irPlanTypingSlot _) builder outs ins () 0#usize ⦃ z => ∃ r, z = (.Ok r, ()) ∧
       AdjOf es.val true r.1.val n es.val.length ∧ AdjOf es.val false r.2.val n es.val.length ⦄ := by
-  unfold eval.query.graph.GraphBuilder.finish_loop1
+  unfold eval.query.graph.GraphBuilder.try_neighbors_loop
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec (alloc.vec.Vec Usize) × alloc.vec.Vec (alloc.vec.Vec Usize) ×
-      Usize => es.val.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ es.val.length ∧ AdjOf es.val true q.1.val n q.2.2.val ∧
-      AdjOf es.val false q.2.1.val n q.2.2.val)
-  · rintro ⟨o, i', e⟩ ⟨he, ho', hi'⟩
+      plan.occurrences.Direct × Usize => es.val.length - q.2.2.2.val)
+    (inv := fun q => q.2.2.2.val ≤ es.val.length ∧ AdjOf es.val true q.1.val n q.2.2.2.val ∧
+      AdjOf es.val false q.2.1.val n q.2.2.2.val)
+  · rintro ⟨o, i', state, e⟩ ⟨he, ho', hi'⟩
     dsimp only at he ho' hi' ⊢
-    unfold eval.query.graph.GraphBuilder.finish_loop1.body
+    unfold eval.query.graph.GraphBuilder.try_neighbors_loop.body
+    rw [heq]
     by_cases hlt : e < alloc.vec.Vec.len es
     · simp only [hlt, ↓reduceIte]
       have hlt' := vec_len_lt es e hlt
       obtain ⟨ed, hed⟩ : ∃ ed, es.val[e.val]? = some ed := ⟨_, List.getElem?_eq_getElem hlt'⟩
       rw [vec_index_ok hed, bind_ok]
       obtain ⟨fr, p, t⟩ := ed
-      show (do
-        let r1 ← alloc.vec.Vec.index_mut
-          (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec Usize)) o fr
-        let v2 ← alloc.vec.Vec.push r1.1 t
-        let r3 ← alloc.vec.Vec.index_mut
-          (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec Usize)) i' t
-        let v4 ← alloc.vec.Vec.push r3.1 fr
-        let e1 ← e + 1#usize
-        ok (cont (r1.2 v2, r3.2 v4, e1))) ⦃ _ ⦄
+      change (do let first ← alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec Usize)) o fr; _) ⦃ _ ⦄
       have hft := hes _ (List.mem_of_getElem? hed)
       simp only at hft
       obtain ⟨l, hl⟩ : ∃ l, o.val[fr.val]? = some l :=
         ⟨_, List.getElem?_eq_getElem (by rw [ho'.1]; exact hft.1)⟩
       rw [vec_index_mut_ok hl, bind_ok]
-      dsimp only
       have hll := (ho'.2 _ _ hl).1
       obtain ⟨l2, hl2, hl2v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec l t
         (by have := es.property; omega))
-      rw [hl2, bind_ok]
+      simp only [Lemma_irPlanTypingSlot.store, hl2, uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
       obtain ⟨m, hm⟩ : ∃ m, i'.val[t.val]? = some m :=
         ⟨_, List.getElem?_eq_getElem (by rw [hi'.1]; exact hft.2)⟩
       rw [vec_index_mut_ok hm, bind_ok]
-      dsimp only
       have hml := (hi'.2 _ _ hm).1
       obtain ⟨m2, hm2, hm2v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec m fr
         (by have := es.property; omega))
-      rw [hm2, bind_ok]
+      simp only [hm2, uncurry, bind_ok]
       obtain ⟨e1, he1, he1v⟩ := usize_add_ok (x := e) (y := 1#usize) (by simp; scalar_tac)
       rw [he1, bind_ok, spec_ok]
       dsimp only
@@ -436,7 +432,7 @@ theorem lists_fill_spec (es : alloc.vec.Vec (Usize × Usize × Usize)) (n : Nat)
     · simp only [hlt, ↓reduceIte, spec_ok]
       have := vec_len_ge es e he hlt
       rw [this] at ho' hi'
-      exact ⟨ho', hi'⟩
+      exact ⟨_, rfl, ho', hi'⟩
   · refine ⟨by simp, ⟨by simp [ho], fun x l hl => ?_⟩, ⟨by simp [hi], fun x l hl => ?_⟩⟩
     · rw [ho, List.getElem?_replicate] at hl
       split at hl
@@ -461,10 +457,10 @@ theorem adjOf_ok {es : List (Usize × Usize × Usize)} {out : Bool}
 theorem ends_mark_spec (is : eval.query.table.IdSet) {n : Nat} {adj : List (alloc.vec.Vec Usize)}
     (hends : ∀ x ∈ is.items.val, x.val < n) (behind : alloc.vec.Vec Bool)
     (hb : behind.val = List.replicate n false) (stack : alloc.vec.Vec Usize) (hs : stack.val = []) :
-    eval.query.graph.GraphBuilder.finish_loop3 is stack behind 0#usize ⦃ r =>
-      r.1 = is.items ∧ DfsInv adj n r.2.2.val r.2.1.val none ∧
-      ∀ x ∈ is.items.val, r.2.2.val[x.val]? = some true ⦄ := by
-  unfold eval.query.graph.GraphBuilder.finish_loop3
+    eval.query.graph.GraphBuilder.try_finish_loop2 is stack behind 0#usize ⦃ r =>
+      r.1 = is.items ∧ r.2.1 = is.index ∧ DfsInv adj n r.2.2.2.val r.2.2.1.val none ∧
+      ∀ x ∈ is.items.val, r.2.2.2.val[x.val]? = some true ⦄ := by
+  unfold eval.query.graph.GraphBuilder.try_finish_loop2
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec Usize × alloc.vec.Vec Bool × Usize =>
       is.items.val.length - q.2.2.val)
@@ -473,7 +469,7 @@ theorem ends_mark_spec (is : eval.query.table.IdSet) {n : Nat} {adj : List (allo
       ∀ x ∈ is.items.val.take q.2.2.val, q.2.1.val[x.val]? = some true)
   · rintro ⟨st, bh, j⟩ ⟨hj, hI, hon, htk⟩
     dsimp only at hj hI hon htk ⊢
-    unfold eval.query.graph.GraphBuilder.finish_loop3.body
+    unfold eval.query.graph.GraphBuilder.try_finish_loop2.body
     by_cases hlt : j < alloc.vec.Vec.len is.items
     · simp only [hlt, ↓reduceIte]
       have hlt' := vec_len_lt is.items j hlt
@@ -538,7 +534,7 @@ theorem ends_mark_spec (is : eval.query.table.IdSet) {n : Nat} {adj : List (allo
     · simp only [hlt, ↓reduceIte, spec_ok]
       have := vec_len_ge is.items j hj hlt
       rw [this, List.take_length] at htk
-      exact ⟨trivial, hI, htk⟩
+      exact ⟨trivial, trivial, hI, htk⟩
   · refine ⟨by simp, ⟨by simp [hb], by simp [hs], fun z hz => ?_, by simp [hs, hb]⟩,
       fun z hz => ?_, by simp⟩
     · rw [hb, List.getElem?_replicate] at hz; split at hz <;> simp at hz
@@ -550,10 +546,10 @@ theorem behind_inner_spec (ins : alloc.vec.Vec (alloc.vec.Vec Usize)) {n : Nat}
     (hl : ins.val[x.val]? = some l) (behind : alloc.vec.Vec Bool) (stack : alloc.vec.Vec Usize)
     {M : Nat} (hI : DfsInv ins.val n behind.val stack.val (some x.val))
     (hM : 2 * behind.val.count false + stack.val.length + 1 ≤ M) :
-    eval.query.graph.GraphBuilder.finish_loop4_loop0 ins stack behind x 0#usize ⦃ r =>
+    eval.query.graph.GraphBuilder.try_finish_loop3_loop0 ins stack behind x 0#usize ⦃ r =>
       DfsInv ins.val n r.2.val r.1.val none ∧ Mono behind.val r.2.val ∧
       2 * r.2.val.count false + r.1.val.length + 1 ≤ M ⦄ := by
-  unfold eval.query.graph.GraphBuilder.finish_loop4_loop0
+  unfold eval.query.graph.GraphBuilder.try_finish_loop3_loop0
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec Usize × alloc.vec.Vec Bool × Usize =>
       l.val.length - q.2.2.val)
@@ -562,7 +558,7 @@ theorem behind_inner_spec (ins : alloc.vec.Vec (alloc.vec.Vec Usize)) {n : Nat}
       2 * q.2.1.val.count false + q.1.val.length + 1 ≤ M)
   · rintro ⟨st, a, j⟩ ⟨hj, hI', hmono, htk, hM'⟩
     dsimp only at hj hI' hmono htk hM' ⊢
-    unfold eval.query.graph.GraphBuilder.finish_loop4_loop0.body
+    unfold eval.query.graph.GraphBuilder.try_finish_loop3_loop0.body
     rw [vec_index_ok hl, bind_ok]
     by_cases hlt : j < alloc.vec.Vec.len l
     · simp only [hlt, ↓reduceIte]
@@ -624,17 +620,17 @@ first. -/
 theorem behind_outer_spec (ins : alloc.vec.Vec (alloc.vec.Vec Usize)) {n : Nat}
     (hadj : AdjOK ins.val n) (stack : alloc.vec.Vec Usize) (behind : alloc.vec.Vec Bool)
     (hI : DfsInv ins.val n behind.val stack.val none) :
-    eval.query.graph.GraphBuilder.finish_loop4 ins stack behind ⦃ r =>
+    eval.query.graph.GraphBuilder.try_finish_loop3 ins stack behind ⦃ r =>
       r.val.length = n ∧ Mono behind.val r.val ∧
       ∀ (z : Nat), r.val[z]? = some true → Closed ins.val r.val z ⦄ := by
-  unfold eval.query.graph.GraphBuilder.finish_loop4
+  unfold eval.query.graph.GraphBuilder.try_finish_loop3
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec Usize × alloc.vec.Vec Bool =>
       2 * q.2.val.count false + q.1.val.length)
     (inv := fun q => DfsInv ins.val n q.2.val q.1.val none ∧ Mono behind.val q.2.val)
   · rintro ⟨st, a⟩ ⟨hI', hmono⟩
     dsimp only at hI' hmono ⊢
-    unfold eval.query.graph.GraphBuilder.finish_loop4.body
+    unfold eval.query.graph.GraphBuilder.try_finish_loop3.body
     unfold alloc.vec.Vec.is_empty
     rw [bind_ok]
     by_cases hemp : st.length = 0
@@ -672,7 +668,7 @@ theorem behind_outer_spec (ins : alloc.vec.Vec (alloc.vec.Vec Usize)) {n : Nat}
             rw [hst1v']; simp; omega
           omega))
       show (do
-        let r ← eval.query.graph.GraphBuilder.finish_loop4_loop0 ins st1 a x 0#usize
+        let r ← eval.query.graph.GraphBuilder.try_finish_loop3_loop0 ins st1 a x 0#usize
         ok (cont (r.1, r.2))) ⦃ _ ⦄
       rw [hr, bind_ok, spec_ok]
       exact ⟨⟨hrI, hmono.trans hrm⟩, by dsimp only; omega⟩
@@ -686,14 +682,14 @@ def Kept (ahead behind : List Bool) (z : Nat) : Prop :=
 
 /-- `finish`, loop 7: no number yet. -/
 theorem numbers_new_spec (n : Usize) :
-    eval.query.graph.GraphBuilder.finish_loop5 n (alloc.vec.Vec.new (Option Usize)) ⦃ r =>
+    eval.query.graph.GraphBuilder.try_finish_loop4 n (alloc.vec.Vec.new (Option Usize)) ⦃ r =>
       r.val = List.replicate n.val none ⦄ := by
-  unfold eval.query.graph.GraphBuilder.finish_loop5
+  unfold eval.query.graph.GraphBuilder.try_finish_loop4
   apply loop.spec_decr_nat (measure := fun q : alloc.vec.Vec (Option Usize) => n.val - q.val.length)
     (inv := fun q => q.val.length ≤ n.val ∧ q.val = List.replicate q.val.length none)
   · rintro nb ⟨hl, hr⟩
     revert hr
-    unfold eval.query.graph.GraphBuilder.finish_loop5.body
+    unfold eval.query.graph.GraphBuilder.try_finish_loop4.body
     by_cases hlt : alloc.vec.Vec.len nb < n
     · simp only [hlt, ↓reduceIte]
       have hlt' : nb.val.length < n.val := by
@@ -789,15 +785,15 @@ theorem numInv_keep {ahead behind : List Bool} {n : Nat} {num : List (Option Usi
 theorem numbers_spec (n : Usize) (ahead behind : alloc.vec.Vec Bool)
     (ha : ahead.val.length = n.val) (hb : behind.val.length = n.val)
     (number : alloc.vec.Vec (Option Usize)) (hnum : number.val = List.replicate n.val none) :
-    eval.query.graph.GraphBuilder.finish_loop6 n ahead behind number 0#usize 0#usize ⦃ r =>
+    eval.query.graph.GraphBuilder.try_finish_loop5 n ahead behind number 0#usize 0#usize ⦃ r =>
       NumInv ahead.val behind.val n.val r.1.val r.2.val n.val ⦄ := by
-  unfold eval.query.graph.GraphBuilder.finish_loop6
+  unfold eval.query.graph.GraphBuilder.try_finish_loop5
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec (Option Usize) × Usize × Usize => n.val - q.2.2.val)
     (inv := fun q => q.2.2.val ≤ n.val ∧ NumInv ahead.val behind.val n.val q.1.val q.2.1.val q.2.2.val)
   · rintro ⟨nb, kept, x⟩ ⟨hx, hI⟩
     dsimp only at hx hI ⊢
-    unfold eval.query.graph.GraphBuilder.finish_loop6.body
+    unfold eval.query.graph.GraphBuilder.try_finish_loop5.body
     by_cases hlt : x < n
     · simp only [hlt, ↓reduceIte]
       show (do
@@ -908,51 +904,35 @@ def EdgeOut (pats : List eval.query.graph.SegPat) (num : List (Option Usize))
     num[e.2.2.val]? = some (some t.2.2)
 
 /-- `finish`, loop 9: the edges between kept nodes, by their numbers. -/
-theorem edges_kept_spec (pats : alloc.vec.Vec eval.query.graph.SegPat)
+theorem edges_kept_spec (builder : eval.query.graph.GraphBuilder) (pats : alloc.vec.Vec eval.query.graph.SegPat)
     (es : alloc.vec.Vec (Usize × Usize × Usize)) (ahead behind : alloc.vec.Vec Bool)
     (number : alloc.vec.Vec (Option Usize)) {n kept : Nat}
+    (eqs : builder.edges = es) (eqp : builder.pats = pats)
     (ha : ahead.val.length = n) (hb : behind.val.length = n)
     (hes : ∀ e ∈ es.val, e.1.val < n ∧ e.2.1.val < pats.val.length ∧ e.2.2.val < n)
     (hnum : NumInv ahead.val behind.val n number.val kept n) :
-    eval.query.graph.GraphBuilder.finish_loop7 pats es ahead behind number
-      (alloc.vec.Vec.new (Usize × eval.query.graph.SegPat × Usize)) 0#usize ⦃ r =>
+    eval.query.graph.GraphBuilder.try_kept_edges_loop (Lemma_irPlanTypingSlot _) builder
+      ahead.deref behind.deref number.deref ()
+      (alloc.vec.Vec.new (Usize × eval.query.graph.SegPat × Usize)) 0#usize ⦃ z => ∃ r, z = (.Ok r, ()) ∧
       r.val.length ≤ es.val.length ∧ ∀ t, t ∈ r.val ↔ ∃ e ∈ es.val, EdgeKept ahead.val behind.val e ∧ EdgeOut pats.val number.val e t ⦄ := by
-  unfold eval.query.graph.GraphBuilder.finish_loop7
+  unfold eval.query.graph.GraphBuilder.try_kept_edges_loop
   apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec (Usize × eval.query.graph.SegPat × Usize) × Usize =>
-      es.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ es.val.length ∧ q.1.val.length ≤ q.2.val ∧ ∀ t, t ∈ q.1.val ↔
-      ∃ e ∈ es.val.take q.2.val, EdgeKept ahead.val behind.val e ∧ EdgeOut pats.val number.val e t)
-  · rintro ⟨out, e⟩ ⟨he, hol, hout⟩
+    (measure := fun q : plan.occurrences.Direct × alloc.vec.Vec (Usize × eval.query.graph.SegPat × Usize) × Usize =>
+      es.val.length - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ es.val.length ∧ q.2.1.val.length ≤ q.2.2.val ∧ ∀ t, t ∈ q.2.1.val ↔
+      ∃ e ∈ es.val.take q.2.2.val, EdgeKept ahead.val behind.val e ∧ EdgeOut pats.val number.val e t)
+  · rintro ⟨state, out, e⟩ ⟨he, hol, hout⟩
     dsimp only at he hol hout ⊢
-    unfold eval.query.graph.GraphBuilder.finish_loop7.body
+    unfold eval.query.graph.GraphBuilder.try_kept_edges_loop.body
+    rw [eqs, eqp]
     by_cases hlt : e < alloc.vec.Vec.len es
     · simp only [hlt, ↓reduceIte]
       have hlt' := vec_len_lt es e hlt
       obtain ⟨ed, hed⟩ : ∃ ed, es.val[e.val]? = some ed := ⟨_, List.getElem?_eq_getElem hlt'⟩
       rw [vec_index_ok hed, bind_ok]
       obtain ⟨fr, p, t⟩ := ed
-      show (do
-        let b ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool) ahead fr
-        let edges1 ← if b then do
-            let b1 ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool) behind fr
-            if b1 then do
-              let b2 ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool) ahead t
-              if b2 then do
-                let b3 ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool) behind t
-                if b3 then do
-                  let o ← alloc.vec.Vec.index
-                    (core.slice.index.SliceIndexUsizeSlice (Option Usize)) number fr
-                  let o1 ← alloc.vec.Vec.index
-                    (core.slice.index.SliceIndexUsizeSlice (Option Usize)) number t
-                  _
-                else ok out
-              else ok out
-            else ok out
-          else ok out
-        let e1 ← e + 1#usize
-        ok (cont (edges1, e1))) ⦃ _ ⦄
       obtain ⟨hfn, hpn, htn⟩ := hes _ (List.mem_of_getElem? hed)
+      change (do let first ← Slice.index_usize ahead.deref fr; _) ⦃ _ ⦄
       simp only at hfn hpn htn
       have hnl := hnum.1
       obtain ⟨e1, he1, he1v⟩ := usize_add_ok (x := e) (y := 1#usize) (by simp; scalar_tac)
@@ -975,30 +955,30 @@ theorem edges_kept_spec (pats : alloc.vec.Vec eval.query.graph.SegPat)
       obtain ⟨c2, hc2⟩ := mark behind fr.val hfn hb
       obtain ⟨c3, hc3⟩ := mark ahead t.val htn ha
       obtain ⟨c4, hc4⟩ := mark behind t.val htn hb
-      rw [vec_index_ok hc1, bind_ok]
+      rw [mark_read hc1, bind_ok]
       cases c1
-      · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
+      · simp only [Bool.false_eq_true, ↓reduceIte]
         rw [he1, bind_ok, spec_ok]
         dsimp only
         exact ⟨⟨by omega, by omega, hskip (fun h' => by simp [EdgeKept, hc1] at h')⟩, by omega⟩
       simp only [↓reduceIte]
-      rw [vec_index_ok hc2, bind_ok]
+      rw [mark_read hc2, bind_ok]
       cases c2
-      · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
+      · simp only [Bool.false_eq_true, ↓reduceIte]
         rw [he1, bind_ok, spec_ok]
         dsimp only
         exact ⟨⟨by omega, by omega, hskip (fun h' => by simp [EdgeKept, hc2] at h')⟩, by omega⟩
       simp only [↓reduceIte]
-      rw [vec_index_ok hc3, bind_ok]
+      rw [mark_read hc3, bind_ok]
       cases c3
-      · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
+      · simp only [Bool.false_eq_true, ↓reduceIte]
         rw [he1, bind_ok, spec_ok]
         dsimp only
         exact ⟨⟨by omega, by omega, hskip (fun h' => by simp [EdgeKept, hc3] at h')⟩, by omega⟩
       simp only [↓reduceIte]
-      rw [vec_index_ok hc4, bind_ok]
+      rw [mark_read hc4, bind_ok]
       cases c4
-      · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
+      · simp only [Bool.false_eq_true, ↓reduceIte]
         rw [he1, bind_ok, spec_ok]
         dsimp only
         exact ⟨⟨by omega, by omega, hskip (fun h' => by simp [EdgeKept, hc4] at h')⟩, by omega⟩
@@ -1006,14 +986,12 @@ theorem edges_kept_spec (pats : alloc.vec.Vec eval.query.graph.SegPat)
       have hk : EdgeKept ahead.val behind.val (fr, p, t) := ⟨hc1, hc2, hc3, hc4⟩
       obtain ⟨a, hna⟩ := hnum.2.2.1 fr.val hfn (Or.inr ⟨hc1, hc2⟩)
       obtain ⟨b', hnb⟩ := hnum.2.2.1 t.val htn (Or.inr ⟨hc3, hc4⟩)
-      rw [vec_index_ok hna, bind_ok, vec_index_ok hnb, bind_ok]
-      simp only
+      simp only [mark_read hna, bind_ok, eval.query.graph.kept_number, mark_read hnb]
       obtain ⟨sp, hsp⟩ : ∃ sp, pats.val[p.val]? = some sp := ⟨_, List.getElem?_eq_getElem hpn⟩
       rw [vec_index_ok hsp, bind_ok]
       obtain ⟨o1, ho1, ho1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec out (a, sp, b')
         (by have := es.property; omega))
-      rw [ho1, bind_ok, he1, bind_ok, spec_ok]
-      dsimp only
+      simp only [Lemma_irPlanTypingSlot.store, ho1, bind_ok, uncurry, core.result.Result.Insts.CoreOpsTry.branch, he1, bind_ok, spec_ok]
       refine ⟨⟨by omega, by rw [ho1v]; simp; omega, fun t' => ?_⟩, by omega⟩
       rw [ho1v, List.mem_append, hout t', he1', take_succ_of hed]
       simp only [List.mem_singleton, List.mem_append]
@@ -1031,26 +1009,28 @@ theorem edges_kept_spec (pats : alloc.vec.Vec eval.query.graph.SegPat)
     · simp only [hlt, ↓reduceIte, spec_ok]
       have := vec_len_ge es e he hlt
       rw [this, List.take_length] at hout
-      exact ⟨hol.trans he, hout⟩
+      exact ⟨_, rfl, hol.trans he, hout⟩
   · exact ⟨by simp, by simp, fun t => by simp⟩
 
 /-- `finish`, loop 10: the ends reached from the start, by their numbers. -/
-theorem ends_kept_count (items : alloc.vec.Vec Usize) (ahead behind : alloc.vec.Vec Bool)
+theorem ends_kept_count (builder : eval.query.graph.GraphBuilder) (items : alloc.vec.Vec Usize) (ahead behind : alloc.vec.Vec Bool)
     (number : alloc.vec.Vec (Option Usize)) {n kept : Nat}
+    (eqs : builder.ends.items = items)
     (ha : ahead.val.length = n) (hitems : ∀ x ∈ items.val, x.val < n ∧ behind.val[x.val]? = some true)
     (hnum : NumInv ahead.val behind.val n number.val kept n) :
-    eval.query.graph.GraphBuilder.finish_loop8 items ahead number (alloc.vec.Vec.new Usize)
-      0#usize ⦃ r => r.val.length ≤ items.val.length ∧ ∀ m, m ∈ r.val ↔
+    eval.query.graph.GraphBuilder.try_kept_ends_loop (Lemma_irPlanTypingSlot _) builder ahead.deref number.deref () (alloc.vec.Vec.new Usize)
+      0#usize ⦃ z => ∃ r, z = (.Ok r, ()) ∧ r.val.length ≤ items.val.length ∧ ∀ m, m ∈ r.val ↔
         ∃ x ∈ items.val, ahead.val[x.val]? = some true ∧ number.val[x.val]? = some (some m) ⦄ := by
-  unfold eval.query.graph.GraphBuilder.finish_loop8
+  unfold eval.query.graph.GraphBuilder.try_kept_ends_loop
   apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec Usize × Usize => items.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ items.val.length ∧ q.1.val.length ≤ q.2.val ∧ ∀ m, m ∈ q.1.val ↔
-      ∃ x ∈ items.val.take q.2.val, ahead.val[x.val]? = some true ∧
+    (measure := fun q : plan.occurrences.Direct × alloc.vec.Vec Usize × Usize => items.val.length - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ items.val.length ∧ q.2.1.val.length ≤ q.2.2.val ∧ ∀ m, m ∈ q.2.1.val ↔
+      ∃ x ∈ items.val.take q.2.2.val, ahead.val[x.val]? = some true ∧
         number.val[x.val]? = some (some m))
-  · rintro ⟨out, j⟩ ⟨hj, hol, hout⟩
+  · rintro ⟨state, out, j⟩ ⟨hj, hol, hout⟩
     dsimp only at hj hol hout ⊢
-    unfold eval.query.graph.GraphBuilder.finish_loop8.body
+    unfold eval.query.graph.GraphBuilder.try_kept_ends_loop.body
+    rw [eqs]
     by_cases hlt : j < alloc.vec.Vec.len items
     · simp only [hlt, ↓reduceIte]
       have hlt' := vec_len_lt items j hlt
@@ -1059,11 +1039,11 @@ theorem ends_kept_count (items : alloc.vec.Vec Usize) (ahead behind : alloc.vec.
       obtain ⟨hxn, hbx⟩ := hitems x (List.mem_of_getElem? hx)
       obtain ⟨c, hc⟩ : ∃ c, ahead.val[x.val]? = some c :=
         ⟨_, List.getElem?_eq_getElem (by omega)⟩
-      rw [vec_index_ok hc, bind_ok]
+      rw [mark_read hc, bind_ok]
       obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
       have hj1' : j1.val = j.val + 1 := by simpa using hj1v
       cases c
-      · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
+      · simp only [Bool.false_eq_true, ↓reduceIte]
         rw [hj1, bind_ok, spec_ok]
         dsimp only
         refine ⟨⟨by omega, by omega, fun m => ?_⟩, by omega⟩
@@ -1076,12 +1056,10 @@ theorem ends_kept_count (items : alloc.vec.Vec Usize) (ahead behind : alloc.vec.
           · simp only [List.mem_singleton] at hy; subst hy; rw [hc] at h1; simp at h1
       · simp only [↓reduceIte]
         obtain ⟨a, hna⟩ := hnum.2.2.1 x.val hxn (Or.inr ⟨hc, hbx⟩)
-        rw [vec_index_ok hna, bind_ok]
-        simp only
+        simp only [mark_read hna, bind_ok, eval.query.graph.kept_number]
         obtain ⟨o1, ho1, ho1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec out a
           (by have := items.property; omega))
-        rw [ho1, bind_ok, hj1, bind_ok, spec_ok]
-        dsimp only
+        simp only [Lemma_irPlanTypingSlot.store, ho1, bind_ok, uncurry, core.result.Result.Insts.CoreOpsTry.branch, hj1, bind_ok, spec_ok]
         refine ⟨⟨by omega, by rw [ho1v]; simp; omega, fun m => ?_⟩, by omega⟩
         rw [ho1v, List.mem_append, hout m, hj1', take_succ_of hx]
         simp only [List.mem_singleton, List.mem_append]
@@ -1095,8 +1073,35 @@ theorem ends_kept_count (items : alloc.vec.Vec Usize) (ahead behind : alloc.vec.
     · simp only [hlt, ↓reduceIte, spec_ok]
       have := vec_len_ge items j hj hlt
       rw [this, List.take_length] at hout
-      exact ⟨hol.trans hj, hout⟩
+      exact ⟨_, rfl, hol.trans hj, hout⟩
   · exact ⟨by simp, by simp, fun m => by simp⟩
+
+
+theorem unmarked_spec (n : Usize) :
+    eval.query.graph.unmarked (alloc.vec.Vec.new Bool) n ⦃ r =>
+      r.val = List.replicate n.val false ⦄ := by
+  unfold eval.query.graph.unmarked eval.query.graph.unmarked_loop
+  apply loop.spec_decr_nat (measure := fun q : alloc.vec.Vec Bool => n.val - q.val.length)
+    (inv := fun q => q.val.length ≤ n.val ∧ q.val = List.replicate q.val.length false)
+  · rintro nb ⟨hl, hr⟩
+    revert hr
+    unfold eval.query.graph.unmarked_loop.body
+    by_cases hlt : alloc.vec.Vec.len nb < n
+    · simp only [hlt, ↓reduceIte]
+      have hlt' : nb.val.length < n.val := by
+        have := alloc.vec.Vec.len_val nb; simp [alloc.vec.Vec.length] at this; scalar_tac
+      obtain ⟨nb1, hnb1, hnb1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec nb false
+        (by scalar_tac))
+      rw [hnb1, bind_ok, spec_ok]
+      intro hr
+      refine ⟨⟨by rw [hnb1v]; simp; omega, by rw [hnb1v, hr]; simp [List.replicate_succ']⟩, ?_⟩
+      rw [hnb1v]; simp; omega
+    · simp only [hlt, ↓reduceIte, spec_ok]
+      have : nb.val.length = n.val := by
+        have := alloc.vec.Vec.len_val nb; simp [alloc.vec.Vec.length] at this; scalar_tac
+      intro hr
+      rw [hr, this]
+  · exact ⟨by simp, by simp⟩
 
 /-! ## `finish` -/
 
@@ -1105,26 +1110,28 @@ open eval.query.graph in
 the traversals. Both flag allocations have the same generated call. -/
 def FinishTrace (b : GraphBuilder) (g : eval.query.graph.KeyGraph) : Prop :=
   ∃ outs ins forward backward blank st ahead empty seeded marked behind initial number,
-    GraphBuilder.finish_loop0 b.nodes (alloc.vec.Vec.new (alloc.vec.Vec Usize))
+    GraphBuilder.try_finish_loop0 b.nodes (alloc.vec.Vec.new (alloc.vec.Vec Usize))
       (alloc.vec.Vec.new (alloc.vec.Vec Usize)) 0#usize = ok (outs,ins) ∧
-    GraphBuilder.finish_loop1 b.edges outs ins 0#usize = ok (forward,backward) ∧
+    GraphBuilder.try_neighbors (Lemma_irPlanTypingSlot _) b outs ins () = ok (.Ok (forward,backward),()) ∧
     AdjOf b.edges.val true forward.val b.nodes.val b.edges.val.length ∧
     AdjOf b.edges.val false backward.val b.nodes.val b.edges.val.length ∧
-    alloc.vec.from_elem core.clone.CloneBool false b.nodes = ok blank ∧
+    unmarked (alloc.vec.Vec.new Bool) b.nodes = ok blank ∧
     blank.val = List.replicate b.nodes.val false ∧
     alloc.vec.Vec.push (alloc.vec.Vec.new Usize) 0#usize = ok st ∧
     DfsInv forward.val b.nodes.val (blank.val.set 0 true) st.val none ∧
-    GraphBuilder.finish_loop2 forward (alloc.vec.Vec.set blank 0#usize true) st = ok (ahead,empty) ∧
+    GraphBuilder.try_finish_loop1 forward (alloc.vec.Vec.set blank 0#usize true) st = ok (ahead,empty) ∧
     ahead.val.length = b.nodes.val ∧ empty.val = [] ∧
-    GraphBuilder.finish_loop3 b.ends empty blank 0#usize = ok (b.ends.items,seeded,marked) ∧
+    GraphBuilder.try_finish_loop2 b.ends empty blank 0#usize = ok (b.ends.items,b.ends.index,seeded,marked) ∧
     DfsInv backward.val b.nodes.val marked.val seeded.val none ∧
-    GraphBuilder.finish_loop4 backward seeded marked = ok behind ∧ behind.val.length = b.nodes.val ∧
-    GraphBuilder.finish_loop5 b.nodes (alloc.vec.Vec.new (Option Usize)) = ok initial ∧
-    GraphBuilder.finish_loop6 b.nodes ahead behind initial 0#usize 0#usize = ok (number,g.nodes) ∧
+    GraphBuilder.try_finish_loop3 backward seeded marked = ok behind ∧ behind.val.length = b.nodes.val ∧
+    (∀ x ∈ b.ends.items.val, behind.val[x.val]? = some true) ∧
+    GraphBuilder.try_finish_loop4 b.nodes (alloc.vec.Vec.new (Option Usize)) = ok initial ∧
+    GraphBuilder.try_finish_loop5 b.nodes ahead behind initial 0#usize 0#usize = ok (number,g.nodes) ∧
     NumInv ahead.val behind.val b.nodes.val number.val g.nodes.val b.nodes.val ∧
-    GraphBuilder.finish_loop7 b.pats b.edges ahead behind number
-      (alloc.vec.Vec.new (Usize × eval.query.graph.SegPat × Usize)) 0#usize = ok g.edges ∧
-    GraphBuilder.finish_loop8 b.ends.items ahead number (alloc.vec.Vec.new Usize) 0#usize = ok g.ends
+    GraphBuilder.try_kept_edges (Lemma_irPlanTypingSlot _) b ahead.deref behind.deref number.deref () =
+      ok (.Ok g.edges,()) ∧
+    GraphBuilder.try_kept_ends (Lemma_irPlanTypingSlot _) b ahead.deref number.deref () =
+      ok (.Ok g.ends,())
 
 /-- **`GraphBuilder::finish`**: the graph is well formed and spells exactly the keys that the
 graph of the builder spells. -/
@@ -1138,50 +1145,30 @@ theorem finish_counts {b : eval.query.graph.GraphBuilder} (ht : GraphTables b)
   have hes : ∀ e ∈ b.edges.val, e.1.val < n ∧ e.2.2.val < n :=
     fun e he => ⟨(ht.edges_lt e he).1, (ht.edges_lt e he).2.2⟩
   have hitems : ∀ x ∈ b.ends.items.val, x.val < n := hends
-  unfold eval.query.graph.GraphBuilder.finish
-  show (do
-    let r0 ← eval.query.graph.GraphBuilder.finish_loop0 b.nodes
-      (alloc.vec.Vec.new (alloc.vec.Vec Usize)) (alloc.vec.Vec.new (alloc.vec.Vec Usize)) 0#usize
-    let r1 ← eval.query.graph.GraphBuilder.finish_loop1 b.edges r0.1 r0.2 0#usize
-    let ahead ← alloc.vec.from_elem core.clone.CloneBool false b.nodes
-    let r2 ← alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Bool) ahead 0#usize
-    let stack ← alloc.vec.Vec.push (alloc.vec.Vec.new Usize) 0#usize
-    let r3 ← eval.query.graph.GraphBuilder.finish_loop2 r1.1 (r2.2 true) stack
-    let behind ← alloc.vec.from_elem core.clone.CloneBool false b.nodes
-    let r4 ← eval.query.graph.GraphBuilder.finish_loop3 b.ends r3.2 behind 0#usize
-    let behind2 ← eval.query.graph.GraphBuilder.finish_loop4 r1.2 r4.2.1 r4.2.2
-    let number ← eval.query.graph.GraphBuilder.finish_loop5 b.nodes
-      (alloc.vec.Vec.new (Option Usize))
-    let r5 ← eval.query.graph.GraphBuilder.finish_loop6 b.nodes r3.1 behind2 number 0#usize 0#usize
-    let edges ← eval.query.graph.GraphBuilder.finish_loop7 b.pats b.edges r3.1 behind2 r5.1
-      (alloc.vec.Vec.new (Usize × eval.query.graph.SegPat × Usize)) 0#usize
-    let ends ← eval.query.graph.GraphBuilder.finish_loop8 r4.1 r3.1 r5.1
-      (alloc.vec.Vec.new Usize) 0#usize
-    ok ({ nodes := r5.2, edges, ends } : eval.query.graph.KeyGraph)) ⦃ _ ⦄
+  unfold eval.query.graph.GraphBuilder.finish eval.query.graph.GraphBuilder.try_finish
+  simp only [Lemma_irPlanPremisesTableBuffer.fresh, uncurry,
+    bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
   obtain ⟨r0, hr0, ho0, hi0⟩ := spec_imp_exists (lists_new_spec b.nodes)
   rw [hr0, bind_ok]
   obtain ⟨outs, ins⟩ := r0
   simp only at ho0 hi0
-  dsimp only
-  obtain ⟨r1, hr1, hout, hin⟩ := spec_imp_exists (lists_fill_spec b.edges n hes outs ins ho0 hi0)
-  rw [hr1, bind_ok]
+  obtain ⟨_, hr1, r1, rfl, hout, hin⟩ := spec_imp_exists (lists_fill_spec b b.edges n rfl hes outs ins ho0 hi0)
+  simp only [eval.query.graph.GraphBuilder.try_neighbors, hr1, bind_ok, uncurry]
   obtain ⟨outs1, ins1⟩ := r1
   simp only at hout hin
   dsimp only
   have hadjO := adjOf_ok hout hes
   have hadjI := adjOf_ok hin hes
   -- the search from the start
-  obtain ⟨ah, hah, hahv, -⟩ := spec_imp_exists
-    (alloc.vec.from_elem_spec core.clone.CloneBool false b.nodes (by rfl))
-  rw [hah, bind_ok]
+  obtain ⟨ah, hah, hahv⟩ := spec_imp_exists (unmarked_spec b.nodes)
+  simp only [hah, bind_ok]
   have h0 : (0#usize : Usize).val < ah.val.length := by rw [hahv]; simp; omega
   obtain ⟨c0, hc0⟩ : ∃ c, ah.val[(0#usize : Usize).val]? = some c :=
     ⟨_, List.getElem?_eq_getElem h0⟩
   rw [vec_index_mut_ok hc0, bind_ok]
-  dsimp only
   obtain ⟨st, hst, hstv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize)
     0#usize (by simp; scalar_tac))
-  rw [hst, bind_ok]
+  simp only [hst, bind_ok]
   rw [← hn] at hahv
   have hI0 : DfsInv outs1.val n (ah.val.set 0 true) st.val none := by
     rw [hahv]
@@ -1206,20 +1193,23 @@ theorem finish_counts {b : eval.query.graph.GraphBuilder} (ht : GraphTables b)
   obtain ⟨r2, hr2, hal, hamono, hstk, hacl⟩ := spec_imp_exists
     (ahead_outer_spec outs1 hadjO (alloc.vec.Vec.set ah 0#usize true) st
       (by simpa [alloc.vec.Vec.set_val_eq] using hI0))
+  conv =>
+    lhs
+    arg 1
+    change Std.bind (eval.query.graph.GraphBuilder.try_finish_loop1 outs1 (ah.set 0#usize true) st) _
   rw [hr2, bind_ok]
   obtain ⟨ahead, stack1⟩ := r2
   simp only at hal hamono hstk hacl
-  dsimp only
+  conv => lhs; arg 1; change Std.bind (eval.query.graph.GraphBuilder.try_finish_loop2 b.ends stack1 ah 0#usize) _
   have ha0 : ahead.val[0]? = some true :=
     hamono 0 (by simp [alloc.vec.Vec.set_val_eq]; rw [List.getElem?_set_self (by omega)])
   -- the search towards the ends
-  rw [bind_ok]
-  obtain ⟨r3, hr3, hv3, hI3, hends3⟩ := spec_imp_exists (ends_mark_spec (adj := ins1.val) b.ends
+  obtain ⟨r3, hr3, hv3, hkt, hI3, hends3⟩ := spec_imp_exists (ends_mark_spec (adj := ins1.val) b.ends
     hitems ah hahv stack1 hstk)
   rw [hr3, bind_ok]
-  obtain ⟨v, stack2, behind1⟩ := r3
-  simp only at hv3 hI3 hends3
-  dsimp only
+  obtain ⟨v, kt, stack2, behind1⟩ := r3
+  simp only at hv3 hkt hI3 hends3
+  conv => lhs; arg 1; change Std.bind (eval.query.graph.GraphBuilder.try_finish_loop3 ins1 stack2 behind1) _
   obtain ⟨behind, hbr, hbl, hbmono, hbcl⟩ := spec_imp_exists
     (behind_outer_spec ins1 hadjI stack2 behind1 hI3)
   rw [hbr, bind_ok]
@@ -1232,18 +1222,17 @@ theorem finish_counts {b : eval.query.graph.GraphBuilder} (ht : GraphTables b)
   rw [hr6, bind_ok]
   obtain ⟨number, kept⟩ := r6
   simp only at hnum
-  dsimp only
-  obtain ⟨r7, hr7, hedgeCount, hedges⟩ := spec_imp_exists (edges_kept_spec b.pats b.edges ahead behind number
+  conv => lhs; arg 1; change Std.bind (eval.query.graph.GraphBuilder.try_kept_edges (Lemma_irPlanTypingSlot _) _ ahead.deref behind.deref number.deref ()) _
+  obtain ⟨_, hr7, r7, rfl, hedgeCount, hedges⟩ := spec_imp_exists (edges_kept_spec b b.pats b.edges ahead behind number rfl rfl
     hal hbl ht.edges_lt hnum)
-  rw [hr7, bind_ok]
-  rw [hv3]
-  obtain ⟨r8, hr8, hendCount, hends⟩ := spec_imp_exists (ends_kept_count b.ends.items ahead behind number hal
+  subst v kt
+  simp only [eval.query.graph.GraphBuilder.try_kept_edges, hr7, bind_ok, uncurry]
+  obtain ⟨_, hr8, r8, rfl, hendCount, hends⟩ := spec_imp_exists (ends_kept_count b b.ends.items ahead behind number rfl hal
     (fun x hx => ⟨hitems x hx, hbends x hx⟩) hnum)
-  rw [hr8, bind_ok, spec_ok]
+  simp only [eval.query.graph.GraphBuilder.try_kept_ends, hr8, bind_ok, uncurry, plan.types.copied, spec_ok]
   have trace : FinishTrace b ⟨kept,r7,r8⟩ := by
-    rw [hv3] at hr3
     exact ⟨outs,ins,outs1,ins1,ah,st,ahead,stack1,stack2,behind1,behind,num0,number,
-      hr0,hr1,hout,hin,hah,hahv,hst,hI0,hr2,hal,hstk,hr3,hI3,hbr,hbl,hnum0,hr6,hnum,hr7,hr8⟩
+      hr0,hr1,hout,hin,hah,hahv,hst,hI0,hr2,hal,hstk,hr3,hI3,hbr,hbl,hbends,hnum0,hr6,hnum,hr7,hr8⟩
   obtain ⟨hnl, hkx, hall, hsome, hinj, hz⟩ := hnum
   refine ⟨hkx, hedgeCount, hendCount, trace, ?_⟩
   -- the marks are closed under the edges

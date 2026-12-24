@@ -1,11 +1,12 @@
 module
+public import Specification.Ir.LabelFree
 
 public import Specification.Link.Query
 
 /-! The contract of `query` and `must` of the Rust, split in two.
 
 - `QueryCorrect`, `MustCorrect`: the call returns; what it returns stands for exactly the keys of
-  `SelectedDemand` and `Known`, or of `Must`, or it is a stop for the indices (`Stop.Index`). Step 6 of
+  `GuardedDemand` and `Known`, or of `Must`, or it is a stop for the indices (`Stop.Index`). Step 6 of
   `archive/NO_LIMITS_PLAN.md`.
 - `QueryWork`, `MustWork`: for a work, the call does not stop when the machine has the indices
   that the work asks. `rustWorks` (`Theorems.lean`) has the works.
@@ -37,22 +38,24 @@ structure QueryInputs (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
   place : PlaceRep ctx.program.exprs.nodes.val heap place π
   entry : HasEntry es π
 
-/-- What `query` returns stands for `SelectedDemand` and `Known`. -/
+/-- What `query` returns stands for `GuardedDemand` and `Known`. -/
 def QueryGood (c : Ctx) (π : Place) (g : eval.query.graph.KeyGraph × eval.query.graph.KeyGraph) :
     Prop :=
-  (∀ k, SelectedDemand c c.ann π k ↔ (decodeGraph g.1).Spells k) ∧
+  (∀ k, GuardedDemand c c.ann π Set.univ k ↔ (decodeGraph g.1).Spells k) ∧
     (∀ k, Known c c.ann π k ↔ (decodeGraph g.2).Spells k)
 
-/-- What `must` returns stands for `Must`, in the heap it returns. -/
-def MustGood (c : Ctx) (π : Place) (heap2 : eval.heap.Heap) :
+/-- The ordered path identifiers represent precisely the selected predicate. -/
+def KeyAnswer (required : Key → Prop) (heap2 : eval.heap.Heap) :
     eval.query.machine.MustKeys → Prop
-  | .All => ∀ k, Must c c.ann π k
+  | .All => ∀ k, required k
   | .Keys ks =>
     (∃ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs) ∧
       ∀ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs →
-        ∀ k, Must c c.ann π k ↔ k ∈ xs
+        ∀ k, required k ↔ k ∈ xs
 
-/-- **`query` is correct**: it returns the graphs of `SelectedDemand` and `Known`, or stops for the
+abbrev MustGood (c : Ctx) (π : Place) := KeyAnswer (RequiredKey c c.ann π)
+
+/-- **`query` is correct**: it returns the graphs of `GuardedDemand` and `Known`, or stops for the
 indices. -/
 def QueryCorrect : Prop :=
   ∀ ctx heap c memo es place π, QueryInputs ctx heap c memo es place π →

@@ -46,7 +46,9 @@ theorem projected_pair (b : ForwardBuffer host m state prior)
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from],denied⟩⟩
 
-theorem forwarded_project (b : ReferenceHost host m state prior h)
+variable {resume : M → List Event → Prop}
+
+theorem forwarded_project (b : ReferenceSupply host m state prior h resume)
     (width : m.bits = Usize.numBits) (paid : Passed m prior)
     (valid : WfHeap ctx.program.exprs.nodes.val h)
     (room : h.cells.val.length + 2 ≤ Usize.max) {es : List Entry}
@@ -55,8 +57,8 @@ theorem forwarded_project (b : ReferenceHost host m state prior h)
     (node : ctx.program.exprs.nodes.val[p.place.expr.val]? = some (.Project e l ds ty))
     (run : steps.step_project ctx h memo p.place e l = ok (result,dst)) :
     Forwarded host m state prior s ctx h memo np p keep
-      (.project x label defs kind) result dst := by
-  obtain ⟨buf⟩ := b.reads
+      (.project x label defs kind) result dst resume := by
+  obtain ⟨buf,ret⟩ := b.reads
   unfold steps.step_project at run
   obtain ⟨outcome,get,run⟩ := (bind_eq_ok ..).mp run
   cases outcome with
@@ -66,7 +68,7 @@ theorem forwarded_project (b : ReferenceHost host m state prior h)
     · simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
         stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
         vec_index_ok node,steps.try_step_project,get]
-    · exact (buf.start paid).2
+    · exact ⟨ret (buf.start paid).1,(buf.start paid).2⟩
   | some o =>
     cases o with
     | Violation v =>
@@ -76,7 +78,7 @@ theorem forwarded_project (b : ReferenceHost host m state prior h)
           ok (.Done reads (.Violation v)) := by
         simp [eval.reads.pass_with_reads,get,one]
       obtain ⟨count,lo,hi,next,charge⟩ := buf.pass width paid call
-      refine forwarded_reads buf (limit := 2) rfl
+      refine forwarded_reads buf ret (limit := 2) rfl
         (call := steps.try_pass host memo {p.place with expr := e} true state)
         ⟨count,lo,by omega,next,charge⟩ ?_
       intro r t run
@@ -100,11 +102,11 @@ theorem forwarded_project (b : ReferenceHost host m state prior h)
         stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
               vec_index_ok node,steps.try_step_project,get,target,reuse,lookup,uncurry,
               core.result.Result.Insts.CoreOpsTry.branch]
-          · exact (buf.start paid).2
+          · exact ⟨ret (buf.start paid).1,(buf.start paid).2⟩
         | some answer =>
           obtain ⟨reads,pair,run⟩ := (bind_eq_ok ..).mp run
           cases ok_injective run
-          refine forwarded_reads buf (limit := 2) rfl (projected_pair buf width paid answer pair) ?_
+          refine forwarded_reads buf ret (limit := 2) rfl (projected_pair buf width paid answer pair) ?_
           intro r t call
           simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
         stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
@@ -112,15 +114,15 @@ theorem forwarded_project (b : ReferenceHost host m state prior h)
             core.result.Result.Insts.CoreOpsTry.branch,call]
       · simp only [empty,bind_ok] at readRun
         cases ok_injective readRun
-        obtain ⟨cell⟩ := b.cell (.FrameRoot j (some l)) (.inr ⟨_,_,rfl⟩)
+        obtain ⟨cell,back⟩ := b.cell (.FrameRoot j (some l)) (.inr ⟨_,_,rfl⟩)
         refine ⟨_,.address (.inr (.inr ⟨_,_,_,_,rfl⟩)) cell,?_⟩
-        obtain ⟨next,⟨checked,pass⟩ | ⟨reason,checked,stop⟩⟩ :=
+        obtain ⟨next,⟨checked,alive,pass⟩ | ⟨reason,checked,stop⟩⟩ :=
           cell.checked width paid (.inr ⟨_,_,rfl⟩) made
         · exact ⟨next,.inl ⟨by
             simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
         stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
               vec_index_ok node,steps.try_step_project,get,target,heap.Heap.try_frame,checked,
-              uncurry,core.result.Result.Insts.CoreOpsTry.branch,empty],pass⟩⟩
+              uncurry,core.result.Result.Insts.CoreOpsTry.branch,empty],back alive,pass⟩⟩
         · exact ⟨next,.inr ⟨reason,by
             simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
         stacks.VisitBuffer.Blanket.visit,stacks.try_operation,

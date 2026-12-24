@@ -32,7 +32,7 @@ theorem PremGivenPlacement_spec (hOcc : Produce.occurrences) {rp : ir.program.Pr
   step as ⟨m1, hm1⟩
   have e3 : m1 = m0 := by rw [hm1, hm0]
   subst e3
-  step with PremMemberAnn_rep hA d m1.label dl D m hd hD (List.mem_of_getElem? hm) hmr.1 as ⟨ar, har⟩
+  step with PremMemberAnn_rep hA hI.2.2.2.2.2.1 d m1.label dl D m hd hD (List.mem_of_getElem? hm) hmr.1 as ⟨ar, har⟩
   have hocc : plan.occurrences.occurrences rp ra m1.expr ar ⦃ v =>
       List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ (A.member dl m.label) m.expr) ⦄ := by
     obtain ⟨v, hv, hf⟩ := hOcc rp ra P A m1.expr ar m.expr (A.member dl m.label) hI

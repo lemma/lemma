@@ -17,6 +17,13 @@ use crate::verified::{
 #[derive(Default)]
 pub(super) struct Replacements(Vec<Vec<Segment>>);
 
+enum RowSource<'a> {
+    Request(&'a Replacements),
+    /// Prefix lengths of the enclosing supplied arrays in an input schema.
+    #[cfg(feature = "compiler")]
+    Template(&'a [usize]),
+}
+
 impl Replacements {
     fn contains(&self, key: &[Segment]) -> bool {
         self.0
@@ -609,24 +616,34 @@ impl ExecutionPlan {
         self.rows.cell_positions.get(&key).map(|p| p.0)
     }
 
+    /// Labels captured from the list owner on each supplied row.
+    #[cfg(feature = "compiler")]
+    pub(crate) fn bound_row_inputs(
+        &self,
+        (d, list): (usize, usize),
+    ) -> std::collections::BTreeSet<usize> {
+        Ctx::new(&self.prepared, &Request::new())
+            .member(d, list)
+            .expect("BUG: the input schema refers to a planned list")
+            .row_arguments
+            .iter()
+            .map(|&(label, _)| label)
+            .collect()
+    }
+
     /// Test the concrete application, since two positions of the same
     /// row definition can bind different fields.
     #[cfg(feature = "compiler")]
-    pub(crate) fn written_input(&self, instant: u64, path: &[Segment]) -> bool {
-        let Some(key) = self
-            .key_at(instant, path)
-            .and_then(|key| self.replace_rows(key, path, &Replacements::default()))
-        else {
-            return false;
-        };
-        let Some((Seg::Label(label), prefix)) = key.split_last() else {
-            return false;
-        };
-        let request = Request::new();
-        let ctx = Ctx::new(&self.prepared, &request);
-        let mut heap = crate::verified::eval::heap::Heap::new();
-        let id = crate::verified::eval::cells::path_of_prefix(&mut heap, prefix, prefix.len());
-        !ctx.sealed(&heap, id, *label)
+    pub(crate) fn written_input(
+        &self,
+        key: Vec<Seg>,
+        path: &[Segment],
+        supplied_lists: &[usize],
+    ) -> bool {
+        matches!(key.last(), Some(Seg::Label(_)))
+            && self
+                .route_rows(key, path, RowSource::Template(supplied_lists))
+                .is_some()
     }
 
     pub(super) fn deliver(
@@ -806,7 +823,7 @@ impl ExecutionPlan {
 
     fn replace_rows(
         &self,
-        mut key: Vec<Seg>,
+        key: Vec<Seg>,
         path: &[Segment],
         given: &Replacements,
     ) -> Option<Vec<Seg>> {
@@ -814,9 +831,19 @@ impl ExecutionPlan {
         {
             return Some(key);
         }
+        self.route_rows(key, path, RowSource::Request(given))
+    }
+
+    fn route_rows(
+        &self,
+        mut key: Vec<Seg>,
+        path: &[Segment],
+        source: RowSource<'_>,
+    ) -> Option<Vec<Seg>> {
         let request = Request::new();
         let ctx = Ctx::new(&self.prepared, &request);
         let mut d = ctx.program.root;
+        let mut owner = d;
         let mut written = 0;
         let mut fixed_rows = 0;
         for i in 0..key.len() {
@@ -832,15 +859,27 @@ impl ExecutionPlan {
                             return None;
                         }
                     }
+                    owner = d;
                     d = ctx.applied_definition(d, id)?;
                 }
                 Seg::Position(pos) => {
                     let Seg::Label(list) = key[written - 1] else {
                         unreachable!("BUG: a row follows a list")
                     };
-                    if !given
-                        .contains(&path[..i + fixed_rows - usize::from(self.rows.family.is_some())])
-                    {
+                    let end = i + fixed_rows - usize::from(self.rows.family.is_some());
+                    owner = d;
+                    let supplied = match source {
+                        RowSource::Request(given) => given.contains(&path[..end]),
+                        // Without a request, only an open list with no written
+                        // rows or an enclosing schema array uses the template.
+                        // Written applications start at one and are contiguous.
+                        #[cfg(feature = "compiler")]
+                        RowSource::Template(arrays) => {
+                            arrays.binary_search(&end).is_ok()
+                                || !self.rows.forward.contains_key(&(d, list, 1))
+                        }
+                    };
+                    if !supplied {
                         let &app = self.rows.forward.get(&(d, list, pos))?;
                         d = ctx.applied_definition(d, app)?;
                         key[written - 1] = Seg::Application(app);
@@ -849,9 +888,25 @@ impl ExecutionPlan {
                     d = *self.rows.children.get(&(d, list))?;
                 }
                 Seg::Label(label) => {
+                    // The translated prefix already identifies the owner.
+                    // Check each list on the way to the terminal field.
+                    #[cfg(feature = "compiler")]
+                    if let RowSource::Template(_) = source {
+                        let sealed = match &key[..written] {
+                            [.., Seg::Application(app)] => {
+                                ctx.application_binds(owner, *app, label)
+                            }
+                            [.., Seg::Label(list), Seg::Position(_)] => {
+                                ctx.row_binds(owner, *list, label)
+                            }
+                            _ => false,
+                        };
+                        if sealed {
+                            return None;
+                        }
+                    }
                     if let Some(&(list, _)) = self.rows.cell_positions.get(&(d, label)) {
                         if let [.., Seg::Application(app)] = &key[..written] {
-                            let owner = self.site_at(&key[..written - 1])?;
                             if ctx.application_binds(owner, *app, list) {
                                 return None;
                             }

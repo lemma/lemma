@@ -47,5 +47,5 @@ Postfix `->` in rule expressions: `staff -> sum bonus`, `menu -> find ordered`, 
 - Value lists take no expression; conditions start with the operator: `fares -> where >= 100 eur`.
 - A name on both the row and the enclosing spec must be qualified with the list name (`components.quantity`).
 - Those command words are reserved names (see **Syntax**); do not reuse them for data or rules.
-- Empty: `sum` 0, `count` 0, `any` false, `all` true; `avg`, `product`, `min`, `max`, `first`, `last` veto. Any vetoed row vetoes the reduction. Guard compounding with `count`, not `is veto`.
+- Empty: `sum` 0, `count` 0, `any` false, `all` true; `avg`, `product`, `min`, `max`, `first`, `last` veto. Any vetoed row vetoes the reduction. Guard compounding with `count`. `is veto` returns true for an entirely final violation and false for a value. If any input is missing from the violation, it preserves all causes.
 - Not expressible: running balances, row-to-row comparison on a flat list, group-by over unknown groups. Say so; do not fake them with `unless` chains.

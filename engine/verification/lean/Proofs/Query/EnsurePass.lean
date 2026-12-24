@@ -64,12 +64,12 @@ theorem PassState.start (T : PassState C ctx nodes c w w₀ S D n W h ps) :
 completed is bounded by the growth of the table, and the widening world
 retains its starting allowance. -/
 include hrep hδ B hC he ht seen in
-theorem EnsurePrefix.cost (init : PassState C ctx nodes c w w₀ S D n W h ps)
+theorem EnsurePrefix.cost_priced (mode : RetryMode) (init : PassState C ctx nodes c w w₀ S D n W h ps)
     {dst : eval.query.world.World} {hp : heap.Heap} (reached : EnsurePrefix W h dst hp) :
     ∃ w' qs, Next w w' ∧ PassState C ctx nodes c w' w₀ S D n dst hp qs ∧
       (¬ w.cut → dst = W ∧ hp = h ∧ qs = ps) ∧
       ∃ j, (w'.cut → j ≤ total (C.insts + C.lists) w' qs) ∧ (¬ w'.cut → j = 0) ∧
-        held dst hp ≤ held W h + j * roundAdds C e c.requestPaths t P N width K (w₀.asks c.ann S) := by
+        held dst hp ≤ held W h + j * mode.round w₀ c.ann S C e c.requestPaths t P N width K := by
   induction reached with
   | start => exact ⟨_,_,.refl w,init,fun _ => ⟨rfl,rfl,rfl⟩,0,fun _ => Nat.zero_le _,
       fun _ => rfl,by simp⟩
@@ -82,7 +82,7 @@ theorem EnsurePrefix.cost (init : PassState C ctx nodes c w w₀ S D n W h ps)
     obtain ⟨a',qs',stage,move,rep,step,-,-,inc⟩ := post
     obtain ⟨cut,calm,kept,flags,increase,grown⟩ := inc rfl
     obtain ⟨⟨-,cap⟩,left⟩ :=
-      (ensure_round_size T.stage hrep hδ T.calm.again hs B hC he ht T.start).out changed
+      (ensure_round_size_priced T.stage hrep hδ T.calm.again hs B hC he ht T.start mode).out changed
     obtain ⟨ps',records,-⟩ := left true rfl
     dsimp only at rep records
     obtain rfl := places_unique rep.table records.places
@@ -96,10 +96,19 @@ theorem EnsurePrefix.cost (init : PassState C ctx nodes c w w₀ S D n W h ps)
       exact absurd cut wide
     · intro _
       exact Nat.succ_le_of_lt (lt_of_le_of_lt (count cut) more)
-    · have extra := cap.mono (spare_le u qs)
+    · have extra := cap.mono (mode.left_le u qs)
       have spent := extra.size
       dsimp only at spent
       rw [Nat.succ_mul,← Nat.add_assoc]
       exact spent.trans (Nat.add_le_add_right used _)
+
+include hrep hδ B hC he ht seen in
+theorem EnsurePrefix.cost (init : PassState C ctx nodes c w w₀ S D n W h ps)
+    {dst : eval.query.world.World} {hp : heap.Heap} (reached : EnsurePrefix W h dst hp) :
+    ∃ w' qs, Next w w' ∧ PassState C ctx nodes c w' w₀ S D n dst hp qs ∧
+      (¬ w.cut → dst = W ∧ hp = h ∧ qs = ps) ∧
+      ∃ j, (w'.cut → j ≤ total (C.insts + C.lists) w' qs) ∧ (¬ w'.cut → j = 0) ∧
+        held dst hp ≤ held W h + j * roundAdds C e c.requestPaths t P N width K (w₀.asks c.ann S) :=
+  EnsurePrefix.cost_priced hrep hδ B hC he ht seen .uniform init reached
 
 end Lemma.Ir.Execution

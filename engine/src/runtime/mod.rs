@@ -85,7 +85,12 @@ impl std::fmt::Debug for LoadError {
                 span.file, span.start
             ),
             Self::Rejected(reports) => {
-                write!(f, "Core rejected program with {} reports", reports.len())
+                write!(f, "Core rejected program with {} reports", reports.len())?;
+                for diagnostic in reports {
+                    let span = &diagnostic.span;
+                    write!(f, "\n{}:{}..{}", span.file, span.start, span.end)?;
+                }
+                Ok(())
             }
         }
     }
@@ -706,19 +711,47 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
     }
 
     fn query_place(&mut self, root: Place) -> Result<(KeyGraph, KeyGraph), RequestError> {
-        self.ensure_total()?;
+        self.query_place_on(root, &mut storage::Allocation::Growing)
+    }
+
+    fn query_place_on(
+        &mut self,
+        root: Place,
+        host: &mut impl eval::storage::Storage,
+    ) -> Result<(KeyGraph, KeyGraph), RequestError> {
+        self.ensure_total_on(host)?;
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
-        Ok(eval::query(ctx, &mut self.heap, &self.memo, root)?)
+        Ok(eval::query::try_query(
+            ctx,
+            &mut self.heap,
+            &self.memo,
+            root,
+            host,
+        )?)
     }
 
     /// Compute the required keys for a root label. An unknown label gives None.
     pub fn must(&mut self, label: usize) -> Result<Option<MustKeys>, RequestError> {
+        self.must_on(label, &mut storage::Allocation::Growing)
+    }
+
+    fn must_on(
+        &mut self,
+        label: usize,
+        host: &mut impl eval::storage::Storage,
+    ) -> Result<Option<MustKeys>, RequestError> {
         let Some(root) = self.root(label) else {
             return Ok(None);
         };
-        self.ensure_total()?;
+        self.ensure_total_on(host)?;
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
-        Ok(Some(eval::must(ctx, &mut self.heap, &self.memo, root)?))
+        Ok(Some(eval::query::try_must(
+            ctx,
+            &mut self.heap,
+            &self.memo,
+            root,
+            host,
+        )?))
     }
 }
 

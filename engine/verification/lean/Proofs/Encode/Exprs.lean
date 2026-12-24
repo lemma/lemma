@@ -509,13 +509,15 @@ theorem findSays_none {E : ir.program.Exprs} {node : ir.program.Node} (hx : Expr
       simp_all
 
 open HeapSpec in
-theorem exprs_find_loop_spec (E : ir.program.Exprs) (node : ir.program.Node)
+theorem exprs_find_loop_prefix (E : ir.program.Exprs) (node : ir.program.Node)
+    (all : alloc.vec.Vec ir.program.Node)
+    (same : ∀ (i : Nat) n, E.nodes.val[i]? = some n → all.val[i]? = some n)
     (hE : ∀ n ∈ E.nodes.val, NodeValid n) (hn : NodeValid node) (hx : ExprsIndexAgrees E)
     {H : Usize} (hH : ir.program.hash_node node = ok H) (k : Usize) (steps : Usize)
     (hs : steps.val ≤ E.slots.val.length)
     (hk : k.val = (H.val + steps.val) % E.slots.val.length)
     (hp : ExprsProbed E node H.val steps.val) :
-    ir.program.Exprs.find_loop E.nodes E.slots node (alloc.vec.Vec.len E.slots) k none steps
+    ir.program.Exprs.find_loop all E.slots node (alloc.vec.Vec.len E.slots) k none steps
       ⦃ o => FindHit E.nodes.val node o ⦄ := by
   have hn0 : 0 < E.slots.val.length := by have := hx.1; omega
   unfold ir.program.Exprs.find_loop
@@ -555,7 +557,7 @@ theorem exprs_find_loop_spec (E : ir.program.Exprs) (node : ir.program.Node)
           rw [hid, bind_ok]
           obtain ⟨m, hm⟩ : ∃ m, E.nodes.val[id.val]? = some m :=
             ⟨_, List.getElem?_eq_getElem (by simp at hidv; omega)⟩
-          rw [vec_index_ok hm, bind_ok]
+          rw [vec_index_ok (same _ _ hm), bind_ok]
           have hmv : NodeValid m := hE m (List.mem_of_getElem? hm)
           obtain ⟨b, hb, hbe⟩ := spec_imp_exists (same_node_spec m node hmv hn)
           rw [hb, bind_ok]
@@ -609,6 +611,16 @@ theorem exprs_find_loop_spec (E : ir.program.Exprs) (node : ir.program.Node)
         have hge : steps.val = E.slots.val.length := by scalar_tac
         exact findSays_none hx hH hf (Or.inl hge)
   · exact ⟨hs, hk, hp⟩
+
+theorem exprs_find_loop_spec (E : ir.program.Exprs) (node : ir.program.Node)
+    (hE : ∀ n ∈ E.nodes.val, NodeValid n) (hn : NodeValid node) (hx : ExprsIndexAgrees E)
+    {H : Usize} (hH : ir.program.hash_node node = ok H) (k : Usize) (steps : Usize)
+    (hs : steps.val ≤ E.slots.val.length)
+    (hk : k.val = (H.val + steps.val) % E.slots.val.length)
+    (hp : ExprsProbed E node H.val steps.val) :
+    ir.program.Exprs.find_loop E.nodes E.slots node (alloc.vec.Vec.len E.slots) k none steps
+      ⦃ o => FindHit E.nodes.val node o ⦄ := by
+  exact exprs_find_loop_prefix E node E.nodes (fun _ _ h => h) hE hn hx hH k steps hs hk hp
 
 open HeapSpec in
 /-- `Exprs::find` gives the first index of a node equal to `node`, or none when no node is, when

@@ -1,0 +1,12 @@
+spec menu_item
+data drink: text
+data price: number
+data size: number
+
+spec coffee
+uses menu_item
+data menu: menu_item list
+  -> key drink
+data ordered: text
+rule selected: menu -> find ordered
+rule selected_price: (menu -> find ordered).price

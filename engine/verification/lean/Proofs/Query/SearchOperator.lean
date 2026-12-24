@@ -51,10 +51,7 @@ theorem resume_ordinary (width : m.bits = Usize.numBits)
     (weighted : ∀ q o, Memo.ofEntries (nodeEntries F fs) q = some o →
       o.listLen * (w.ctx.prog.maxKey + 1) ≤ W)
     {E : List Entry} (layout : StepLayout m.bits E W) (mem : π ∈ E.map (·.place))
-    (physical : ∀ state prior, live state prior → StepBuffers host m state prior)
-    (retains : ∀ state prior next n writes, live state prior →
-      StepAction host m state prior next π n writes none → Passed m (prior ++ writes) →
-      live next (prior ++ writes)) :
+    (physical : ∀ state prior, live state prior → StepSupply host m state prior live) :
     ResumeAt (SearchStep.Blanket host) m live look target h memo cursor := by
   have E' := P.env.mono node.kept.1 node.kept.2.1 node.kept.2.2
   have operand : PlaceRep look.ctx.program.exprs.nodes.val h target π :=
@@ -83,15 +80,15 @@ theorem resume_ordinary (width : m.bits = Usize.numBits)
     rintro ⟨l,fb,eq⟩
     exact ordinary l fb (Option.some.inj (read.symm.trans eq))
   obtain ⟨e,member,place⟩ := List.mem_map.mp mem
-  obtain ⟨next,run,rfl | ⟨i,writes,le,action,grants⟩⟩ |
+  obtain ⟨next,run,rfl | ⟨i,writes,le,action,alive,grants⟩⟩ |
       ⟨reason,next,part,cache,run,_,_,i,writes,le,action,stop⟩ :=
-    checked_operation (p := ⟨target,cursor⟩) (physical state prior here) width paid stack env.core
+    checked_operation_live (p := ⟨target,cursor⟩) (physical state prior here) width paid stack env.core
       side ⟨node.memo,node.nodup⟩ operand room.1 node.kept.2.2 weighted parts cells program
       numeric nonGiven step
   · exact ⟨[],by simp [Addressable],next,.inl ⟨by simpa using here,by simpa using paid,
       ordinary_dispatch read ordinary run⟩⟩
   · exact ⟨writes,StepAction.layout (e := e) (by rw [place]; exact action) layout member le,
-      next,.inl ⟨retains _ _ _ _ _ here action grants,grants,ordinary_dispatch read ordinary run⟩⟩
+      next,.inl ⟨alive,grants,ordinary_dispatch read ordinary run⟩⟩
   · exact ⟨writes,StepAction.layout (e := e) (by rw [place]; exact action) layout member le,
       next,.inr ⟨reason,part,ordinary_dispatch read ordinary run,stop⟩⟩
 

@@ -510,6 +510,38 @@ defmodule LemmaTest do
   end
 
   describe "evaluate/3" do
+    test "veto recovery waits for missing causes" do
+      {:ok, engine} = Lemma.new()
+
+      source = """
+      spec pricing
+      data quantity: number
+      rule price: veto "Product discontinued"
+      rule total: quantity * price
+      rule unavailable: total is veto
+      rule recovered: total unless total is veto then 0
+      """
+
+      :ok = Lemma.load(engine, %{"pricing.lemma" => source})
+      assert {:ok, %{"results" => pending}} = Lemma.evaluate(engine, %{spec: "pricing"})
+      assert pending["total"]["missing_data"] == []
+      assert pending["unavailable"]["missing_data"] == ["quantity"]
+
+      assert [
+               %{"path" => "quantity", "requirement" => "Present"},
+               %{"path" => "price", "requirement" => "Stated"}
+             ] = pending["unavailable"]["violations"]
+
+      assert pending["recovered"]["violations"] == pending["unavailable"]["violations"]
+
+      assert {:ok, %{"results" => settled}} =
+               Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"quantity" => "2"}})
+
+      assert settled["unavailable"]["boolean"] == true
+      assert settled["recovered"]["number"] == "0"
+      assert settled["recovered"]["violations"] == []
+    end
+
     test "runs spec with provided data" do
       {:ok, engine} = Lemma.new()
       :ok = Lemma.load(engine, %{"pricing.lemma" => @simple_spec})

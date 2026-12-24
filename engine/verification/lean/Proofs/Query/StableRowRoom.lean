@@ -12,16 +12,16 @@ theorem rounds_bound {C : Caps} {e q t P N W K Q : Nat}
     (keys : C.keys = 0) (tree : C.tree = 0) (units : C.units = 0)
     (parts : e ≤ 3) (path : q ≤ 1) (value : t = 0) (places : P ≤ 9)
     (runs : N ≤ 8^9 * 29) (width : W ≤ 2) (cost : K = 0) (asks : Q ≤ 81) :
-    roundAdds C e q t P N W K Q ≤ 2^44 := by
+    previousRounds C e q t P N W K Q ≤ 2^44 := by
   have met : metLen W K ≤ 27 := by unfold metLen; omega
-  have run : runLen C e P N ≤ 2^36 := by
-    simp only [runLen,astepLen,keyedLen,overLen,l,Nat.zero_mul]
+  have run : previousRun C e P N ≤ 2^36 := by
+    simp only [previousRun,keyedLen,overLen,l,Nat.zero_mul]
     omega
-  have step : stepAdds C e q t P N W K ≤ 2^37 := by
-    simp only [stepAdds,advanceLen,computeLen,namedLen,stepOfLen,givenRules,ruleLen,
+  have step : previousStep C e q t P N W K ≤ 2^37 := by
+    simp only [previousStep,namedLen,givenRules,ruleLen,
       keyRules,keyReads,elementRules,unitWays,l,keys,units,lists,Nat.mul_zero,Nat.zero_mul]
     omega
-  unfold roundAdds
+  unfold previousRounds
   have first := Nat.mul_le_mul (Nat.mul_le_mul_left 3 places) step
   have second := Nat.mul_le_mul places met
   have third := Nat.mul_le_mul asks run

@@ -345,7 +345,7 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
       (eval.given.step_given ctx heap memo place (lU, fbU) 0#usize known) := by
   have hE' := hE
   have hroom := hRoom.slack
-  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
+  obtain ⟨⟨hP, hAnn, hReq, hSizes⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
   have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP.1
   unfold eval.given.step_given eval.given.input
   simp only [uncurry_apply_pair,
@@ -471,7 +471,7 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
         obtain ⟨hkr, hkroom⟩ := hkn D md hD hmmd
         obtain ⟨ns, hns, hnsum⟩ := gv_knownReadsRoom_ext hext1 hkroom
         have hrs := hTop ctx heap1 c memo es known _ v Φ Φ.instance l md.ty rv ns hE1 hPd
-          (sizeNodes_of_program hP) ⟨D, md, hD, hmmd⟩ hsup hrvrep
+          (sizeNodes_of_program hSizes) ⟨D, md, hD, hmmd⟩ hsup hrvrep
           (gv_dimTy_of_wf ((hSet.planned.htyped.2.2 _ D hD).2.1 md
             (List.mem_of_find?_eq_some hmmd)).1) hstep
             (hRepr.2.2.1.2 _ _ hreqrv).2

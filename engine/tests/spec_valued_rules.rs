@@ -263,7 +263,13 @@ fn spec_value_is_veto_when_the_rule_vetoes() {
     let a = document::evaluate(BRACKETS, "income_tax");
     assert_eq!(document::present_paths(&a, "top_bracket"), ["income"]);
     let code = format!("{BRACKETS}\nrule bracket_vetoed:\n  top_bracket is veto\n");
-    assert_eq!(document::load_err(code), "source-1.lemma:939..950: state the condition that prevents the value and guard the read with unless");
+    let missing = document::evaluate(&code, "income_tax");
+    assert_eq!(
+        missing["bracket_vetoed"].violations(),
+        a["top_bracket"].violations()
+    );
+    let resolved = document::load_ok(code).evaluate("income_tax","2026","2026",lemma_engine::data!{"income":lemma_engine::InputValue::Amount(30000.into(),"eur".into())}).unwrap();
+    assert_eq!(resolved["bracket_vetoed"].format(), Some("false"));
 }
 
 #[test]

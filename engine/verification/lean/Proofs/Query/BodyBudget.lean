@@ -56,10 +56,7 @@ theorem StepAt.body_space {M : Type} {host : storage.Storage M}
     (choices : ChoiceHost host m live word place dense witness)
     (strict : StrictHost host m live) (entries : FreshHost outcome.Entry host m live dense)
     (width : m.bits = Usize.numBits)
-    (physical : ∀ state prior, live state prior → StepBuffers host m state prior)
-    (retains : ∀ state prior next n writes, live state prior →
-      StepAction host m state prior next ⟨Φ,x⟩ n writes none → Passed m (prior ++ writes) →
-      live next (prior ++ writes)) :
+    (physical : ∀ state prior, live state prior → StepSupply host m state prior live) :
     BodySpace host m live bound w A ⟨ctx,⟨ctx,rr⟩,loc,{loc with expr := lI}⟩ h gv R Φ x l vI v eI := by
   intro tv pv h1 call Q
   obtain ⟨grow,_,_⟩ := spec_out (element_places_spec H.reps.env.wf.2.2.1 H.reps.env.wf.1.1
@@ -79,6 +76,6 @@ theorem StepAt.body_space {M : Type} {host : storage.Storage M}
       ((Nat.le_add_right _ _).trans fit.capacity)))).trans space
   · intro t xs here paid
     exact choices.checked_search strict b entries width here paid Q _ _ rfl (by simp)
-      (H.bounds.search_space Q seen H.made fit) physical retains
+      (H.bounds.search_space Q seen H.made fit) physical
 
 end Lemma.Size

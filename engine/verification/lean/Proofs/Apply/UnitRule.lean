@@ -177,7 +177,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       obtain ⟨⟨sizes, heap1⟩, hsz, hgrew, hsizesRep⟩ := s1_spec_exists
         (size_places_spec hwf henv.2.1.2.2.2.2 (alloc.vec.Vec.deref names) (alloc.vec.Vec.deref os)
           (fl.map fun f => (f.2.1, f.2.2.1)) os' hnamesRep (by simpa [Lemma.Proofs.deref_val] using hosrep)
-          (unit_size_nodes hp (hE.unitSizes fl _ rfl hgets)) (by omega))
+          (unit_size_nodes henv.1.2.2.2 (hE.unitSizes fl _ rfl hgets)) (by omega))
       simp only at hgrew hsizesRep
       have hszp : eval.units.size_places ctx heap (alloc.vec.Vec.deref names)
           (alloc.vec.Vec.deref os) = ok (sizes, heap1) := by

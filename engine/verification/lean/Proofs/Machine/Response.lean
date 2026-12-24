@@ -85,7 +85,7 @@ theorem root_lookup {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   obtain ⟨D',other,rfl⟩ := order
   rw [hD] at other
   cases other
-  apply member_lookup (j := c.rootInstance) rep wf rep.1.2.2.1 hD places mem
+  apply member_lookup (j := c.rootInstance) rep wf rep.1.2.2 hD places mem
   intro π member
   obtain ⟨m,hm,rfl⟩ := List.mem_map.mp member
   exact cover _ ⟨D,m,hD,hm,rfl⟩

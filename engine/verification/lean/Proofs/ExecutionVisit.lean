@@ -18,6 +18,36 @@ structure VisitHost (host : Storage M) (m : Machine) (initial : M) extends EvalH
     ∀ {T : Type}, TraceItem T → ∀ row : alloc.vec.Vec T, ∃ b : Buffer,
       b.At host state row row.len m events ∧ b.stride.val ≤ 24
 
+/-- The visit additionally records the memo index and each operand
+    vector. Both writes use the active state of the same stack. -/
+structure VisitSupply (host : Storage M) (m : Machine) (initial : M)
+    (live : M → List Event → Prop) (running : M → stacks.PlaceStack → List Event → Prop) : Prop
+    extends EvalSupply host m initial true live running where
+  retain : ∀ {state s events}, running state s events →
+    ∀ {T : Type}, TraceItem T → ∀ row : alloc.vec.Vec T, ∃ b : Buffer,
+      b.At host state row row.len m events ∧ b.stride.val ≤ 24 ∧
+      ∀ {x k next out}, storage.append host state row x = ok (.Ok k,next,out) →
+        Passed m (events ++ b.events row.len) → live next (events ++ b.events row.len)
+
+theorem VisitHost.supply (b : VisitHost host m initial) :
+    VisitSupply host m initial (fun _ _ => True) (StackHistory host m initial true) := by
+  refine ⟨b.toEvalHost.supply,?_⟩
+  intro state s xs hist T item row
+  obtain ⟨buf,observed,small⟩ := b.retain hist item row
+  exact ⟨buf,observed,small,fun _ _ => trivial⟩
+
+/-- A successful visit returns the actual post-visit state to the
+    caller, who may continue allocating without resetting the prefix. -/
+def ResumableVisit (host : Storage M) (m : Machine) (initial : M)
+    (live : M → List Event → Prop) : Prop :=
+  ∃ active running, VisitSupply host m initial active running ∧ active initial [] ∧
+    ∀ {next stack events}, running next stack events → live next events
+
+theorem VisitHost.resumable {live : M → List Event → Prop} (b : VisitHost host m initial)
+    (resume : ∀ {state s events}, StackHistory host m initial true state s events → live state events) :
+    ResumableVisit host m initial live :=
+  ⟨_,_,b.supply,trivial,resume⟩
+
 theorem visit_events (position : Usize) (index reads : Buffer) :
     index.events position ++ reads.events position =
       explanationVisit position.val index.capacity.val reads.capacity.val
@@ -47,16 +77,19 @@ theorem RetainStop.refused {bound : Nat} {reason : Stop}
   obtain ⟨kind,grow,grant⟩ := Buffer.denied hist.passed lt fits room stop
   exact ⟨kind,T,row,state,s,events,b,item,hist,lt,observed,grow,grant⟩
 
-theorem StackHistory.save (history : StackHistory host m initial true state s events)
-    (physical : VisitHost host m initial) (width : m.bits = Usize.numBits)
+theorem VisitSupply.save {live : M → List Event → Prop}
+    {running : M → stacks.PlaceStack → List Event → Prop}
+    (physical : VisitSupply host m initial live running) (ready : running state s events)
+    (width : m.bits = Usize.numBits)
     (item : TraceItem T) (row : alloc.vec.Vec T) (x : T) {bound : Nat}
     (lt : row.val.length < bound) :
     ∃ r next out, storage.append host state row x = ok (r,next,out) ∧
       match r with
       | .Err reason => RetainStop host m initial bound reason
       | .Ok _ => out.val = row.val ++ [x] ∧
-        ∃ later, StackHistory host m initial true next s later := by
-  obtain ⟨b,observed,small⟩ := physical.retain history item row
+        ∃ later, running next s later := by
+  have history := (physical.active.mp ready).1
+  obtain ⟨b,observed,small,back⟩ := physical.retain ready item row
   have hl : row.len.val = row.val.length := by simp
   obtain ⟨⟨r,next,out⟩,call,post⟩ := spec_imp_exists
     (append_spec host state row x b.capacity b.stride history.passed width observed.layout
@@ -71,6 +104,18 @@ theorem StackHistory.save (history : StackHistory host m initial true state s ev
     simpa only [Buffer.events,hl] using fail
   | Ok k =>
     obtain ⟨_,eq,pass,_⟩ := post
-    exact ⟨eq,_,history.retain rfl item observed call (by simpa only [Buffer.events,hl] using pass)⟩
+    have paid : Passed m (events ++ b.events row.len) := by simpa only [Buffer.events,hl] using pass
+    exact ⟨eq,_,physical.active.mpr ⟨history.retain rfl item observed call paid,back call paid⟩⟩
+
+theorem StackHistory.save (history : StackHistory host m initial true state s events)
+    (physical : VisitHost host m initial) (width : m.bits = Usize.numBits)
+    (item : TraceItem T) (row : alloc.vec.Vec T) (x : T) {bound : Nat}
+    (lt : row.val.length < bound) :
+    ∃ r next out, storage.append host state row x = ok (r,next,out) ∧
+      match r with
+      | .Err reason => RetainStop host m initial bound reason
+      | .Ok _ => out.val = row.val ++ [x] ∧
+        ∃ later, StackHistory host m initial true next s later :=
+  physical.supply.save history width item row x lt
 
 end Lemma.Ir.Execution

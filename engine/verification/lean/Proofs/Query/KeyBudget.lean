@@ -41,10 +41,7 @@ theorem StepAt.checked_keyed {M : Type} {host : storage.Storage M}
     (choices : ChoiceHost host m live word place dense witness)
     (fresh : FreshHost outcome.Entry host m live dense)
     (width : m.bits = Usize.numBits) (here : live s prior) (paid : Passed m prior)
-    (physical : ∀ state prior, live state prior → StepBuffers host m state prior)
-    (retains : ∀ state prior next n writes, live state prior →
-      StepAction host m state prior next ⟨Φ,x⟩ n writes none → Passed m (prior ++ writes) →
-      live next (prior ++ writes)) :
+    (physical : ∀ state prior, live state prior → StepSupply host m state prior live) :
     lists.try_keyed (SearchBuffer.Blanket host) (SearchStep.Blanket host)
       (eval.cells.RowBuffer.Blanket host) (eval.cells.FrameBuffer.Blanket host)
       (plan.typing.Slot.Blanket query.table.Rep host) (plan.typing.Slot.Blanket outcome.Entry host)
@@ -62,7 +59,7 @@ theorem StepAt.checked_keyed {M : Type} {host : storage.Storage M}
     have seen : Searched w w₀ A S ⟨Φ,x⟩ (modeOf' .Pass) gv F :=
       ⟨H.seen,(fun h => nomatch h),H.sets,fun e mem => H.sets _ (given e mem)⟩
     exact choices.checked_search strict b fresh width active grants q _ _ (by rw [deref_val]) hmore
-      (H.bounds.search_space q seen H.made (limits.smaller_search added len)) physical retains
+      (H.bounds.search_space q seen H.made (limits.smaller_search added len)) physical
   · rintro r (⟨⟨xs,ax,active,grants⟩,post⟩ | ⟨reason,no,xs,ax,stop⟩)
     · exact ⟨xs,ax,.inl ⟨active,grants,post⟩⟩
     · exact ⟨xs,ax,.inr ⟨reason,no,stop,stop.denied paid ax⟩⟩

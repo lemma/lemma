@@ -1390,7 +1390,7 @@ rule selected: (sizes -> find 20, 10).code
     let response = evaluate(&engine, "packing", Data::new());
     assert_eq!(value(&response, "selected"), "tall");
 
-    let overlapping = load_ok(&source.replace("20...40", "19...40"));
+    let overlapping = load_ok(source.replace("20...40", "19...40"));
     let response = evaluate(&overlapping, "packing", Data::new());
     assert_requirement(&response, "selected", Requirement::Stated);
     assert_eq!(response["selected"].violations()[0].path, "sizes");

@@ -2,6 +2,8 @@
 
 ## [0.12.0]
 
+- **[breaking] Missing inputs keep `is veto` unresolved.** A fallback such as `income unless income is veto then 0` applies only when every cause is final. To use zero when income is missing, declare `data income: 0`. Both `is veto` and `is not veto` preserve all causes while an input is missing.
+
 - **[breaking] Prepare a spec family once in Rust.** Use `engine.plan(spec)?`, `plan.show(effective_at)?` and `plan.evaluate(effective_at, evaluation_at, data)?`. For a single request use `engine.evaluate(spec, effective_at, evaluation_at, data)?`. The selection date and calculation clock are independent. The Rust data map and input schema contain only business fields.
 
 - **[breaking] Use the shared calculation clock.** Remove `rule now: std.now`, replace `std.now` with `now` in expressions, and rename unrelated declarations called `now` to `observed_at`. An evaluation such as `lemma evaluate invoice now=2024-01-03 --effective 2026` selects the 2026 rules and uses the supplied 2024 date for relative predicates. The CLI and HTTP server use the host clock unless the request supplies an override.

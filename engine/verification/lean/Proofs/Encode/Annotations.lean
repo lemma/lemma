@@ -146,7 +146,7 @@ theorem spotTrees_size {P : Program} {A : Annotations} {j : ℕ} {s : ℕ × ℕ
 /-- The annotations of a program are the annotations of Rust data. -/
 theorem exists_annotations (P : Program) (A : Annotations) (hN : P.Named) (hC : P.Counted)
     (hA : Annotations.Fits P A) :
-    ∃ ra : ir.annotations.Annotations, AnnRep ra P A ∧ WfAnnotations ra ∧ AnnAtSpots ra P ∧
+    ∃ ra : ir.annotations.Annotations, AnnRep ra P A ∧ TreeAnnotations ra ∧ AnnAtSpots ra P ∧
       ra.nodes.val.length ≤ Annotations.spotNodes P A ∧ ra.members.val.length ≤ P.memberCount ∧
       ra.sizes.val.length ≤ P.rowCount ∧ ra.unit_ranks.val.length ≤ P.rowCount := by
   have hfit := annFit_of hA

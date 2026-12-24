@@ -33,13 +33,15 @@ private theorem exclude_nonviable (need : SourceDemand c A π k)
 /-- Only use exclusions for the actual result of the other request.
 Each key may be excluded by a different condition. No joint
 assignment is needed. -/
-private theorem preserve_success (setup : Setup c A) (valid : Setup t A)
+theorem SourceExclusion.preserve_success (stop : Place → Place → Prop)
+    (rejected : ∀ g q, stop g q → ∀ v, Memo.ofEntries ts q ≠ some (.val v)) (setup : Setup c A) (valid : Setup t A)
     (law : TotalLaw c es) (total : TotalLaw t ts)
     (hp : t.prog = c.prog) (hd : t.δ = c.δ) (ha : t.ann = c.ann) :
     ∀ (i : Nat) (e : Entry), es[i]? = some e → ∀ v, Memo.ofEntries ts e.place = some (.val v) →
       (∀ k, Known c A e.place k → t.req k = c.req k) →
       (∀ k, SourceDemand c A e.place k → t.req k ≠ c.req k →
-        ∃ g, SplitExclusion c A g (GuardResult.classify (Memo.ofEntries ts g)) k e.place) →
+        ∃ g, SourceExclusion c (stop g) g (GuardResult.classify (Memo.ofEntries ts g))
+          (fun q => SourceDemand c A q k) e.place) →
       e.outcome = .val v := by
   intro i
   induction i using Nat.strong_induction_on with
@@ -70,7 +72,7 @@ private theorem preserve_success (setup : Setup c A) (valid : Setup t A)
       simp only [N,used,↓reduceIte] at hy
       simp only [M,read,↓reduceIte] at hx
       have path := (QueryIrrelevance.answer_sound setup law i e hi).2 p read
-      obtain ⟨widened,⟨x,rfl⟩,_⟩ := prune.read setup valid total hp hd ha demand
+      obtain ⟨widened,⟨x,rfl⟩,_⟩ := prune.read (rejected g) setup total hp demand
         later after used hy path
       obtain ⟨n,y,lt,found,loc,value⟩ := Memo.ofEntries_take hx
       rw [← value]
@@ -84,15 +86,14 @@ private theorem preserve_success (setup : Setup c A) (valid : Setup t A)
           obtain ⟨_,_,root,_⟩ := demand
           exact ⟨Φ,l,chain.cons root.head widened,rest⟩
         obtain ⟨guard,remove⟩ := excluded key parent diff
-        exact ⟨guard,(remove.read setup valid total hp hd ha parent later after used hy path).2.2⟩
+        exact ⟨guard,(remove.read (rejected guard) setup total hp parent later after used hy path).2.2⟩
     refine (Step.agree hp hd ha agree left right ?_).2
     intro Φ l fb place free
     rw [place] at prune demand later
     cases prune with
     | absent h => exact absurd demand h
     | blocked h =>
-      have missing := valid.empty_path
-      exact absurd rfl (h.noValue valid total hp hd ha rfl missing _ later v)
+      exact (rejected g _ h _ later).elim
 
 /-- If the original outcome has a value, explanation irrelevance
 already applies. In the reverse direction, follow the successful
@@ -118,7 +119,10 @@ theorem splitQuery_irrelevance {guards : Set Place} (setup : Setup c A) (valid :
     obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp entry
     have read := Memo.ofEntries_of_mem total.1.1 other
     rw [value,← eq] at read
-    refine failed v (preserve_success setup valid law total hp hd ha i e hi v read
+    refine failed v (SourceExclusion.preserve_success
+      (fun g q => SplitMust (c.accepting A).ctx A g (GuardResult.classify (Memo.ofEntries ts g)) q [])
+      (fun _ _ h x found => h.noValue valid total hp hd ha rfl valid.empty_path _ found x rfl)
+      setup valid law total hp hd ha i e hi v read
       (fun key known => agree key (.inr known)) ?_)
     intro key source changed
     by_cases viable : ViableDemand c A e.place key

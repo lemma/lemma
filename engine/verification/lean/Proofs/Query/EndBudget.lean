@@ -62,10 +62,7 @@ theorem StepAt.checked_end {M : Type} {host : storage.Storage M}
     (strict : StrictHost host m live) (entries : FreshHost outcome.Entry host m live dense)
     (width : m.bits = Usize.numBits) (here : live state prior) (paid : Passed m prior)
     (hmore : more.val.length ≤ heapRoom)
-    (physical : ∀ state prior, live state prior → StepBuffers host m state prior)
-    (retains : ∀ state prior next n writes, live state prior →
-      StepAction host m state prior next ⟨Φ,endX first t⟩ n writes none → Passed m (prior ++ writes) →
-      live next (prior ++ writes)) :
+    (physical : ∀ state prior, live state prior → StepSupply host m state prior live) :
     lists.try_end (SearchBuffer.Blanket host) (SearchStep.Blanket host)
         (eval.cells.RowBuffer.Blanket host) ctx h ⟨ctx,rr⟩ loc lI more state ⦃ r =>
       ∃ xs, Addressable m.bits xs ∧
@@ -90,7 +87,7 @@ theorem StepAt.checked_end {M : Type} {host : storage.Storage M}
   refine spec_mono (end_with_storage (active := active) (denied := denied) (fits := fits)
     start H.reps.env.fam H.reps H.place hl ?_ ?_) ?_
   · refine spec_mono (choices.checked_search strict b entries width here paid P _ more rfl hmore
-      (H.bounds.search_space P seen H.made limits) physical retains) ?_
+      (H.bounds.search_space P seen H.made limits) physical) ?_
     rintro ⟨res,dst,ms,next⟩ ⟨xs,ax,⟨current,grants,ordinary,growth,post⟩ | ⟨reason,eq,stop,_⟩⟩
     · refine .inl ⟨⟨xs,ax,current,grants⟩,?_,?_,post⟩
       · unfold directSearch

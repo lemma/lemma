@@ -29,9 +29,8 @@ fn has_candidate(program: &Program, members: &[Member]) -> bool {
 }
 
 /// Return the definition and label of the first list that a request can supply
-/// but that has no value when omitted. Bindings protect only the application
-/// that supplied them. A row is always a fresh input site. It stops when the machine has no room
-/// for the program (`room`).
+/// but that has no value when omitted. Each incoming application or row binds
+/// its own arguments. The check stops if the program lacks machine room.
 pub fn missing_list_fallback(
     program: &Program,
     annotations: &Annotations,
@@ -129,12 +128,7 @@ fn check_edges(ctx: Ctx, parent: usize, outgoing: &[(Seg, usize)]) -> Option<(us
     let mut i = 0;
     while i < outgoing.len() {
         let (step, target) = outgoing[i];
-        let application = match step {
-            Seg::Application(n) => Some((parent, n)),
-            Seg::Label(_) => None,
-            Seg::Position(_) => panic!("BUG: a site edge starts at a label or application"),
-        };
-        if let Some(label) = unbound_list(ctx, target, application) {
+        if let Some(label) = unbound_list(ctx, target, Some((parent, step))) {
             return Some((target, label));
         }
         i += 1;
@@ -142,14 +136,18 @@ fn check_edges(ctx: Ctx, parent: usize, outgoing: &[(Seg, usize)]) -> Option<(us
     None
 }
 
-fn unbound_list(ctx: Ctx, d: usize, application: Option<(usize, usize)>) -> Option<usize> {
+fn unbound_list(ctx: Ctx, d: usize, edge: Option<(usize, Seg)>) -> Option<usize> {
     let members = &ctx.program.definitions[d].members;
     let mut i = 0;
     while i < members.len() {
         let m = &members[i];
         if needs_fallback(ctx.program, m) {
-            let bound = match application {
-                Some((parent, n)) => ctx.application_binds(parent, n, m.label),
+            let bound = match edge {
+                Some((parent, Seg::Application(n))) => ctx.application_binds(parent, n, m.label),
+                Some((parent, Seg::Label(list))) => ctx.row_binds(parent, list, m.label),
+                Some((_, Seg::Position(_))) => {
+                    panic!("BUG: a site edge starts at a label or application")
+                }
                 None => false,
             };
             if !bound {

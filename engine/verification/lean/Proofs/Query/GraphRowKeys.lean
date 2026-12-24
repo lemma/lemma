@@ -19,6 +19,7 @@ still to read stops for the indices when it has no room. -/
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Link.QueryGraph
+open plan.occurrences.Direct.Insts
 
 open Lemma.Ir Lemma.Link Lemma.Link.HeapSpec Lemma.Link.PathsSpec Lemma.Link.QueryWorld
 
@@ -159,16 +160,17 @@ theorem push_loop_spec {κ : Key}
     (hout : out0.length ≤ m1.length) (hroom : heap.cells.val.length ≤ heapRoom)
     (seen : eval.paths.PathIndex) (out : alloc.vec.Vec Usize) (i : Usize)
     (hI : PushInv heap κ steps.val m1 out0 (seen, out, i)) :
-    eval.query.graph.push_row_keys_loop heap seen out steps i ⦃ r =>
-      PushInv heap κ steps.val m1 out0 (r.1, r.2, 0#usize) ⦄ := by
+    eval.query.graph.try_push_row_keys_loop
+      Lemma_irEvalPathsPathBuffer (Lemma_irPlanTypingSlot _) heap seen out () steps i ⦃ r =>
+      r.1 = .Ok () ∧ PushInv heap κ steps.val m1 out0 (r.2.1, r.2.2.1, 0#usize) ⦄ := by
   have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
-  unfold eval.query.graph.push_row_keys_loop
+  unfold eval.query.graph.try_push_row_keys_loop
   apply loop.spec_decr_nat
-    (measure := fun q : eval.paths.PathIndex × alloc.vec.Vec Usize × Usize => q.2.2.val)
-    (inv := PushInv heap κ steps.val m1 out0)
-  · rintro ⟨sn, o, j⟩ ⟨hj, hix, add, ho, hadd, hsound, hcomp⟩
+    (measure := fun q : eval.paths.PathIndex × alloc.vec.Vec Usize × Unit × Usize => q.2.2.2.val)
+    (inv := fun q => PushInv heap κ steps.val m1 out0 (q.1,q.2.1,q.2.2.2))
+  · rintro ⟨sn, o, ⟨⟩, j⟩ ⟨hj, hix, add, ho, hadd, hsound, hcomp⟩
     dsimp only at hj hix ho hadd hsound hcomp ⊢
-    unfold eval.query.graph.push_row_keys_loop.body
+    unfold eval.query.graph.try_push_row_keys_loop.body
     by_cases hpos : j > 0#usize
     · simp only [hpos, ↓reduceIte]
       have hpos' : 0 < j.val := by simpa using hpos
@@ -210,9 +212,10 @@ theorem push_loop_spec {κ : Key}
           rw [List.getElem?_drop] at hk'
           exact ⟨_, (hway.2 _ _ hk').1⟩
       have hlen := held_room hix.nodup hall
+      simp only [Lemma_irEvalPathsPathBuffer.register, Std.bind_assoc]
       refine spec_bind (ix_insert_map hix p 0#usize hpnew (by omega)) ?_
       rintro ⟨b0, sn1⟩ ⟨-, hix1⟩
-      simp only [uncurry]
+      simp only [uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
       have hix1' : IxMap sn1 (m1 ++ ((steps.val.drop j1.val).reverse.map
           fun st => (st.1, 0#usize))) := by
         rw [hdrop]; simpa using hix1
@@ -300,8 +303,10 @@ theorem push_loop_spec {κ : Key}
                 rw [ho]; simp; omega
               simp only [List.length_append, List.length_singleton, hlenS] at hall1
               omega
+            simp only [Lemma_irPlanTypingSlot.store, Std.bind_assoc]
             refine spec_bind (alloc.vec.Vec.push_spec o before (by omega)) ?_
             intro o1 ho1
+            simp only [uncurry, bind_ok]
             simp only [spec_ok]
             -- the key of `before` is a row key of `κ`
             obtain ⟨k'', g'', hk'', -, hs''⟩ := pathRep_push_inv hbk hcb
@@ -340,7 +345,7 @@ theorem push_loop_spec {κ : Key}
         have : ¬ 0 < j.val := by simpa using hpos
         scalar_tac
       subst hj0
-      exact ⟨hj, hix, add, ho, hadd, hsound, hcomp⟩
+      exact ⟨trivial, hj, hix, add, ho, hadd, hsound, hcomp⟩
   · exact hI
 
 /-- **`push_row_keys`**: the keys of the rows that the path passes through, but those of a path
@@ -350,28 +355,39 @@ theorem push_row_keys_spec (hw : WfHeap nodes heap) {seen : eval.paths.PathIndex
     (hm : ∀ q ∈ m, ∃ κ, PathRep heap q.1.val κ) (out : alloc.vec.Vec Usize)
     (hout : out.val.length ≤ m.length) (path : Usize) {κ : Key}
     (hp : PathRep heap path.val κ) (hroom : heap.cells.val.length ≤ heapRoom) :
-    eval.query.graph.push_row_keys heap path seen out ⦃ r =>
-      ∃ m', IxMap r.1 (m ++ m') ∧ (∀ q ∈ m', ∃ κq, PathRep heap q.1.val κq ∧ κq <+: κ) ∧
-      ∃ add, r.2.val = out.val ++ add ∧ add.length ≤ m'.length ∧
+    eval.query.graph.try_push_row_keys
+      Lemma_irEvalPathsPathBuffer (Lemma_irPlanTypingSlot _) heap path seen out () ⦃ r =>
+      r.1 = .Ok () ∧ ∃ m', IxMap r.2.1 (m ++ m') ∧ (∀ q ∈ m', ∃ κq, PathRep heap q.1.val κq ∧ κq <+: κ) ∧
+      ∃ add, r.2.2.1.val = out.val ++ add ∧ add.length ≤ m'.length ∧
         (∀ id ∈ add, ∃ k, PathRep heap id.val k ∧ RowPre κ k) ∧
         ∀ k, RowPre κ k → SeenRow heap (m.map (·.1)) k ∨ ∃ id ∈ add, PathRep heap id.val k ⦄ := by
-  unfold eval.query.graph.push_row_keys
+  unfold eval.query.graph.try_push_row_keys
+  simp only [Lemma_irEvalPathsPathBuffer.register, Std.bind_assoc]
   refine spec_bind (insert_zero_spec hs hm hroom) ?_
   rintro ⟨b0, seen1⟩ ⟨e, hs1, he, h0⟩
-  simp only
+  simp only [uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
   have hm1 : ∀ q ∈ m ++ e, ∃ κ, PathRep heap q.1.val κ := by
     intro q hq
     rcases List.mem_append.mp hq with hq | hq
     · exact hm q hq
     · rw [he q hq]; exact ⟨[], PathRep.nil hw.1⟩
-  refine spec_bind (known_above_spec_of hw (· ∈ (m ++ e).map (·.1)) (fun p i => (p, i) ∈ m ++ e)
-    (ix_get_map hs1) h0 path κ hp) ?_
-  rintro ⟨k0, steps⟩ ⟨hway, hnot, p0, hp0m, hp0, -⟩
+  obtain ⟨⟨k0, steps⟩,known,hway,hnot,p0,hp0m,hp0,-⟩ := spec_imp_exists
+    (known_above_spec_of hw (· ∈ (m ++ e).map (·.1)) (fun p i => (p, i) ∈ m ++ e)
+    (ix_get_map hs1) h0 path κ hp)
+  have ha : eval.paths.ascend_to_known Lemma_irEvalPathsPathBuffer heap seen1 0#usize path () =
+      ok (.Ok (k0,steps),()) := by
+    unfold eval.paths.known_above at known
+    obtain ⟨⟨r,⟨⟩⟩,run,eq⟩ := (bind_eq_ok ..).mp known
+    cases r <;> simp [uncurry] at eq
+    subst_vars
+    exact run
+  simp only [ha, uncurry, bind_ok]
   dsimp only at hway hnot hp0m hp0
   refine spec_mono (push_loop_spec steps hway hm1 hnot out.val (by simp; omega) hroom seen1 out
     (alloc.vec.Vec.len steps) ⟨by simp, by simpa using hs1, [], by simp, by simp, by simp,
       fun qq l j rest _ h1 h2 => by simp at h1; omega⟩) ?_
-  rintro ⟨sn, o⟩ ⟨-, hix, add, ho, hadd, hsound, hcomp⟩
+  rintro ⟨r, sn, o, ⟨⟩⟩ ⟨hr, -, hix, add, ho, hadd, hsound, hcomp⟩
+  refine ⟨hr,?_⟩
   dsimp only at hix ho hadd hsound hcomp
   refine ⟨e ++ steps.val.reverse.map (fun st => (st.1, 0#usize)), by simpa using hix, ?_, add,
     ho, ?_, hsound, ?_⟩
@@ -443,17 +459,18 @@ theorem factor_row_keys_spec (hw : WfHeap nodes heap) (fs : Slice eval.request.R
     {seen : eval.paths.PathIndex} {m : List (Usize × Usize)} (hs : IxMap seen m)
     (hm : ∀ q ∈ m, ∃ κ, PathRep heap q.1.val κ) (out : alloc.vec.Vec Usize)
     (hout : out.val.length ≤ m.length) (hroom : heap.cells.val.length ≤ heapRoom) :
-    eval.query.graph.factor_row_keys heap fs seen out ⦃ r =>
-      ∃ i : Usize, i.val = Fs.length ∧ FacInv heap Fs m out.val (r.1, r.2, i) ⦄ := by
+    eval.query.graph.try_factor_row_keys
+      Lemma_irEvalPathsPathBuffer (Lemma_irPlanTypingSlot _) heap fs seen out () ⦃ r =>
+      r.1 = .Ok () ∧ ∃ i : Usize, i.val = Fs.length ∧ FacInv heap Fs m out.val (r.2.1, r.2.2.1, i) ⦄ := by
   have hlen := hF.length_eq
-  unfold eval.query.graph.factor_row_keys eval.query.graph.factor_row_keys_loop
+  unfold eval.query.graph.try_factor_row_keys eval.query.graph.try_factor_row_keys_loop
   apply loop.spec_decr_nat
-    (measure := fun q : eval.paths.PathIndex × alloc.vec.Vec Usize × Usize =>
-      Fs.length - q.2.2.val)
-    (inv := FacInv heap Fs m out.val)
-  · rintro ⟨sn, o, i⟩ ⟨hi, m', hix, hm', add, ho, hadd, hsound, hcomp⟩
+    (measure := fun q : eval.paths.PathIndex × alloc.vec.Vec Usize × Unit × Usize =>
+      Fs.length - q.2.2.2.val)
+    (inv := fun q => FacInv heap Fs m out.val (q.1,q.2.1,q.2.2.2))
+  · rintro ⟨sn, o, ⟨⟩, i⟩ ⟨hi, m', hix, hm', add, ho, hadd, hsound, hcomp⟩
     dsimp only at hi hix hm' ho hadd hsound hcomp ⊢
-    unfold eval.query.graph.factor_row_keys_loop.body
+    unfold eval.query.graph.try_factor_row_keys_loop.body
     by_cases hlt : i < Slice.len fs
     · simp only [hlt, ↓reduceIte]
       have hlt' : i.val < Fs.length := by
@@ -475,9 +492,10 @@ theorem factor_row_keys_spec (hw : WfHeap nodes heap) (fs : Slice eval.request.R
         · obtain ⟨κq, hκq, -⟩ := hm' q hq; exact ⟨κq, hκq⟩
       refine spec_bind (push_row_keys_spec hw hix hmm o (by rw [ho]; simp; omega) rf.path
         hfr.1 hroom) ?_
-      rintro ⟨sn1, o1⟩ ⟨m'', hix1, hm'', add'', ho1, hadd'', hsound'', hcomp''⟩
+      rintro ⟨r, sn1, o1, ⟨⟩⟩ ⟨hr, m'', hix1, hm'', add'', ho1, hadd'', hsound'', hcomp''⟩
+      dsimp only at hr; subst r
       dsimp only at hix1 hm'' ho1 hadd'' hsound'' hcomp''
-      simp only [uncurry]
+      simp only [uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
       obtain ⟨i1, hi1e, hi1v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; scalar_tac)
       have hi1' : i1.val = i.val + 1 := by simpa using hi1v
       rw [hi1e, bind_ok, spec_ok]
@@ -518,22 +536,23 @@ theorem factor_row_keys_spec (hw : WfHeap nodes heap) (fs : Slice eval.request.R
       have hie : i.val = Fs.length := by
         have : ¬ i.val < fs.val.length := by simpa using hlt
         omega
-      exact ⟨i, hie, hi, m', hix, hm', add, ho, hadd, hsound, hcomp⟩
+      exact ⟨trivial, i, hie, hi, m', hix, hm', add, ho, hadd, hsound, hcomp⟩
   · exact ⟨by simp, [], by simpa using hs, by simp, [], by simp, by simp, by simp, by simp⟩
 
 /-- **`push_items_back`**: the items on the stack, the last first, or a stop for the indices. -/
 theorem push_items_back_spec (stack : alloc.vec.Vec Usize) (items : Slice Usize) :
-    eval.query.graph.push_items_back stack items ⦃ r => match r.1 with
-      | .Ok _ => r.2.val = stack.val ++ items.val.reverse
+    eval.query.graph.try_push_items_back
+      (Lemma_irPlanTypingSlot _) stack items () ⦃ r => match r.1 with
+      | .Ok _ => r.2.1.val = stack.val ++ items.val.reverse
       | .Err s => s = .Index ∧ heapRoom < stack.val.length + items.val.length ⦄ := by
-  unfold eval.query.graph.push_items_back eval.query.graph.push_items_back_loop
+  unfold eval.query.graph.try_push_items_back eval.query.graph.try_push_items_back_loop
   apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec Usize × Usize => q.2.val)
-    (inv := fun q => q.2.val ≤ items.val.length ∧
-      q.1.val ++ (items.val.take q.2.val).reverse = stack.val ++ items.val.reverse)
-  · rintro ⟨s, j⟩ ⟨hj, he⟩
+    (measure := fun q : alloc.vec.Vec Usize × Unit × Usize => q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ items.val.length ∧
+      q.1.val ++ (items.val.take q.2.2.val).reverse = stack.val ++ items.val.reverse)
+  · rintro ⟨s, ⟨⟩, j⟩ ⟨hj, he⟩
     dsimp only at hj he ⊢
-    unfold eval.query.graph.push_items_back_loop.body
+    unfold eval.query.graph.try_push_items_back_loop.body
     by_cases hpos : j > 0#usize
     · simp only [hpos, ↓reduceIte]
       have hpos' : 0 < j.val := by simpa using hpos
@@ -547,8 +566,10 @@ theorem push_items_back_spec (stack : alloc.vec.Vec Usize) (items : Slice Usize)
         rw [HeapSpec.slice_index_ok (List.getElem?_eq_getElem hlt), bind_ok]
         have hr' : s.val.length ≤ heapRoom := by simpa [alloc.vec.Vec.len] using hr
         have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
+        simp only [Lemma_irPlanTypingSlot.store, Std.bind_assoc]
         refine spec_bind (alloc.vec.Vec.push_spec s _ (by omega)) ?_
         intro s1 hs1
+        simp only [uncurry, bind_ok]
         simp only [spec_ok]
         refine ⟨⟨by omega, ?_⟩, by omega⟩
         rw [hs1, ← he]
@@ -639,6 +660,285 @@ def RowKeysOut (heap : eval.heap.Heap) (RV : ReqVal) (m : List (Usize × Usize))
         SeenRow heap (m.map (·.1)) k ∨ ∃ id ∈ out.val, PathRep heap id.val k)
   | .Err s => s = .Index ∧ heapRoom < RV.cost
 
+/-- A single visit maintains coverage and strictly reduces the pending value cost. -/
+theorem row_keys_body (hw : WfHeap nodes heap) (ctx : eval.context.Ctx)
+    (hwf : ∀ i v, ctx.request.values.val[i]? = some v → ∀ j ∈ reqValParts v, j < i)
+    {m : List (Usize × Usize)} (hm : ∀ q ∈ m, ∃ κ, PathRep heap q.1.val κ)
+    {RV : ReqVal} (hroom : heap.cells.val.length ≤ heapRoom)
+    (sn : eval.paths.PathIndex) (out st : alloc.vec.Vec Usize) :
+    RkInv ctx.request.values.val heap RV m (sn,out,st) →
+    eval.query.graph.try_row_keys_loop.body Lemma_irEvalPathsPathBuffer
+      (Lemma_irPlanTypingSlot _) ctx.request heap sn () out st ⦃ r =>
+        match r with
+        | .done y => RowKeysOut heap RV m (y.1,y.2.1)
+        | .cont q => RkInv ctx.request.values.val heap RV m (q.1,q.2.2.1,q.2.2.2) ∧
+          (q.2.2.2.val.map fun x => szOf ctx.request.values.val heap x.val).sum <
+            (st.val.map fun x => szOf ctx.request.values.val heap x.val).sum ⦄ := by
+  have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
+  set vals := ctx.request.values.val with hvals
+  rintro ⟨St, hSt, hsub, hcst, m', hix, hm', hlen, hsound, hcomp, hheld⟩
+  dsimp only at hSt hsub hcst hix hm' hlen hsound hcomp hheld ⊢
+  have hm0 : (st.val.map fun x => szOf vals heap x.val).sum = (St.map ReqVal.cost).sum :=
+    szOf_sum hwf hSt
+  unfold eval.query.graph.try_row_keys_loop.body
+  have hemp : alloc.vec.Vec.is_empty st = ok (decide (st.length = 0)) := rfl
+  rw [hemp, bind_ok]
+  rcases List.eq_nil_or_concat st.val with hnil | ⟨S, x, hSx⟩
+  · have h0 : st.length = 0 := by
+      show st.val.length = 0
+      rw [hnil]; rfl
+    simp only [h0, decide_true, ↓reduceIte, spec_ok]
+    rw [hnil] at hSt
+    cases hSt
+    refine ⟨m', hix, hm', hlen, hsound, fun k hk => ?_, hheld⟩
+    rcases hcomp k hk with h | h | ⟨y, hy, -⟩
+    · exact Or.inl h
+    · exact Or.inr h
+    · cases hy
+  · rw [List.concat_eq_append] at hSx
+    have h0 : ¬ st.length = 0 := by
+      show ¬ st.val.length = 0
+      rw [hSx]; simp
+    simp only [h0, decide_false, Bool.false_eq_true, ↓reduceIte]
+    obtain ⟨i, hie, hiv⟩ := usize_sub_ok (x := alloc.vec.Vec.len st) (y := 1#usize)
+      (by simp [alloc.vec.Vec.len]; rw [hSx]; simp)
+    have hi' : i.val = S.length := by
+      simp [alloc.vec.Vec.len] at hiv; rw [hiv, hSx]; simp
+    rw [hie, bind_ok]
+    have hxi : st.val[i.val]? = some x := by rw [hSx, hi']; simp
+    rw [vec_index_ok hxi, bind_ok]
+    obtain ⟨st1, hst1, hst1v⟩ := spec_imp_exists
+      (alloc.vec.Vec.resize_spec core.clone.CloneUsize st i 0#usize (by rfl))
+    rw [hst1, bind_ok]
+    have hst1' : st1.val = S := by
+      rw [hst1v, hSx, hi']
+      simp [List.resize]
+    rw [hSx] at hSt
+    obtain ⟨St0, y, rfl, hSt0, hy⟩ := Machine.forall₂_snoc_inv hSt
+    have hsum : ((St0 ++ [y]).map ReqVal.cost).sum = (St0.map ReqVal.cost).sum + y.cost := by
+      simp
+    have hcy := cost_pos y
+    rw [hsum] at hcst
+    have hSl : S.length ≤ (St0.map ReqVal.cost).sum := by
+      rw [hSt0.length_eq]
+      clear * -
+      induction St0 with
+      | nil => simp
+      | cons y l ih => have := cost_pos y; simp; omega
+    have hyRV : ∀ k, ReqVal.RowKey y k → ReqVal.RowKey RV k := hsub y (by simp)
+    have hsub0 : ∀ y' ∈ St0, ∀ k, ReqVal.RowKey y' k → ReqVal.RowKey RV k :=
+      fun y' hy' => hsub y' (by simp [hy'])
+    -- the measure after `y` is replaced by `Z`
+    have hdec : ∀ (st' : alloc.vec.Vec Usize) (Z : List ReqVal),
+        List.Forall₂ (fun (x : Usize) y => ReqValRep vals heap x.val y) st'.val (St0 ++ Z) →
+        (Z.map ReqVal.cost).sum < y.cost →
+        (st'.val.map fun x => szOf vals heap x.val).sum <
+          (st.val.map fun x => szOf vals heap x.val).sum := by
+      intro st' Z h hz
+      rw [szOf_sum hwf h, hm0, hsum]
+      simp only [List.map_append, List.sum_append]
+      omega
+    -- a value without row keys
+    have hnone : (∀ k, ¬ ReqVal.RowKey y k) →
+        RkInv vals heap RV m (sn, out, st1) ∧
+          (st1.val.map fun x => szOf vals heap x.val).sum <
+            (st.val.map fun x => szOf vals heap x.val).sum := by
+      intro hno
+      have hS1 : List.Forall₂ (fun (x : Usize) y => ReqValRep vals heap x.val y) st1.val
+          (St0 ++ []) := by rw [hst1', List.append_nil]; exact hSt0
+      refine ⟨⟨St0, by simpa using hS1, hsub0, by omega, m', hix, hm', hlen, hsound, fun k hk => ?_,
+        hheld⟩, hdec st1 [] hS1 (by simp; omega)⟩
+      rcases hcomp k hk with h | h | ⟨y', hy', hyk⟩
+      · exact Or.inl h
+      · exact Or.inr (Or.inl h)
+      · rcases List.mem_append.mp hy' with hy' | hy'
+        · exact Or.inr (Or.inr ⟨y', hy', hyk⟩)
+        · simp only [List.mem_singleton] at hy'
+          subst hy'
+          exact (hno k hyk).elim
+    cases hy with
+    | bool h =>
+      rw [vec_index_ok h, bind_ok]
+      simp only [eval.query.graph.try_row_value, uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
+      simp only [spec_ok]
+      exact hnone fun k hk => by cases hk
+    | num h =>
+      rw [vec_index_ok h, bind_ok]
+      simp only [eval.query.graph.try_row_value, uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
+      simp only [spec_ok]
+      exact hnone fun k hk => by cases hk
+    | text h =>
+      rw [vec_index_ok h, bind_ok]
+      simp only [eval.query.graph.try_row_value, uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
+      simp only [spec_ok]
+      exact hnone fun k hk => by cases hk
+    | ratio h =>
+      rw [vec_index_ok h, bind_ok]
+      simp only [eval.query.graph.try_row_value, uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
+      simp only [spec_ok]
+      exact hnone fun k hk => by cases hk
+    | rows h =>
+      rw [vec_index_ok h, bind_ok]
+      simp only [eval.query.graph.try_row_value, uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
+      simp only [spec_ok]
+      exact hnone fun k hk => by cases hk
+    | @amount _ r v n fs h hv hq hf =>
+      rw [vec_index_ok h, bind_ok]
+      simp only [eval.query.graph.try_row_value, Std.bind_assoc]
+      have hmm : ∀ q ∈ m ++ m', ∃ κ, PathRep heap q.1.val κ := by
+        intro q hq
+        rcases List.mem_append.mp hq with hq | hq
+        · exact hm q hq
+        · exact hm' q hq
+      refine spec_bind (factor_row_keys_spec hw (alloc.vec.Vec.deref v) (by simpa using hf) hix
+        hmm out (by simp; omega) hroom) ?_
+      rintro ⟨r, sn1, o1, ⟨⟩⟩ ⟨hr, i1, hi1, hi1le, m'', hix1, hm'', add, ho1, hadd, hfs, hfc⟩
+      dsimp only at hr; subst r
+      dsimp only at hi1le hix1 hm'' ho1 hadd hfs hfc
+      rw [hi1, List.take_length] at hm'' hfs hfc
+      simp only [uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch, spec_ok]
+      have hS1 : List.Forall₂ (fun (x : Usize) y => ReqValRep vals heap x.val y) st1.val
+          (St0 ++ []) := by rw [hst1', List.append_nil]; exact hSt0
+      -- a row key of a factor is of a path held before or added
+      have hcov : ∀ f ∈ fs, ∀ k, RowPre f.1 k → SeenRow heap (m.map (·.1)) k ∨
+          ∃ id ∈ out.val ++ add, PathRep heap id.val k := by
+        intro f hf' k hk
+        rcases hfc f hf' k hk with h | ⟨id, hid, hr⟩
+        · rcases seenRow_split h with h | ⟨x', hx', κq, hκq, hr⟩
+          · exact Or.inl h
+          · rcases hheld x' hx' κq hκq k hr with h | ⟨id, hid, hr⟩
+            · exact Or.inl h
+            · exact Or.inr ⟨id, List.mem_append_left _ hid, hr⟩
+        · exact Or.inr ⟨id, List.mem_append_right _ hid, hr⟩
+      refine ⟨⟨St0, by simpa using hS1, hsub0, by omega, m' ++ m'', by simpa using hix1, fun x' hx' => ?_,
+        by rw [ho1]; simp; omega, fun id hid => ?_, fun k hk => ?_, fun x' hx' κq hκq k hk => ?_⟩,
+        hdec st1 [] hS1 (by simp; omega)⟩
+      · rcases List.mem_append.mp hx' with hx' | hx'
+        · exact hm' x' hx'
+        · obtain ⟨κq, h1, -⟩ := hm'' x' hx'; exact ⟨κq, h1⟩
+      · rw [ho1] at hid
+        rcases List.mem_append.mp hid with hid | hid
+        · exact hsound id hid
+        · obtain ⟨k, h1, f, hf', h2⟩ := hfs id hid
+          exact ⟨k, h1, hyRV k (rowKey_amount_iff.mpr ⟨f, hf', h2⟩)⟩
+      · rw [ho1]
+        rcases hcomp k hk with h | ⟨id, hid, hr⟩ | ⟨y', hy', hyk⟩
+        · exact Or.inl h
+        · exact Or.inr (Or.inl ⟨id, List.mem_append_left _ hid, hr⟩)
+        · rcases List.mem_append.mp hy' with hy' | hy'
+          · exact Or.inr (Or.inr ⟨y', by simpa using hy', hyk⟩)
+          · simp only [List.mem_singleton] at hy'
+            subst hy'
+            obtain ⟨f, hf', hr⟩ := rowKey_amount_iff.mp hyk
+            rcases hcov f hf' k hr with h | h
+            · exact Or.inl h
+            · exact Or.inr (Or.inl h)
+      · rw [ho1]
+        rcases List.mem_append.mp hx' with hx' | hx'
+        · rcases hheld x' hx' κq hκq k hk with h | ⟨id, hid, hr⟩
+          · exact Or.inl h
+          · exact Or.inr ⟨id, List.mem_append_left _ hid, hr⟩
+        · obtain ⟨κq', hκq', f, hf', hpre⟩ := hm'' x' hx'
+          obtain rfl := given_pathRep_functional hκq hκq'
+          exact hcov f hf' k (hk.of_prefix hpre)
+    | @range _ a b A B h ha hb =>
+      rw [vec_index_ok h, bind_ok]
+      simp only [eval.query.graph.try_row_value, Std.bind_assoc]
+      refine spec_bind (Machine.room_spec _) ?_
+      rintro (u | s) hr
+      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+        have hr' : st1.val.length ≤ heapRoom := by simpa [alloc.vec.Vec.len] using hr
+        simp only [Lemma_irPlanTypingSlot.store, Std.bind_assoc]
+        refine spec_bind (alloc.vec.Vec.push_spec st1 b (by omega)) ?_
+        intro st2 hst2
+        simp only [uncurry, bind_ok]
+        simp only [Std.bind_assoc]
+        refine spec_bind (alloc.vec.Vec.push_spec st2 a (by rw [hst2]; simp; omega)) ?_
+        intro st3 hst3
+        simp only [uncurry, bind_ok]
+        simp only [spec_ok]
+        have hS3 : List.Forall₂ (fun (x : Usize) y => ReqValRep vals heap x.val y) st3.val
+            (St0 ++ [B, A]) := by
+          rw [hst3, hst2, hst1']
+          simpa using List.rel_append hSt0 (.cons hb (.cons ha .nil))
+        refine ⟨⟨St0 ++ [B, A], hS3, fun y' hy' k hk => ?_, by
+            simp only [List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons,
+              List.sum_nil, ReqVal.cost] at hcst ⊢; omega, m', hix, hm', hlen, hsound,
+          fun k hk => ?_, hheld⟩, hdec st3 [B, A] hS3 (by simp [ReqVal.cost]; omega)⟩
+        · rcases List.mem_append.mp hy' with hy' | hy'
+          · exact hsub0 y' hy' k hk
+          · simp only [List.mem_cons, List.not_mem_nil, or_false] at hy'
+            rcases hy' with rfl | rfl
+            · exact hyRV k (.rangeHi hk)
+            · exact hyRV k (.rangeLo hk)
+        · rcases hcomp k hk with h | h | ⟨y', hy', hyk⟩
+          · exact Or.inl h
+          · exact Or.inr (Or.inl h)
+          · rcases List.mem_append.mp hy' with hy' | hy'
+            · exact Or.inr (Or.inr ⟨y', List.mem_append_left _ hy', hyk⟩)
+            · simp only [List.mem_singleton] at hy'
+              subst hy'
+              rcases rowKey_range_iff.mp hyk with h | h
+              · exact Or.inr (Or.inr ⟨A, by simp, h⟩)
+              · exact Or.inr (Or.inr ⟨B, by simp, h⟩)
+      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+        simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from, RowKeysOut] using (⟨hr.1, by
+            have h1 : heapRoom < st1.val.length := by simpa [alloc.vec.Vec.len] using hr.2
+            rw [hst1'] at h1; omega⟩ : s = .Index ∧ heapRoom < RV.cost)
+    | @list _ v items h hi =>
+      rw [vec_index_ok h, bind_ok]
+      simp only [eval.query.graph.try_row_value, Std.bind_assoc]
+      refine spec_bind (push_items_back_spec st1 (alloc.vec.Vec.deref v)) ?_
+      rintro ⟨r1, st2, ⟨⟩⟩ hst2
+      simp only [uncurry]
+      cases r1 with
+      | Ok u =>
+        simp only [uncurry, core.result.Result.Insts.CoreOpsTry.branch, bind_ok, spec_ok]
+        simp only at hst2
+        have hS2 : List.Forall₂ (fun (x : Usize) y => ReqValRep vals heap x.val y) st2.val
+            (St0 ++ items.reverse) := by
+          rw [hst2, hst1', Proofs.deref_val]
+          refine List.rel_append hSt0 ?_
+          have : List.Forall₂ (fun (x : Usize) y => ReqValRep vals heap x.val y) v.val items := by
+            unfold ids at hi
+            exact List.forall₂_map_left_iff.mp hi
+          exact List.forall₂_reverse_iff.mpr this
+        refine ⟨⟨St0 ++ items.reverse, hS2, fun y' hy' k hk => ?_, by
+            simp only [List.map_append, List.sum_append, List.map_reverse, List.sum_reverse, ReqVal.cost,
+              ← costs_eq] at hcst ⊢; omega, m', hix, hm', hlen, hsound,
+          fun k hk => ?_, hheld⟩, hdec st2 items.reverse hS2 ?_⟩
+        · rcases List.mem_append.mp hy' with hy' | hy'
+          · exact hsub0 y' hy' k hk
+          · exact hyRV k (.item (List.mem_reverse.mp hy') hk)
+        · rcases hcomp k hk with h | h | ⟨y', hy', hyk⟩
+          · exact Or.inl h
+          · exact Or.inr (Or.inl h)
+          · rcases List.mem_append.mp hy' with hy' | hy'
+            · exact Or.inr (Or.inr ⟨y', List.mem_append_left _ hy', hyk⟩)
+            · simp only [List.mem_singleton] at hy'
+              subst hy'
+              obtain ⟨x', hx', h⟩ := rowKey_list_iff.mp hyk
+              exact Or.inr (Or.inr ⟨x', List.mem_append_right _ (List.mem_reverse.mpr hx'), h⟩)
+        · simp only [ReqVal.cost, List.map_reverse, List.sum_reverse, ← costs_eq]
+          omega
+      | Err s =>
+        simp only at hst2
+        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+        simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from, RowKeysOut] using (⟨hst2.1, by
+            have h1 := hst2.2
+            have h2 := hi.length_eq
+            have h3 : items.length ≤ (items.map ReqVal.cost).sum := by
+              clear * -
+              induction items with
+              | nil => simp
+              | cons y l ih => have := cost_pos y; simp; omega
+            simp only [ids, List.length_map] at h2
+            rw [hst1', Proofs.deref_val] at h1
+            simp only [ReqVal.cost, costs_eq] at hcst
+            omega⟩ : s = .Index ∧ heapRoom < RV.cost)
+
 /-- **`row_keys`**: the row keys of the value of `rv`, but those of a path held before, or a stop
 for the indices. -/
 theorem row_keys_spec (hw : WfHeap nodes heap) (ctx : eval.context.Ctx)
@@ -647,266 +947,23 @@ theorem row_keys_spec (hw : WfHeap nodes heap) (ctx : eval.context.Ctx)
     (hm : ∀ q ∈ m, ∃ κ, PathRep heap q.1.val κ) {rv : Usize} {RV : ReqVal}
     (hrv : ReqValRep ctx.request.values.val heap rv.val RV)
     (hroom : heap.cells.val.length ≤ heapRoom) :
-    eval.query.graph.row_keys ctx heap rv seen ⦃ r => RowKeysOut heap RV m r ⦄ := by
+    eval.query.graph.try_row_keys Lemma_irEvalPathsPathBuffer (Lemma_irPlanTypingSlot _)
+      ctx heap rv seen () ⦃ r => RowKeysOut heap RV m (r.1,r.2.1) ⦄ := by
   have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
   set vals := ctx.request.values.val with hvals
-  unfold eval.query.graph.row_keys
+  unfold eval.query.graph.try_row_keys
+  simp only [Lemma_irPlanTypingSlot.store, Std.bind_assoc]
   refine spec_bind (alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) rv (by simp; omega)) ?_
   intro stk hstk
-  unfold eval.query.graph.row_keys_loop
+  simp only [uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
+  unfold eval.query.graph.try_row_keys_loop
   apply loop.spec_decr_nat
-    (measure := fun q : eval.paths.PathIndex × alloc.vec.Vec Usize × alloc.vec.Vec Usize =>
-      (q.2.2.val.map fun x => szOf vals heap x.val).sum)
-    (inv := RkInv vals heap RV m)
-  · rintro ⟨sn, out, st⟩ ⟨St, hSt, hsub, hcst, m', hix, hm', hlen, hsound, hcomp, hheld⟩
-    dsimp only at hSt hsub hcst hix hm' hlen hsound hcomp hheld ⊢
-    have hm0 : (st.val.map fun x => szOf vals heap x.val).sum = (St.map ReqVal.cost).sum :=
-      szOf_sum hwf hSt
-    unfold eval.query.graph.row_keys_loop.body
-    have hemp : alloc.vec.Vec.is_empty st = ok (decide (st.length = 0)) := rfl
-    rw [hemp, bind_ok]
-    rcases List.eq_nil_or_concat st.val with hnil | ⟨S, x, hSx⟩
-    · have h0 : st.length = 0 := by
-        show st.val.length = 0
-        rw [hnil]; rfl
-      simp only [h0, decide_true, ↓reduceIte, spec_ok]
-      rw [hnil] at hSt
-      cases hSt
-      refine ⟨m', hix, hm', hlen, hsound, fun k hk => ?_, hheld⟩
-      rcases hcomp k hk with h | h | ⟨y, hy, -⟩
-      · exact Or.inl h
-      · exact Or.inr h
-      · cases hy
-    · rw [List.concat_eq_append] at hSx
-      have h0 : ¬ st.length = 0 := by
-        show ¬ st.val.length = 0
-        rw [hSx]; simp
-      simp only [h0, decide_false, Bool.false_eq_true, ↓reduceIte]
-      obtain ⟨i, hie, hiv⟩ := usize_sub_ok (x := alloc.vec.Vec.len st) (y := 1#usize)
-        (by simp [alloc.vec.Vec.len]; rw [hSx]; simp)
-      have hi' : i.val = S.length := by
-        simp [alloc.vec.Vec.len] at hiv; rw [hiv, hSx]; simp
-      rw [hie, bind_ok]
-      have hxi : st.val[i.val]? = some x := by rw [hSx, hi']; simp
-      rw [vec_index_ok hxi, bind_ok]
-      obtain ⟨st1, hst1, hst1v⟩ := spec_imp_exists
-        (alloc.vec.Vec.resize_spec core.clone.CloneUsize st i 0#usize (by rfl))
-      rw [hst1, bind_ok]
-      have hst1' : st1.val = S := by
-        rw [hst1v, hSx, hi']
-        simp [List.resize]
-      rw [hSx] at hSt
-      obtain ⟨St0, y, rfl, hSt0, hy⟩ := Machine.forall₂_snoc_inv hSt
-      have hsum : ((St0 ++ [y]).map ReqVal.cost).sum = (St0.map ReqVal.cost).sum + y.cost := by
-        simp
-      have hcy := cost_pos y
-      rw [hsum] at hcst
-      have hSl : S.length ≤ (St0.map ReqVal.cost).sum := by
-        rw [hSt0.length_eq]
-        clear * -
-        induction St0 with
-        | nil => simp
-        | cons y l ih => have := cost_pos y; simp; omega
-      have hyRV : ∀ k, ReqVal.RowKey y k → ReqVal.RowKey RV k := hsub y (by simp)
-      have hsub0 : ∀ y' ∈ St0, ∀ k, ReqVal.RowKey y' k → ReqVal.RowKey RV k :=
-        fun y' hy' => hsub y' (by simp [hy'])
-      -- the measure after `y` is replaced by `Z`
-      have hdec : ∀ (st' : alloc.vec.Vec Usize) (Z : List ReqVal),
-          List.Forall₂ (fun (x : Usize) y => ReqValRep vals heap x.val y) st'.val (St0 ++ Z) →
-          (Z.map ReqVal.cost).sum < y.cost →
-          (st'.val.map fun x => szOf vals heap x.val).sum <
-            (st.val.map fun x => szOf vals heap x.val).sum := by
-        intro st' Z h hz
-        rw [szOf_sum hwf h, hm0, hsum]
-        simp only [List.map_append, List.sum_append]
-        omega
-      -- a value without row keys
-      have hnone : (∀ k, ¬ ReqVal.RowKey y k) →
-          RkInv vals heap RV m (sn, out, st1) ∧
-            (st1.val.map fun x => szOf vals heap x.val).sum <
-              (st.val.map fun x => szOf vals heap x.val).sum := by
-        intro hno
-        have hS1 : List.Forall₂ (fun (x : Usize) y => ReqValRep vals heap x.val y) st1.val
-            (St0 ++ []) := by rw [hst1', List.append_nil]; exact hSt0
-        refine ⟨⟨St0, by simpa using hS1, hsub0, by omega, m', hix, hm', hlen, hsound, fun k hk => ?_,
-          hheld⟩, hdec st1 [] hS1 (by simp; omega)⟩
-        rcases hcomp k hk with h | h | ⟨y', hy', hyk⟩
-        · exact Or.inl h
-        · exact Or.inr (Or.inl h)
-        · rcases List.mem_append.mp hy' with hy' | hy'
-          · exact Or.inr (Or.inr ⟨y', hy', hyk⟩)
-          · simp only [List.mem_singleton] at hy'
-            subst hy'
-            exact (hno k hyk).elim
-      cases hy with
-      | bool h =>
-        rw [vec_index_ok h, bind_ok]
-        simp only [spec_ok]
-        exact hnone fun k hk => by cases hk
-      | num h =>
-        rw [vec_index_ok h, bind_ok]
-        simp only [spec_ok]
-        exact hnone fun k hk => by cases hk
-      | text h =>
-        rw [vec_index_ok h, bind_ok]
-        simp only [spec_ok]
-        exact hnone fun k hk => by cases hk
-      | ratio h =>
-        rw [vec_index_ok h, bind_ok]
-        simp only [spec_ok]
-        exact hnone fun k hk => by cases hk
-      | rows h =>
-        rw [vec_index_ok h, bind_ok]
-        simp only [spec_ok]
-        exact hnone fun k hk => by cases hk
-      | @amount _ r v n fs h hv hq hf =>
-        rw [vec_index_ok h, bind_ok]
-        have hmm : ∀ q ∈ m ++ m', ∃ κ, PathRep heap q.1.val κ := by
-          intro q hq
-          rcases List.mem_append.mp hq with hq | hq
-          · exact hm q hq
-          · exact hm' q hq
-        refine spec_bind (factor_row_keys_spec hw (alloc.vec.Vec.deref v) (by simpa using hf) hix
-          hmm out (by simp; omega) hroom) ?_
-        rintro ⟨sn1, o1⟩ ⟨i1, hi1, hi1le, m'', hix1, hm'', add, ho1, hadd, hfs, hfc⟩
-        dsimp only at hi1le hix1 hm'' ho1 hadd hfs hfc
-        rw [hi1, List.take_length] at hm'' hfs hfc
-        simp only [uncurry, spec_ok]
-        have hS1 : List.Forall₂ (fun (x : Usize) y => ReqValRep vals heap x.val y) st1.val
-            (St0 ++ []) := by rw [hst1', List.append_nil]; exact hSt0
-        -- a row key of a factor is of a path held before or added
-        have hcov : ∀ f ∈ fs, ∀ k, RowPre f.1 k → SeenRow heap (m.map (·.1)) k ∨
-            ∃ id ∈ out.val ++ add, PathRep heap id.val k := by
-          intro f hf' k hk
-          rcases hfc f hf' k hk with h | ⟨id, hid, hr⟩
-          · rcases seenRow_split h with h | ⟨x', hx', κq, hκq, hr⟩
-            · exact Or.inl h
-            · rcases hheld x' hx' κq hκq k hr with h | ⟨id, hid, hr⟩
-              · exact Or.inl h
-              · exact Or.inr ⟨id, List.mem_append_left _ hid, hr⟩
-          · exact Or.inr ⟨id, List.mem_append_right _ hid, hr⟩
-        refine ⟨⟨St0, by simpa using hS1, hsub0, by omega, m' ++ m'', by simpa using hix1, fun x' hx' => ?_,
-          by rw [ho1]; simp; omega, fun id hid => ?_, fun k hk => ?_, fun x' hx' κq hκq k hk => ?_⟩,
-          hdec st1 [] hS1 (by simp; omega)⟩
-        · rcases List.mem_append.mp hx' with hx' | hx'
-          · exact hm' x' hx'
-          · obtain ⟨κq, h1, -⟩ := hm'' x' hx'; exact ⟨κq, h1⟩
-        · rw [ho1] at hid
-          rcases List.mem_append.mp hid with hid | hid
-          · exact hsound id hid
-          · obtain ⟨k, h1, f, hf', h2⟩ := hfs id hid
-            exact ⟨k, h1, hyRV k (rowKey_amount_iff.mpr ⟨f, hf', h2⟩)⟩
-        · rw [ho1]
-          rcases hcomp k hk with h | ⟨id, hid, hr⟩ | ⟨y', hy', hyk⟩
-          · exact Or.inl h
-          · exact Or.inr (Or.inl ⟨id, List.mem_append_left _ hid, hr⟩)
-          · rcases List.mem_append.mp hy' with hy' | hy'
-            · exact Or.inr (Or.inr ⟨y', by simpa using hy', hyk⟩)
-            · simp only [List.mem_singleton] at hy'
-              subst hy'
-              obtain ⟨f, hf', hr⟩ := rowKey_amount_iff.mp hyk
-              rcases hcov f hf' k hr with h | h
-              · exact Or.inl h
-              · exact Or.inr (Or.inl h)
-        · rw [ho1]
-          rcases List.mem_append.mp hx' with hx' | hx'
-          · rcases hheld x' hx' κq hκq k hk with h | ⟨id, hid, hr⟩
-            · exact Or.inl h
-            · exact Or.inr ⟨id, List.mem_append_left _ hid, hr⟩
-          · obtain ⟨κq', hκq', f, hf', hpre⟩ := hm'' x' hx'
-            obtain rfl := given_pathRep_functional hκq hκq'
-            exact hcov f hf' k (hk.of_prefix hpre)
-      | @range _ a b A B h ha hb =>
-        rw [vec_index_ok h, bind_ok]
-        refine spec_bind (Machine.room_spec _) ?_
-        rintro (u | s) hr
-        · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-          have hr' : st1.val.length ≤ heapRoom := by simpa [alloc.vec.Vec.len] using hr
-          refine spec_bind (alloc.vec.Vec.push_spec st1 b (by omega)) ?_
-          intro st2 hst2
-          refine spec_bind (alloc.vec.Vec.push_spec st2 a (by rw [hst2]; simp; omega)) ?_
-          intro st3 hst3
-          simp only [spec_ok]
-          have hS3 : List.Forall₂ (fun (x : Usize) y => ReqValRep vals heap x.val y) st3.val
-              (St0 ++ [B, A]) := by
-            rw [hst3, hst2, hst1']
-            simpa using List.rel_append hSt0 (.cons hb (.cons ha .nil))
-          refine ⟨⟨St0 ++ [B, A], hS3, fun y' hy' k hk => ?_, by
-              simp only [List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons,
-                List.sum_nil, ReqVal.cost] at hcst ⊢; omega, m', hix, hm', hlen, hsound,
-            fun k hk => ?_, hheld⟩, hdec st3 [B, A] hS3 (by simp [ReqVal.cost]; omega)⟩
-          · rcases List.mem_append.mp hy' with hy' | hy'
-            · exact hsub0 y' hy' k hk
-            · simp only [List.mem_cons, List.not_mem_nil, or_false] at hy'
-              rcases hy' with rfl | rfl
-              · exact hyRV k (.rangeHi hk)
-              · exact hyRV k (.rangeLo hk)
-          · rcases hcomp k hk with h | h | ⟨y', hy', hyk⟩
-            · exact Or.inl h
-            · exact Or.inr (Or.inl h)
-            · rcases List.mem_append.mp hy' with hy' | hy'
-              · exact Or.inr (Or.inr ⟨y', List.mem_append_left _ hy', hyk⟩)
-              · simp only [List.mem_singleton] at hy'
-                subst hy'
-                rcases rowKey_range_iff.mp hyk with h | h
-                · exact Or.inr (Or.inr ⟨A, by simp, h⟩)
-                · exact Or.inr (Or.inr ⟨B, by simp, h⟩)
-        · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-          simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-            core.convert.FromSame.from, RowKeysOut] using (⟨hr.1, by
-              have h1 : heapRoom < st1.val.length := by simpa [alloc.vec.Vec.len] using hr.2
-              rw [hst1'] at h1; omega⟩ : s = .Index ∧ heapRoom < RV.cost)
-      | @list _ v items h hi =>
-        rw [vec_index_ok h, bind_ok]
-        refine spec_bind (push_items_back_spec st1 (alloc.vec.Vec.deref v)) ?_
-        rintro ⟨r1, st2⟩ hst2
-        simp only [uncurry]
-        cases r1 with
-        | Ok u =>
-          simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, spec_ok]
-          simp only at hst2
-          have hS2 : List.Forall₂ (fun (x : Usize) y => ReqValRep vals heap x.val y) st2.val
-              (St0 ++ items.reverse) := by
-            rw [hst2, hst1', Proofs.deref_val]
-            refine List.rel_append hSt0 ?_
-            have : List.Forall₂ (fun (x : Usize) y => ReqValRep vals heap x.val y) v.val items := by
-              unfold ids at hi
-              exact List.forall₂_map_left_iff.mp hi
-            exact List.forall₂_reverse_iff.mpr this
-          refine ⟨⟨St0 ++ items.reverse, hS2, fun y' hy' k hk => ?_, by
-              simp only [List.map_append, List.sum_append, List.map_reverse, List.sum_reverse, ReqVal.cost,
-                ← costs_eq] at hcst ⊢; omega, m', hix, hm', hlen, hsound,
-            fun k hk => ?_, hheld⟩, hdec st2 items.reverse hS2 ?_⟩
-          · rcases List.mem_append.mp hy' with hy' | hy'
-            · exact hsub0 y' hy' k hk
-            · exact hyRV k (.item (List.mem_reverse.mp hy') hk)
-          · rcases hcomp k hk with h | h | ⟨y', hy', hyk⟩
-            · exact Or.inl h
-            · exact Or.inr (Or.inl h)
-            · rcases List.mem_append.mp hy' with hy' | hy'
-              · exact Or.inr (Or.inr ⟨y', List.mem_append_left _ hy', hyk⟩)
-              · simp only [List.mem_singleton] at hy'
-                subst hy'
-                obtain ⟨x', hx', h⟩ := rowKey_list_iff.mp hyk
-                exact Or.inr (Or.inr ⟨x', List.mem_append_right _ (List.mem_reverse.mpr hx'), h⟩)
-          · simp only [ReqVal.cost, List.map_reverse, List.sum_reverse, ← costs_eq]
-            omega
-        | Err s =>
-          simp only at hst2
-          simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-          simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-            core.convert.FromSame.from, RowKeysOut] using (⟨hst2.1, by
-              have h1 := hst2.2
-              have h2 := hi.length_eq
-              have h3 : items.length ≤ (items.map ReqVal.cost).sum := by
-                clear * -
-                induction items with
-                | nil => simp
-                | cons y l ih => have := cost_pos y; simp; omega
-              simp only [ids, List.length_map] at h2
-              rw [hst1', Proofs.deref_val] at h1
-              simp only [ReqVal.cost, costs_eq] at hcst
-              omega⟩ : s = .Index ∧ heapRoom < RV.cost)
+    (measure := fun q : eval.paths.PathIndex × Unit × alloc.vec.Vec Usize × alloc.vec.Vec Usize =>
+      (q.2.2.2.val.map fun x => szOf vals heap x.val).sum)
+    (inv := fun q => RkInv vals heap RV m (q.1,q.2.2.1,q.2.2.2))
+  · rintro ⟨sn, ⟨⟩, out, st⟩ inv
+    refine spec_mono (row_keys_body hw ctx hwf hm hroom sn out st inv) ?_
+    intro result; cases result <;> exact id
   · refine ⟨[RV], by rw [hstk]; simpa using hrv, fun y hy k hk => by simp at hy; subst hy; exact hk,
       by simp, [], by simpa using hs, by simp, by simp, by simp, fun k hk => Or.inr (Or.inr ⟨RV, by simp, hk⟩),
       by simp⟩

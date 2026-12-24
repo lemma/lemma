@@ -85,7 +85,7 @@ theorem WalkHost.checked_walk (b : WalkHost host m live word entry place flag re
   have h0 : PathRep heap (0#usize).val [] := .nil A.known.wf.1
   obtain ⟨root,heap1,hmk,hext,hlen,hwf,hroot,hsm⟩ := Lemma.Machine.make_instance_small
     (Lemma.Machine.gvInternAt_of A.exprs) A.known.wf (by omega)
-    A.known.core.small hca.prog.2.2.1 h0
+    A.known.core.small hca.prog.2.2 h0
   have hg : Lists.Grew nodes heap heap1 1 := ⟨hext,hwf,hlen,fun _ => hsm⟩
   have HW1 := WorldMono.walksRep_mono hext HW
   have hwl := walks_length HW

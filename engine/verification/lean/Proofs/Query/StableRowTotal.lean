@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.StableRowAnswer
-public import Proofs.Query.StablePeak
+public import Proofs.Query.StableWideQueryCost
 public import Proofs.QueryEmpty
 
 @[expose] public section

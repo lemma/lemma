@@ -40,16 +40,18 @@ private theorem name_frame {Φ : Frame} {l : Nat} {w : World}
 /-- A missing dependency excluded for the result of a successful
 request must be excluded at each of its actual reads. A guard itself
 can only be excluded if it has no such source demand. -/
-theorem SplitExclusion.read (setup : Setup c A) (valid : Setup t A)
-    (total : TotalLaw t ts) (hp : t.prog = c.prog) (hd : t.δ = c.δ) (ha : t.ann = c.ann)
-    (exclude : SplitExclusion c A g (GuardResult.classify (Memo.ofEntries ts g)) k π)
+theorem SourceExclusion.read {stop : Place → Prop}
+    (rejected : ∀ q, stop q → ∀ value, Memo.ofEntries ts q ≠ some (.val value))
+    (setup : Setup c A)
+    (total : TotalLaw t ts) (hp : t.prog = c.prog)
+    (exclude : SourceExclusion c stop g (GuardResult.classify (Memo.ofEntries ts g)) (fun q => SourceDemand c A q k) π)
     (demand : SourceDemand c A π k)
     (successAt : Memo.ofEntries ts π = some (.val v))
     (step : Step t (Memo.ofEntries ts) π rs (.val v))
     (occurs : ρ ∈ rs) (lookup : Memo.ofEntries ts ρ = some u)
     (read : MayRead' c.answerWorld π ρ) :
     MayRead' (c.widening A) π ρ ∧ (∃ x, u = .val x) ∧
-      SplitExclusion c A g (GuardResult.classify (Memo.ofEntries ts g)) k ρ := by
+      SourceExclusion c stop g (GuardResult.classify (Memo.ofEntries ts g)) (fun q => SourceDemand c A q k) ρ := by
   have ext := QueryTheorems.extends_refl c
   obtain ⟨σ,rel,sim⟩ := sim_mayRead (SimWorlds.answer setup setup ext)
     (simNoFallback_widening c A) read (simAgree_answer setup ext _) (simOkS_answer _)
@@ -65,9 +67,7 @@ theorem SplitExclusion.read (setup : Setup c A) (valid : Setup t A)
   cases exclude with
   | absent h => exact absurd demand h
   | blocked h =>
-    have missing := valid.empty_path
-    have no := h.noValue valid total hp hd ha rfl missing
-    exact absurd rfl (no _ successAt v)
+    exact (rejected _ h _ successAt).elim
   | prim all =>
     refine ⟨lift ((prim_frame read).trans (prim_frame sim).symm),?_⟩
     have success := step
@@ -111,5 +111,20 @@ theorem SplitExclusion.read (setup : Setup c A) (valid : Setup t A)
           · exact ⟨⟨_,Option.some.inj (lookup.symm.trans cond)⟩,.absent guard⟩
           · exact ⟨⟨_,Option.some.inj (lookup.symm.trans arm)⟩,no (by
               intro eq; rw [← hp] at eq; rw [eq.read total.1 cond]; rfl)⟩
+
+theorem SplitExclusion.read (setup : Setup c A) (valid : Setup t A)
+    (total : TotalLaw t ts) (hp : t.prog = c.prog) (hd : t.δ = c.δ) (ha : t.ann = c.ann)
+    (exclude : SplitExclusion c A g (GuardResult.classify (Memo.ofEntries ts g)) k π)
+    (demand : SourceDemand c A π k)
+    (successAt : Memo.ofEntries ts π = some (.val v))
+    (step : Step t (Memo.ofEntries ts) π rs (.val v))
+    (occurs : ρ ∈ rs) (lookup : Memo.ofEntries ts ρ = some u)
+    (read : MayRead' c.answerWorld π ρ) :
+    MayRead' (c.widening A) π ρ ∧ (∃ x, u = .val x) ∧
+      SplitExclusion c A g (GuardResult.classify (Memo.ofEntries ts g)) k ρ := by
+  refine SourceExclusion.read ?_ setup total hp exclude demand successAt
+    step occurs lookup read
+  intro q h x found
+  exact h.noValue valid total hp hd ha rfl valid.empty_path _ found x rfl
 
 end Lemma.Ir

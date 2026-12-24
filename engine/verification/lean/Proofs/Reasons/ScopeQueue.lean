@@ -194,7 +194,7 @@ theorem ann_positions_spec {rp : ir.program.Program} {ra : ir.annotations.Annota
         (∀ (x : Nd) (ns : List Nat), follow kidsB ns (e, a, false) = some x ↔ (x, ns) ∈ L) ∧
         L.Pairwise (fun p q => p.2 ≠ q.2) ∧ BInv kidsB wB (e,a,false) L L.length ∧ L.length ≤ annSize a ⦄ := by
   unfold plan.scope_reasons.ann_positions
-  have hbig : wB (e, a, false) < nodeLimit := annSize_ref_lt hin.2.2.2.2.2.2 hin.2.2.2.1 hA
+  have hbig : wB (e, a, false) < nodeLimit := annSize_ref_lt hA
   simp only [Lemma_irPlanReportsReportBuffer.position]
   step with alloc.vec.Vec.push_spec (alloc.vec.Vec.new plan.scope_reasons.AnnPos)
     ({ expr := expr, ann := ann, in_body := false, children_fit := true, path := (alloc.vec.Vec.new Usize) } :

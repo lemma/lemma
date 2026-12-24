@@ -359,7 +359,7 @@ theorem named_by_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
       · rw [← hfr]
         have hmem : f ∈ RV.factorsRead := by rw [hfr]; exact List.mem_cons_self
         exact unit_ways_spec hS.setup hrep (hleaf f hsh (factorsRead_names hmem))
-          (fun g hg => unitOk_of_shape hS.setup A2 hsh (factorsRead_names hg)) A2 (by rw [hdv]; exact hv)
+          (fun g hg => unitOk_of_shape A2 hsh (factorsRead_names hg)) A2 (by rw [hdv]; exact hv)
     refine spec_bind hways ?_
     rintro ⟨r, W3, heap3⟩ hr
     cases r with

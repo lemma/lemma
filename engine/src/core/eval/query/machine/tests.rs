@@ -486,6 +486,43 @@ fn rows_program(fallback: bool) -> Prepared {
 }
 
 #[test]
+fn must_binder_stops_on_refused_position_storage() {
+    use crate::eval::cells::{frame_extend, make_instance, thunk_ready, value_inst};
+    use crate::eval::storage::{Reservations, Stop};
+
+    let p = rows_program(true);
+    let request = Request::new();
+    let ctx = Ctx::new(&p, &request);
+    let mut heap = Heap::new();
+    let sum = ctx.root_places(&mut heap)[1];
+    let Node::Sum(_, projection, _) = ctx.program.exprs.nodes[sum.expr] else {
+        panic!("BUG: the second member sums the rows");
+    };
+    let Node::Project(expr, ..) = ctx.program.exprs.nodes[projection] else {
+        panic!("BUG: the body projects the row total");
+    };
+    let path = key(&mut heap, &[Seg::Label(0), Seg::Position(1)]);
+    let row = make_instance(&mut heap, 1, path, Vec::new());
+    let value = value_inst(&mut heap, row);
+    let thunk = thunk_ready(&mut heap, value);
+    let frame = frame_extend(&mut heap, sum.frame, sum.expr, thunk, 1);
+    let mut world = World::new(ctx, Kind::Accepting);
+    let mut host = Reservations {
+        sizes: vec![13],
+        grants: 1,
+    };
+    let result = super::Musts::new(true).try_form_set(
+        &mut world,
+        &mut heap,
+        Place { frame, expr },
+        &mut Vec::new(),
+        &mut host,
+    );
+    assert!(matches!(result, Err(super::Halt::Stop(Stop::Refused))));
+    assert_eq!(host.sizes, [13, 1]);
+}
+
+#[test]
 fn recursive_rows_partly_supplied() {
     // `items` has two rows; the first has `v` and one row below it
     let p = rows_program(true);
@@ -856,6 +893,16 @@ fn must_of_junctions_choose_projections_and_violate() {
     let ka = key(&mut heap, &[Seg::Label(0)]);
     let kb = key(&mut heap, &[Seg::Label(1)]);
     let ky = key(&mut heap, &[Seg::Application(0), Seg::Label(2)]);
+    for label in [3, 5, 7, 9] {
+        let checked = crate::eval::storage::Reservations::check_prefixes(|host| {
+            let mut cells = Heap::new();
+            let root = ctx.root_places(&mut cells)[label];
+            let mut world = World::new(ctx, Kind::Accepting);
+            let result = super::try_must(&mut world, &mut cells, root, host)?;
+            Ok((must_ks(result), brute_must(&mut world, &mut cells, root)))
+        });
+        assert!(same_ks(&checked.0, &checked.1));
+    }
     // and, or: the keys every operand must have
     assert_eq!(
         check_must(&mut w, &mut heap, roots[3]),
@@ -1137,7 +1184,7 @@ fn selection_uses_value_viability_without_dropping_inspection_or_shared_inputs()
             (4, supplied.is_none(), false),
             (5, supplied.is_none(), supplied != Some(true)),
         ] {
-            let selected = super::viable_pending(&mut world, &mut heap, roots[root]).unwrap();
+            let (selected, _) = super::viable_pending(&mut world, &mut heap, roots[root]).unwrap();
             let keys = keys_of(&mut heap, &selected, true);
             assert_eq!(keys.contains(&approval_key), guard_needed);
             assert_eq!(keys.contains(&quantity_key), quantity_needed);
@@ -1183,6 +1230,18 @@ fn viable_sources_share_a_fallback_with_a_blocked_alternative() {
         no_annotations(),
     );
 
+    let empty = Request::new();
+    let ctx = Ctx::new(&p, &empty);
+    let (selected, _) = crate::eval::storage::Reservations::check_prefixes(|host| {
+        let mut cells = Heap::new();
+        let root = ctx.root_places(&mut cells)[3];
+        let mut world = World::new(ctx, Kind::Widening);
+        super::try_viable_pending(&mut world, &mut cells, root, host)
+    });
+    let labels = selected.givens.iter().map(|g| g.label).collect::<Vec<_>>();
+    // The work stack visits the fallback, then its quantity, before the guard.
+    assert_eq!(labels, [2, 1, 0]);
+
     for supplied in [false, true] {
         let mut heap = Heap::new();
         let mut request = Request::new();
@@ -1193,7 +1252,7 @@ fn viable_sources_share_a_fallback_with_a_blocked_alternative() {
         let ctx = Ctx::new(&p, &request);
         let root = ctx.root_places(&mut heap)[3];
         let mut world = World::new(ctx, Kind::Widening);
-        let selected = super::viable_pending(&mut world, &mut heap, root).unwrap();
+        let (selected, _) = super::viable_pending(&mut world, &mut heap, root).unwrap();
         let needed = super::super::graph::needed_graph(&heap, &selected).unwrap();
         assert!(needed.spells(&[Seg::Label(0)]));
         assert_eq!(needed.spells(&[Seg::Label(1)]), !supplied);
@@ -1212,7 +1271,7 @@ fn viable_given_keeps_global_unit_reads() {
     let ctx = Ctx::new(&p, &request);
     let root = ctx.root_places(&mut heap)[0];
     let mut world = World::new(ctx, Kind::Widening);
-    let selected = super::viable_pending(&mut world, &mut heap, root).unwrap();
+    let (selected, _) = super::viable_pending(&mut world, &mut heap, root).unwrap();
     let sources = close(&mut world, &mut heap, root, Closure::Pending).unwrap();
     assert_eq!(selected.places.items, sources.places.items);
     let keys = keys_of(&mut heap, &selected, true);
@@ -1243,7 +1302,8 @@ fn viability_of_a_strict_chain_retains_no_growing_key_sets() {
         let ctx = Ctx::new(&p, &request);
         let root = ctx.root_places(&mut heap)[count];
         let mut accepting = World::new(ctx, Kind::Accepting);
-        let (sets, id) = super::solve(&mut accepting, &mut heap, root, false).unwrap();
+        let (sets, id) =
+            super::try_solve(&mut accepting, &mut heap, root, false, &mut super::Direct).unwrap();
         assert!(sets.viable(id));
         assert_eq!(sets.made.len(), 3 * count + 1);
         for set in sets.sets {
@@ -1251,6 +1311,145 @@ fn viability_of_a_strict_chain_retains_no_growing_key_sets() {
                 panic!("each partial sum can have a value")
             };
             assert!(keys.is_empty());
+        }
+    }
+}
+
+#[test]
+fn visiting_a_given_and_following_shared_ways_preserves_the_reservation_order() {
+    use crate::eval::query::table::IdSet;
+    use crate::eval::storage::Reservations;
+
+    let p = unit_program();
+    let request = Request::new();
+    let ctx = Ctx::new(&p, &request);
+    let mut ways = IdSet::new();
+    for k in (0..48).rev() {
+        ways.insert(k);
+    }
+    let (givens, stack) = Reservations::check_prefixes(|host| {
+        let mut world = World::new(ctx, Kind::Widening);
+        let mut heap = Heap::new();
+        let root = ctx.root_places(&mut heap)[0];
+        let id = world.id(root)?;
+        let mut machine = super::Machine::new(Closure::Pending);
+        machine.try_visit_given(&mut world, &mut heap, id, root, host)?;
+        let mut stack = Vec::new();
+        machine.try_push_ways(&ways, &mut stack, host)?;
+        machine.try_push_ways(&ways, &mut stack, host)?;
+        Ok((machine.out.givens, stack))
+    });
+    let [given] = givens.as_slice() else {
+        panic!("one unbound given must be recorded")
+    };
+    assert_eq!((given.place, given.definition, given.label), (0, 0, 0));
+    assert!(given.open);
+    assert!(!given.fallback);
+    assert_eq!(given.supplied, None);
+    assert_eq!(stack, (0..48).rev().collect::<Vec<_>>());
+}
+
+#[test]
+fn visited_reads_queue_a_place_once_and_preserve_every_refusal() {
+    use crate::eval::query::table::IdSet;
+    use crate::eval::storage::Reservations;
+
+    let p = unit_program();
+    let request = Request::new();
+    let ctx = Ctx::new(&p, &request);
+    for closure in [Closure::Pending, Closure::Reaches] {
+        let (places, work) = Reservations::check_prefixes(|host| {
+            let mut world = World::new(ctx, Kind::Widening);
+            let mut heap = Heap::new();
+            let roots = ctx.root_places(&mut heap);
+            let mut reads = IdSet::new();
+            reads.insert(world.id(roots[1])?);
+            reads.insert(world.id(roots[0])?);
+            let mut machine = super::Machine::new(closure);
+            machine.try_visit_reads(&mut world, &mut heap, &reads, host)?;
+            machine.try_visit_reads(&mut world, &mut heap, &reads, host)?;
+            Ok((machine.out.places.items, machine.work))
+        });
+        assert_eq!(places, [0, 1]);
+        assert_eq!(work, [0, 1]);
+    }
+}
+
+#[test]
+fn two_routes_visit_their_shared_predecessor_once_across_refusals() {
+    use crate::eval::query::table::IdSet;
+    use crate::eval::storage::Reservations;
+
+    let p = unit_program();
+    let request = Request::new();
+    let ctx = Ctx::new(&p, &request);
+    for closure in [Closure::Pending, Closure::Reaches] {
+        let (places, work, followed) = Reservations::check_prefixes(|host| {
+            let mut world = World::new(ctx, Kind::Widening);
+            let mut heap = Heap::new();
+            let roots = ctx.root_places(&mut heap);
+            let first = world.id(roots[0])?;
+            let second = world.id(roots[1])?;
+            let mut common = IdSet::new();
+            common.insert(first);
+            let predecessor = world.ways.add(common, IdSet::new());
+            let mut before = IdSet::new();
+            before.insert(predecessor);
+            let left = world.ways.add(IdSet::new(), before.copy());
+            let mut own = IdSet::new();
+            own.insert(second);
+            let right = world.ways.add(own, before);
+            let mut ways = IdSet::new();
+            ways.insert(left);
+            ways.insert(right);
+            let mut machine = super::Machine::try_new(closure, host)?;
+            machine.try_visit_ways(&mut world, &mut heap, &ways, host)?;
+            machine.try_visit_ways(&mut world, &mut heap, &ways, host)?;
+            Ok((
+                machine.out.places.items,
+                machine.work,
+                machine.followed.entries.len(),
+            ))
+        });
+        assert_eq!(places, [1, 0]);
+        assert_eq!(work, [1, 0]);
+        assert_eq!(followed, 3);
+    }
+}
+
+#[test]
+fn pending_and_reaches_share_the_host_across_global_reads_and_cache_hits() {
+    use crate::eval::storage::Reservations;
+
+    let p = unit_program();
+    let request = Request::new();
+    let ctx = Ctx::new(&p, &request);
+    let (pending, reaches) = Reservations::check_prefixes(|host| {
+        let mut world = World::new(ctx, Kind::Widening);
+        let mut heap = Heap::new();
+        let root = ctx.root_places(&mut heap)[0];
+        let pending = super::try_close(&mut world, &mut heap, root, Closure::Pending, host)?;
+        let reaches = super::try_close(&mut world, &mut heap, root, Closure::Reaches, host)?;
+        Ok((pending, reaches))
+    });
+    let mut world = World::new(ctx, Kind::Widening);
+    let mut heap = Heap::new();
+    let root = ctx.root_places(&mut heap)[0];
+    for actual in [pending, reaches] {
+        let direct = close(&mut world, &mut heap, root, actual.closure).unwrap();
+        assert_eq!(actual.places.items, direct.places.items);
+        let keys = actual.givens.iter().map(|g| g.label).collect::<Vec<_>>();
+        assert_eq!(keys, [0, 1]);
+        assert_eq!(actual.givens.len(), direct.givens.len());
+        for (a, b) in actual.givens.iter().zip(&direct.givens) {
+            assert_eq!(
+                (a.place, a.instance, a.definition, a.label),
+                (b.place, b.instance, b.definition, b.label)
+            );
+            assert_eq!(
+                (a.open, a.fallback, a.supplied),
+                (b.open, b.fallback, b.supplied)
+            );
         }
     }
 }

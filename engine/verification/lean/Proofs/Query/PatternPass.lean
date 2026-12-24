@@ -68,28 +68,42 @@ theorem Facts.Correct.viable (ok : facts.Correct c A es guards)
       exact (impossible _ _ _ _ rfl).elim
     · exact fun _ => rfl
 
-variable [DecidableEq Place] {marks : List Place}
+/-- Bits used by one exclusion pass. The source and stop predicates
+    need only be represented on places present in the memo. -/
+structure ExclusionInputs (c : Ctx) (es : List Entry) (g : Place) (b : Bool)
+    (src stop : Place → Prop) (has : Place → Bool) (facts : Facts) : Prop where
+  law : TotalLaw c es
+  detects : ∀ {ρ}, HasEntry es ρ → (has ρ = true ↔ src ρ)
+  blocked : ∀ {ρ}, HasEntry es ρ → (facts.blocked g b ρ = true ↔ stop ρ)
+  aligned : ∀ {ρ}, HasEntry es ρ → (facts.aligned g ρ = true ↔ ConditionAt c.prog g ρ)
 
-private theorem arms {test yes no : Place} (ok : facts.Correct c A es guards)
+theorem Facts.Correct.exclusion_inputs (ok : facts.Correct c A es guards)
     (detects : ∀ {ρ}, HasEntry es ρ → (has ρ = true ↔ src ρ))
-    (entry : HasEntry es test) (active : g ∈ guards) :
+    (law : TotalLaw c es) (active : g ∈ guards) :
+    ExclusionInputs c es g b src (fun y => SplitMust (c.accepting A).ctx A g (.decision b) y [])
+      has facts :=
+  ⟨law,detects,fun h => ((ok _ h).2.2 g active).1 b,fun h => ((ok _ h).2.2 g active).2⟩
+
+variable [DecidableEq Place] {marks : List Place} {stop : Place → Prop}
+
+private theorem arms {test yes no : Place} (input : ExclusionInputs c es g b src stop has facts)
+    (entry : HasEntry es test) :
     ((!has test &&
       ((facts.aligned g test && !b) || decide (yes ∈ marks)) &&
       ((facts.aligned g test && b) || decide (no ∈ marks))) = true) ↔
     ¬src test ∧
     ((ConditionAt c.prog g test → GuardResult.decision b = .decision true) → yes ∈ marks) ∧
     ((ConditionAt c.prog g test → GuardResult.decision b = .decision false) → no ∈ marks) := by
-  cases b <;> simp [← Bool.not_eq_true,detects entry,((ok _ entry).2.2 g active).2,
+  cases b <;> simp [← Bool.not_eq_true,input.detects entry,input.aligned entry,
     and_assoc,imp_iff_not_or]
 
-theorem Facts.Correct.step_sound (ok : facts.Correct c A es guards)
-    (detects : ∀ {ρ}, HasEntry es ρ → (has ρ = true ↔ src ρ))
-    (law : TotalLaw c es) (entry : HasEntry es π) (active : g ∈ guards)
-    (sound : ∀ ρ ∈ marks, ExcludesSources c A g (.decision b) src ρ)
-    (step : facts.step c.prog g b has marks π = true) : ExcludesSources c A g (.decision b) src π := by
+theorem ExclusionInputs.step_sound (input : ExclusionInputs c es g b src stop has facts)
+    (entry : HasEntry es π)
+    (sound : ∀ ρ ∈ marks, SourceExclusion c stop g (.decision b) src ρ)
+    (step : facts.step c.prog g b has marks π = true) : SourceExclusion c stop g (.decision b) src π := by
   rcases π with ⟨Φ,expr⟩
-  simp only [Facts.step,Bool.or_eq_true,Bool.not_eq_true',← Bool.not_eq_true,detects entry,
-    ((ok _ entry).2.2 g active).1 b] at step
+  simp only [Facts.step,Bool.or_eq_true,Bool.not_eq_true',← Bool.not_eq_true,input.detects entry,
+    input.blocked entry] at step
   rcases step with (absent | blocked) | marked
   · exact .absent absent
   · exact .blocked blocked
@@ -101,39 +115,52 @@ theorem Facts.Correct.step_sound (ok : facts.Correct c A es guards)
       obtain ⟨D,hd,hm⟩ := Option.bind_eq_some_iff.mp bind
       exact .name hd hm (sound _ (of_decide_eq_true marked))
   · rename_i d test body ty
-    have guardEntry := part_entry law entry (p := test) (by
+    have guardEntry := part_entry input.law entry (p := test) (by
       simp [Expr.framedParts,Expr.bodyOp?,Expr.parts])
-    obtain ⟨guard,yes,no⟩ := (arms ok detects guardEntry active).mp marked
+    obtain ⟨guard,yes,no⟩ := (arms input guardEntry).mp marked
     exact .branch guard (fun h => sound _ (yes h)) (fun h => sound _ (no h))
   · contradiction
+
+theorem ExclusionInputs.step_complete (input : ExclusionInputs c es g b src stop has facts)
+    (entry : HasEntry es π)
+    (closed : ∀ ρ, HasEntry es ρ → facts.step c.prog g b has marks ρ = true → ρ ∈ marks)
+    (excluded : SourceExclusion c stop g (.decision b) src π) : π ∈ marks := by
+  induction excluded with
+  | absent h =>
+    apply closed _ entry
+    simp [Facts.step,← Bool.not_eq_true,input.detects entry,h]
+  | blocked h =>
+    apply closed _ entry
+    simp [Facts.step,input.blocked entry,h]
+  | prim _ ih =>
+    apply closed _ entry
+    simp only [Facts.step,Bool.or_eq_true,List.all_eq_true,decide_eq_true_eq]
+    exact .inr fun p hp => ih p hp (part_entry input.law entry hp)
+  | «name» definition member _ ih =>
+    apply closed _ entry
+    simp [Facts.step,definition,member,ih (name_entry input.law entry definition member)]
+  | @branch Φ test d body ty guard _ _ yes no =>
+    apply closed _ entry
+    rw [Facts.step,Bool.or_eq_true]
+    right
+    apply (arms input (part_entry input.law entry (p := test) (by
+      simp [Expr.framedParts,Expr.bodyOp?,Expr.parts]))
+      (yes := ⟨Φ,body⟩) (no := ⟨Φ,d⟩) (b := b) (src := src) (marks := marks)).mpr
+    refine ⟨guard,fun h => yes h (part_entry input.law entry ?_),fun h => no h (part_entry input.law entry ?_)⟩
+    all_goals simp [Expr.framedParts,Expr.bodyOp?,Expr.parts]
+
+theorem Facts.Correct.step_sound (ok : facts.Correct c A es guards)
+    (detects : ∀ {ρ}, HasEntry es ρ → (has ρ = true ↔ src ρ))
+    (law : TotalLaw c es) (entry : HasEntry es π) (active : g ∈ guards)
+    (sound : ∀ ρ ∈ marks, ExcludesSources c A g (.decision b) src ρ)
+    (step : facts.step c.prog g b has marks π = true) : ExcludesSources c A g (.decision b) src π :=
+  (ok.exclusion_inputs detects law active).step_sound entry sound step
 
 theorem Facts.Correct.step_complete (ok : facts.Correct c A es guards)
     (detects : ∀ {ρ}, HasEntry es ρ → (has ρ = true ↔ src ρ))
     (law : TotalLaw c es) (entry : HasEntry es π) (active : g ∈ guards)
     (closed : ∀ ρ, HasEntry es ρ → facts.step c.prog g b has marks ρ = true → ρ ∈ marks)
-    (excluded : ExcludesSources c A g (.decision b) src π) : π ∈ marks := by
-  induction excluded with
-  | absent h =>
-    apply closed _ entry
-    simp [Facts.step,← Bool.not_eq_true,detects entry,h]
-  | blocked h =>
-    apply closed _ entry
-    simp [Facts.step,((ok _ entry).2.2 g active).1 b,h]
-  | prim _ ih =>
-    apply closed _ entry
-    simp only [Facts.step,Bool.or_eq_true,List.all_eq_true,decide_eq_true_eq]
-    exact .inr fun p hp => ih p hp (part_entry law entry hp)
-  | «name» definition member _ ih =>
-    apply closed _ entry
-    simp [Facts.step,definition,member,ih (name_entry law entry definition member)]
-  | @branch Φ test d body ty guard _ _ yes no =>
-    apply closed _ entry
-    rw [Facts.step,Bool.or_eq_true]
-    right
-    apply (arms ok detects (part_entry law entry (p := test) (by
-      simp [Expr.framedParts,Expr.bodyOp?,Expr.parts])) active
-      (yes := ⟨Φ,body⟩) (no := ⟨Φ,d⟩) (b := b) (src := src) (marks := marks)).mpr
-    refine ⟨guard,fun h => yes h (part_entry law entry ?_),fun h => no h (part_entry law entry ?_)⟩
-    all_goals simp [Expr.framedParts,Expr.bodyOp?,Expr.parts]
+    (excluded : ExcludesSources c A g (.decision b) src π) : π ∈ marks :=
+  (ok.exclusion_inputs detects law active).step_complete entry closed excluded
 
 end Lemma.Ir.PatternWitness

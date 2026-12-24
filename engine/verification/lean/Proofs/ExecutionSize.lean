@@ -102,7 +102,7 @@ theorem StrictHost.size_step (b : StrictHost host m live)
     (ordinary : steps.step_size_of ctx h memo place measure unit = ok (step,out)) :
     ∃ writes, StrictWrites h.cells.val.length 1 writes ∧ ∃ next,
       (steps.try_step_size_of (units.SizeBuffer.Blanket host) ctx h memo place measure unit state =
-        ok (.Ok step,out,next) ∧ Passed m (prior ++ writes)) ∨
+        ok (.Ok step,out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, steps.try_step_size_of (units.SizeBuffer.Blanket host)
         ctx h memo place measure unit state = ok (.Err reason,partialHeap,next) ∧
         HeapExtends h partialHeap ∧ WfHeap ctx.program.exprs.nodes.val partialHeap ∧
@@ -132,7 +132,7 @@ theorem StrictHost.size_step (b : StrictHost host m live)
   | none =>
     simp only [uncurry,bind_ok] at ordinary
     cases ok_injective ordinary
-    exact ⟨[],no_storage,state,.inl ⟨rfl,by simpa using paid⟩⟩
+    exact ⟨[],no_storage,state,.inl ⟨rfl,by simpa using here,by simpa using paid⟩⟩
   | some actual =>
   cases value : Memo.ofEntries es ⟨Φ,e⟩ with
   | none => rw [value] at meaning; exact meaning.elim
@@ -159,7 +159,7 @@ theorem StrictHost.size_step (b : StrictHost host m live)
   cases ok_injective ordinary
   refine ⟨_,charge.append (.fresh b.placeSize),next,?_⟩
   rw [← List.append_assoc]
-  rcases call with ⟨run,_,paid2⟩ | ⟨reason,run,stop⟩
+  rcases call with ⟨run,paid2⟩ | ⟨reason,run,stop⟩
   · exact .inl ⟨by simp [done,run,uncurry,core.result.Result.Insts.CoreOpsTry.branch],paid2⟩
   · exact .inr ⟨reason,out,by simp [done,run,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
       core.convert.FromSame.from,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual],

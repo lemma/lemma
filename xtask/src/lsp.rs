@@ -92,9 +92,15 @@ fn build_release_lemma(root: &Path) -> Result<(), String> {
 fn prepare_extension(root: &Path, vscode_dir: &Path) -> Result<(), String> {
     eprintln!("xtask: cargo build --release -p lemma");
     build_release_lemma(root)?;
+    check_extension(vscode_dir)
+}
+
+fn check_extension(vscode_dir: &Path) -> Result<(), String> {
     eprintln!("xtask: npm ci (vscode extension)");
     run_npm(vscode_dir, &["ci"])?;
     audit_npm(vscode_dir)?;
+    eprintln!("xtask: npm test (vscode packaging)");
+    run_npm(vscode_dir, &["test"])?;
     eprintln!("xtask: npm run compile (vscode extension)");
     run_npm(vscode_dir, &["run", "compile"])?;
     Ok(())
@@ -117,11 +123,7 @@ fn package_vsix(vscode_dir: &Path) -> Result<(), String> {
 
 /// `npm ci` + compile + package `.vsix` (no lemma binary build). Used by precommit and release.
 pub fn ci_compile_package(vscode_dir: &Path) -> Result<(), String> {
-    eprintln!("xtask: npm ci (vscode extension)");
-    run_npm(vscode_dir, &["ci"])?;
-    audit_npm(vscode_dir)?;
-    eprintln!("xtask: npm run compile (vscode extension)");
-    run_npm(vscode_dir, &["run", "compile"])?;
+    check_extension(vscode_dir)?;
     package_vsix(vscode_dir)?;
     smoke_publish_clis(vscode_dir)?;
     Ok(())

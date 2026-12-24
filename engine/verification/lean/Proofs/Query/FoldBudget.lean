@@ -59,10 +59,7 @@ theorem StepAt.checked_fold {M : Type} {host : storage.Storage M}
     (choices : ChoiceHost host m live word place dense witness)
     (strict : StrictHost host m live) (entries : FreshHost outcome.Entry host m live dense)
     (width : m.bits = Usize.numBits) (here : live state prior) (paid : Passed m prior)
-    (physical : ∀ state prior, live state prior → StepBuffers host m state prior)
-    (retains : ∀ state prior next n writes, live state prior →
-      StepAction host m state prior next π n writes none → Passed m (prior ++ writes) →
-      live next (prior ++ writes)) :
+    (physical : ∀ state prior, live state prior → StepSupply host m state prior live) :
     try_strict_fold (SearchBuffer.Blanket host) (SearchStep.Blanket host) ctx h rr loc fold state
       ⦃ StepEnded m live prior (fun z =>
         try_strict_fold plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepSearchBuffer
@@ -71,7 +68,7 @@ theorem StepAt.checked_fold {M : Type} {host : storage.Storage M}
   have cap := limits.capacity
   have size := limits.cells
   refine b.checked_fold (bound := 3 * U + 5) (U := U) slots choices strict entries width
-    here paid H.reps H.place operands ho hvio ?_ physical retains ?_ limits.count
+    here paid H.reps H.place operands ho hvio ?_ physical ?_ limits.count
     size (by clear * - size; omega) limits.places
   · intro ht
     let P := foldSearchAt H.reps H.place operands ht

@@ -9,12 +9,29 @@ use lemma_engine::{formatting::format_source, parsing::source::SourceType};
 use rust_decimal::Decimal;
 const FIXED_NOW: &str = "2024-06-15T12:00:00Z";
 
+// 10^9864 is the last whole power of ten with at most 32,768 bits.
+const MAX_POWER: usize = 9864;
+
 fn invalid_number(literal: &str, code: &str) {
     assert!(Decimal::from_str_exact(literal).is_err());
     let mut engine = Engine::new();
     engine.load(("fuzz_binding", code)).unwrap();
+    let Err(Error::InvalidValue { path, message }) =
+        engine.evaluate("fuzz_test", FIXED_NOW, FIXED_NOW, data! {"x":literal})
+    else {
+        panic!("an oversized rational must fail request intake");
+    };
+    assert_eq!(path, "x");
+    assert_eq!(message, "the numerator or denominator exceeds 32768 bits");
+}
+
+#[test]
+fn malformed_number_binding_reports_one_shape_violation() {
+    let code = "spec fuzz_test\ndata x: number\nrule doubled: x * 2\n";
+    let mut engine = Engine::new();
+    engine.load(("fuzz_binding", code)).unwrap();
     let answer = engine
-        .evaluate("fuzz_test", FIXED_NOW, FIXED_NOW, data! {"x":literal})
+        .evaluate("fuzz_test", FIXED_NOW, FIXED_NOW, data! {"x":"1.0.5"})
         .unwrap();
     let failures = answer["doubled"].violations();
     assert_eq!(failures.len(), 1);
@@ -52,7 +69,7 @@ fn fuzz_deeply_nested_completes_fast() {
 #[test]
 fn fuzz_data_bindings_api_number_too_long_no_panic() {
     let code = "spec fuzz_test\ndata x: number\nrule doubled: x * 2\n";
-    invalid_number("999999999999999999999999999999", code);
+    invalid_number(&format!("1{}", "0".repeat(MAX_POWER + 1)), code);
 }
 
 #[test]
@@ -246,9 +263,36 @@ rule test_expr: (x + y) * 2
 }
 
 #[test]
-fn data_binding_with_excess_fractional_digits_vetoes_at_input() {
-    let scale = rust_decimal::Decimal::MAX_SCALE as usize;
-    let frac = "1".repeat(scale + 1);
+fn string_bindings_preserve_integers_and_fractions_beyond_decimal_storage() {
+    let code = "spec fuzz_test\ndata x: number\nrule doubled: x * 2\n";
+    let mut engine = Engine::new();
+    engine.load(("fuzz_binding", code)).unwrap();
+    for (literal, numerator, denominator) in [
+        (
+            "999999999999999999999999999999",
+            "1999999999999999999999999999998",
+            "1",
+        ),
+        (
+            "0.11111111111111111111111111111",
+            "11111111111111111111111111111",
+            "50000000000000000000000000000",
+        ),
+    ] {
+        assert!(Decimal::from_str_exact(literal).is_err());
+        let answer = engine
+            .evaluate("fuzz_test", FIXED_NOW, FIXED_NOW, data! {"x":literal})
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(answer["doubled"].value().unwrap()).unwrap(),
+            serde_json::json!({"type":"number", "value":{"negative":false,"numerator":numerator,"denominator":denominator}})
+        );
+    }
+}
+
+#[test]
+fn data_binding_with_oversized_denominator_is_rejected_at_input() {
+    let frac = format!("{}1", "0".repeat(MAX_POWER));
     let literal = format!("0.{frac}");
     let code = "spec fuzz_test\ndata x: number\nrule doubled: x * 2\n";
     invalid_number(&literal, code);

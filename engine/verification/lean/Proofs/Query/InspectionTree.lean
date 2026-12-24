@@ -38,11 +38,11 @@ theorem InspectionTree.must (tree : InspectionTree D expr uses)
     obtain ⟨a,ha,mem⟩ := List.mem_flatMap.mp used
     exact .stated ha (ih a ha mem)
 
-private theorem InspectionTree.input_leaf {l : Nat} {m : MemberDecl}
-    (definition : c.prog.definitions[c.prog.root]? = some D)
+theorem scalar_input_leaf {Φ : Frame} {l : Nat} {m : MemberDecl}
+    (free : Φ.instance.argument l = none)
+    (definition : c.prog.definitions[Φ.instance.definition]? = some D)
     (member : D.member l = some m) (scalar : m.ty = .elem .boolean ∨ m.ty = .elem .number)
-    (read : MayRead' (c.widening A) ⟨c.rootInstance.frame out,.given l none⟩ ρ) : False := by
-  let Φ := c.rootInstance.frame out
+    (read : MayRead' (c.widening A) ⟨Φ,.given l none⟩ ρ) : False := by
   change (c.widening A).ctx.prog.definitions[Φ.instance.definition]? = some D at definition
   have noUnit : ∀ rv f, Shape c Φ.instance.definition l m.ty rv → rv.Names f → False := by
     rcases scalar with h | h <;> rw [h] <;> intro rv f shape names <;> cases shape <;> cases names
@@ -52,7 +52,7 @@ private theorem InspectionTree.input_leaf {l : Nat} {m : MemberDecl}
     cases step with
     | step s =>
       cases s with
-      | givenBound bound => cases bound
+      | givenBound bound => rw [free] at bound; cases bound
       | givenSupplied _ d hm _ supplied =>
         rw [definition] at d
         cases d
@@ -84,7 +84,7 @@ private theorem InspectionTree.read (tree : InspectionTree D expr uses)
     ∃ owner labels, ρ.frame = c.rootInstance.frame owner ∧
       InspectionTree D ρ.expr labels ∧ labels ⊆ uses := by
   cases tree
-  case input member data scalar => exact (input_leaf definition member scalar read).elim
+  case input member data scalar => exact (scalar_input_leaf rfl definition member scalar read).elim
   case' reference member child => have named := member; have subtree := child
   case' probe child => have subtree := child
   case' primitive children => have args := children

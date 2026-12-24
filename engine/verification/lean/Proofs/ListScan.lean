@@ -16,7 +16,7 @@ open Lemma.Link.Encode
 theorem needs_fallback_spec (rp : ir.program.Program) (m : ir.program.Member) (dm : MemberDecl)
     (rep : MemberRep rp.exprs.nodes.val m dm) :
     plan.input_lists.needs_fallback rp m ⦃ r => r = true ↔ dm.MissingList ⦄ := by
-  obtain ⟨_,ty,_,expr⟩ := rep
+  obtain ⟨_,ty,_,expr,_⟩ := rep
   obtain ⟨b,run,hb⟩ := spec_imp_exists (suppliable_agree m.ty dm.ty ty)
   unfold plan.input_lists.needs_fallback MemberDecl.MissingList
   generalize m.ty = t at ty run ⊢

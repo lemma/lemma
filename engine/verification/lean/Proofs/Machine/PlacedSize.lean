@@ -284,7 +284,7 @@ theorem asp_tables_spec {ctx : eval.context.Ctx} (hI : GvInternAt ctx.program.ex
     simp [sizePlacesS]
 
 theorem try_size_places_spec {ctx : eval.context.Ctx} {P : Program}
-    (hp : ProgramRep ctx.program P) (hn : WfExprs ctx.program.exprs.nodes.val)
+    (hp : ProgramRep ctx.program P) (sizes : SizeNodesRust ctx.program P) (hn : WfExprs ctx.program.exprs.nodes.val)
     (hTs : TablesRep ctx.program ctx.annotations ctx.tables)
     (heap : eval.heap.Heap) (places : eval.machine.PlaceSet) (inst : Usize)
     {J : Instance} {D : Definition} {ps0 : List Place}
@@ -309,7 +309,7 @@ theorem try_size_places_spec {ctx : eval.context.Ctx} {P : Program}
   subst ho
   simp only
   exact asp_tables_spec (gvInternAt_of hn) hn hTs hrd.2.2
-    (fun T hT r hr => hp.2.2.2 D (List.mem_of_getElem? hD) T hT r hr)
+    (fun T hT r hr => sizes D (List.mem_of_getElem? hD) T hT r hr)
     heap places hw hcs hi hps hnd hBd hBp hcard w state live cellRoom placeRoom
 
 /-- The places of the size of the units of the instance that a cell of the heap is. -/
@@ -354,6 +354,7 @@ def SizesPost (nodes : List ir.program.Node) (heap0 : eval.heap.Heap) (P : Progr
 /-- The loop of `add_value_places` over the instances inside a value: the places of the size of
 their units. -/
 theorem sizes_loop_spec {ctx : eval.context.Ctx} {P : Program} (hp : ProgramRep ctx.program P)
+    (present : SizeNodesRust ctx.program P)
     (hn : WfExprs ctx.program.exprs.nodes.val)
     (hTs : TablesRep ctx.program ctx.annotations ctx.tables)
     (hsz : ∀ (J : Instance) (D : Definition), D ∈ P.definitions →
@@ -454,7 +455,7 @@ theorem sizes_loop_spec {ctx : eval.context.Ctx} {P : Program} (hp : ProgramRep 
               (∀ π ∈ l, π ∈ psk ∨ π ∈ sizePlacesS J D) →
               l.length ≤ psk.length + (sizePlacesS J D).length :=
             fun l hl hsub => nodup_length_le_add hl hsub
-          refine spec_bind (try_size_places_spec (ctx := ctx) hp hn hTs h1 pl1 y hD hw1 hcs1 hyJ1 hpsk hndk
+          refine spec_bind (try_size_places_spec (ctx := ctx) hp present hn hTs h1 pl1 y hD hw1 hcs1 hyJ1 hpsk hndk
             (Bd := (sizePlacesS J D).length) (by omega) (by omega) hcard' writer host active
             (by unfold sweepCells; omega) (by unfold sweepPlaces mergedPlaceRoom; omega)) ?_
           rintro ⟨result,h2,pl2,next⟩ post

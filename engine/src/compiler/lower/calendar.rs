@@ -106,7 +106,33 @@ impl<'a> Calendar<'a> {
         Ok(calendar)
     }
 
-    pub(super) fn with_inputs<'s>(
+    pub(super) fn range_span<'s>(
+        g: &'a mut Graph,
+        caller: usize,
+        i: usize,
+        scopes: &mut Vec<Scope<'s>>,
+        spec: &'s crate::compiler::parsing::LemmaSpec,
+        range: usize,
+    ) -> Result<usize, Error> {
+        let mut args = vec![range];
+        if let Some(&offsets) = g.clock_offsets.get(&range) {
+            let at = g.nodes[i].at.clone();
+            for form in [Form::First, Form::Last] {
+                args.push(g.push(&at, form, vec![offsets]));
+            }
+        }
+        let mut calendar = Self::with_inputs(g, caller, i, scopes, spec, args)?;
+        let value = calendar.input(0);
+        let [lower, upper] = calendar.g.range_bounds(&calendar.at, value);
+        let zoned = calendar.next == 3;
+        calendar.offset = zoned.then_some(2);
+        let last = calendar.civil(upper);
+        calendar.offset = zoned.then_some(1);
+        let first = calendar.civil(lower);
+        Ok(calendar.completed_months(&first, last.month, upper, zoned))
+    }
+
+    fn with_inputs<'s>(
         g: &'a mut Graph,
         caller: usize,
         i: usize,
@@ -270,17 +296,35 @@ impl<'a> Calendar<'a> {
         let raw = self.g.push(&self.at, Form::Date, vec![instant, second]);
         self.save(raw)
     }
-    pub(super) fn span(&mut self) -> usize {
-        let value = self.input(0);
-        let [lower, upper] = self.g.range_bounds(&self.at, value);
-        let first = self.civil(lower);
-        let last = self.civil(upper);
-        let n = self.op(Op::Sub, last.month, first.month);
+    fn completed_months(
+        &mut self,
+        first: &Civil,
+        last_month: usize,
+        upper: usize,
+        zoned: bool,
+    ) -> usize {
+        let n = self.op(Op::Sub, last_month, first.month);
         let n = self.save(n);
-        let candidate = self.shifted(&first, n);
+        let candidate = self.shifted(first, n);
         let over = self.op(Op::Gt, candidate, upper);
         let previous = self.by(Op::Sub, n, 1);
-        let count = self.g.push(&self.at, Form::Choose, vec![n, over, previous]);
+        let count = if zoned {
+            // Different local month labels can straddle a boundary. Check the
+            // adjacent anniversaries against the unchanged end instant.
+            let before = self.shifted(first, previous);
+            let still_over = self.op(Op::Gt, before, upper);
+            let earlier = self.by(Op::Sub, previous, 1);
+            let short = self
+                .g
+                .push(&self.at, Form::Choose, vec![previous, still_over, earlier]);
+            let next = self.by(Op::Add, n, 1);
+            let after = self.shifted(first, next);
+            let reached = self.op(Op::Le, after, upper);
+            self.g
+                .push(&self.at, Form::Choose, vec![n, over, short, reached, next])
+        } else {
+            self.g.push(&self.at, Form::Choose, vec![n, over, previous])
+        };
         let month = self.g.month_unit(self.d, &self.at);
         let result = self.op(Op::Mul, count, month);
         self.g.member(self.d, self.next, "#result".into(), result);

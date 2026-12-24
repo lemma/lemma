@@ -1,24 +1,11 @@
 module
 public import Proofs.Query.ChoiceSeeds
-public import Proofs.Query.SelectedClosure
 
 /-! A viability test with receivers from the widening world of the
 current request. Its failure excludes every successful extension. -/
 
 @[expose] public section
 namespace Lemma.Ir
-
-abbrev WideReceiver (c : Ctx) (A : Annotations) (π : Place) (i : Instance) :=
-  MayOut (c.widening A) π (.val (.inst i))
-
-abbrev WideCan (c : Ctx) (A : Annotations) := CanValueFor c (WideReceiver c A)
-
-/-- A pending source is retained only when the root can return and, for
-a single choice, a viable immediate read can lead to this source. -/
-def WideDemand (c : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
-  SourceDemand c A π k ∧ WideCan c A π ∧
-  (Lemma.Link.CloseLoop.OneChoice π → ∃ ρ, MayRead' (c.widening A) π ρ ∧
-    WideCan c A ρ ∧ SourceDemand c A ρ k)
 
 variable {c t : Ctx} {A : Annotations} {π ρ : Place} {k : Key}
 

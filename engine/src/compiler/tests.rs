@@ -4634,3 +4634,84 @@ rule recent: 0 unless 2024-01-02 in past then 1";
         }
     }
 }
+
+#[test]
+fn calendar_artifact_shares_evidence_and_reserves_unit_nodes_for_preparation() {
+    use crate::runtime::ir::program::Node;
+    let a = artifact(
+        "spec annual_return
+uses lemma std
+data filed: 2024-01-31
+rule deadline: filed + 1 month",
+    )
+    .unwrap();
+    assert!(a
+        .program
+        .definitions
+        .iter()
+        .flat_map(|d| &d.tables)
+        .any(|t| !t.rows.is_empty()));
+    assert!(!a
+        .program
+        .exprs
+        .nodes
+        .iter()
+        .any(|n| matches!(n, Node::SizeOf(..))));
+    check_shared_evidence(a);
+}
+
+fn check_shared_evidence(a: Artifact) {
+    let mut ids = std::collections::BTreeSet::new();
+    assert!(a
+        .annotations
+        .nodes
+        .iter()
+        .flat_map(|n| &n.parts)
+        .any(|id| !ids.insert(*id)));
+    let bytes = a.into_bytes().unwrap();
+    load_saved(&bytes);
+}
+
+#[test]
+fn numeric_rule_table_shares_evidence_across_comparisons() {
+    let mut source = String::from("spec annual_return\ndata code: number\nrule allowance: 0\n");
+    for code in 1..=17 {
+        source.push_str(&format!("  unless code is {code} then {code}00\n"));
+    }
+    check_shared_evidence(artifact(&source).unwrap());
+}
+
+#[test]
+fn written_rows_share_evidence_for_bound_fields() {
+    let source = "spec employee
+data salary: number
+spec annual_return
+uses employee
+data base: number
+rule staff: employee list
+  -> with salary: base
+rule due: staff -> sum salary";
+    check_shared_evidence(artifact(source).unwrap());
+}
+
+#[test]
+fn repeated_template_rows_admit_independent_annotation_parts() {
+    let source = "spec employee
+data salary: number
+data rate: ratio
+rule contribution: salary * rate
+spec annual_return
+data levy: ratio
+uses template: employee -> with rate: levy
+data staff: template list -> with template, template
+rule due: staff -> sum contribution";
+    let compiled = artifact(source).unwrap();
+    let mut ids = std::collections::BTreeSet::new();
+    assert!(compiled
+        .annotations
+        .nodes
+        .iter()
+        .flat_map(|node| &node.parts)
+        .all(|id| ids.insert(*id)));
+    load_saved(&compiled.into_bytes().unwrap());
+}

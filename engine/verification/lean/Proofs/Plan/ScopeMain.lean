@@ -49,7 +49,7 @@ theorem scopeA_scope_ok_decides {rp : ir.program.Program}
     (hF : List.Forall₂ (OccurrenceRep rp ra) occs.val (Expr.occ x e)) :
     Classifies (fun inst state => plan.scope.scope_ok inst state members rp ra sealed (d, expr) occs) (P.ScopeOk A dl e x) := by
   have hmax := nodeLimit_room
-  have hsz := AnnRefRep.size_lt hin.2.2.2.2.2.2 hin.2.2.2.1 hX
+  have hsz := AnnRefRep.size_lt hX
   obtain ⟨bf,hbf,hfiff⟩ := occurrences_fit_spec hin hHE occs hF
   cases bf with
   | false =>
@@ -85,7 +85,7 @@ theorem scopeA_scope_ok_decides {rp : ir.program.Program}
 theorem Decide.resolves_proof : Decide.resolves := by
   intro rp ra P A members d expr a dl e x hin hidx hd _ hE hX hfit
   have hmax := nodeLimit_room
-  have hsz := AnnRefRep.size_lt hin.2.2.2.2.2.2 hin.2.2.2.1 hX
+  have hsz := AnnRefRep.size_lt hX
   exact (scopeA_resolves scopeA_typedWF hin hidx d expr dl e hd hE x.size
     (scopeA_cnt_of_fits hfit) (by omega) (by omega)).direct
 

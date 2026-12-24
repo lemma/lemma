@@ -82,13 +82,13 @@ theorem insts_checked {M : Type} (slots : plan.typing.Slot M Usize)
 
 /-- **`insts_of`**: the instances of the values of a rep, in order (none of a `Single`). -/
 theorem insts_of_spec {r : eval.query.table.Rep} {a : ARep} (h : RepRep nodes heap r a) :
-    eval.query.world.insts_of heap r ⦃ out =>
+    Lemma.Link.WorldStorage.directInsts heap r ⦃ out =>
       List.Forall₂ (fun x J => InstanceRep nodes heap x.val J) out.val a.parts.insts ∧
         out.val.length ≤ heap.cells.val.length ⦄ := by
-  unfold eval.query.world.insts_of
+  unfold Lemma.Link.WorldStorage.directInsts
   refine spec_bind (insts_checked _ h _ _ () trivial (QueryLists.direct_store _)) ?_
   · rintro ⟨res,s⟩ (⟨out,rfl,-,rep,le⟩ | ⟨reason,-,bad⟩)
-    · simp only [uncurry,spec_ok]; exact ⟨rep,le⟩
+    · simp only [uncurry,plan.types.copied,spec_ok]; exact ⟨rep,le⟩
     · contradiction
 
 /-! ## `forced_insts` -/

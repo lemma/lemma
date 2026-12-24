@@ -347,6 +347,66 @@ theorem columnsBits_lt {n col : Nat} {D : List Pivot} {R : List (List Int)} {m :
   dsimp only at h
   exact ⟨by omega, by omega, by omega⟩
 
+theorem reduce_column_size {width c : Usize} {RR : alloc.vec.Vec (alloc.vec.Vec eval.query.hnf.Integer)}
+    {DD : alloc.vec.Vec eval.query.hnf.Pivot} {R' : List (List Int)} {D' : List Pivot} {m : Nat}
+    (hRd : RowsRep (alloc.vec.Vec.deref RR).val R') (hD' : List.Forall₂ PivotRep DD.val D')
+    (hRl' : ∀ r ∈ R', r.length = width.val) (hDl' : ∀ P ∈ D', P.row.length = width.val)
+    (hlt' : c.val < width.val) (hb : columnsBits width.val c.val D' R' ≤ m) :
+    Post (eval.query.hnf.reduce_column (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _) () (alloc.vec.Vec.deref RR) DD c width)
+      (fun r => OnErr r.1 (Full (2*m))) := by
+  obtain ⟨b1,b2,_⟩ := columnsBits_lt hlt' hb
+  unfold eval.query.hnf.reduce_column
+  set g := gather width.val c.val (zeros width.val) [] R' with hg
+  have hgl := gather_length width.val c.val R' (zeros width.val) [] (zeros_length _) (by simp) hRl'
+  have hgb : rowBits g.1 ≤ m := gather_bits _ _ _ _ _ b2
+  refine post_bind (post_and (post_spec (gather_spec _ c width hRd hRl' hlt')) (gather_size hRd hRl' hlt' b2)) ?_
+  rintro ⟨r,⟨⟩⟩ ⟨hga,hs⟩
+  dsimp only [uncurry] at hga hs ⊢
+  refine post_branch (fun d h => ?_) (fun e h => ?_) <;> subst h
+  swap
+  · exact post_residual (post_ok.mpr hs)
+  obtain ⟨acc1, others⟩ := d
+  obtain ⟨ha1, ho1, -, -⟩ := hga
+  dsimp only [uncurry] at ha1 ho1 ⊢
+  obtain ⟨y, hy, hyv⟩ := rowRep_get ha1 (i := c.val) (by rw [hgl.1]; exact hlt')
+  rw [vec_index_ok hy, bind_ok]
+  refine post_bind (post_spec (is_zero_spec hyv)) fun b hbv => ?_
+  split
+  · exact post_ok.mpr trivial
+  rename_i hz
+  have hnz : entry g.1 c.val ≠ 0 := fun h => hz (hbv.mpr h)
+  refine post_bind (post_spec (is_negative_spec hyv)) fun b' hbn => ?_
+  have hprl : (pivotRow width.val c.val g.1).length = width.val := by
+    unfold pivotRow; split
+    · exact negated_length _ _
+    · exact hgl.1
+  have hpr0 : entry (pivotRow width.val c.val g.1) c.val ≠ 0 := by
+    unfold pivotRow; split
+    · rw [Lemma.Ir.Hnf.negated, entry_map_range]
+      simp [hlt', hnz]
+    · exact hnz
+  have hDd : List.Forall₂ PivotRep (alloc.vec.Vec.deref DD).val D' := by simpa using hD'
+  have finish (row : alloc.vec.Vec eval.query.hnf.Integer)
+      (hrow : RowRep row.val (pivotRow width.val c.val g.1)) :=
+    reduced_above_size hDd (show RowRep (alloc.vec.Vec.deref row).val _ from by simpa using hrow)
+      hprl hDl' hlt' hpr0 b1 (pivotRow_bits hgb)
+  split <;> rename_i hneg
+  case' isTrue =>
+    obtain ⟨⟨r,⟨⟩⟩,call,row,eq,hrow⟩ := spec_imp_exists (negated_spec (alloc.vec.Vec.deref acc1)
+      width (ra := g.1) (by simpa using ha1) (by rw [hgl.1]))
+    dsimp only at eq
+    subst r
+    simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+    refine post_bind (finish row (by rw [pivotRow,ite_eq_left (hbn.mp hneg)]; exact hrow)) ?_
+  case' isFalse =>
+    refine post_bind (finish acc1 (by rw [pivotRow,ite_eq_right (fun h => hneg (hbn.mpr h))]; exact ha1)) ?_
+  all_goals
+    rintro ⟨r,⟨⟩⟩ hs
+    dsimp only [uncurry] at hs ⊢
+    refine post_branch (fun d h => ?_) (fun e h => ?_) <;> subst h
+    · exact post_bind (post_true _) fun _ _ => post_ok.mpr trivial
+    · exact post_residual (post_ok.mpr hs)
+
 /-- The column loop of `hnf`. -/
 theorem columns_size {width : Usize} {rest : alloc.vec.Vec (alloc.vec.Vec eval.query.hnf.Integer)}
     {done : alloc.vec.Vec eval.query.hnf.Pivot} {start : Usize} {R : List (List Int)}
@@ -367,61 +427,9 @@ theorem columns_size {width : Usize} {rest : alloc.vec.Vec (alloc.vec.Vec eval.q
   · exact post_ok.mpr trivial
   rename_i hlt
   have hlt' : c.val < width.val := hlt
-  obtain ⟨b1, b2, b3⟩ := columnsBits_lt hlt' hb
+  obtain ⟨_, _, b3⟩ := columnsBits_lt hlt' hb
   have hRd : RowsRep (alloc.vec.Vec.deref RR).val R' := by simpa using hR'
-  have one : Post (eval.query.hnf.reduce_column (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _) () (alloc.vec.Vec.deref RR) DD c width)
-      (fun r => OnErr r.1 (Full (2*m))) := by
-    unfold eval.query.hnf.reduce_column
-    set g := gather width.val c.val (zeros width.val) [] R' with hg
-    have hgl := gather_length width.val c.val R' (zeros width.val) [] (zeros_length _) (by simp) hRl'
-    have hgb : rowBits g.1 ≤ m := gather_bits _ _ _ _ _ b2
-    refine post_bind (post_and (post_spec (gather_spec _ c width hRd hRl' hlt')) (gather_size hRd hRl' hlt' b2)) ?_
-    rintro ⟨r,⟨⟩⟩ ⟨hga,hs⟩
-    dsimp only [uncurry] at hga hs ⊢
-    refine post_branch (fun d h => ?_) (fun e h => ?_) <;> subst h
-    swap
-    · exact post_residual (post_ok.mpr hs)
-    obtain ⟨acc1, others⟩ := d
-    obtain ⟨ha1, ho1, -, -⟩ := hga
-    dsimp only [uncurry] at ha1 ho1 ⊢
-    obtain ⟨y, hy, hyv⟩ := rowRep_get ha1 (i := c.val) (by rw [hgl.1]; exact hlt')
-    rw [vec_index_ok hy, bind_ok]
-    refine post_bind (post_spec (is_zero_spec hyv)) fun b hbv => ?_
-    split
-    · exact post_ok.mpr trivial
-    rename_i hz
-    have hnz : entry g.1 c.val ≠ 0 := fun h => hz (hbv.mpr h)
-    refine post_bind (post_spec (is_negative_spec hyv)) fun b' hbn => ?_
-    have hprl : (pivotRow width.val c.val g.1).length = width.val := by
-      unfold pivotRow; split
-      · exact negated_length _ _
-      · exact hgl.1
-    have hpr0 : entry (pivotRow width.val c.val g.1) c.val ≠ 0 := by
-      unfold pivotRow; split
-      · rw [Lemma.Ir.Hnf.negated, entry_map_range]
-        simp [hlt', hnz]
-      · exact hnz
-    have hDd : List.Forall₂ PivotRep (alloc.vec.Vec.deref DD).val D' := by simpa using hD'
-    have finish (row : alloc.vec.Vec eval.query.hnf.Integer)
-        (hrow : RowRep row.val (pivotRow width.val c.val g.1)) :=
-      reduced_above_size hDd (show RowRep (alloc.vec.Vec.deref row).val _ from by simpa using hrow)
-        hprl hDl' hlt' hpr0 b1 (pivotRow_bits hgb)
-    split <;> rename_i hneg
-    case' isTrue =>
-      obtain ⟨⟨r,⟨⟩⟩,call,row,eq,hrow⟩ := spec_imp_exists (negated_spec (alloc.vec.Vec.deref acc1)
-        width (ra := g.1) (by simpa using ha1) (by rw [hgl.1]))
-      dsimp only at eq
-      subst r
-      simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
-      refine post_bind (finish row (by rw [pivotRow,ite_eq_left (hbn.mp hneg)]; exact hrow)) ?_
-    case' isFalse =>
-      refine post_bind (finish acc1 (by rw [pivotRow,ite_eq_right (fun h => hneg (hbn.mpr h))]; exact ha1)) ?_
-    all_goals
-      rintro ⟨r,⟨⟩⟩ hs
-      dsimp only [uncurry] at hs ⊢
-      refine post_branch (fun d h => ?_) (fun e h => ?_) <;> subst h
-      · exact post_bind (post_true _) fun _ _ => post_ok.mpr trivial
-      · exact post_residual (post_ok.mpr hs)
+  have one := reduce_column_size (RR := RR) hRd hD' hRl' hDl' hlt' hb
   refine post_bind (post_and (post_spec (reduce_column_spec hRd hD' hRl' hDl' hDc hlt')) one) ?_
   rintro ⟨r,⟨⟩⟩ ⟨post,hs⟩
   dsimp only [uncurry] at post hs ⊢

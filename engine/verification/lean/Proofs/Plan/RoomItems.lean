@@ -53,18 +53,14 @@ local macro "charge " proof:term " into " dest:ident " by " fact:ident : tactic 
     change _ = _ ∧ _ ≤ stepRoom at $fact:ident
     simp only [bind_ok]))
 
-theorem items_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (ra : ir.annotations.Annotations) :
-    ∃ k, Maximum rp P k ∧ (plan.room.count_items rp ra ⦃ r => Counted (items rp ra k) r ⦄) := by
-  obtain ⟨⟨a, bindings⟩, ha, ma⟩ := spec_imp_exists (largest_member_spec h)
-  obtain ⟨b, hb, mb⟩ := spec_imp_exists (largest_expression_spec (alloc.vec.Vec.deref rp.exprs.nodes))
-  obtain ⟨c, hc, mc⟩ := spec_imp_exists (larger_spec a b)
-  have width : bindings.val = P.rowArgumentCount :=
-    Nat.le_antisymm ((ma.2 _).mpr ⟨Nat.zero_le _, Program.rowArgumentCount_le.mp le_rfl⟩)
-      (Program.rowArgumentCount_le.mpr ((ma.2 _).mp le_rfl).2)
-  refine ⟨(c.val, bindings.val), ⟨width, ?_⟩, ?_⟩
-  · intro n
-    rw [mc, max_le_iff, ma.1, mb, deref_val]
+/-- The arithmetic of the first room check uses only raw vector lengths
+and the two maxima. It also applies before a program has been decoded. -/
+theorem raw_items_spec {rp : ir.program.Program} (ra : ir.annotations.Annotations)
+    {a b c bindings : Usize}
+    (ha : plan.room.largest_member (alloc.vec.Vec.deref rp.definitions) = ok (a, bindings))
+    (hb : plan.room.largest_expression (alloc.vec.Vec.deref rp.exprs.nodes) = ok b)
+    (hc : plan.room.larger a b = ok c) :
+    plan.room.count_items rp ra ⦃ r => Counted (items rp ra (c.val,bindings.val)) r ⦄ := by
   unfold plan.room.count_items items
   simp only [ha, hb, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
   charge (count_spec 0#usize (alloc.vec.Vec.len rp.definitions) (by simp)) into defs by hd
@@ -86,20 +82,38 @@ theorem items_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
   simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length, deref_val] at *
   omega
 
+theorem items_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
+    (ra : ir.annotations.Annotations) :
+    ∃ k, Maximum rp P k ∧ (plan.room.count_items rp ra ⦃ r => Counted (items rp ra k) r ⦄) := by
+  obtain ⟨⟨a, bindings⟩, ha, ma⟩ := spec_imp_exists (largest_member_spec h)
+  obtain ⟨b, hb, mb⟩ := spec_imp_exists (largest_expression_spec (alloc.vec.Vec.deref rp.exprs.nodes))
+  obtain ⟨c, hc, mc⟩ := spec_imp_exists (larger_spec a b)
+  have width : bindings.val = P.rowArgumentCount :=
+    Nat.le_antisymm ((ma.2 _).mpr ⟨Nat.zero_le _, Program.rowArgumentCount_le.mp le_rfl⟩)
+      (Program.rowArgumentCount_le.mpr ((ma.2 _).mp le_rfl).2)
+  refine ⟨(c.val, bindings.val), ⟨width, ?_⟩, ?_⟩
+  · intro n
+    rw [mc, max_le_iff, ma.1, mb, deref_val]
+  exact raw_items_spec ra ha hb hc
+
 theorem items_fit {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     (h : ProgramRep rp P) (wf : WfProgram rp) (rep : P.Representable)
     {k : Nat × Nat} (largest : Maximum rp P k) (space : items rp ra k ≤ stepRoom) :
-    P.Fits ∧ DataRoom rp ra := by
+    (∀ A, items rp ra k + Annotations.spotNodes P A ≤ stepRoom → P.Fits) ∧ DataRoom rp ra := by
   have width := largest.1
   have within : k.1 ≤ stepRoom := by unfold items at space; omega
   obtain ⟨⟨two, types⟩, nodes⟩ := (largest.2 k.1).mp le_rfl
   have bound := Program.largest_le two types (below_of_nodes h two within nodes)
-  have size := expressions_le_nodes h wf
-  unfold items at space
-  rw [definition_sum h.1, h.1.length_eq, h.2.1.length_eq] at space
-  refine ⟨⟨?_, rep⟩, ?_⟩
-  · rw [wordLimit_usize]
-    unfold Program.size Program.memberCount Program.tableCount Program.rowCount
+  have size := expressions_le_nodes_rows h wf
+  unfold items at space ⊢
+  rw [definition_sum h.1, h.1.length_eq, h.2.1.length_eq] at space ⊢
+  constructor
+  · intro A total
+    have rows := rows_le_spotNodes P A
+    refine ⟨?_, rep⟩
+    rw [wordLimit_usize]
+    unfold Program.size Program.memberCount Program.tableCount Program.rowCount at *
+
     omega
   · unfold DataRoom
     omega

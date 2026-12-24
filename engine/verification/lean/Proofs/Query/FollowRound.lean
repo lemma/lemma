@@ -23,9 +23,7 @@ structure PathStorage (host : storage.Storage M) (m : Machine) (live : M → Lis
     (w : Late.World) (A : Annotations) (W P : Nat) where
   width : m.bits = Usize.numBits
   strict : StrictHost host m live
-  physical : ∀ s xs, live s xs → StepBuffers host m s xs
-  retained : ∀ s xs t π n writes, live s xs → StepAction host m s xs t π n writes none →
-    Passed m (xs ++ writes) → live t (xs ++ writes)
+  physical : ∀ s xs, live s xs → StepSupply host m s xs live
   cells : (W + 4) * 96 < 2 ^ (m.bits - 1)
   items : max 65536 (W + 1) * 16 < 2 ^ (m.bits - 1)
   index : w.ctx.requestIndex ≤ W
@@ -132,7 +130,7 @@ theorem checked_follow_round (b : PathStorage host m live w A W P)
     omega
   rcases checked_path_visit b.width env1 met1 inv1 agree hp path free good guarded has
       weighted localBound b.index b.program (b.layout π o path free good rooted)
-      (b.physical _ _ here) b.strict here pass (fun _ _ _ => b.retained _ _ _ _ _ _ here) plainVisit with
+      (b.physical _ _ here) here pass plainVisit with
     ⟨s,visit,active1⟩ | ⟨reason,s,part,held1,visit,_,_,stop⟩
   case inr =>
     simp only [visit,bind_ok,uncurry,WorldId.from_err,spec_ok]

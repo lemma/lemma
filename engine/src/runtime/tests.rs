@@ -17,10 +17,10 @@ use crate::verified::plan::reports::{Rejection, Spot};
 
 const INCOME: usize = 10;
 const NET: usize = 11;
-const FIRST: usize = 20;
+pub(super) const FIRST: usize = 20;
 const SECOND: usize = 21;
 const FIRST_NET: usize = 30;
-const SECOND_NET: usize = 31;
+pub(super) const SECOND_NET: usize = 31;
 
 fn money(label: usize, expr: usize) -> Member {
     Member {
@@ -119,7 +119,7 @@ pub(super) fn taxes() -> Artifact {
     }
 }
 
-fn key(application: usize) -> Vec<Seg> {
+pub(super) fn key(application: usize) -> Vec<Seg> {
     vec![Seg::Application(application), Seg::Label(INCOME)]
 }
 pub(super) fn earned(amount: i64) -> Input {
@@ -341,6 +341,10 @@ fn admission_and_intake_require_canonical_number_storage() {
         Rational::Large(parts(&fraction(last, 1))),
         Rational::Large(parts(&fraction(1, last))),
         Rational::Large(parts(&from_i64(0))),
+        Rational::Small(Small {
+            numerator: 2,
+            denominator: 4,
+        }),
         Rational::Small(Small {
             numerator: 1,
             denominator: 0,

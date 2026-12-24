@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.SizeClose
 public import Proofs.Query.WorkCaps
-public import Proofs.Query.Contracts
+public import Proofs.Query.ContractsBase
 public import Proofs.WorksRuns
 
 @[expose] public section

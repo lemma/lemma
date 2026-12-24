@@ -136,7 +136,7 @@ theorem scope_failures_member (hL : Decide.leastType)
       simp only [bind_ok]
       have hmmem := (Lemma.Ir.member_mem_label hmem)
       rw [root_annotation_eq indexes.roots]
-      step with member_ann_rep hin.2.2.1 hDl hmmem.1 d l hd.1 (by rw [hl.1]; exact hmmem.2.symm)
+      step with member_ann_rep hin.2.2.1 hin.2.2.2.2.2.1 hDl hmmem.1 d l hd.1 (by rw [hl.1]; exact hmmem.2.symm)
         as ⟨ann, hann⟩
       rw [hmmem.2] at hann
       have hHE : P.HasExpr m.expr :=

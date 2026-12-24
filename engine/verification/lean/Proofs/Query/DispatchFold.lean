@@ -61,7 +61,7 @@ theorem StepAt.dispatch_fold (H : StepAt w w₀ A S ctx rr h gv R loc π N W L C
   rw [s1_node_index ctx loc _ hn,bind_ok]
   obtain ⟨next,⟨ops,call,rep,plain,run⟩ | ⟨reason,no,stop⟩⟩ :=
     H.checked_fold_node hfo hn fresh limits b.merge slots b.choices b.strict b.entries
-      b.width here paid b.physical b.retains
+      b.width here paid b.physical
   case inr =>
     simp only [no,uncurry,bind_ok,lists.allocated,QueryWorld.branch_err',
       QueryWorld.from_residual_err',spec_ok]

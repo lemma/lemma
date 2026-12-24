@@ -31,7 +31,7 @@ theorem StrictHost.top (b : StrictHost host m live)
     (ordinary : lists.top_out ctx h f vs = ok (some answer,out)) :
     ∃ writes, StrictCost h.cells.val.length vs.val.length limit .Top writes ∧ ∃ next,
       (lists.try_top_out (lists.TopBuffer.Blanket host) ctx h f vs state =
-        ok (.Ok (some answer),out,next) ∧ Passed m (prior ++ writes)) ∨
+        ok (.Ok (some answer),out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, lists.try_top_out (lists.TopBuffer.Blanket host) ctx h f vs state =
         ok (.Err reason,partialHeap,next) ∧ HeapExtends h partialHeap ∧
         WfHeap ctx.program.exprs.nodes.val partialHeap ∧
@@ -85,7 +85,7 @@ theorem StrictHost.top (b : StrictHost host m live)
         (by omega) (.count number) raise
       refine ⟨_,.basic (load.append charge),next,?_⟩
       rw [← List.append_assoc]
-      rcases ret with ⟨call,_,passed⟩ | ⟨reason,partialHeap,call,ext,wf',stop⟩
+      rcases ret with ⟨call,passed⟩ | ⟨reason,partialHeap,call,ext,wf',stop⟩
       · exact .inl ⟨by simp [lists.TopBuffer.Blanket.count_whole,call,uncurry],passed⟩
       · exact .inr ⟨reason,partialHeap,by simp [lists.TopBuffer.Blanket.count_whole,
           call,uncurry,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
@@ -136,7 +136,7 @@ theorem StrictHost.top (b : StrictHost host m live)
       width ll lp room1 g1.2.2.1 g1.2.1.inv.few.1 total (list_payload items.deref) make
     refine ⟨_,.joined (.inr rfl) load few (.append (.append (.start b.collect.itemSize) cl) cd),next,?_⟩
     rw [← List.append_assoc,← List.append_assoc,← List.append_assoc]
-    rcases last with ⟨run,_,paid2⟩ | ⟨reason,run,stop⟩
+    rcases last with ⟨run,paid2⟩ | ⟨reason,run,stop⟩
     · exact .inl ⟨by simp [steps.ListBuffer.Blanket.list,heap.Heap.try_list,run,uncurry],paid2⟩
     · exact .inr ⟨reason,h1,by simp [steps.ListBuffer.Blanket.list,heap.Heap.try_list,run,uncurry,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from],

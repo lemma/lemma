@@ -4,6 +4,7 @@ public import Proofs.Plan.OccWalk
 public import Proofs.Plan.RoomParts
 public import Proofs.Plan.RoomTypes
 public import Proofs.Plan.OccRep
+public import Proofs.Encode.Annotations
 
 /-! The maximum over the expression table. Every raw node is visited. Its
 count bounds every expression it represents, at the same table index. -/
@@ -116,35 +117,58 @@ theorem sub_node {nodes : List ir.program.Node} {x e : Expr} (sub : x.Sub e)
     obtain ⟨j, -, child⟩ := ow_forall₂_mem_right (rep.parts_rep atNode) part
     exact ih child
 
-theorem has_node {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (e : Expr) (he : P.HasExpr e) : ∃ i, ExprRep rp.exprs.nodes.val i e := by
+/-- A unit read is interned during preparation. Its row is already present
+at admission, even when the expression index has no slot for it yet. -/
+theorem stored_or_unit {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
+    (e : Expr) (he : P.HasExpr e) :
+    (∃ i, ExprRep rp.exprs.nodes.val i e) ∨
+    ∃ s ∈ Encode.sizeSpots P, Expr.sizeOf s.2.1 s.2.2 = e := by
   obtain ⟨D, hd, root⟩ := he
   obtain ⟨rd, -, defn⟩ := ow_forall₂_mem_right h.1 hd
   rcases root with ⟨m, hm, sub⟩ | ⟨t, ht, row, hr, sub | rfl⟩
   · obtain ⟨rm, -, member⟩ := ow_forall₂_mem_right defn.1 hm
-    exact sub_node sub member.2.2.2.1
+    exact .inl (sub_node sub member.2.2.2.1)
   · obtain ⟨rt, -, table⟩ := ow_forall₂_mem_right defn.2.2 ht
     obtain ⟨rr, -, unit⟩ := ow_forall₂_mem_right table.2 hr
-    exact sub_node sub unit.2
-  · exact h.2.2.2 D hd t ht row hr
+    exact .inl (sub_node sub unit.2)
+  · obtain ⟨d, get⟩ := List.mem_iff_getElem?.mp hd
+    exact .inr ⟨(d,t.measure,row.name), Encode.mem_sizeSpots.mpr ⟨D,t,row,get,ht,hr,rfl,rfl⟩, rfl⟩
 
-theorem expressions_le_nodes {rp : ir.program.Program} {P : Program}
-    (h : ProgramRep rp P) (wf : WfProgram rp) : P.expressions ≤ rp.exprs.nodes.val.length := by
+theorem expressions_le_nodes_rows {rp : ir.program.Program} {P : Program}
+    (h : ProgramRep rp P) (wf : WfProgram rp) :
+    P.expressions ≤ rp.exprs.nodes.val.length + P.rowCount := by
   classical
   have : Nonempty Expr := ⟨.boolean false⟩
   let decode (i : Nat) := Classical.epsilon (fun x => ExprRep rp.exprs.nodes.val i x)
-  refine (Program.expressions_le (es := (List.range rp.exprs.nodes.val.length).map decode) ?_).trans
-    (by simp)
+  refine (Program.expressions_le (es := (List.range rp.exprs.nodes.val.length).map decode ++
+    (Encode.sizeSpots P).map (fun s => Expr.sizeOf s.2.1 s.2.2)) ?_).trans
+    (by simp [Encode.sizeSpots_length])
   intro e he
-  obtain ⟨i, rep⟩ := has_node h e he
-  refine List.mem_map.mpr ⟨i, List.mem_range.mpr rep.lt, ?_⟩
-  exact PremRep_functional wf.1.1 i _ _ (Classical.epsilon_spec ⟨e, rep⟩) rep
+  rw [List.mem_append]
+  rcases stored_or_unit h e he with ⟨i, rep⟩ | ⟨s,hs,rfl⟩
+  · refine .inl (List.mem_map.mpr ⟨i, List.mem_range.mpr rep.lt, ?_⟩)
+    exact PremRep_functional wf.1.1 i _ _ (Classical.epsilon_spec ⟨e, rep⟩) rep
+  · exact .inr (List.mem_map.mpr ⟨s,hs,rfl⟩)
+
+theorem rows_le_spotNodes (P : Program) (A : Annotations) :
+    P.rowCount ≤ Annotations.spotNodes P A := by
+  have lower (xs : List Ann) : xs.length ≤ (xs.map Ann.size).sum := by
+    induction xs with
+    | nil => simp
+    | cons a xs ih =>
+      cases a
+      rw [List.length_cons, List.map_cons, List.sum_cons, Lemma.Ir.Typing.Ann.size_node]
+      omega
+  rw [Encode.spotNodes_eq]
+  refine le_trans ?_ (lower _)
+  simp [Encode.spotTrees, Encode.sizeSpots_length]
 
 theorem below_of_nodes {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
     {n : Nat} (two : 2 ≤ n) (room : n ≤ stepRoom) (below : NodesBelow rp.exprs.nodes.val n) :
     ∀ e, P.HasExpr e → e.Below n := by
   intro e he
-  obtain ⟨i, rep⟩ := has_node h e he
+  rcases stored_or_unit h e he with ⟨i, rep⟩ | ⟨s, _, rfl⟩
+  case inr => simp [Expr.Below, Expr.parts]
   obtain ⟨node, atNode⟩ := rep.node
   obtain ⟨v, hv⟩ := node_max_total node
   exact (node_max_iff rep atNode hv two room).mp (below node (List.mem_of_getElem? atNode) v hv)

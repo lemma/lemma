@@ -344,6 +344,6 @@ theorem size_reasons_of_spec (hL : Decide.leastType)
       AnnRefRep ra ann (A.size dl ml ul) := fun ⟨tb, htb, hmt, row, hrw, hn⟩ =>
     evidence tb htb hmt row hrw hn
   step with sizes_fit_spec hin d m u dl ml ul hd hm hu D hDl indexes as ⟨fit, hfit⟩
-  exact hmain ann fit hA hfit (fun present => annSize_ref_lt hin.2.2.2.2.2.2 hin.2.2.2.1 (hA present))
+  exact hmain ann fit hA hfit (fun present => annSize_ref_lt (hA present))
 
 end Lemma.Link.SC

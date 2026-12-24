@@ -1,5 +1,6 @@
 module
 public import Proofs.ListBindings
+public import Proofs.Paths.Facts
 public import Proofs.ListSites
 public import Proofs.InputLists
 public import Proofs.Query.SiteWalk
@@ -42,43 +43,37 @@ theorem check_edges_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations
       have okEdge := valid _ mem
       have targetOk := QueryGraph.siteEdge_lt env.shaped env.scopeOk env.typed (edgeOk_siteEdge okEdge)
       let free := fun l => UnboundEdge P A parent.val l seg
-      let routeOf : Result (Option (Usize × Usize)) := match seg with
-          | .Label _ => ok none
-          | .Application n => ok (some (parent,n))
-          | .Position _ => fail .panic
-      have binding : ∃ app, routeOf = ok app ∧ ChecksBinding ctx app free := by
+      have binding : ChecksBinding ctx (some (parent,seg)) free := by
         rcases okEdge with ⟨n,hs,o,args,h⟩ | ⟨l,D,m,hs,_⟩
         · change seg = _ at hs
           subst seg
-          exact ⟨_,rfl,fun label => unbound_application env.tables env.prog env.wf parent n label h⟩
+          exact fun label => unbound_application env.tables env.prog env.wf parent n label h
         · change seg = _ at hs
           subst seg
-          exact ⟨_,rfl,fun _ n h => by cases h⟩
-      obtain ⟨app,route,binds⟩ := binding
+          intro label
+          have agree : Encode.CtxAgree ctx P A := ⟨env.prog, env.tables, env.shaped,
+            env.scopeOk.1, Encode.partsBelow_of_wf env.wf⟩
+          obtain ⟨b,run,hb⟩ := spec_imp_exists (PathsSpec.row_binds_agree ctx parent l label agree)
+          refine ⟨b,run,?_⟩
+          change b = false ↔ UnboundEdge P A parent.val label.val (.Label l)
+          simpa [UnboundEdge] using (not_congr hb)
       simp only [lt,↓reduceIte,slice_at i atIndex,bind_ok]
-      refine spec_bind (Pₘ := fun a => a = app) ?_ ?_
-      · cases seg
-        case Position => exact (fail_not_ok route).elim
-        all_goals simp only [routeOf,ok.injEq] at route
-        all_goals simp only [spec_ok,route]
-      · intro a eq
-        subst a
-        refine spec_bind (unbound_list_spec ctx env.prog target targetOk _ free binds) ?_
-        intro result post
-        cases result with
-        | some label =>
-          simp only [spec_ok]
-          exact ⟨_,mem,rfl,post⟩
-        | none =>
-          step as ⟨j,hj⟩
-          refine ⟨by omega,?_,by omega⟩
-          rw [hj,List.take_add_one,atIndex]
-          rintro d l ⟨x,hx,rfl,miss⟩
-          rcases List.mem_append.mp hx with prev | last
-          · exact prior _ _ ⟨x,prev,rfl,miss⟩
-          · simp only [Option.toList_some,List.mem_singleton] at last
-            subst x
-            exact post l miss
+      refine spec_bind (unbound_list_spec ctx env.prog target targetOk _ free binding) ?_
+      intro result post
+      cases result with
+      | some label =>
+        simp only [spec_ok]
+        exact ⟨_,mem,rfl,post⟩
+      | none =>
+        step as ⟨j,hj⟩
+        refine ⟨by omega,?_,by omega⟩
+        rw [hj,List.take_add_one,atIndex]
+        rintro d l ⟨x,hx,rfl,miss⟩
+        rcases List.mem_append.mp hx with prev | last
+        · exact prior _ _ ⟨x,prev,rfl,miss⟩
+        · simp only [Option.toList_some,List.mem_singleton] at last
+          subst x
+          exact post l miss
     · have stop : ¬ i < Slice.len outgoing := by simpa [Slice.len,UScalar.lt_equiv] using hi
       rw [List.take_of_length_le (by omega : outgoing.val.length ≤ i.val)] at prior
       simpa only [stop,↓reduceIte,spec_ok] using prior

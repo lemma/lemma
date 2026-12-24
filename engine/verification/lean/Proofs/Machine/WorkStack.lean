@@ -387,9 +387,10 @@ def boundedWork : WorkModel stacks.PlaceStack.Insts.Lemma_irEvalStacksWorkStack 
 set_option maxHeartbeats 600000 in
 /-- A checked operator extends the caller's actual prefix. The evaluation
 stack and search use different memo histories but the same operator writes. -/
-theorem checked_operation {M : Type} {host : storage.Storage M}
+theorem checked_operation_live {M : Type} {host : storage.Storage M}
     {m : Lemma.Ir.Execution.Machine} {state : M} {events : List Event}
-    (physical : StepBuffers host m state events) (width : m.bits = Usize.numBits)
+    {resume : M → List Event → Prop} (physical : StepSupply host m state events resume)
+    (width : m.bits = Usize.numBits)
     (granted : Passed m events) (s : stacks.PlaceStack)
     {ctx : context.Ctx} {h : heap.Heap} {memo : outcome.Memo} {np : paths.NamedPaths}
     {p : stacks.Pending} {keep : Bool} {es : List Entry} {π : Place} {W : Nat}
@@ -408,7 +409,8 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
     let attempt := stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step host
       ⟨s,state⟩ ctx h memo np p keep
     (∃ next, attempt = ok (r,⟨s,next⟩,out,named) ∧ (next = state ∨
-      ∃ n writes, n ≤ W ∧ StepAction host m state events next π n writes none ∧ Passed m (events ++ writes))) ∨
+      ∃ n writes, n ≤ W ∧ StepAction host m state events next π n writes none ∧
+        resume next (events ++ writes) ∧ Passed m (events ++ writes))) ∨
     ∃ reason next partialHeap cache, attempt = ok (.Err reason,⟨s,next⟩,partialHeap,cache) ∧
       HeapExtends h partialHeap ∧ WfHeap ctx.program.exprs.nodes.val partialHeap ∧
       ∃ n writes, n ≤ W ∧ StepAction host m state events next π n writes (some reason) ∧
@@ -429,11 +431,11 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
           numeric size
       rw [plain] at call
       cases Result.ok_injective call
-      obtain ⟨b⟩ := physical.literal h slack shape
-      obtain ⟨next,⟨run,_,paid⟩ | ⟨reason,run,stop⟩⟩ := literal_same b shape width granted
+      obtain ⟨b,back⟩ := physical.literal h slack shape
+      obtain ⟨next,⟨run,alive,paid⟩ | ⟨reason,run,stop⟩⟩ := literal_same b shape width granted
         (HeapSpec.ChunksFew.room valid.inv.few (by omega)).2.1 ordinary
       · exact .inl ⟨next,checked _ _ _ run,
-          .inr ⟨_,_,le,.literal size shape valid.inv.few b run,paid⟩⟩
+          .inr ⟨_,_,le,.literal size shape valid.inv.few b run,back alive,paid⟩⟩
       · exact .inr ⟨reason,next,h,np,checked _ _ _ run,HeapSpec.heapExtends_refl _,valid,⟨_,_,le,.literal size shape valid.inv.few b run,stop⟩⟩
     by_cases reference : References π.expr
     · have slack : h.cells.val.length + 2 ≤ Usize.max := by have := room.slack; omega
@@ -458,34 +460,34 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
       have conditions : StepSide c (Memo.ofEntries es) ⟨π.frame,.unit fl⟩ := by
         rw [← expr]
         exact side
-      obtain ⟨live,here,⟨b⟩⟩ := physical.strict
+      obtain ⟨live,here,back,⟨b⟩⟩ := physical.strict
       simp only [paths.NamedPaths.step,steps.step_with_reads,HeapSpec.vec_index_ok hn,bind_ok] at call
       obtain ⟨⟨step,dst⟩,plain,eq⟩ := (HeapSpec.bind_eq_ok ..).mp call
       cases ok_injective eq
       obtain ⟨writes,bill,next,⟨run,pass⟩ | ⟨reason,partialHeap,run,ext,wf',stop⟩⟩ :=
         b.unit_step width here granted model stored operand.1 conditions fs room fit plain
-      · refine .inl ⟨next,?_,.inr ⟨_,_,le,.unit expr len.symm bill run,pass.2⟩⟩
+      · refine .inl ⟨next,?_,.inr ⟨_,_,le,.unit expr len.symm bill run,back pass.1,pass.2⟩⟩
         simp [run,uncurry]
       · refine .inr ⟨reason,next,partialHeap,np,?_,ext,wf',⟨_,_,le,.unit expr len.symm bill run,stop⟩⟩
         simp [run,uncurry]
     by_cases size : ∃ m u, node = .SizeOf m u
     · obtain ⟨measure,unit,rfl⟩ := size
       obtain ⟨arity,_,_,hm,hu⟩ := scale_operand operand.2 hn
-      obtain ⟨live,here,⟨b⟩⟩ := physical.strict
+      obtain ⟨live,here,back,⟨b⟩⟩ := physical.strict
       simp only [paths.NamedPaths.step,steps.step_with_reads,HeapSpec.vec_index_ok hn,bind_ok] at call
       obtain ⟨⟨step,dst⟩,plain,eq⟩ := (HeapSpec.bind_eq_ok ..).mp call
       cases ok_injective eq
       obtain ⟨writes,bill,next,⟨run,pass⟩ | ⟨reason,partialHeap,run,ext,wf',stop⟩⟩ :=
         b.size_step width here granted env wf operand.1 stored
           (by have := room.slack; omega) small hm hu plain
-      · refine .inl ⟨next,?_,.inr ⟨_,_,le,.unitScale arity bill run,pass⟩⟩
+      · refine .inl ⟨next,?_,.inr ⟨_,_,le,.unitScale arity bill run,back pass.1,pass.2⟩⟩
         simp [run,uncurry]
       · refine .inr ⟨reason,next,partialHeap,np,?_,ext,wf',⟨_,_,le,.unitScale arity bill run,stop⟩⟩
         simp [run,uncurry]
     by_cases ends : ∃ a, node = .First a ∨ node = .Last a
     · obtain ⟨a,choice⟩ := ends
       obtain ⟨arity,x,src⟩ := end_operand (a := a) operand.2 (by rw [hn]; simpa using choice)
-      obtain ⟨live,here,⟨b⟩⟩ := physical.strict
+      obtain ⟨live,here,back,⟨b⟩⟩ := physical.strict
       rcases choice with rfl | rfl
       all_goals
         simp only [paths.NamedPaths.step,steps.step_with_reads,steps_lists.step_list_operator,
@@ -494,7 +496,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
         cases ok_injective eq
         obtain ⟨writes,bill,next,⟨run,pass⟩ | ⟨reason,partialHeap,run,ext,wf',stop⟩⟩ :=
           b.endpoint width here granted env wf stored operand.1 src room small plain
-        · refine .inl ⟨next,?_,.inr ⟨_,_,le,.endpoint arity bill run,pass⟩⟩
+        · refine .inl ⟨next,?_,.inr ⟨_,_,le,.endpoint arity bill run,back pass.1,pass.2⟩⟩
           simp [run,uncurry]
         · refine .inr ⟨reason,next,partialHeap,np,?_,ext,wf',⟨_,_,le,.endpoint arity bill run,stop⟩⟩
           simp [run,uncurry]
@@ -504,7 +506,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
         rw [hn]; simpa using choice)
       have form : π.expr = .any x y ∨ π.expr = .all x y :=
         shape.imp And.left And.left
-      obtain ⟨live,here,⟨b⟩⟩ := physical.strict
+      obtain ⟨live,here,back,⟨b⟩⟩ := physical.strict
       rcases choice with rfl | rfl
       all_goals
         simp only [paths.NamedPaths.step,steps.step_with_reads,steps_lists.step_list_operator,
@@ -514,7 +516,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
         obtain ⟨writes,bill,next,⟨run,pass⟩ | ⟨reason,partialHeap,run,ext,wf',stop⟩⟩ :=
           b.quantifier width here granted valid program stored operand.1 src body
             operand.2 room small rows plain
-        · refine .inl ⟨next,?_,.inr ⟨_,_,le_rfl,.quantifier form le bill run,pass⟩⟩
+        · refine .inl ⟨next,?_,.inr ⟨_,_,le_rfl,.quantifier form le bill run,back pass.1,pass.2⟩⟩
           simp [run,uncurry]
         · refine .inr ⟨reason,next,partialHeap,np,?_,ext,wf',⟨_,_,le_rfl,.quantifier form le bill run,stop⟩⟩
           simp [run,uncurry]
@@ -522,7 +524,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
     · obtain ⟨a,d,choice⟩ := selected
       obtain ⟨x,y,src,body,form⟩ := selection_operands (a := a) (b := d) operand.2 (by
         rw [hn]; simpa using choice)
-      obtain ⟨live,here,⟨b⟩⟩ := physical.strict
+      obtain ⟨live,here,back,⟨b⟩⟩ := physical.strict
       rcases choice with rfl | ⟨dir,rfl⟩
       case' inl => let mode := steps_lists.Kind.Filter
       case' inr =>
@@ -536,7 +538,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
         obtain ⟨writes,bill,next,⟨run,pass⟩ | ⟨reason,partialHeap,run,ext,wf',stop⟩⟩ :=
           b.elementwise_step (kind := mode) width here granted valid program stored operand.1
             src body operand.2 model side (by trivial) room small rows plain
-        · refine .inl ⟨next,?_,.inr ⟨_,_,le_rfl,.selection form le bill run,pass⟩⟩
+        · refine .inl ⟨next,?_,.inr ⟨_,_,le_rfl,.selection form le bill run,back pass.1,pass.2⟩⟩
           simp only [mode] at run
           simp [run,uncurry]
         · refine .inr ⟨reason,next,partialHeap,np,?_,ext,wf',⟨_,_,le_rfl,.selection form le bill run,stop⟩⟩
@@ -544,7 +546,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
           simp [run,uncurry]
     by_cases folded : ∃ a b, node = .Product a b ∨ ∃ ty, node = .Sum a b ty
     · obtain ⟨a,d,choice⟩ := folded
-      obtain ⟨live,here,⟨b⟩⟩ := physical.strict
+      obtain ⟨live,here,back,⟨b⟩⟩ := physical.strict
       rcases choice with rfl | ⟨ty,rfl⟩
       case' inl => let mode := steps_lists.Kind.Product
       case' inr => let mode := steps_lists.Kind.Sum ty
@@ -558,7 +560,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
         obtain ⟨writes,bill,next,⟨run,pass⟩ | ⟨reason,partialHeap,run,ext,wf',stop⟩⟩ :=
           b.elementwise_step width here granted valid program stored operand.1
             src body operand.2 model side shape room small rows plain
-        · refine .inl ⟨next,?_,.inr ⟨_,_,le_rfl,.fold width form le bill run,pass⟩⟩
+        · refine .inl ⟨next,?_,.inr ⟨_,_,le_rfl,.fold width form le bill run,back pass.1,pass.2⟩⟩
           simp only [mode] at run
           simp [run,uncurry]
         · refine .inr ⟨reason,next,partialHeap,np,?_,ext,wf',⟨_,_,le_rfl,.fold width form le bill run,stop⟩⟩
@@ -567,7 +569,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
     by_cases found : ∃ a b, node = .Find a b
     · obtain ⟨a,d,rfl⟩ := found
       obtain ⟨x,y,form,src,body⟩ := find_operands operand.2 hn
-      obtain ⟨live,here,⟨b⟩⟩ := physical.strict
+      obtain ⟨live,here,back,⟨b⟩⟩ := physical.strict
       simp only [paths.NamedPaths.step,steps.step_with_reads,steps_lists.step_list_operator,
         HeapSpec.vec_index_ok hn,bind_ok] at call
       obtain ⟨⟨step,dst⟩,plain,eq⟩ := (HeapSpec.bind_eq_ok ..).mp call
@@ -575,14 +577,14 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
       obtain ⟨writes,bill,next,⟨run,pass⟩ | ⟨reason,partialHeap,run,ext,wf',stop⟩⟩ :=
         b.find_step width here granted env wf stored operand.1 src body operand.2
           room small rows plain
-      · refine .inl ⟨next,?_,.inr ⟨_,_,le_rfl,.find form le bill run,pass⟩⟩
+      · refine .inl ⟨next,?_,.inr ⟨_,_,le_rfl,.find form le bill run,back pass.1,pass.2⟩⟩
         simp [run,uncurry]
       · refine .inr ⟨reason,next,partialHeap,np,?_,ext,wf',⟨_,_,le_rfl,.find form le bill run,stop⟩⟩
         simp [run,uncurry]
     by_cases mapped : ∃ a b, node = .Map a b
     · obtain ⟨a,d,rfl⟩ := mapped
       obtain ⟨x,y,form,src,body⟩ := map_operands operand.2 hn
-      obtain ⟨live,here,⟨b⟩⟩ := physical.strict
+      obtain ⟨live,here,back,⟨b⟩⟩ := physical.strict
       simp only [paths.NamedPaths.step,steps.step_with_reads,steps_lists.step_list_operator,
         HeapSpec.vec_index_ok hn,bind_ok] at call
       obtain ⟨⟨step,dst⟩,plain,eq⟩ := (HeapSpec.bind_eq_ok ..).mp call
@@ -590,7 +592,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
       obtain ⟨writes,bill,next,⟨run,pass⟩ | ⟨reason,partialHeap,run,ext,wf',stop⟩⟩ :=
         b.map_step width here granted valid program stored operand.1 src body
           (form ▸ operand.2) room small rows plain
-      · refine .inl ⟨next,?_,.inr ⟨_,_,le_rfl,by rw [show π = ⟨π.frame,.map x y⟩ by rw [← form]]; exact .map le bill run,pass⟩⟩
+      · refine .inl ⟨next,?_,.inr ⟨_,_,le_rfl,by rw [show π = ⟨π.frame,.map x y⟩ by rw [← form]]; exact .map le bill run,back pass.1,pass.2⟩⟩
         simp [run,uncurry]
       · refine .inr ⟨reason,next,partialHeap,np,?_,ext,wf',⟨_,_,le_rfl,by rw [show π = ⟨π.frame,.map x y⟩ by rw [← form]]; exact .map le bill run,stop⟩⟩
         simp [run,uncurry]
@@ -598,7 +600,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
     · obtain ⟨a,d,choice⟩ := join
       obtain ⟨x,y,first,second,shape⟩ := pair_operands (a := a) (b := d) operand.2 (by
         rw [hn]; simpa using choice)
-      obtain ⟨live,here,⟨b⟩⟩ := physical.strict
+      obtain ⟨live,here,back,⟨b⟩⟩ := physical.strict
       let args := Array.to_slice (Array.make 2#usize [a,d])
       have elements : List.Forall₂ (ExprRep ctx.program.exprs.nodes.val)
           (args.val.map (·.val)) [x,y] := .cons first (.cons second .nil)
@@ -631,7 +633,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
           b.step (action := action) (p := p.place) (result := step) (out := out)
             width here granted env wf operand.1 (by have := room.slack; omega)
             stored elements (fun _ => ⟨room,small,rows⟩) (by simp [action]) (by simp [action]) execute
-        · refine .inl ⟨next,?_,.inr ⟨_,_,le_rfl,.pair pair le rfl bill run,pass⟩⟩
+        · refine .inl ⟨next,?_,.inr ⟨_,_,le_rfl,.pair pair le rfl bill run,back pass.1,pass.2⟩⟩
           dsimp [args,action] at run
           simp [lift,run,uncurry]
         · refine .inr ⟨reason,next,partialHeap,np,?_,ext,wf',⟨_,_,le_rfl,.pair pair le rfl bill run,stop⟩⟩
@@ -641,7 +643,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
     · obtain ⟨kind,args,selected⟩ := interval
       obtain ⟨length,⟨xs,elements⟩,read⟩ := interval_read (ctx := ctx) (p := p.place)
         (atPos := p.cursor) (keep := keep) (h := h) (memo := memo) operand.2 hn selected
-      obtain ⟨live,here,⟨b⟩⟩ := physical.strict
+      obtain ⟨live,here,back,⟨b⟩⟩ := physical.strict
       have initial := call
       simp only [paths.NamedPaths.step,HeapSpec.vec_index_ok hn,bind_ok,read] at initial
       have direct : (do
@@ -658,7 +660,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
           width here granted env wf operand.1 (by have := room.slack; omega)
           stored elements (by simp) (by simp) (by simp)
           (fun ps formed => (s1_strict_exec h memo p.place kind args ps formed).symm.trans plain)
-      · refine .inl ⟨next,?_,.inr ⟨_,_,le,.strict length (bill.plain (by simp)) run,pass⟩⟩
+      · refine .inl ⟨next,?_,.inr ⟨_,_,le,.strict length (bill.plain (by simp)) run,back pass.1,pass.2⟩⟩
         cases node <;> simp only [intervalOp,Option.some.injEq,Prod.mk.injEq,reduceCtorEq] at selected
         all_goals obtain ⟨rfl,rfl⟩ := selected; simp [lift,run,uncurry]
       · refine .inr ⟨reason,next,partialHeap,np,?_,ext,wf',⟨_,_,le,.strict length (bill.plain (by simp)) run,stop⟩⟩
@@ -670,7 +672,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
       have keyPlace : π = ⟨π.frame,Lists.keyedExpr index x⟩ := by rw [← form]
       have full : StepEnv ctx h c memo es :=
         ⟨env,wf,model.2.2.1,model.2.2.2.1,model.2.2.2.2.1,model.2.2.2.2.2.1,model.2.2.2.2.2.2,room,small⟩
-      obtain ⟨live,here,⟨buf⟩,⟨b⟩⟩ := physical.keyed
+      obtain ⟨live,here,back,⟨buf⟩,⟨b⟩⟩ := physical.keyed
       have widthBound := key_width model.2.2.2.2.1 programRoom
       cases index
       all_goals
@@ -679,10 +681,10 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
           HeapSpec.vec_index_ok hn,bind_ok] at call
         obtain ⟨⟨step,dst⟩,plain,eq⟩ := (HeapSpec.bind_eq_ok ..).mp call
         cases ok_injective eq
-        obtain ⟨writes,bill,next,⟨run,_,pass⟩ | ⟨reason,partialHeap,run,ext,wf',stop⟩⟩ :=
+        obtain ⟨writes,bill,next,⟨run,pass⟩ | ⟨reason,partialHeap,run,ext,wf',stop⟩⟩ :=
           b.step_keyed buf width here granted full (keyPlace ▸ operand) src
             (keyPlace ▸ side) le widthBound weighted plain
-        · refine .inl ⟨next,?_,.inr ⟨_,_,le_rfl,.keyed form bill run,pass⟩⟩
+        · refine .inl ⟨next,?_,.inr ⟨_,_,le_rfl,.keyed form bill run,back pass.1,pass.2⟩⟩
           simp [run,uncurry]
         · refine .inr ⟨reason,next,partialHeap,np,?_,ext,wf',⟨_,_,le_rfl,.keyed form bill run,stop⟩⟩
           simp [run,uncurry]
@@ -696,7 +698,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
         omega
       have length : strictArity π.expr = some (v.deref.val.length + 1) := by
         rw [form,count]; rfl
-      obtain ⟨live,here,⟨b⟩⟩ := physical.strict
+      obtain ⟨live,here,back,⟨b⟩⟩ := physical.strict
       simp only [paths.NamedPaths.step,steps.step_with_reads,steps_lists.step_list_operator,HeapSpec.vec_index_ok hn,bind_ok] at call
       obtain ⟨⟨step,dst⟩,plain,eq⟩ := (HeapSpec.bind_eq_ok ..).mp call
       cases ok_injective eq
@@ -705,14 +707,14 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
           width here granted env wf operand.1 (by have := room.slack; omega)
           stored table elements fits small (side.lookupDistinct x keys form _ (by simp))
           (side.lookupParts x keys form) plain
-      · refine .inl ⟨next,?_,.inr ⟨_,_,le,.lookup length bill run,pass⟩⟩
+      · refine .inl ⟨next,?_,.inr ⟨_,_,le,.lookup length bill run,back pass.1,pass.2⟩⟩
         simp [run,uncurry]
       · refine .inr ⟨reason,next,partialHeap,np,?_,ext,wf',⟨_,_,le,.lookup length bill run,stop⟩⟩
         simp [run,uncurry]
     by_cases violation : ∃ g v t, node = .Violate g v t
     · obtain ⟨g,v,t,rfl⟩ := violation
       obtain ⟨length,xs,elements⟩ := violate_operands operand.2 hn
-      obtain ⟨live,here,⟨b⟩⟩ := physical.strict
+      obtain ⟨live,here,back,⟨b⟩⟩ := physical.strict
       simp only [paths.NamedPaths.step,steps.step_with_reads,HeapSpec.vec_index_ok hn,bind_ok] at call
       obtain ⟨⟨step,dst⟩,plain,eq⟩ := (HeapSpec.bind_eq_ok ..).mp call
       cases ok_injective eq
@@ -721,7 +723,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
           width here granted env wf operand.1 (by have := room.slack; omega)
           stored elements (by simp) (by simp) (by simp)
           (fun ps formed => (stated_phase formed).symm.trans plain)
-      · refine .inl ⟨next,?_,.inr ⟨_,_,le,.strict length (bill.plain (by simp)) run,pass⟩⟩
+      · refine .inl ⟨next,?_,.inr ⟨_,_,le,.strict length (bill.plain (by simp)) run,back pass.1,pass.2⟩⟩
         simp [run,uncurry]
       · refine .inr ⟨reason,next,partialHeap,np,?_,ext,wf',⟨_,_,le,.strict length (bill.plain (by simp)) run,stop⟩⟩
         simp [run,uncurry]
@@ -734,7 +736,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
       have eligible : arithmeticArity op.toIr xs.length ∨ compares op.toIr ∧ xs.length = 2 := by
         rw [size]
         exact active.imp_right (fun ⟨cmp,eq⟩ => ⟨cmp,by rw [eq]; rfl⟩)
-      obtain ⟨live,here,⟨b⟩⟩ := physical.strict
+      obtain ⟨live,here,back,⟨b⟩⟩ := physical.strict
       simp only [paths.NamedPaths.step,steps.step_with_reads,HeapSpec.vec_index_ok hn,bind_ok] at call
       obtain ⟨⟨step,dst⟩,plain,eq⟩ := (HeapSpec.bind_eq_ok ..).mp call
       cases ok_injective eq
@@ -750,7 +752,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
           b.binary (op := op) (p := p.place) (keep := keep) (answer := step) (dst := out)
             width here granted env wf (by have := room.slack; omega)
             operand.1 stored elements n mode plain
-        case' inl => refine .inl ⟨next,?_,.inr ⟨_,_,le,.binary width form length eligible bill run,pass⟩⟩
+        case' inl => refine .inl ⟨next,?_,.inr ⟨_,_,le,.binary width form length eligible bill run,back pass.1,pass.2⟩⟩
         case' inr => refine .inr ⟨reason,next,partialHeap,np,?_,ext,wf',⟨_,_,le,.binary width form length eligible bill run,stop⟩⟩
         all_goals
           by_cases cmp : compares op.toIr = true
@@ -774,7 +776,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
             cases eq
             exact ⟨by rw [sameLen,arithmetic_step_arity,arity],sideOp,by have := room.slack; omega⟩) (by simp)
           (fun ps formed => (prim_inputs_eq ctx h memo p.place op _ ps formed).symm.trans same)
-      · refine .inl ⟨next,?_,.inr ⟨_,_,le,.unary width form length eligible bill run,pass⟩⟩
+      · refine .inl ⟨next,?_,.inr ⟨_,_,le,.unary width form length eligible bill run,back pass.1,pass.2⟩⟩
         simp only [two,ite_false,arithmetic_step_arity,arity,bind_ok,ite_true,run,uncurry]
       · refine .inr ⟨reason,next,partialHeap,np,?_,ext,wf',⟨_,_,le,.unary width form length eligible bill run,stop⟩⟩
         simp only [two,ite_false,arithmetic_step_arity,arity,bind_ok,ite_true,run,uncurry]
@@ -782,7 +784,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
     · obtain ⟨v,nodeForm⟩ := junction
       obtain ⟨length,xs,elements⟩ := junction_operand operand.2 hn nodeForm
       have places := s1_places_rep (frame := p.place.frame) operand.1 elements
-      obtain ⟨live,here,⟨b⟩⟩ := physical.strict
+      obtain ⟨live,here,back,⟨b⟩⟩ := physical.strict
       have slack : h.cells.val.length + 2 ≤ Usize.max := by have := room.slack; omega
       rcases nodeForm with rfl | rfl
       all_goals
@@ -791,7 +793,7 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
         cases ok_injective eq
         obtain ⟨writes,bill,next,⟨run,pass⟩ | ⟨reason,run,stop⟩⟩ :=
           b.toJunctionHost.step width here granted valid program slack stored (p := p.place) places plain
-        · refine .inl ⟨next,?_,.inr ⟨_,_,le,.junction length bill run,pass⟩⟩
+        · refine .inl ⟨next,?_,.inr ⟨_,_,le,.junction length bill run,back pass.1,pass.2⟩⟩
           simp [run,uncurry]
         · refine .inr ⟨reason,next,h,np,?_,HeapSpec.heapExtends_refl _,valid,⟨_,_,le,.junction length bill run,stop⟩⟩
           simp [run,uncurry]
@@ -813,14 +815,14 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
       simp only [paths.NamedPaths.step,steps.step_with_reads,HeapSpec.vec_index_ok hn,bind_ok] at call
       obtain ⟨⟨step,dst⟩,plain,eq⟩ := (HeapSpec.bind_eq_ok ..).mp call
       cases ok_injective eq
-      obtain ⟨live,cell,word,header,stride,here,b⟩ := physical.application
+      obtain ⟨live,cell,word,header,stride,here,back,b⟩ := physical.application
       obtain ⟨writes,bill,next,⟨run,pass⟩ | ⟨reason,partialHeap,run,ext,wf,stop⟩⟩ :=
         application_step b width here granted valid program operand.1 defn site es space
           (by have := partRoom_eq; omega) plain
       all_goals rw [len] at bill
       · refine .inl ⟨next,?_,.inr ⟨_,_,le,by
               rw [show π = ⟨π.frame,.apply fl nl xs⟩ by rw [← expr]]
-              exact .application len bill run,pass⟩⟩
+              exact .application len bill run,back pass.1,pass.2⟩⟩
         simp [run,uncurry]
       · refine .inr ⟨reason,next,partialHeap,np,?_,ext,wf,⟨_,_,le,by
               rw [show π = ⟨π.frame,.apply fl nl xs⟩ by rw [← expr]]
@@ -838,11 +840,11 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
       simp only [paths.NamedPaths.step,steps.step_with_reads,HeapSpec.vec_index_ok hn,bind_ok] at call
       obtain ⟨⟨step,dst⟩,plain,eq⟩ := (HeapSpec.bind_eq_ok ..).mp call
       cases ok_injective eq
-      obtain ⟨live,cell,word,header,stride,here,b⟩ := physical.list
+      obtain ⟨live,cell,word,header,stride,here,back,b⟩ := physical.list
       obtain ⟨writes,bill,next,⟨run,pass⟩ | ⟨reason,partialHeap,run,ext,wf,stop⟩⟩ :=
         list_step b width here granted valid program operand.1 es space fit plain
       all_goals rw [len] at bill
-      · refine .inl ⟨next,?_,.inr ⟨_,_,le,by rw [show π = ⟨π.frame,.list xs ty⟩ by rw [← expr]]; exact .list len bill run,pass⟩⟩
+      · refine .inl ⟨next,?_,.inr ⟨_,_,le,by rw [show π = ⟨π.frame,.list xs ty⟩ by rw [← expr]]; exact .list len bill run,back pass.1,pass.2⟩⟩
         simp [run,uncurry]
       · refine .inr ⟨reason,next,partialHeap,np,?_,ext,wf,⟨_,_,le,by rw [show π = ⟨π.frame,.list xs ty⟩ by rw [← expr]]; exact .list len bill run,stop⟩⟩
         simp [run,uncurry]
@@ -851,15 +853,15 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
       obtain ⟨x,expr,child⟩ := inspection_operand operand.2 hn
       have hp : PlaceRep ctx.program.exprs.nodes.val h {p.place with expr := a} ⟨π.frame,x⟩ :=
         ⟨operand.1,child⟩
-      obtain ⟨b⟩ := physical.inspect h (by have := room.slack; omega) keep
+      obtain ⟨b,back⟩ := physical.inspect h (by have := room.slack; omega) keep
         (Memo.ofEntries es ⟨π.frame,x⟩)
-      obtain ⟨next, ⟨step,dst,run,_,agrees,_,pass⟩ | ⟨reason,run,stop⟩⟩ :=
+      obtain ⟨next, ⟨step,dst,run,_,agrees,pass⟩ | ⟨reason,run,stop⟩⟩ :=
         inspect_veto_step_checked width b.here granted valid program stored hp b.room
       · have plain := named_step_plain (n := np) hn (by intros; contradiction)
           (agrees ctx p.place p.cursor rfl hn)
         rw [plain] at call
         cases Result.ok_injective call
-        refine .inl ⟨next,?_,.inr ⟨_,_,le,by cases π; simp only at expr; subst_vars; exact .run stored hp b run,pass⟩⟩
+        refine .inl ⟨next,?_,.inr ⟨_,_,le,by cases π; simp only at expr; subst_vars; exact .run stored hp b run,back pass.1,pass.2⟩⟩
         simp [run,uncurry]
       · refine .inr ⟨reason,next,h,np,?_,HeapSpec.heapExtends_refl _,valid,⟨_,_,le,by cases π; simp only at expr; subst_vars; exact .run stored hp b run,stop⟩⟩
         simp [run,uncurry]
@@ -918,8 +920,90 @@ theorem checked_operation {M : Type} {host : storage.Storage M}
       · exact False.elim (size ⟨_,_,rfl⟩)
       · exact False.elim (inspect ⟨_,rfl⟩)
 
+theorem checked_operation {M : Type} {host : storage.Storage M}
+    {m : Lemma.Ir.Execution.Machine} {state : M} {events : List Event}
+    (physical : StepBuffers host m state events) (width : m.bits = Usize.numBits)
+    (granted : Passed m events) (s : stacks.PlaceStack)
+    {ctx : context.Ctx} {h : heap.Heap} {memo : outcome.Memo} {np : paths.NamedPaths}
+    {p : stacks.Pending} {keep : Bool} {es : List Entry} {π : Place} {W : Nat}
+    {r : core.result.Result outcome.Stepped storage.Stop} {named : paths.NamedPaths}
+    {out : heap.Heap} {c : Ctx} (model : StepEnvCore ctx h c memo es)
+    (side : StepSide c (Memo.ofEntries es) π)
+    (stored : Lists.MemoReads ctx.program.exprs.nodes.val h memo es)
+    (operand : PlaceRep ctx.program.exprs.nodes.val h p.place π) (room : HeapStepRoom h)
+    (small : CellsSmall h)
+    (weighted : ∀ q o, Memo.ofEntries es q = some o → o.listLen * (c.prog.maxKey + 1) ≤ W)
+    (parts : π.expr.parts.length ≤ stepRoom) (le : h.cells.val.length ≤ W)
+    (programRoom : planWork c.prog c.ann ≤ W)
+    (numeric : ∀ q, π.expr = .number q → Fits q)
+    (nonGiven : ¬ ∃ l fb, ctx.program.exprs.nodes.val[p.place.expr.val]? = some (.Given l fb))
+    (call : np.step ctx h memo p.place p.cursor keep = ok (r,named,out)) :
+    let attempt := stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step host
+      ⟨s,state⟩ ctx h memo np p keep
+    (∃ next, attempt = ok (r,⟨s,next⟩,out,named) ∧ (next = state ∨
+      ∃ n writes, n ≤ W ∧ StepAction host m state events next π n writes none ∧ Passed m (events ++ writes))) ∨
+    ∃ reason next partialHeap cache, attempt = ok (.Err reason,⟨s,next⟩,partialHeap,cache) ∧
+      HeapExtends h partialHeap ∧ WfHeap ctx.program.exprs.nodes.val partialHeap ∧
+      ∃ n writes, n ≤ W ∧ StepAction host m state events next π n writes (some reason) ∧
+        PlanRoom.GrowthStop m (events ++ writes) reason := by
+  simpa only [true_and] using checked_operation_live physical.supply width granted s model side
+    stored operand room small weighted parts le programRoom numeric nonGiven call
+
 /-- A visit may use a memo that contains just the places read so far. The
 rule in its extension suffices for checking a supplied input. -/
+theorem checked_visit_live {M : Type} {host : storage.Storage M}
+    {m : Lemma.Ir.Execution.Machine} {state : M} {events : List Event}
+    {resume : M → List Event → Prop} (physical : StepSupply host m state events resume)
+    (width : m.bits = Usize.numBits)
+    (granted : Passed m events) (s : stacks.PlaceStack)
+    {ctx : context.Ctx} {h : heap.Heap} {memo : outcome.Memo} {np : paths.NamedPaths}
+    {p : stacks.Pending} {keep : Bool} {es : List Entry} {π : Place} {W : Nat}
+    {r : core.result.Result outcome.Stepped storage.Stop} {named : paths.NamedPaths}
+    {out : heap.Heap} {c : Ctx} (model : StepEnvCore ctx h c memo es)
+    (side : StepSide c (Memo.ofEntries es) π)
+    (stored : Lists.MemoReads ctx.program.exprs.nodes.val h memo es)
+    (operand : PlaceRep ctx.program.exprs.nodes.val h p.place π) (room : HeapStepRoom h)
+    (small : CellsSmall h)
+    (weighted : ∀ q o, Memo.ofEntries es q = some o → o.listLen * (c.prog.maxKey + 1) ≤ W)
+    (parts : π.expr.parts.length ≤ stepRoom) (le : h.cells.val.length ≤ W)
+    (programRoom : planWork c.prog c.ann ≤ W)
+    (numeric : ∀ q, π.expr = .number q → Fits q)
+    {seen : Memo} {reads : List Place} {result : Outcome} (rule : Step c seen π reads result)
+    (agree : Encode.CtxAgree ctx c.prog c.ann)
+    (cached : ∃ ps, PathsSpec.PathsInv ctx h c np.paths ps)
+    (hle : (Memo.ofEntries es).Le seen)
+    (foundCache : ∃ qs As, FoundRep ctx.program.exprs.nodes.val h c
+      (Memo.ofEntries es) np.index np.found.val qs As)
+    (supply : suppliedCost c π ≤ W)
+    (budget : h.cells.val.length + suppliedCost c π + c.requestPaths ≤ W + np.found.val.length)
+    (requestIndex : c.requestIndex ≤ W)
+    (call : np.step ctx h memo p.place p.cursor keep = ok (r,named,out)) :
+    let attempt := stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step host
+      ⟨s,state⟩ ctx h memo np p keep
+    (∃ next, attempt = ok (r,⟨s,next⟩,out,named) ∧ (next = state ∨
+      ∃ n writes, n ≤ W ∧ StepAction host m state events next π n writes none ∧
+        resume next (events ++ writes) ∧ Passed m (events ++ writes))) ∨
+    ∃ reason next partialHeap cache, attempt = ok (.Err reason,⟨s,next⟩,partialHeap,cache) ∧
+      HeapExtends h partialHeap ∧ WfHeap ctx.program.exprs.nodes.val partialHeap ∧
+      ∃ n writes, n ≤ W ∧ StepAction host m state events next π n writes (some reason) ∧
+        PlanRoom.GrowthStop m (events ++ writes) reason := by
+    by_cases input : ∃ l fb, ctx.program.exprs.nodes.val[p.place.expr.val]? = some (.Given l fb)
+    · obtain ⟨lu,fb,hn⟩ := input
+      simp only [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,stacks.VisitBuffer.Blanket.visit,HeapSpec.vec_index_ok hn,bind_ok]
+      obtain ⟨l,fallback,form,hl⟩ := exprRep_given_node operand.2 hn
+      obtain ⟨live,here,back,⟨b⟩⟩ := physical.strict
+      rcases b.given_step width here granted model (side.pending l fallback form) stored.2
+          rule agree cached hle foundCache room operand hl form supply le budget requestIndex programRoom
+          (by have := room.slack; omega) small hn call with
+        ⟨writes,bill,next,⟨run,pass⟩ | ⟨reason,partialHeap,cache,run,ext,wf',stop⟩⟩
+      · refine .inl ⟨next,?_,.inr ⟨W,writes,le_rfl,.given form le bill run (by simp),back pass.1,pass.2⟩⟩
+        simp [run,uncurry]
+      · refine .inr ⟨reason,next,partialHeap,cache,?_,ext,wf',W,writes,le_rfl,
+          .given form le bill run (by simp),stop⟩
+        simp [run,uncurry]
+    exact checked_operation_live physical width granted s model side stored operand room small
+      weighted parts le programRoom numeric input call
+
 theorem checked_visit {M : Type} {host : storage.Storage M}
     {m : Lemma.Ir.Execution.Machine} {state : M} {events : List Event}
     (physical : StepBuffers host m state events) (width : m.bits = Usize.numBits)
@@ -955,76 +1039,69 @@ theorem checked_visit {M : Type} {host : storage.Storage M}
       HeapExtends h partialHeap ∧ WfHeap ctx.program.exprs.nodes.val partialHeap ∧
       ∃ n writes, n ≤ W ∧ StepAction host m state events next π n writes (some reason) ∧
         PlanRoom.GrowthStop m (events ++ writes) reason := by
-    by_cases input : ∃ l fb, ctx.program.exprs.nodes.val[p.place.expr.val]? = some (.Given l fb)
-    · obtain ⟨lu,fb,hn⟩ := input
-      simp only [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,stacks.VisitBuffer.Blanket.visit,HeapSpec.vec_index_ok hn,bind_ok]
-      obtain ⟨l,fallback,form,hl⟩ := exprRep_given_node operand.2 hn
-      obtain ⟨live,here,⟨b⟩⟩ := strict
-      rcases b.given_step width here granted model (side.pending l fallback form) stored.2
-          rule agree cached hle foundCache room operand hl form supply le budget requestIndex programRoom
-          (by have := room.slack; omega) small hn call with
-        ⟨writes,bill,next,⟨run,pass⟩ | ⟨reason,partialHeap,cache,run,ext,wf',stop⟩⟩
-      · refine .inl ⟨next,?_,.inr ⟨W,writes,le_rfl,.given form le bill run (by simp),pass⟩⟩
-        simp [run,uncurry]
-      · refine .inr ⟨reason,next,partialHeap,cache,?_,ext,wf',W,writes,le_rfl,
-          .given form le bill run (by simp),stop⟩
-        simp [run,uncurry]
-    exact checked_operation physical width granted s model side stored operand room small
-      weighted parts le programRoom numeric input call
+  simpa only [true_and] using checked_visit_live ({physical with strict := strict} : StepBuffers
+    host m state events).supply width granted s model side stored operand room small weighted
+    parts le programRoom numeric rule agree cached hle foundCache supply budget requestIndex call
 
-def checkedWork {M : Type} {tracing : Bool} (host : storage.Storage M) (m : Lemma.Ir.Execution.Machine)
-    (initial : M) (physical : EvalHost host m initial tracing) (width : m.bits = Usize.numBits) :
+def checkedWorkLive {M : Type} {tracing : Bool} (host : storage.Storage M) (m : Lemma.Ir.Execution.Machine)
+    (initial : M) {live : M → List Event → Prop}
+    {running : M → stacks.PlaceStack → List Event → Prop}
+    (physical : EvalSupply host m initial tracing live running) (width : m.bits = Usize.numBits) :
     WorkModel (stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack host) where
   view := fun s => s.stack
-  live := fun s => ∃ events, StackHistory host m initial tracing s.host s.stack events
+  live := fun s => ∃ events, running s.host s.stack events
   stopped := fun B reason => StackStop host m initial B reason tracing ∨ MemoStop host m initial B reason tracing
   startup := fun B reason => MemoStop host m initial B reason tracing
   failed := fun E W reason => StackStop host m initial E.length reason tracing ∨
     MemoStop host m initial E.length reason tracing ∨ StepStop host m initial E W reason tracing
   failed_of_stop := fun h => h.imp_right Or.inl
   advance := by
-    rintro ⟨s,state⟩ ctx h memo np p keep es E π W r named out ⟨events,hist⟩
+    rintro ⟨s,state⟩ ctx h memo np p keep es E π W r named out ⟨events,ready⟩
       c model side answer agree cached hle foundCache stored operand room small weighted supply parts le budget requestIndex programRoom nums ⟨e,mem,place⟩ call
+    have hist := (physical.active.mp ready).1
     obtain ⟨i,atIndex⟩ := List.mem_iff_getElem?.mp mem
     have rule := Lemma.Ir.step_full answer atIndex
     rw [place] at rule
-    obtain ⟨next,run,rfl | ⟨n,writes,_,action,pass⟩⟩ |
+    obtain ⟨next,run,rfl | ⟨n,writes,_,action,alive,pass⟩⟩ |
         ⟨reason,next,part,cache,run,ext,wf,n,writes,fits,action,stop⟩ :=
-      checked_visit (physical.buffers hist) width hist.passed s model side stored operand
+      checked_visit_live (physical.buffers ready) width hist.passed s model side stored operand
         room small weighted parts le programRoom (by rw [← place]; exact nums e mem)
-        (physical.strict hist) rule agree cached hle foundCache supply budget requestIndex call
-    · exact .inl ⟨⟨s,next⟩,run,⟨events,hist⟩,rfl⟩
-    · exact .inl ⟨⟨s,next⟩,run,⟨_,hist.step action pass⟩,rfl⟩
+        rule agree cached hle foundCache supply budget requestIndex call
+    · exact .inl ⟨⟨s,next⟩,run,⟨events,ready⟩,rfl⟩
+    · exact .inl ⟨⟨s,next⟩,run,⟨_,physical.active.mpr ⟨hist.step action pass,alive⟩⟩,rfl⟩
     · exact .inr ⟨reason,⟨s,next⟩,part,cache,run,ext,wf,.inr (.inr
         ⟨state,s,events,next,n,writes,hist,fits,⟨e,mem,place.symm ▸ action⟩,stop⟩)⟩
   places := by
-    rintro ⟨s,state⟩ n B ⟨events,hist⟩ le
-    obtain ⟨b⟩ := physical.start hist
-    obtain ⟨next,⟨run,_,pass⟩ | ⟨reason,run,bytes,failed⟩⟩ :=
+    rintro ⟨s,state⟩ n B ⟨events,ready⟩ le
+    have hist := (physical.active.mp ready).1
+    obtain ⟨b,back⟩ := physical.start ready
+    obtain ⟨next,⟨run,alive,pass⟩ | ⟨reason,run,bytes,failed⟩⟩ :=
       Lemma.Link.CopyTrace.checked_fresh b.places width ⟨b.here,hist.passed⟩ n
     · change Lemma.plan.premises.TableBuffer.Blanket.fresh outcome.Place host state n = _ at run
       simp only [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.places,run,bind_ok,uncurry,spec_ok]
-      exact ⟨trivial,⟨_,hist.memo (.places b run) pass⟩,trivial⟩
+      exact ⟨trivial,⟨_,physical.active.mpr ⟨hist.memo (.places b run) pass,back alive⟩⟩,trivial⟩
     · change Lemma.plan.premises.TableBuffer.Blanket.fresh outcome.Place host state n = _ at run
       simp only [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.places,run,bind_ok,uncurry,spec_ok]
       refine ⟨_,_,_,_,_,_,hist,le,.places b run,?_⟩
       rcases failed with ⟨rfl,fail⟩ | ⟨rfl,fail⟩ <;> exact ⟨bytes,fail⟩
   beginMemo := by
-    rintro ⟨s,state⟩ n B memo ⟨events,hist⟩ le call
-    obtain ⟨b⟩ := physical.start hist
-    obtain ⟨next,⟨run,_,pass⟩ | ⟨reason,run,stop⟩⟩ :=
+    rintro ⟨s,state⟩ n B memo ⟨events,ready⟩ le call
+    have hist := (physical.active.mp ready).1
+    obtain ⟨b,back⟩ := physical.start ready
+    obtain ⟨next,⟨run,alive,pass⟩ | ⟨reason,run,stop⟩⟩ :=
       Lemma.Link.MemoSpec.checked_new width b.entries b.slots b.here hist.passed n call
     · simp only [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.memo,stacks.VisitBuffer.Blanket.begin_memo,run,bind_ok,uncurry,spec_ok]
-      exact ⟨trivial,⟨_,hist.memo (.start b run) pass⟩,trivial⟩
+      exact ⟨trivial,⟨_,physical.active.mpr ⟨hist.memo (.start b run) pass,back alive⟩⟩,trivial⟩
     · simp only [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.memo,stacks.VisitBuffer.Blanket.begin_memo,run,bind_ok,uncurry,spec_ok]
       exact ⟨_,_,_,_,_,_,hist,le,.start b run,stop⟩
   record := by
-    rintro ⟨s,state⟩ memo entry B out ⟨events,hist⟩ lt absent call
-    obtain ⟨b,capacity,observed⟩ := physical.write hist memo
-    obtain ⟨next,⟨run,_,pass⟩ | ⟨reason,run,stop⟩⟩ :=
+    rintro ⟨s,state⟩ memo entry B out ⟨events,ready⟩ lt absent call
+    have hist := (physical.active.mp ready).1
+    obtain ⟨b,capacity,observed,back⟩ := physical.write ready memo
+    obtain ⟨next,⟨run,alive,pass⟩ | ⟨reason,run,stop⟩⟩ :=
       Lemma.Link.MemoSpec.checked_push width b.slots observed b.here hist.passed absent call
     · simp only [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.record,stacks.VisitBuffer.Blanket.publish,run,bind_ok,uncurry,spec_ok]
-      exact ⟨⟨_,hist.memo (.write b observed run) pass⟩,trivial,trivial⟩
+      exact ⟨⟨_,physical.active.mpr ⟨hist.memo (.write b observed run) pass,back alive⟩⟩,trivial,trivial⟩
     · simp only [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.record,stacks.VisitBuffer.Blanket.publish,run,bind_ok,uncurry,spec_ok]
       exact .inr ⟨_,_,_,_,_,_,hist,lt,.write b observed run,stop⟩
   weaken := by
@@ -1034,17 +1111,23 @@ def checkedWork {M : Type} {tracing : Bool} (host : storage.Storage M) (m : Lemm
     exact ⟨state,s,events,buf,hist,lt.trans_le le,observed,failed⟩
   idle := by intro s; rfl
   remove := by
-    rintro ⟨s,state⟩ p t ⟨events,hist⟩ run
-    refine ⟨⟨t,state⟩,?_,⟨events,hist.pop run⟩,rfl⟩
+    rintro ⟨s,state⟩ p t ⟨events,ready⟩ run
+    obtain ⟨hist,here⟩ := physical.active.mp ready
+    refine ⟨⟨t,state⟩,?_,⟨events,physical.active.mpr ⟨hist.pop run,here⟩⟩,rfl⟩
     simp [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.take,run]
   add := by
-    rintro ⟨s,state⟩ p B ⟨events,hist⟩ valid lt
+    rintro ⟨s,state⟩ p B ⟨events,ready⟩ valid lt
     simp only [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.schedule]
-    refine spec_bind (hist.schedule physical.stack width valid lt p) ?_
+    refine spec_bind (physical.schedule ready width valid lt p) ?_
     rintro ⟨result,t,next⟩ post
     apply (spec_ok _).mpr
     cases result with
     | Err => exact .inl post.2
     | Ok => exact ⟨post.2,post.1⟩
+
+def checkedWork {M : Type} {tracing : Bool} (host : storage.Storage M) (m : Lemma.Ir.Execution.Machine)
+    (initial : M) (physical : EvalHost host m initial tracing) (width : m.bits = Usize.numBits) :
+    WorkModel (stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack host) :=
+  checkedWorkLive host m initial physical.supply width
 
 end Lemma.Machine

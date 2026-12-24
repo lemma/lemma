@@ -1,7 +1,9 @@
 module
+public import Proofs.Query.ClosureProjection
 public import Proofs.Query.QueryWork
 
 @[expose] public section
+open Lemma.plan.occurrences.Direct.Insts
 
 open Aeneas Aeneas.Std Lemma.Proofs
 
@@ -34,35 +36,37 @@ theorem accepting_peak {es : List Entry} {e : Entry} (hT : TotalLaw c es) (he : 
     (hA : WorldRep wd.ctx.program.exprs.nodes.val c (worldOf c .Accepting) A heap [])
     (ways : A.ways.ways.val.length = 1) (glob : A.global_sets.val = []) (prev : A.prev.val = [])
     (hp : PlaceRep wd.ctx.program.exprs.nodes.val heap pi e.place) :
-    Post (eval.query.machine.solve A heap pi false) fun r =>
+    Post (eval.query.machine.try_solve Lemma_irEvalQueryMachineMustBuffer A heap pi false ()) fun r =>
       let budget := owes c S P rt b gl initial origin start + k
       let unused := budget - owes c S P rt b gl wd heap ps
-      let growth := r.2.2.cells.val.length - heap.cells.val.length
+      let growth := r.2.2.1.cells.val.length - heap.cells.val.length
       OnErr r.1 (Full (heap.cells.val.length + mustCost c e.place)) ∧
       ∀ u, r.1 = .Ok u →
         growth + ((c.possible c.ann).places c.ann e.place.frame.start + 1) ≤ mustCost c e.place ∧
         ∀ extra, Goes C ctx wd.ctx.program.exprs.nodes.val c S P rt b gl (k + extra)
-            initial origin start wd r.2.2 ps ↔ growth - unused ≤ extra := by
+            initial origin start wd r.2.2.1 ps ↔ growth - unused ≤ extra := by
   have R := prior.rest
   obtain ⟨z,Q,t,hQ,E,WS,made,paid⟩ := accepting_start_at V.setup hT he V.rep V.step
     R.rep.ctx R.rep.wfCtx hc hk hA ways glob prev
   have ent := CleanEntry.entry_round V.setup hT (O := fun _ _ => False) (E := fun _ _ => False) he
-  refine post_mono (post_and (post_spec (viability_entry_spec V.setup hT he V.rep V.step hA hk R.wf hp))
+  refine post_mono (post_and (post_spec (solve_core false (representable_none V.rep) V.step
+      (fun _ h => by cases h; exact ⟨Q,t,E⟩) (fun _ h => by cases h; exact made) WS (by simp) hp ent.1 ent.2))
     (solve_retained false E (representable_none V.rep) V.step WS hp ent.1 ent.2 made
       (needs_within _ _))) ?_
-  rintro ⟨r,A1,heap1⟩ ⟨hr,err,growth⟩
+  rintro ⟨r,A1,heap1,⟨⟩⟩ ⟨hr,err,growth⟩
   dsimp only at hr err growth ⊢
   refine ⟨err.mono (fun full => full.mono paid), ?_⟩
   rintro ⟨sets,root⟩ rfl
   obtain ⟨ext,wf1,small⟩ := hr.heap_extension
   have used := (growth _ rfl).trans paid
   have len := ext.1.length_le
+  dsimp only at len
   refine ⟨by omega, fun extra => ?_⟩
   have step := accepting_goes (gl := gl) (P := P) (rt := rt) (b := b) R ext wf1 small
     (Nat.le_add_left _ heap.cells.val.length)
   rw [(prior.trans step).recharge_iff]
   have saved := prior.size
-  unfold owes owed wideDue due held at saved ⊢
+  unfold owes owed wideDue held at saved ⊢
   omega
 
 /-- Start the closing traversal with the actual outstanding work at
@@ -71,7 +75,7 @@ theorem finish_peak {U : Nat} {M : eval.query.machine.Machine} (hU : UnitsCap ct
     (V : WideEnv C ctx nodes c S P rt b) (hkind : initial.kind = .Widening) (K : Keyed c initial)
     (prior : Goes C ctx nodes c S P rt (b + walkAdds C U) (readsAdds C U) k
       initial origin start wd heap ps) (st : Met c S ps 0 M) :
-    Post (eval.query.machine.Machine.finish M wd heap) fun r =>
+    Post (Lemma.Link.WorldStorage.directFinish M wd heap) fun r =>
       let before := owes c S P rt (b + walkAdds C U) (readsAdds C U) initial origin start
       let now := owes c S P rt (b + walkAdds C U) (readsAdds C U) wd heap ps
       OnErr r.1 (Full (now + P * 2)) ∧

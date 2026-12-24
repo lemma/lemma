@@ -86,10 +86,7 @@ theorem StepAt.checked_fold_node {M : Type} {host : storage.Storage M}
     (choices : ChoiceHost host m live word place dense witness)
     (strict : StrictHost host m live) (entries : FreshHost outcome.Entry host m live dense)
     (width : m.bits = Usize.numBits) (here : live state prior) (paid : Passed m prior)
-    (physical : ∀ state prior, live state prior → StepBuffers host m state prior)
-    (retains : ∀ state prior next n writes, live state prior →
-      StepAction host m state prior next π n writes none → Passed m (prior ++ writes) →
-      live next (prior ++ writes)) :
+    (physical : ∀ state prior, live state prior → StepSupply host m state prior live) :
     let call := try_fold_operands (plan.premises.TableBuffer.Blanket outcome.Place host)
       ctx h loc n state
     ∃ next, (∃ ops, call = ok (.Ok (some ops),next) ∧
@@ -113,7 +110,7 @@ theorem StepAt.checked_fold_node {M : Type} {host : storage.Storage M}
   rcases run with ⟨ops,call,active,grants,_,rep,plain⟩ | ⟨reason,call,stop⟩
   · refine .inl ⟨ops,call,rep,plain,?_⟩
     exact spec_mono (H.checked_fold (fold := ⟨ops,foldViolate π.expr⟩) operands rep rfl
-      limits b slots choices strict entries width active grants physical retains)
+      limits b slots choices strict entries width active grants physical)
       fun _ done => StepEnded.prepend done space paid
   · exact .inr ⟨reason,call,_,space,.inr ⟨reason,rfl,stop,stop.denied paid space⟩⟩
 

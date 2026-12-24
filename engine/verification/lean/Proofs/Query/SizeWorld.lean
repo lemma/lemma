@@ -336,10 +336,10 @@ theorem eval_query_world_try_insts_of {n i l : Nat} (h : eval.heap.Heap) (r : ev
     size_auto
     exact ⟨_,rfl,by omega⟩
 
-theorem eval_query_world_insts_of {n i l : Nat} (h : eval.heap.Heap) (r : eval.query.table.Rep)
+theorem Link_WorldStorage_directInsts {n i l : Nat} (h : eval.heap.Heap) (r : eval.query.table.Rep)
     (hr : RepIn n h.cells.val i l r) :
-    Post (eval.query.world.insts_of h r) fun v => v.val.length ≤ i := by
-  unfold eval.query.world.insts_of
+    Post (Lemma.Link.WorldStorage.directInsts h r) fun v => v.val.length ≤ i := by
+  unfold Lemma.Link.WorldStorage.directInsts
   refine post_bind (eval_query_world_try_insts_of h r hr) ?_
   rintro ⟨res,⟨⟩⟩ ⟨v,rfl,bound⟩
   exact post_ok.mpr bound

@@ -4,7 +4,7 @@ public import Proofs.Encode.Table
 
 /-! The Rust table of annotation nodes that stands for the trees of the entries of the annotations:
 a node for every occurrence of a node in a tree, so that no node is a part of two nodes or the root
-of two trees (`WfAnnotations`). -/
+of two trees (`TreeAnnotations`). -/
 
 @[expose] public section
 

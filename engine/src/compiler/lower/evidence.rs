@@ -284,6 +284,8 @@ pub(super) fn order(g: &mut Graph, scopes: &[Scope]) -> Result<Ordering, Error> 
         // A recovery can give an otherwise untyped provider its value
         // type. Resolve this after imported declarations are available.
         // The witness contributes type evidence only, never a runtime read.
+        let mut peers = BTreeMap::<super::MemberId, Vec<super::MemberId>>::new();
+        let mut witnesses = std::collections::VecDeque::new();
         for id in 0..g.nodes.len() {
             if !matches!(g.nodes[id].form, Form::Choose) {
                 continue;
@@ -292,28 +294,43 @@ pub(super) fn order(g: &mut Graph, scopes: &[Scope]) -> Result<Ordering, Error> 
             let (Form::Name(primary) | Form::Projection(primary)) = g.nodes[parts[0]].form else {
                 continue;
             };
-            if !g.polymorphic.contains_key(&primary) {
-                continue;
-            }
-            let witness = parts[1..].chunks_exact(2).find_map(|branch| {
-                let guard = &g.nodes[branch[0]];
+            let default = parts[0];
+            for index in (1..g.nodes[id].parts.len()).step_by(2) {
+                let guard = &g.nodes[g.nodes[id].parts[index]];
                 if !matches!(guard.form, Form::IsVeto)
-                    || !matches!(g.nodes[guard.parts[0]].form, Form::Name(m) | Form::Projection(m) if m == primary) {
-                    return None;
+                    || !matches!(g.nodes[guard.parts[0]].form, Form::Name(m) | Form::Projection(m) if m == primary)
+                {
+                    continue;
                 }
-                match g.nodes[branch[1]].form {
-                    Form::Violation(..) | Form::BooleanViolation(_) | Form::DateViolation(_) => None,
-                    Form::Name(m) | Form::Projection(m) if g.polymorphic.contains_key(&m) => None,
-                    _ => Some(branch[1]),
+                let fallback = g.nodes[id].parts[index + 1];
+                let (provider, raw) = match g.nodes[fallback].form {
+                    Form::Violation(..) | Form::BooleanViolation(_) | Form::DateViolation(_) => {
+                        continue
+                    }
+                    Form::Name(m) | Form::Projection(m) if g.polymorphic.contains_key(&m) => {
+                        if g.polymorphic.contains_key(&primary) {
+                            peers.entry(primary).or_default().push(m);
+                            peers.entry(m).or_default().push(primary);
+                            continue;
+                        }
+                        (m, default)
+                    }
+                    _ => (primary, fallback),
+                };
+                if g.polymorphic.contains_key(&provider) {
+                    witnesses.push_back((provider, raw));
                 }
-            });
-            if let Some(raw) = witness {
-                let (_, violations) = g
-                    .polymorphic
-                    .remove(&primary)
-                    .expect("BUG: recovery provider must still be untyped");
+            }
+        }
+        // A chain of veto-only providers can reach a typed alternative in
+        // either direction. Propagate its original witness once per provider.
+        while let Some((provider, raw)) = witnesses.pop_front() {
+            if let Some((_, violations)) = g.polymorphic.remove(&provider) {
                 for (site, goal) in violations {
                     g.nodes[site].form = Form::Violation(goal, raw);
+                }
+                if let Some(neighbors) = peers.remove(&provider) {
+                    witnesses.extend(neighbors.into_iter().map(|member| (member, raw)));
                 }
             }
         }
@@ -843,15 +860,14 @@ impl Graph {
                     return Ok(());
                 }
                 if comparison && item.temporal == Temporal::Date {
-                    let span = super::calendar::Calendar::with_inputs(
+                    let span = super::calendar::Calendar::range_span(
                         self,
                         d,
                         i,
                         scopes,
                         calendar_spec,
-                        vec![range],
-                    )?
-                    .span();
+                        range,
+                    )?;
                     self.nodes[i].parts[index] = span;
                     continue;
                 }
@@ -1031,15 +1047,7 @@ fn emit_nodes<'s>(
                     if get(value).temporal != Temporal::Date {
                         return Err(error(&at, "cannot convert a time range to a calendar unit"));
                     }
-                    super::calendar::Calendar::with_inputs(
-                        g,
-                        d,
-                        i,
-                        scopes,
-                        calendar_spec,
-                        vec![value],
-                    )?
-                    .span()
+                    super::calendar::Calendar::range_span(g, d, i, scopes, calendar_spec, value)?
                 } else {
                     g.range_span(&at, value)
                 };

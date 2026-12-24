@@ -55,6 +55,7 @@
               # version pinned in engine/verification/lean/lean-toolchain, as rustup does for
               # rust-toolchain.toml; Aeneas pins its Lean library to that version.
               pkgs.elan
+              pkgs.curl
               # Charon (Rust to LLBC) and Aeneas (LLBC to Lean) for engine/verification/lean.
               aeneas.packages.${system}.aeneas
               aeneas.packages.${system}.charon

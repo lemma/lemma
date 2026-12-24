@@ -140,16 +140,15 @@ theorem narrow_checked {w : Terms} {n B : Nat} (hn : n ≤ nodeLimit)
   · intro M inst st reason next call
     simp only [narrowRow,call,bind_ok,uncurry]
 
-theorem dim_checked {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hp : DimRoom P.measures.length) (hP : P.Representable) (m : Usize) :
+theorem dim_checked_of_measures {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
+    (hp : DimRoom P.measures.length) (hn : P.measures.length < nameLimit)
+    (hC : ∀ md ∈ P.measures, md.Counted) (m : Usize) :
     ∃ o, LocalRead (fun inst state =>
       plan.measures.try_dim inst.premisesTableBufferSelfVecPairUsizeWideInst inst.MeasureBufferInst
         inst.premisesTableBufferSelfPairUsizeI64Inst state rp m) o ∧
       match o with
       | some v => DimRep v (P.dim m.val)
       | none => ¬ (P.dim m.val).Fits64 := by
-  have hn := hP.2.1.2.1
-  have hC := hP.2.1.2.2.1
   obtain ⟨w,wide,hw1,hw2⟩ := dim_wide_checked h hp hn hC m
   obtain ⟨o,last,ho⟩ := narrow_checked (hp.2.2.trans measureLimit_le_nodeLimit) hw1 (small_wide hp hw1)
   refine ⟨o,wide.thenCall last ?_ ?_,?_⟩
@@ -173,6 +172,16 @@ theorem dim_checked {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P
     have := hfit p.1.val
     rw [← e2] at this
     exact hp2 this
+
+theorem dim_checked {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
+    (hp : DimRoom P.measures.length) (hP : P.Representable) (m : Usize) :
+    ∃ o, LocalRead (fun inst state =>
+      plan.measures.try_dim inst.premisesTableBufferSelfVecPairUsizeWideInst inst.MeasureBufferInst
+        inst.premisesTableBufferSelfPairUsizeI64Inst state rp m) o ∧
+      match o with
+      | some v => DimRep v (P.dim m.val)
+      | none => ¬ (P.dim m.val).Fits64 := by
+  exact dim_checked_of_measures h hp hP.2.1.2.1 hP.2.1.2.2.1 m
 
 theorem dim_spec_of_room {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
     (hp : DimRoom P.measures.length) (hP : P.Representable) (m : Usize) :

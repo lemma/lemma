@@ -36,10 +36,7 @@ structure DispatchHost (host : storage.Storage M) (m : Lemma.Ir.Execution.Machin
   merge : MergeHost host m live word entry
   entries : FreshHost outcome.Entry host m live dense
   width : m.bits = Usize.numBits
-  physical : ∀ state prior, live state prior → StepBuffers host m state prior
-  retains : ∀ state prior next n writes, live state prior →
-    StepAction host m state prior next π n writes none → Passed m (prior ++ writes) →
-    live next (prior ++ writes)
+  physical : ∀ state prior, live state prior → StepSupply host m state prior live
 
 variable {w : Late.World} {w₀ : World} {A : Annotations} {S : Start}
     {ctx : context.Ctx} {rr : ReadReps} {h : heap.Heap} {gv : List Place}
@@ -67,7 +64,7 @@ theorem StepAt.checked_plain (H : StepAt w w₀ A S ctx rr h gv R loc π N W L C
   have done := checked_search_return P hk hnp hm (H.world.sufficient _ _ hk)
     (pinnedF_nil _ _ _) more paid (Array.to_slice (Std.Array.empty outcome.Entry))
     (b.choices.checked_search b.strict b.merge b.entries b.width here paid P _ more
-      (by simp [Array.to_slice, Std.Array.empty]) hmore room b.physical b.retains)
+      (by simp [Array.to_slice, Std.Array.empty]) hmore room b.physical)
   simp only [dispatch_eq,stepView,hel,Bool.false_eq_true,↓reduceIte,bind_ok,
     s1_node_index ctx loc _ hnode]
   unfold hostDispatch try_abstract_step
@@ -107,7 +104,7 @@ theorem StepAt.checked_given {Φ : Ir.Frame} {l : Nat} {fb : Option Expr}
   exact checked_search_return P trivial (fun _ _ _ _ h => nomatch h) rfl
     (H.world.sufficient _ _ trivial) pinned more paid (alloc.vec.Vec.deref rr.followed.met)
     (b.choices.checked_search b.strict b.merge b.entries b.width here paid P _ more
-      (deref_val rr.followed.met) hmore room b.physical b.retains)
+      (deref_val rr.followed.met) hmore room b.physical)
 
 theorem checked_element (P : RepsAt w A ⟨ctx,rr⟩ h gv R)
     (b : MergeHost host m live word entry) (width : m.bits = Usize.numBits)

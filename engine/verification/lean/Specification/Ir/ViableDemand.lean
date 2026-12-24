@@ -25,4 +25,16 @@ def SelectedDemand (c : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
   ViableSources c A π fun ρ =>
     SourceDemand c A ρ k ∧ (ρ = π ∨ MayRead' (c.widening A) π ρ)
 
+abbrev WideReceiver (c : Ctx) (A : Annotations) (π : Place) (i : Instance) :=
+  MayOut (c.widening A) π (.val (.inst i))
+
+abbrev WideCan (c : Ctx) (A : Annotations) := CanValueFor c (WideReceiver c A)
+
+/-- A pending source is retained only when the root can return and, for
+a single choice, a viable immediate read can lead to this source. -/
+def WideDemand (c : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
+  SourceDemand c A π k ∧ WideCan c A π ∧
+  ((∃ Φ d test body ty, π = ⟨Φ,.choose d [(test,body)] ty⟩) → ∃ ρ, MayRead' (c.widening A) π ρ ∧
+    WideCan c A ρ ∧ SourceDemand c A ρ k)
+
 end Lemma.Ir

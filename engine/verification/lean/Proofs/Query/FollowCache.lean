@@ -36,7 +36,7 @@ theorem checked_path_amounts (b : StrictHost host m live)
   rw [create] at fresh
   cases ok_injective fresh
   obtain ⟨writes,charge,next,cache,more,walk⟩ := b.resolve_amounts here paid
-    ⟨env.wf.2.2.1,gvCtxAgree model,env.ctxRep.2.2⟩ inv base
+    ⟨env.wf.2.2.1,gvCtxAgree model,env.ctxRep.2.2.1⟩ inv base
     (by have := room.slack; omega) rep fit collect
   have space := charge.layout (work := h.cells.val.length + 1) le_rfl cells
   rcases walk with ⟨call,plain,names,ready,pass⟩ | ⟨reason,call,stop⟩

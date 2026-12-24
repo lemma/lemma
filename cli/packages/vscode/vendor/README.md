@@ -3,7 +3,7 @@
 ## `vsce/`: `@vscode/vsce` 3.9.2
 
 Copied from the published `@vscode/vsce@3.9.2` npm package (MIT, see `vsce/LICENSE`).
-Changes, all in `vsce/package.json`: `secretlint` is removed from `dependencies`, and
+In `vsce/package.json`, `secretlint` is removed from `dependencies`, and
 `devDependencies`, `scripts` and the `mocha` config are removed (npm installs the dev
 dependencies of a linked local package, and vsce needs none of them at runtime).
 
@@ -11,8 +11,11 @@ Why: `secretlint` pulls `globby` → `fast-glob` → `micromatch` → `picomatch
 `picomatch` release is affected by GHSA-fc5q-39xc-vjpf (ReDoS), which fails
 `npm audit --audit-level=low` in precommit. vsce never loads the `secretlint` CLI
 package: `vsce/out/secretLint.js` imports only `@secretlint/node`, which remains a
-dependency, so secret scanning during `vsce package` is unchanged. All other
-dependencies still install from the registry and are audited.
+dependency, so secret scanning during `vsce package` is unchanged. The Markdown processor in
+`vsce/out/package.js` uses `parse5` directly for its two HTML checks.
+It visits images in document order and rejects inline SVG, including
+markup in templates. This avoids the Cheerio selector dependencies.
+Run `npm test` from the extension directory to check these rules.
 
 `@vscode/vsce` 4.x is not an option: it depends on `tinyglobby`, which is built on
 `picomatch`.

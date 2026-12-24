@@ -465,7 +465,7 @@ theorem known_value_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
                 followedOf kp0 = some t ∧ PathRep heap t.val K ∧
                 ∀ M2, (Memo.ofEntries es).Le M2 → ∀ I R, InstanceAt c M2 K I R → πp ∈ R := by
   have hw : WfHeap ctx.program.exprs.nodes.val heap := hE.2.1.2.2.1
-  have E : PEnv ctx.program.exprs.nodes.val ctx heap c := ⟨hw, gvCtxAgree hE, hE.1.2.2⟩
+  have E : PEnv ctx.program.exprs.nodes.val ctx heap c := ⟨hw, gvCtxAgree hE, hE.1.2.2.1⟩
   have word : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
   have hcells : heap.cells.val.length < Usize.max := by
     unfold HeapStepRoom at hroom

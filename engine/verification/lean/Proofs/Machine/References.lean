@@ -30,44 +30,47 @@ def Forwarded (host : storage.Storage M) (m : Lemma.Ir.Execution.Machine)
     (state : M) (prior : List Event) (s : stacks.PlaceStack) (ctx : context.Ctx)
     (h : heap.Heap) (memo : outcome.Memo) (np : paths.NamedPaths)
     (p : stacks.Pending) (keep : Bool) (expr : Expr) (result : outcome.Stepped)
-    (dst : heap.Heap) : Prop :=
+    (dst : heap.Heap) (resume : M → List Event → Prop) : Prop :=
   ∃ writes, ReferenceWrites host m state prior h expr writes ∧ ∃ next,
     (referenceCall host state s ctx h memo np p keep =
-      ok (.Ok result,⟨s,next⟩,dst,np) ∧ Passed m (prior ++ writes)) ∨
+      ok (.Ok result,⟨s,next⟩,dst,np) ∧ resume next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
     (∃ reason, referenceCall host state s ctx h memo np p keep =
       ok (.Err reason,⟨s,next⟩,h,np) ∧ GrowthStop m (prior ++ writes) reason)
 
+variable {resume : M → List Event → Prop}
+
 theorem forwarded_reads {expr : Expr} {limit : Nat} {call}
     (b : ForwardBuffer host m state prior)
+    (ret : ∀ {t xs}, b.live t xs → resume t xs)
     (size : forwardLimit expr = some limit) (charged : b.Pays 0 limit call result)
     (lift : ∀ r next, call = ok (r,next) →
       referenceCall host state s ctx h memo np p keep = ok (r,⟨s,next⟩,h,np)) :
-    Forwarded host m state prior s ctx h memo np p keep expr result h := by
-  obtain ⟨n,_,le,next,⟨run,_,paid⟩ | ⟨reason,run,denied⟩⟩ := charged
-  · exact ⟨_,.reads size b le,_,.inl ⟨lift _ _ run,paid⟩⟩
+    Forwarded host m state prior s ctx h memo np p keep expr result h resume := by
+  obtain ⟨n,_,le,next,⟨run,alive,paid⟩ | ⟨reason,run,denied⟩⟩ := charged
+  · exact ⟨_,.reads size b le,_,.inl ⟨lift _ _ run,ret alive,paid⟩⟩
   · exact ⟨_,.reads size b le,_,.inr ⟨reason,lift _ _ run,denied⟩⟩
 
-theorem forwarded_self (b : ReferenceHost host m state prior h)
+theorem forwarded_self (b : ReferenceSupply host m state prior h resume)
     (width : m.bits = Usize.numBits) (paid : Passed m prior)
     (valid : WfHeap ctx.program.exprs.nodes.val h)
     (room : h.cells.val.length + 2 ≤ Usize.max)
     (operand : PlaceRep ctx.program.exprs.nodes.val h p.place π)
     (node : ctx.program.exprs.nodes.val[p.place.expr.val]? = some .SelfInstance)
     (run : steps.step_self h p.place = ok (result,dst)) :
-    Forwarded host m state prior s ctx h memo np p keep .self result dst := by
+    Forwarded host m state prior s ctx h memo np p keep .self result dst resume := by
   obtain ⟨j,frame,rep⟩ := s1_frame_inst h operand.1
   obtain ⟨id,out,value,_⟩ := s1_value_inst valid room j _ rep
   simp only [steps.step_self,frame,value,bind_ok,uncurry,ok.injEq,Prod.mk.injEq] at run
   obtain ⟨rfl,rfl⟩ := run
-  obtain ⟨buf⟩ := b.cell (.Inst j) (.inl ⟨_,rfl⟩)
+  obtain ⟨buf,back⟩ := b.cell (.Inst j) (.inl ⟨_,rfl⟩)
   refine ⟨_,.address (.inl rfl) buf,?_⟩
-  obtain ⟨next,⟨checked,pass⟩ | ⟨reason,checked,stop⟩⟩ :=
+  obtain ⟨next,⟨checked,alive,pass⟩ | ⟨reason,checked,stop⟩⟩ :=
     buf.checked width paid (.inl ⟨_,rfl⟩) value
   · exact ⟨next,.inl ⟨by
       simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
         stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
         vec_index_ok node,frame,heap.Heap.try_inst,checked,uncurry,
-        core.result.Result.Insts.CoreOpsTry.branch],pass⟩⟩
+        core.result.Result.Insts.CoreOpsTry.branch],back alive,pass⟩⟩
   · exact ⟨next,.inr ⟨reason,by
       simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
         stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
@@ -102,7 +105,7 @@ theorem frame_origin {nodes : List ir.program.Node} {es : List Entry}
     rw [pos] at lt
     exact (Nat.ne_of_lt lt fresh).elim
 
-theorem forwarded_name (b : ReferenceHost host m state prior h)
+theorem forwarded_name (b : ReferenceSupply host m state prior h resume)
     (width : m.bits = Usize.numBits) (paid : Passed m prior)
     (valid : WfHeap ctx.program.exprs.nodes.val h)
     (room : h.cells.val.length + 2 ≤ Usize.max) {es : List Entry}
@@ -110,7 +113,7 @@ theorem forwarded_name (b : ReferenceHost host m state prior h)
     {l : Usize} {label : Nat}
     (node : ctx.program.exprs.nodes.val[p.place.expr.val]? = some (.Name l))
     (run : steps.step_name ctx h memo p.place l keep = ok (result,dst)) :
-    Forwarded host m state prior s ctx h memo np p keep (.name label) result dst := by
+    Forwarded host m state prior s ctx h memo np p keep (.name label) result dst resume := by
   unfold steps.step_name at run
   obtain ⟨⟨j,x⟩,target,run⟩ := (bind_eq_ok ..).mp run
   simp only [uncurry,cells.member_place,cells.make_frame,Std.bind_assoc] at run
@@ -121,8 +124,8 @@ theorem forwarded_name (b : ReferenceHost host m state prior h)
   rcases frame_origin (x := x) valid room stored made with ⟨found,rfl⟩ | get
   · have reuse : out.try_frame host j (some l) state = ok (.Ok f,out,state) := by
       simp [heap.Heap.try_frame,heap.Heap.try_bare,found]
-    obtain ⟨buf⟩ := b.reads
-    refine forwarded_reads buf (limit := 1) rfl (buf.pass width paid read) ?_
+    obtain ⟨buf,ret⟩ := b.reads
+    refine forwarded_reads buf ret (limit := 1) rfl (buf.pass width paid read) ?_
     intro r next call
     simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
         stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
@@ -130,15 +133,15 @@ theorem forwarded_name (b : ReferenceHost host m state prior h)
       core.result.Result.Insts.CoreOpsTry.branch,call]
   · simp only [reads.pass_with_reads,get,bind_ok,ok.injEq] at read
     subst value
-    obtain ⟨buf⟩ := b.cell (.FrameRoot j (some l)) (.inr ⟨_,_,rfl⟩)
+    obtain ⟨buf,back⟩ := b.cell (.FrameRoot j (some l)) (.inr ⟨_,_,rfl⟩)
     refine ⟨_,.address (.inr (.inl ⟨_,rfl⟩)) buf,?_⟩
-    obtain ⟨next,⟨checked,pass⟩ | ⟨reason,checked,stop⟩⟩ :=
+    obtain ⟨next,⟨checked,alive,pass⟩ | ⟨reason,checked,stop⟩⟩ :=
       buf.checked width paid (.inr ⟨_,_,rfl⟩) made
     · exact ⟨next,.inl ⟨by
         simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
         stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
           vec_index_ok node,steps.try_step_name,target,heap.Heap.try_frame,checked,uncurry,
-          core.result.Result.Insts.CoreOpsTry.branch,steps.try_pass,reads.pass_with_reads,get],pass⟩⟩
+          core.result.Result.Insts.CoreOpsTry.branch,steps.try_pass,reads.pass_with_reads,get],back alive,pass⟩⟩
     · exact ⟨next,.inr ⟨reason,by
         simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
         stacks.VisitBuffer.Blanket.visit,stacks.try_operation,

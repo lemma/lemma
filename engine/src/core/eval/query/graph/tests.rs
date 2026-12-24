@@ -309,6 +309,94 @@ fn the_builder_spells_the_keys_its_chains_match() {
 }
 
 #[test]
+fn shared_graph_prefixes_pay_once_and_preserve_every_refusal() {
+    use crate::eval::storage::Reservations;
+
+    let mut heap = Heap::new();
+    let paths: Vec<_> = (1..=24)
+        .map(|row| {
+            path_of(
+                &mut heap,
+                &[Seg::Label(0), Seg::Position(row), Seg::Label(1)],
+            )
+        })
+        .collect();
+    let graph = Reservations::check_prefixes(|host| {
+        let mut builder = GraphBuilder::try_new(host)?;
+        for path in &paths {
+            builder.try_chain(&heap, *path, host)?;
+        }
+        let requests = host.sizes.len();
+        for path in paths.iter().rev() {
+            builder.try_chain(&heap, *path, host)?;
+        }
+        assert_eq!(host.sizes.len(), requests);
+        builder.try_finish(host)
+    });
+    assert_eq!(graph.nodes, 27);
+    assert_eq!(graph.edges.len(), 49);
+    assert_eq!(graph.ends.len(), 1);
+    for row in 1..=24 {
+        assert!(graph.spells(&[Seg::Label(0), Seg::Position(row), Seg::Label(1)]));
+    }
+    assert!(!graph.spells(&[Seg::Label(0), Seg::Position(25), Seg::Label(1)]));
+}
+
+#[test]
+fn spelling_preserves_every_reservation_through_converging_edges() {
+    use crate::eval::storage::Reservations;
+
+    let mut builder = GraphBuilder::new();
+    let end = builder.fresh();
+    builder.end(end);
+    for row in 1..=24 {
+        let middle = builder.fresh();
+        builder.edge(0, SegPat::Positions(row, 24), middle);
+        builder.edge(middle, SegPat::Label(0), end);
+    }
+    let graph = builder.finish();
+    let reached = Reservations::check_prefixes(|host| {
+        let outs = graph.try_out_edges(host)?;
+        let start = graph.try_start(host)?;
+        let rows = graph.try_follow(&outs, &start, Seg::Position(24), host)?;
+        assert_eq!(rows.len(), 24);
+        graph.try_follow(&outs, &rows, Seg::Label(0), host)
+    });
+    assert_eq!(reached.len(), 1);
+    assert!(graph.ends_in(&reached));
+    assert!(graph.spells(&[Seg::Position(24), Seg::Label(0)]));
+    assert!(!graph.spells(&[Seg::Position(25), Seg::Label(0)]));
+}
+
+#[test]
+fn refusal_during_pruning_preserves_the_original_graph() {
+    use crate::eval::storage::Reservations;
+
+    let mut builder = GraphBuilder::new();
+    let unreachable = builder.fresh();
+    let dead = builder.fresh();
+    builder.edge(0, SegPat::Label(0), dead);
+    builder.edge(dead, SegPat::Label(1), dead);
+    builder.end(unreachable);
+    for label in 2..18 {
+        let target = builder.fresh();
+        builder.edge(0, SegPat::Label(label), target);
+        builder.edge(unreachable, SegPat::Label(label), target);
+        builder.end(target);
+    }
+    let result = Reservations::check_prefixes(|host| builder.try_finish(host));
+    assert_eq!(result.nodes, 17);
+    assert_eq!(result.edges.len(), 16);
+    assert_eq!(result.ends, (1..=16).collect::<Vec<_>>());
+    for (i, edge) in result.edges.iter().enumerate() {
+        assert!(matches!(edge, (0, SegPat::Label(label), to) if *label == i + 2 && *to == i + 1));
+    }
+    assert_eq!(builder.node_count(), 19);
+    assert_eq!(builder.edges.len(), 34);
+    assert_eq!(builder.ends.items.len(), 17);
+}
+
+#[test]
 fn the_builder_keeps_each_node_edge_and_end_once() {
     let mut b = GraphBuilder::new();
     let x = b.fresh();
@@ -425,10 +513,16 @@ fn the_site_walk_spells_the_keys_of_nameable_iff() {
         let mut b = GraphBuilder::new();
         site_walk(ctx, &mut b, 0, unit_targets(ctx, &units), ends).unwrap();
         let g = b.finish();
+        let checked = crate::eval::storage::Reservations::check_prefixes(|host| {
+            let mut builder = GraphBuilder::try_new(host)?;
+            super::try_site_walk(ctx, &mut builder, 0, unit_targets(ctx, &units), ends, host)?;
+            builder.try_finish(host)
+        });
         let mut spelled = 0;
         for k in &keys {
             let brute = brute_walk(ctx, &mut heap, k, &[4], ends == Ends::Fallback, &rests);
             assert_eq!(g.spells(k), brute, "{}", show(k));
+            assert_eq!(checked.spells(k), brute, "checked site {}", show(k));
             if brute {
                 spelled += 1;
             }
@@ -679,6 +773,48 @@ fn an_amount_outside_the_integer_span_consults_no_rows() {
 }
 
 #[test]
+fn nested_amount_rows_preserve_order_and_each_allocation_refusal() {
+    use crate::eval::storage::Reservations;
+
+    let mut heap = Heap::new();
+    let program = amount_program(vec![(0, 1)], vec![MeasureDecl::Own], &[(0, 0)]);
+    let mut request = Request::new();
+    let mut expected = Vec::new();
+    let mut ranges = Vec::new();
+    for row in 1..=24 {
+        let prefix = [Seg::Label(1), Seg::Position(row), Seg::Label(2)];
+        let key = path_of(&mut heap, &prefix);
+        // Each distinct position visits its list. Repeating the same path visits neither list.
+        expected.push(path_of(&mut heap, &[Seg::Label(1)]));
+        expected.push(key);
+        let path = path_of(
+            &mut heap,
+            &[prefix[0], prefix[1], prefix[2], Seg::Position(1)],
+        );
+        let amount = request.add(ReqVal::Amount(
+            rationals::from_i64(3),
+            vec![ReqFactor {
+                path,
+                measure: 0,
+                unit: 0,
+                exponent: 1,
+            }],
+        ));
+        ranges.push(request.add(ReqVal::Range(amount, amount)));
+    }
+    let list = request.add(ReqVal::List(ranges));
+    let ctx = Ctx::new(&program, &request);
+    let keys = Reservations::check_prefixes(|host| {
+        let mut seen = super::PathIndex::new();
+        let found = super::try_row_keys(ctx, &heap, list, &mut seen, host)?;
+        let repeated = super::try_row_keys(ctx, &heap, list, &mut seen, host)?;
+        assert!(repeated.is_empty());
+        Ok(found)
+    });
+    assert_eq!(keys, expected);
+}
+
+#[test]
 fn a_supplied_amount_consults_the_rows_it_names() {
     let (l, q) = (Seg::Label, Seg::Position);
     let mut heap = Heap::new();
@@ -789,11 +925,8 @@ fn closure_keys(
     out
 }
 
-#[test]
-fn needed_and_known_spell_the_keys_of_the_closures() {
-    // two rows; the first has `v` and one row below it, that row has `w`
+fn fallback_request() -> (Heap, Request) {
     let (l, q) = (Seg::Label, Seg::Position);
-    let p = fallback_program();
     let mut heap = Heap::new();
     let mut request = Request::new();
     let k_rows = path_of(&mut heap, &[l(0)]);
@@ -807,6 +940,15 @@ fn needed_and_known_spell_the_keys_of_the_closures() {
     request.supply(k_v1, seven);
     request.supply(k_sub1, one);
     request.supply(k_w11, seven);
+    (heap, request)
+}
+
+#[test]
+fn needed_and_known_spell_the_keys_of_the_closures() {
+    // two rows; the first has `v` and one row below it, that row has `w`
+    let (l, q) = (Seg::Label, Seg::Position);
+    let p = fallback_program();
+    let (mut heap, request) = fallback_request();
     let ctx = Ctx::new(&p, &request);
     let roots = ctx.root_places(&mut heap);
     let alphabet = [l(0), l(1), l(2), l(3), q(1), q(2), q(3)];
@@ -815,8 +957,50 @@ fn needed_and_known_spell_the_keys_of_the_closures() {
     let pending = close(&mut w, &mut heap, roots[1], Closure::Pending).unwrap();
     let reaches = close(&mut w, &mut heap, roots[1], Closure::Reaches).unwrap();
     let needed = needed_graph(&heap, &pending).unwrap();
+    let checked = crate::eval::storage::Reservations::check_prefixes(|host| {
+        super::try_needed_graph(&heap, &pending, host)
+    });
+    assert_eq!(checked.nodes, needed.nodes);
+    assert_eq!(checked.edges.len(), needed.edges.len());
+    assert_eq!(checked.ends, needed.ends);
     let reach = reach_graph(&mut w, &heap, &reaches).unwrap();
     let known = known_graph(&mut w, &heap, &reaches).unwrap();
+    let checked_reach = crate::eval::storage::Reservations::check_prefixes(|host| {
+        let (mut heap, request) = fallback_request();
+        let ctx = Ctx::new(&p, &request);
+        let roots = ctx.root_places(&mut heap);
+        let mut world = World::new(ctx, Kind::Widening);
+        close(&mut world, &mut heap, roots[1], Closure::Pending)?;
+        let closed = close(&mut world, &mut heap, roots[1], Closure::Reaches)?;
+        super::try_reach_graph(&mut world, &heap, &closed, host)
+    });
+    let checked_known = crate::eval::storage::Reservations::check_prefixes(|host| {
+        let (mut heap, request) = fallback_request();
+        let ctx = Ctx::new(&p, &request);
+        let roots = ctx.root_places(&mut heap);
+        let mut world = World::new(ctx, Kind::Widening);
+        close(&mut world, &mut heap, roots[1], Closure::Pending)?;
+        let closed = close(&mut world, &mut heap, roots[1], Closure::Reaches)?;
+        super::try_known_graph(&mut world, &heap, &closed, host)
+    });
+    let (public_needed, public_known) =
+        crate::eval::storage::Reservations::check_prefixes(|host| {
+            let (mut heap, request) = fallback_request();
+            let ctx = Ctx::new(&p, &request);
+            let roots = ctx.root_places(&mut heap);
+            let memo = crate::eval::total(ctx, &mut heap)?;
+            crate::eval::query::try_query(ctx, &mut heap, &memo, roots[1], host)
+        });
+    let supplied_keys = crate::eval::storage::Reservations::check_prefixes(|host| {
+        let spelled = KeyGraph {
+            nodes: reach.nodes,
+            edges: reach.edges.clone(),
+            ends: reach.ends.clone(),
+        };
+        let mut builder = GraphBuilder::try_new(host)?;
+        super::try_known_entries(ctx, &heap, &mut builder, spelled, host)?;
+        builder.try_finish(host)
+    });
     let kn = closure_keys(&heap, &pending, true);
     let kr = closure_keys(&heap, &reaches, false);
     let mut n_known = 0;
@@ -829,8 +1013,34 @@ fn needed_and_known_spell_the_keys_of_the_closures() {
         // Reach: no amount here, so the own keys; Known: Reach and HasValue
         let b_reach = kr.iter().any(|c| key_matches(c, k));
         let b_known = b_reach && (supplied || key_of_fallback(ctx, &heap, &mut w.paths, id));
+        assert_eq!(
+            public_needed.spells(k),
+            b_needed,
+            "public needed, {}",
+            show(k)
+        );
+        assert_eq!(public_known.spells(k), b_known, "public known, {}", show(k));
         assert_eq!(needed.spells(k), b_needed, "needed, {}", show(k));
+        assert_eq!(checked.spells(k), b_needed, "checked needed, {}", show(k));
         assert_eq!(reach.spells(k), b_reach, "reach, {}", show(k));
+        assert_eq!(
+            checked_reach.spells(k),
+            b_reach,
+            "checked reach, {}",
+            show(k)
+        );
+        assert_eq!(
+            checked_known.spells(k),
+            b_known,
+            "checked known, {}",
+            show(k)
+        );
+        assert_eq!(
+            supplied_keys.spells(k),
+            b_reach && supplied,
+            "supplied key, {}",
+            show(k)
+        );
         assert_eq!(known.spells(k), b_known, "known, {}", show(k));
         if b_needed {
             spelled.push(id);

@@ -5,7 +5,7 @@ use crate::compiler::parsing::{
     WithRhs,
 };
 use serde_json::{json, Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 type Member = (usize, usize);
 
@@ -69,11 +69,11 @@ impl Schema<'_> {
             allocated: BTreeMap::new(),
             pending: Vec::new(),
         };
-        let mut document = builder.object(self.public, false);
+        let mut document = builder.object(self.public, None, &RowPath::default());
         let mut defs = BTreeMap::new();
-        while let Some(site) = builder.pending.pop() {
-            let row = builder.object(site, true);
-            defs.insert(builder.names[&site].clone(), row);
+        while let Some((key, path)) = builder.pending.pop() {
+            let row = builder.object(key.0, Some(&key.1), &path);
+            defs.insert(builder.names[&key].clone(), row);
         }
         share_rows(&mut document, &mut defs);
         document["$schema"] = json!("https://json-schema.org/draft/2020-12/schema");
@@ -260,37 +260,76 @@ fn share_rows(document: &mut Value, defs: &mut BTreeMap<String, Value>) {
     }
 }
 
+// The same definition may be used directly, or in a list whose owner
+// supplies some of the row inputs.
+type Row = (usize, BTreeSet<usize>);
+
+/// A row schema describes a supplied list. Numbered fields inside it
+/// still resolve relative to the document root. Only the enclosing arrays
+/// are replacements, never an intervening written position.
+#[derive(Clone, Default)]
+struct RowPath {
+    segments: Vec<crate::runtime::Segment>,
+    supplied: Vec<usize>,
+}
+
+impl RowPath {
+    fn child(&self, list: &str) -> Self {
+        let mut path = self.clone();
+        path.segments
+            .extend(super::data::segments(list).expect("BUG: declared row path"));
+        path.supplied.push(path.segments.len());
+        path.segments.push(crate::runtime::Segment::Position(1));
+        path
+    }
+}
+
 struct Builder<'a> {
     plan: &'a Schema<'a>,
     needed: Vec<bool>,
     limit: Option<usize>,
-    names: BTreeMap<usize, String>,
+    names: BTreeMap<Row, String>,
     allocated: BTreeMap<String, usize>,
-    pending: Vec<usize>,
+    pending: Vec<(Row, RowPath)>,
 }
 
 impl Builder<'_> {
-    fn reference(&mut self, site: usize) -> Value {
-        if !self.names.contains_key(&site) {
-            let title = title(self.plan.spec_at_site(site));
-            let base = format!("LemmaRow_{}", title.replace(['@', '/', ' '], "_"));
-            let mut name = base.clone();
-            while self.allocated.contains_key(&name) {
-                let suffix = self
-                    .allocated
-                    .get_mut(&base)
-                    .expect("BUG: duplicate row has an allocated base name");
-                *suffix += 1;
-                name = format!("{base}_{suffix}");
+    fn reference(&mut self, site: usize, list: Member, parent: &RowPath, field: &str) -> Value {
+        let key = (site, self.plan.execution.bound_row_inputs(list));
+        let name = match self.names.entry(key) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let title = title(self.plan.spec_at_site(site));
+                let base = format!("LemmaRow_{}", title.replace(['@', '/', ' '], "_"));
+                let mut name = base.clone();
+                while self.allocated.contains_key(&name) {
+                    let suffix = self
+                        .allocated
+                        .get_mut(&base)
+                        .expect("BUG: duplicate row has an allocated base name");
+                    *suffix += 1;
+                    name = format!("{base}_{suffix}");
+                }
+                self.allocated.insert(name.clone(), 1);
+                let path = if self.plan.formats.references.numbered.is_empty() {
+                    RowPath::default()
+                } else {
+                    parent.child(field)
+                };
+                self.pending.push((entry.key().clone(), path));
+                entry.insert(name)
             }
-            self.allocated.insert(name.clone(), 1);
-            self.names.insert(site, name);
-            self.pending.push(site);
-        }
-        json!({"$ref":format!("#/$defs/{}",self.names[&site])})
+        };
+        json!({"$ref":format!("#/$defs/{name}")})
     }
 
-    fn object(&mut self, site: usize, row: bool) -> Value {
+    fn object(
+        &mut self,
+        site: usize,
+        bindings: Option<&BTreeSet<usize>>,
+        parent: &RowPath,
+    ) -> Value {
+        let row = bindings.is_some();
         let plan = self.plan;
         let mut name = title(plan.spec_at_site(site));
         if row {
@@ -302,6 +341,9 @@ impl Builder<'_> {
         while let Some((d, prefix, path, numbered)) = stack.pop() {
             let spec = plan.spec_at_site(d);
             for (label, data) in spec.declaration.data.iter().enumerate() {
+                if prefix.is_empty() && bindings.is_some_and(|bound| bound.contains(&label)) {
+                    continue;
+                }
                 let key = (d, label);
                 let field = &data.reference.name;
                 let full = format!("{prefix}{field}");
@@ -324,7 +366,14 @@ impl Builder<'_> {
                 }
                 if numbered
                     && !super::data::segments(&full).is_some_and(|segments| {
-                        plan.execution.written_input(plan.instant, &segments)
+                        let mut absolute = parent.segments.clone();
+                        absolute.extend(segments);
+                        plan.execution
+                            .key_at(plan.instant, &absolute)
+                            .is_some_and(|key| {
+                                plan.execution
+                                    .written_input(key, &absolute, &parent.supplied)
+                            })
                     })
                 {
                     if let Some(&child) = plan.formats.rows.get(&key) {
@@ -361,7 +410,7 @@ impl Builder<'_> {
                         array["maxItems"] = limit.into()
                     }
                     if let Some(&child) = plan.formats.rows.get(&key) {
-                        array["items"] = self.reference(child);
+                        array["items"] = self.reference(child, key, parent, &full);
                     } else {
                         let mut item = scalar(ty.kind, &info["element"]);
                         if let Some(pattern) = item
@@ -403,7 +452,7 @@ impl Builder<'_> {
         required.sort();
         let mut schema =
             json!({"type":"object","title":name,"additionalProperties":row,"required":required});
-        if row && !properties.is_empty() {
+        if row {
             schema["propertyNames"] = json!({"enum":properties.keys().collect::<Vec<_>>()})
         }
         schema["properties"] = Value::Object(properties);

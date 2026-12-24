@@ -1,10 +1,10 @@
 {
   "row_keys": {
     "menu.1": [
-      7
+      5
     ],
     "menu.2": [
-      10
+      8
     ]
   },
   "body": "menu -> find ordered",
@@ -75,70 +75,6 @@
       ],
       "reads": [
         0
-      ]
-    },
-    {
-      "pipeline": null,
-      "body": null,
-      "path": "",
-      "synthetic": true,
-      "member": null,
-      "op": "text",
-      "expression": "text",
-      "value": {
-        "type": "text",
-        "value": "latte"
-      },
-      "formatted": "latte",
-      "violations": [],
-      "repository": null,
-      "spec": "coffee_order",
-      "effective_from": null,
-      "instance": "",
-      "positions": [],
-      "origins": [
-        [
-          "ordered",
-          {
-            "file": "coffee_order_lists.lemma",
-            "start": 311,
-            "end": 326
-          }
-        ]
-      ],
-      "reads": []
-    },
-    {
-      "pipeline": null,
-      "body": null,
-      "path": "ordered",
-      "synthetic": false,
-      "member": "ordered",
-      "op": "given",
-      "expression": "ordered",
-      "value": {
-        "type": "text",
-        "value": "latte"
-      },
-      "formatted": "latte",
-      "violations": [],
-      "repository": null,
-      "spec": "coffee_order",
-      "effective_from": null,
-      "instance": "",
-      "positions": [],
-      "origins": [
-        [
-          "ordered",
-          {
-            "file": "coffee_order_lists.lemma",
-            "start": 279,
-            "end": 326
-          }
-        ]
-      ],
-      "reads": [
-        2
       ]
     },
     {
@@ -275,7 +211,7 @@
         ]
       ],
       "reads": [
-        6
+        4
       ]
     },
     {
@@ -369,7 +305,7 @@
         ]
       ],
       "reads": [
-        9
+        7
       ]
     },
     {
@@ -402,11 +338,11 @@
         ]
       ],
       "reads": [
-        4,
+        2,
+        3,
         5,
-        7,
-        8,
-        10
+        6,
+        8
       ]
     },
     {
@@ -439,7 +375,7 @@
         ]
       ],
       "reads": [
-        11
+        9
       ]
     },
     {
@@ -474,8 +410,8 @@
         ]
       ],
       "reads": [
-        12,
-        4
+        10,
+        2
       ]
     },
     {
@@ -510,7 +446,7 @@
         ]
       ],
       "reads": [
-        13
+        11
       ]
     },
     {
@@ -545,11 +481,11 @@
         ]
       ],
       "reads": [
-        14,
+        12,
+        3,
         5,
-        7,
-        8,
-        10
+        6,
+        8
       ]
     },
     {
@@ -580,6 +516,70 @@
             "file": "coffee_order_lists.lemma",
             "start": 405,
             "end": 425
+          }
+        ]
+      ],
+      "reads": [
+        13
+      ]
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "",
+      "synthetic": true,
+      "member": null,
+      "op": "text",
+      "expression": "text",
+      "value": {
+        "type": "text",
+        "value": "latte"
+      },
+      "formatted": "latte",
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "ordered",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 311,
+            "end": 326
+          }
+        ]
+      ],
+      "reads": []
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "ordered",
+      "synthetic": false,
+      "member": "ordered",
+      "op": "given",
+      "expression": "ordered",
+      "value": {
+        "type": "text",
+        "value": "latte"
+      },
+      "formatted": "latte",
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "ordered",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 279,
+            "end": 326
           }
         ]
       ],
@@ -617,7 +617,7 @@
         ]
       ],
       "reads": [
-        3
+        16
       ]
     },
     {
@@ -657,7 +657,7 @@
         ]
       ],
       "reads": [
-        16,
+        14,
         17
       ]
     }

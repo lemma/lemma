@@ -211,14 +211,10 @@ rule vat_rate: veto "Unknown country for VAT"
 rule has_vat: vat_rate is not veto
 "#;
     engine.load(("tax.lemma", code)).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("tax_lookup") else {
-        panic!("expected a planning diagnostic")
-    };
-    assert_eq!(&code[at.start..at.end], "vat_rate");
-    assert_eq!(
-        message,
-        "state the condition that prevents the value and guard the read with unless"
-    );
+    let answer = engine
+        .evaluate("tax_lookup", "2026", "2026", data! {"country":"US"})
+        .unwrap();
+    assert_eq!(answer["has_vat"].format(), Some("true"));
 }
 
 // ===========================================================================
@@ -555,14 +551,12 @@ rule safe_value: validated
   unless is_invalid then 0
 "#;
     engine.load(("validation.lemma", code)).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("validation") else {
-        panic!("expected a planning diagnostic")
-    };
-    assert_eq!(&code[at.start..at.end], "validated");
-    assert_eq!(
-        message,
-        "state the condition that prevents the value and guard the read with unless"
-    );
+    let answer = engine
+        .evaluate("validation", "2026", "2026", data! {"input_value":-5})
+        .unwrap();
+    assert_eq!(answer["safe_value"], 0);
+    assert_eq!(answer["is_invalid"].format(), Some("true"));
+    assert_eq!(answer["is_valid"].format(), Some("false"));
 }
 
 // ===========================================================================

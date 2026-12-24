@@ -1189,10 +1189,16 @@ data lines: line list
   -> key item
 "#;
     let err = document::plan_all(&mut Engine::new(), code).expect_err("invalid key");
+    let rendered = err.to_string();
     let lemma_engine::Error::Admission(lemma_engine::runtime::LoadError::Rejected(reports)) = err
     else {
         panic!("{err}")
     };
+    let locations = reports
+        .iter()
+        .map(|d| format!("{}:{}..{}", d.span.file, d.span.start, d.span.end))
+        .collect::<Vec<_>>();
+    assert_eq!(rendered.lines().skip(1).collect::<Vec<_>>(), locations);
     assert!(reports.iter().any(|d| matches!(
         d.report.reason,
         lemma_engine::core::plan::reports::Reason::KeyNotPart

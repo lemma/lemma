@@ -25,7 +25,7 @@ theorem reasonsRanking_proof : Decide.reasonsRanking := by
     omega
   have hin : PlanInputs d.program d.annotations P A :=
     ⟨hPlan.1, hPlan.2.1, hPlan.2.2.1, hPlan.2.2.2.1, hP, hAr, dataRoom⟩
-  have hAll : AnnRepAll d.annotations A := annRepAll_of hPlan.2.2.1 hPlan.2.2.2.2 hAr.2.2
+  have hAll : AnnRepAll d.annotations A := annRepAll_of hPlan.2.2.1 hPlan.2.2.2.2 hAr
   have hTy : Decide.typedAs := typedAs_final
   unfold plan.reasons.ranking_reasons
   cases spot with

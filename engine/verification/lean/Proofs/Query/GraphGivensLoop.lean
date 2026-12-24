@@ -1,5 +1,6 @@
 module
 public import Proofs.Query.GraphGivens
+public import Proofs.Query.NeededGraph
 public import Proofs.Query.SizeHnf
 public import Proofs.Query.GraphTrie
 public import Proofs.Query.KnownEntries
@@ -70,6 +71,26 @@ def KeysRep (heap : eval.heap.Heap) (keys : List Usize) (K : List Key) : Prop :=
   List.Forall₂ (fun (id : Usize) κ => PathRep heap id.val κ ∧ Segment.position 0 ∉ κ ∧ κ ≠ [])
     keys K
 
+open plan.occurrences.Direct.Insts
+
+theorem fallback_direct {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
+    {paths dst : eval.paths.Paths} {key : Usize} {fb : Bool}
+    (call : eval.query.graph.key_of_fallback ctx heap paths key = ok (fb,dst)) :
+    eval.query.graph.try_key_of_fallback Lemma_irEvalPathsPathBuffer ctx heap paths key () =
+      ok (.Ok fb,dst,()) := by
+  unfold eval.query.graph.key_of_fallback at call
+  obtain ⟨⟨r,p,⟨⟩⟩,run,eq⟩ := (bind_eq_ok ..).mp call
+  cases r <;> simp [uncurry,plan.types.copied] at eq
+  obtain ⟨rfl,rfl⟩ := eq
+  exact run
+
+theorem chain_direct {heap : eval.heap.Heap} {b dst : eval.query.graph.GraphBuilder} {key : Usize}
+    (call : b.chain heap key = ok dst) :
+    b.try_chain Lemma_irEvalQueryGraphEdgeBuffer Lemma_irEvalPathsPathBuffer heap key () =
+      ok (.Ok (),dst,()) := by
+  exact direct_unit_result (call := b.try_chain Lemma_irEvalQueryGraphEdgeBuffer
+    Lemma_irEvalPathsPathBuffer heap key ()) call
+
 theorem chain_keys_loop_spec {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
     {heap : eval.heap.Heap} {c : Ctx} (E : PathsSpec.PEnv nodes ctx heap c)
     (keys : Slice Usize) {K : List Key} (hK : KeysRep heap keys.val K)
@@ -82,23 +103,24 @@ theorem chain_keys_loop_spec {nodes : List ir.program.Node} {ctx : eval.context.
     (hj : j.val ≤ keys.val.length) (hcnt : cnt ≤ cnt0 + j.val)
     (hL : ∀ k, EndLang heap b m k ↔
       EndLang heap b0 m0 k ∨ ∃ κ ∈ K.take j.val, k = κ ∧ Chosen c ends κ) :
-    eval.query.graph.chain_keys_loop ctx.program ctx.annotations ctx.tables ctx.request heap
-      paths b keys ends j ⦃ r =>
-        ∃ m' cnt', TrieRep heap r.2 m' cnt' ∧ cnt' ≤ cnt0 + keys.val.length ∧
-          (∀ k, EndLang heap r.2 m' k ↔
+    eval.query.graph.try_chain_keys_loop Lemma_irEvalQueryGraphEdgeBuffer Lemma_irEvalPathsPathBuffer
+      ctx.program ctx.annotations ctx.tables ctx.request heap
+      paths b keys ends () j ⦃ r => r.1 = .Ok () ∧
+        ∃ m' cnt', TrieRep heap r.2.2.1 m' cnt' ∧ cnt' ≤ cnt0 + keys.val.length ∧
+          (∀ k, EndLang heap r.2.2.1 m' k ↔
             EndLang heap b0 m0 k ∨ ∃ κ ∈ K, k = κ ∧ Chosen c ends κ) ∧
-          ∃ ps', PathsSpec.PathsInv ctx heap c r.1 ps' ∧ ps ⊆ ps' ⦄ := by
+          ∃ ps', PathsSpec.PathsInv ctx heap c r.2.1 ps' ∧ ps ⊆ ps' ⦄ := by
   have hKl : K.length = keys.val.length := hK.length_eq.symm
-  unfold eval.query.graph.chain_keys_loop eval.query.graph.chain_keys_loop.body
+  unfold eval.query.graph.try_chain_keys_loop eval.query.graph.try_chain_keys_loop.body
   apply loop.spec_decr_nat
-    (measure := fun (q : eval.paths.Paths × eval.query.graph.GraphBuilder × Usize) =>
-      keys.val.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ keys.val.length ∧
+    (measure := fun (q : eval.paths.Paths × eval.query.graph.GraphBuilder × Unit × Usize) =>
+      keys.val.length - q.2.2.2.val)
+    (inv := fun q => q.2.2.2.val ≤ keys.val.length ∧
       (∃ ps', PathsSpec.PathsInv ctx heap c q.1 ps' ∧ ps ⊆ ps') ∧
-      ∃ m cnt, TrieRep heap q.2.1 m cnt ∧ cnt ≤ cnt0 + q.2.2.val ∧
+      ∃ m cnt, TrieRep heap q.2.1 m cnt ∧ cnt ≤ cnt0 + q.2.2.2.val ∧
         ∀ k, EndLang heap q.2.1 m k ↔
-          EndLang heap b0 m0 k ∨ ∃ κ ∈ K.take q.2.2.val, k = κ ∧ Chosen c ends κ)
-  · rintro ⟨p1, b1, k⟩ ⟨hk, ⟨ps1, I1, hs1⟩, m1, cnt1, hb1, hc1, hL1⟩
+          EndLang heap b0 m0 k ∨ ∃ κ ∈ K.take q.2.2.2.val, k = κ ∧ Chosen c ends κ)
+  · rintro ⟨p1, b1, ⟨⟩, k⟩ ⟨hk, ⟨ps1, I1, hs1⟩, m1, cnt1, hb1, hc1, hL1⟩
     dsimp only at hk hb1 hc1 hL1 ⊢
     by_cases hkn : k.val < keys.val.length
     · have hkn' : k < Slice.len keys := (Lemma.Link.slice_len_lt keys k).mpr hkn
@@ -114,7 +136,7 @@ theorem chain_keys_loop_spec {nodes : List ir.program.Node} {ctx : eval.context.
       have hidx : Slice.index_usize keys k = ok id := by
         rw [Slice.index_usize]
         simp [hid]
-      rw [ends_eq_all', bind_ok]
+      simp only [hidx,bind_ok,eval.query.graph.try_chain_key,ends_eq_all']
       have hroom1 : heap.cells.val.length + cnt1 + 4 ≤ Usize.max := by omega
       obtain ⟨k1, hk1e, hk1⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
       replace hk1 : k1.val = k.val + 1 := by rw [hk1]; simp
@@ -162,7 +184,7 @@ theorem chain_keys_loop_spec {nodes : List ir.program.Node} {ctx : eval.context.
       | true =>
         have hends : ends = .All := by cases ends <;> simp_all [isAllE]
         obtain ⟨b2, hb2e, m2, hb2, hL2⟩ := hchain (Or.inl hends)
-        simp only [↓reduceIte, hidx, hb2e, bind_ok, uncurry, hk1e, spec_ok]
+        simp only [↓reduceIte, chain_direct hb2e, core.result.Result.Insts.CoreOpsTry.branch, bind_ok, uncurry, hk1e, spec_ok]
         exact ⟨⟨by omega, ⟨ps1, I1, hs1⟩, m2, cnt1 + 1, hb2, by omega, hL2⟩, by omega⟩
       | false =>
         have hends : ends ≠ .All := by cases ends <;> simp_all [isAllE]
@@ -176,12 +198,12 @@ theorem chain_keys_loop_spec {nodes : List ir.program.Node} {ctx : eval.context.
         cases fb with
         | true =>
           obtain ⟨b2, hb2e, m2, hb2, hL2⟩ := hchain (hchosen.mpr rfl)
-          simp only [Bool.false_eq_true, ↓reduceIte, hidx, hfe', hb2e, bind_ok, uncurry, hk1e,
+          simp only [Bool.false_eq_true, ↓reduceIte, fallback_direct hfe', chain_direct hb2e, core.result.Result.Insts.CoreOpsTry.branch, bind_ok, uncurry, hk1e,
             spec_ok]
           exact ⟨⟨by omega, ⟨ps2, I2, fun x hx => hs2 (hs1 hx)⟩, m2, cnt1 + 1, hb2, by omega, hL2⟩,
             by omega⟩
         | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte, hidx, hfe', bind_ok, uncurry, hk1e, spec_ok]
+          simp only [Bool.false_eq_true, ↓reduceIte, fallback_direct hfe', core.result.Result.Insts.CoreOpsTry.branch, bind_ok, uncurry, hk1e, spec_ok]
           exact ⟨⟨by omega, ⟨ps2, I2, fun x hx => hs2 (hs1 hx)⟩, m1, cnt1, hb1, by omega,
             hskip (fun h => by simpa using hchosen.mp h)⟩, by omega⟩
     · have hkn' : ¬ k < Slice.len keys := fun h => hkn ((Lemma.Link.slice_len_lt keys k).mp h)
@@ -189,7 +211,7 @@ theorem chain_keys_loop_spec {nodes : List ir.program.Node} {ctx : eval.context.
       have hke : k.val = keys.val.length := by omega
       rw [hke, ← hKl, List.take_length] at hL1
       rw [hke] at hc1
-      exact ⟨m1, cnt1, hb1, hc1, hL1, ps1, I1, hs1⟩
+      exact ⟨trivial, m1, cnt1, hb1, hc1, hL1, ps1, I1, hs1⟩
   · exact ⟨hj, ⟨ps, I, fun _ h => h⟩, m, cnt, hb, hcnt, hL⟩
 
 /-- **`chain_keys`**: each key of `keys` as a chain, with `Ends::Fallback` only those of a member
@@ -201,13 +223,13 @@ theorem chain_keys_spec {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
     (hb : TrieRep heap b m cnt) (keys : Slice Usize) {K : List Key} (hK : KeysRep heap keys.val K)
     (ends : eval.query.graph.Ends)
     (hroom : heap.cells.val.length + cnt + keys.val.length + 4 ≤ Usize.max) :
-    eval.query.graph.chain_keys ctx heap paths b keys ends ⦃ r =>
-      ∃ m' cnt', TrieRep heap r.2 m' cnt' ∧ cnt' ≤ cnt + keys.val.length ∧
-        (∀ k, EndLang heap r.2 m' k ↔ EndLang heap b m k ∨ ∃ κ ∈ K, k = κ ∧ Chosen c ends κ) ∧
-        ∃ ps', PathsSpec.PathsInv ctx heap c r.1 ps' ∧ ps ⊆ ps' ⦄ := by
-  unfold eval.query.graph.chain_keys
-  exact chain_keys_loop_spec E keys hK ends b m cnt hroom paths b 0#usize I hb (by simp)
-    (by simp) (fun k => by simp)
+    eval.query.graph.try_chain_keys Lemma_irEvalQueryGraphEdgeBuffer Lemma_irEvalPathsPathBuffer
+      ctx heap paths b keys ends () ⦃ r => r.1 = .Ok () ∧
+      ∃ m' cnt', TrieRep heap r.2.2.1 m' cnt' ∧ cnt' ≤ cnt + keys.val.length ∧
+        (∀ k, EndLang heap r.2.2.1 m' k ↔ EndLang heap b m k ∨ ∃ κ ∈ K, k = κ ∧ Chosen c ends κ) ∧
+        ∃ ps', PathsSpec.PathsInv ctx heap c r.2.1 ps' ∧ ps ⊆ ps' ⦄ := by
+  exact chain_keys_loop_spec E keys hK ends b m cnt hroom paths b 0#usize I hb
+    (by simp) (by simp) (fun k => by simp)
 
 /-- A stop of the graphs for the indices: more than a 64th of them are asked for by a value of the
 request and the units that an amount of the shape of a member may name. -/
@@ -227,10 +249,15 @@ def RowsOr {α : Type} (c : Ctx) (P : α → Prop) : core.result.Result α eval.
 /-- `graph::nameable_units` with the room it asks for when it stops. -/
 theorem nameable_units_rows {ctx : eval.context.Ctx} {c : Ctx} (V : RoomUnit.VEnv ctx c.prog c.ann)
     (d l : Usize) {Q : alloc.vec.Vec (Usize × Usize × Usize) → Prop}
-    (h : eval.query.graph.nameable_units ctx d l ⦃ r => IndexOr Q r ⦄) :
-    eval.query.graph.nameable_units ctx d l ⦃ r => RowsOr c Q r ⦄ := by
-  obtain ⟨r, hr, hq⟩ := spec_imp_exists h
-  have hs := (Size.nameable_units_size V d l).out hr
+    (h : eval.query.graph.try_nameable_units Lemma_irEvalQueryGraphUnitBuffer
+      (Lemma_irPlanPremisesTableBuffer _) ctx d l () ⦃ r => IndexOr Q r.1 ⦄) :
+    eval.query.graph.try_nameable_units Lemma_irEvalQueryGraphUnitBuffer
+      (Lemma_irPlanPremisesTableBuffer _) ctx d l () ⦃ r => RowsOr c Q r.1 ⦄ := by
+  obtain ⟨⟨r,⟨⟩⟩, hr, hq⟩ := spec_imp_exists h
+  have hs := (Size.nameable_units_size V d l).out (show
+    eval.query.graph.nameable_units ctx d l = ok r by
+      simp only [eval.query.graph.nameable_units,hr,bind_ok,uncurry])
+  dsimp only at hq
   rw [hr, spec_ok]
   cases r with
   | Ok v => exact hq
@@ -278,20 +305,21 @@ theorem open_units_spec {ctx : eval.context.Ctx} {c : Ctx} (V : RoomUnit.VEnv ct
     (hT : TargetsRep c met.targets T)
     (hmk : ∀ e ∈ met.members.entries.val, e.key = (g.definition, g.label, 0#usize) →
       ∀ dd, UnitTargets c g.definition.val g.label.val dd → T dd) :
-    eval.query.graph.open_units ctx g met ⦃ r =>
-      r.2.paths = met.paths ∧ WfKeyTable r.2.members ∧
-      (∀ e ∈ r.2.members.entries.val, e ∈ met.members.entries.val ∨
+    eval.query.graph.try_open_units Lemma_irEvalTableIndexBuffer Lemma_irEvalQueryGraphUnitBuffer
+      (Lemma_irPlanPremisesTableBuffer _) ctx g met () ⦃ r =>
+      r.2.1.paths = met.paths ∧ WfKeyTable r.2.1.members ∧
+      (∀ e ∈ r.2.1.members.entries.val, e ∈ met.members.entries.val ∨
         e.key = (g.definition, g.label, 0#usize)) ∧
-      (∀ e ∈ met.members.entries.val, e ∈ r.2.members.entries.val) ∧
-      (∃ e ∈ r.2.members.entries.val, e.key = (g.definition, g.label, 0#usize)) ∧
-      r.2.members.entries.val.length ≤ met.members.entries.val.length + 1 ∧
-      RowsOr c (fun _ => TargetsRep c r.2.targets
+      (∀ e ∈ met.members.entries.val, e ∈ r.2.1.members.entries.val) ∧
+      (∃ e ∈ r.2.1.members.entries.val, e.key = (g.definition, g.label, 0#usize)) ∧
+      r.2.1.members.entries.val.length ≤ met.members.entries.val.length + 1 ∧
+      RowsOr c (fun _ => TargetsRep c r.2.1.targets
         (fun dd => T dd ∨ UnitTargets c g.definition.val g.label.val dd)) r.1 ⦄ := by
-  unfold eval.query.graph.open_units
+  simp only [eval.query.graph.try_open_units,Lemma_irEvalTableIndexBuffer.remember,Std.bind_assoc]
   refine spec_bind (insert_spec met.members (g.definition, g.label, 0#usize) 0#usize hw
     (fun _ => hroom)) ?_
   rintro ⟨added, kt⟩ ⟨hins, hwkt⟩
-  simp only [uncurry]
+  simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   rcases hins with ⟨rfl, -, he⟩ | ⟨rfl, ⟨e, he, hek⟩, rfl⟩
   · simp only [↓reduceIte]
     have hfacts : (∀ e ∈ kt.entries.val, e ∈ met.members.entries.val ∨
@@ -306,9 +334,9 @@ theorem open_units_spec {ctx : eval.context.Ctx} {c : Ctx} (V : RoomUnit.VEnv ct
       · exact Or.inl hx
       · rw [List.mem_singleton.mp hx]
         exact Or.inr rfl
-    refine spec_bind (nameable_units_rows V _ _ (QueryWorld.nameable_units_spec V g.definition g.label hm)) ?_
-    rintro (u | s) hu
-    · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    refine spec_bind (nameable_units_rows V _ _ (QueryWorld.try_nameable_units_spec V g.definition g.label hm)) ?_
+    rintro ⟨(u | s),⟨⟩⟩ hu <;> dsimp only at hu ⊢
+    · simp only [uncurry,bind_ok]
       simp only [RowsOr] at hu
       have hU : ∀ x ∈ (alloc.vec.Vec.deref u).val, x.1.val < met.targets.val.length := by
         rw [Lemma.Proofs.deref_val, hT.1]
@@ -322,7 +350,7 @@ theorem open_units_spec {ctx : eval.context.Ctx} {c : Ctx} (V : RoomUnit.VEnv ct
       show TargetsRep c { slice := v } _
       refine ⟨hvl.trans hT.1, fun d bb hd => ?_⟩
       rw [hv d bb (show v.val[d]? = some bb from hd), Lemma.Proofs.deref_val, unitDef_iff hu]
-    · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err]
+    · simp only [uncurry,bind_ok, Lemma.Link.WorldId.from_err]
       rw [spec_ok]
       exact ⟨rfl, hwkt, hfacts.1, hfacts.2.1, hfacts.2.2.1, hfacts.2.2.2, hu⟩
   · simp only [Bool.false_eq_true, ↓reduceIte]
@@ -393,7 +421,7 @@ def SuppliedOut (c : Ctx) (heap : eval.heap.Heap) (ends : eval.query.graph.Ends)
 /-- **`supplied_rows`**: the row keys of the value that the request supplies at the key of a
 `given` met that it did not see, each a chain when the value has the shape of the member, or a stop
 for the indices; the world gets path facts only. -/
-theorem supplied_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
+theorem try_supplied_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hW : WorldRep nodes c (wide c) W heap ps)
     (hwf : WfHeap nodes heap) (hS : Setup c c.ann)
     (hrep : c.Fits) (hδ : c.δ = δRust) (hcells : heap.cells.val.length ≤ heapRoom)
@@ -401,25 +429,27 @@ theorem supplied_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.qu
     (hp : ps[g.place.val]? = some ⟨Φ, .given g.label.val fb⟩) {D : Definition} {mm : MemberDecl}
     (hD : c.prog.definitions[Φ.instance.definition]? = some D)
     (hm : D.member g.label.val = some mm) (rv : Usize) {RV : ReqVal}
-    (hreq : c.req (Φ.keyOf g.label.val) = some RV)
+    (supplied : g.supplied = some rv) (hreq : c.req (Φ.keyOf g.label.val) = some RV)
     (hRV : ReqValRep W.ctx.request.values.val heap rv.val RV)
     {b : eval.query.graph.GraphBuilder} {m : List (Usize × Usize)} {cnt : Nat}
     (hb : TrieRep heap b m cnt) (hcnt : cnt ≤ Usize.max / 2) (seen : eval.paths.PathIndex)
     {ms : List (Usize × Usize)} (hs : IxMap seen ms) (hms : ∀ q ∈ ms, ∃ κ, PathRep heap q.1.val κ)
     (ends : eval.query.graph.Ends) :
-    eval.query.graph.supplied_rows W heap b g rv seen ends ⦃ r =>
+    eval.query.graph.try_supplied_rows Lemma_irEvalQueryGraphEdgeBuffer Lemma_irEvalPathsPathBuffer
+      Machine.knownSlot Lemma_irEvalContextSearchBuffer Lemma_irEvalContextDimensionBuffer W heap
+      b g seen ends () ⦃ r =>
       (∃ p1, r.2.1 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps) ∧
-      SuppliedOut c heap ends Φ g.label.val b m cnt ms r.1 r.2.2.1 r.2.2.2 ⦄ := by
+      SuppliedOut c heap ends Φ g.label.val b m cnt ms r.1 r.2.2.1 r.2.2.2.1 ⦄ := by
   have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
   have hctx := worldRep_ctx hW
   have hin := StepInput.of_fits hrep
   have hnamed : RV.Named := (hrep.2.2.2 _ _ hreq).2
-  unfold eval.query.graph.supplied_rows
+  simp only [eval.query.graph.try_supplied_rows,supplied]
   refine spec_bind (place_of_table hW.table hp) ?_
   rintro pl ⟨hfr, -⟩
   rw [← hW.nodesEq] at hfr
   refine spec_bind (world_shape_spec hW hwf hS hin hδ (by omega) hfr hD hm hRV hnamed) ?_
-  rintro ⟨r, W1⟩ ⟨hr, p1, hW1e, hW1⟩
+  rintro ⟨r, W1, ⟨⟩⟩ ⟨hr, p1, hW1e, hW1⟩
   simp only at hW1e
   subst hW1e
   simp only [uncurry]
@@ -456,7 +486,7 @@ theorem supplied_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.qu
       simp only [ite_true]
       have hctx1 : CtxRep W.ctx heap c := hctx
       refine spec_bind (row_keys_spec hwf W.ctx hW.wfCtx.2.2.2.1.1 hs hms hRV hcells) ?_
-      rintro ⟨r1, seen1⟩ hout
+      rintro ⟨r1, seen1, ⟨⟩⟩ hout
       simp only [uncurry]
       unfold RowKeysOut at hout
       cases r1 with
@@ -485,8 +515,10 @@ theorem supplied_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.qu
         simp only [List.length_append] at hroomms
         refine spec_bind (chain_keys_spec E I hb (alloc.vec.Vec.deref out) hK' ends
           (by omega)) ?_
-        rintro ⟨p2, b2⟩ ⟨m2, cnt2, hb2, hc2, hL2, ps2, I2, -⟩
-        simp only [uncurry]; rw [spec_ok]
+        rintro ⟨r2, p2, b2, ⟨⟩⟩ ⟨eq, m2, cnt2, hb2, hc2, hL2, ps2, I2, -⟩
+        change r2 = .Ok () at eq
+        subst r2
+        simp only [uncurry,bind_ok,spec_ok]
         refine ⟨⟨p2, rfl, worldRep_paths hW1 ⟨ps2, I2⟩⟩, m2, cnt2, ms', hb2, hix, hms',
           by omega, fun k h => (hL2 k).mpr (Or.inl h), fun k h => ?_, fun k hk hc hns => ?_,
           fun k hk => ?_⟩
@@ -750,8 +782,10 @@ theorem consults_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.q
     (ends : eval.query.graph.Ends) {W : eval.query.world.World}
     {b : eval.query.graph.GraphBuilder} {met : eval.query.graph.Consulted}
     (I : RowsInv nodes c ps ends heap W0 G (OwnOf c ps ends g) 1 W b met) :
-    eval.query.graph.consults_rows W heap b g met ends ⦃ r =>
-      RowsOut nodes c ps ends heap W0 (G ++ [g]) r ⦄ := by
+    eval.query.graph.try_consults_rows Lemma_irEvalQueryGraphEdgeBuffer Lemma_irEvalPathsPathBuffer
+      Machine.knownSlot Lemma_irEvalContextSearchBuffer Lemma_irEvalContextDimensionBuffer
+      Lemma_irEvalQueryGraphUnitBuffer (Lemma_irPlanPremisesTableBuffer _) W heap b g met ends () ⦃ r =>
+      RowsOut nodes c ps ends heap W0 (G ++ [g]) (r.1,r.2.1,r.2.2.1,r.2.2.2.1) ⦄ := by
   have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
   obtain ⟨p, rfl, hW⟩ := I.world
   obtain ⟨ms, m, cnt, hix, hms, hseen, hb, hcnt, hL⟩ := I.trie
@@ -767,7 +801,7 @@ theorem consults_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.q
       RowsInv nodes c ps ends heap W0 (G ++ [g]) (fun _ => False) 0 { W0 with paths := p } b met :=
     fun hno hnu => ⟨⟨p, rfl, hW⟩, trie_step hp harg hms hseen hcnt hL (suppliedOut_none hb hix hno),
       (marks_keep hmk hT fun ho dd => hnu dd ho).1, (marks_keep hmk hT fun ho dd => hnu dd ho).2⟩
-  unfold eval.query.graph.consults_rows
+  unfold eval.query.graph.try_consults_rows
   refine spec_bind (core.cmp.PartialEq.ne.trait_default.spec _ _ _ ?_) ?_
   · show eval.query.world.Kind.Insts.CoreCmpPartialEqKind.eq W0.kind .Widening ⦃ _ ⦄
     rw [hkind, kind_eq', spec_ok]
@@ -817,31 +851,30 @@ theorem consults_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.q
     rw [hsv] at hsup
     have hno : ∀ k, ¬ SuppRowAt c Φ g.label.val k := fun k ⟨_, _, _, _, _, hrq, _⟩ => by
       rw [hsup] at hrq; cases hrq
-    simp only
+    simp only [eval.query.graph.try_supplied_rows,hsv,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
     rcases (Bool.eq_false_or_eq_true g.«open»).symm with hgo | hgo
     · simp only [hgo, Bool.false_eq_true, ↓reduceIte, spec_ok]
       exact hnone hno (fun dd h => by rw [hgo] at h; cases h)
     · simp only [hgo, ↓reduceIte]
       refine spec_bind (open_units_spec V g hmD met hmk.1 hroomk hT (marked_units hmk.2.2)) ?_
-      rintro ⟨r1, met1⟩ ⟨hpaths, hw1, hsub, -, -, hlen, hr⟩
+      rintro ⟨r1, met1, ⟨⟩⟩ ⟨hpaths, hw1, hsub, -, -, hlen, hr⟩
       have hmo := marks_open (c := c) hgo ⟨hmk.2.1, hmk.2.2⟩ hw1 hsub hlen
       cases r1 with
       | Ok u =>
-        simp only [uncurry, core.result.Result.Insts.CoreOpsTry.branch, bind_ok, spec_ok]
+        simp only [uncurry, bind_ok, spec_ok]
         show RowsInv _ _ _ _ _ _ _ _ _ _ _ _
         refine ⟨⟨p, rfl, hW⟩, ?_, (hmo hr).1, (hmo hr).2⟩
         rw [hpaths]
         exact trie_step hp harg hms hseen hcnt hL (suppliedOut_none hb hix hno)
       | Err s =>
-        simp only [uncurry, core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
+        simp only [uncurry, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
         exact ⟨hr, p, rfl, hW⟩
   | some rv =>
     rw [hsv] at hsup
     obtain ⟨RV, hreq, hRV⟩ := hsup
-    simp only
-    refine spec_bind (supplied_rows_spec hW hwf hS hrep hδ hcells g hp hD hm rv hreq hRV hb
+    refine spec_bind (try_supplied_rows_spec hW hwf hS hrep hδ hcells g hp hD hm rv hsv hreq hRV hb
       (by omega) met.paths hix hms ends) ?_
-    rintro ⟨r, W1, b3, pi⟩ ⟨⟨p1, hW1e, hW1⟩, hout⟩
+    rintro ⟨r, W1, b3, pi, ⟨⟩⟩ ⟨⟨p1, hW1e, hW1⟩, hout⟩
     simp only at hW1e hout
     subst hW1e
     simp only [uncurry]
@@ -860,7 +893,7 @@ theorem consults_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.q
       · simp only [hgo, ↓reduceIte]
         refine spec_bind (open_units_spec V g hmD { met with paths := pi } hmk.1 hroomk hT
           (marked_units hmk.2.2)) ?_
-        rintro ⟨r1, met1⟩ ⟨hpaths, hw1, hsub, -, -, hlen, hr⟩
+        rintro ⟨r1, met1, ⟨⟩⟩ ⟨hpaths, hw1, hsub, -, -, hlen, hr⟩
         have hmo := marks_open (c := c) (met := met) hgo ⟨hmk.2.1, hmk.2.2⟩ hw1 hsub hlen
         cases r1 with
         | Ok u =>
@@ -886,20 +919,24 @@ theorem given_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.quer
     (ends : eval.query.graph.Ends) {W : eval.query.world.World}
     {b : eval.query.graph.GraphBuilder} {met : eval.query.graph.Consulted}
     (I : RowsInv nodes c ps ends heap W0 G (fun _ => False) 0 W b met) :
-    eval.query.graph.given_rows W heap b g met ends ⦃ r =>
-      RowsOut nodes c ps ends heap W0 (G ++ [g]) r ⦄ := by
+    eval.query.graph.try_given_rows Lemma_irEvalQueryGraphEdgeBuffer Lemma_irEvalPathsPathBuffer
+      Machine.knownSlot Lemma_irEvalContextSearchBuffer Lemma_irEvalContextDimensionBuffer
+      Lemma_irEvalQueryGraphUnitBuffer (Lemma_irPlanPremisesTableBuffer _) W heap b g met ends () ⦃ r =>
+      RowsOut nodes c ps ends heap W0 (G ++ [g]) (r.1,r.2.1,r.2.2.1,r.2.2.2.1) ⦄ := by
   have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
   obtain ⟨p, rfl, hW⟩ := I.world
   obtain ⟨ms, m, cnt, hix, hms, hseen, hb, hcnt, hL⟩ := I.trie
   have hk : ({ W0 with paths := p } : eval.query.world.World).kind = .Widening := hkind
   obtain ⟨Φ, l, fb, hp, harg, hpath, hd, hl, hrest⟩ := hg
   have hmsl : ms.length ≤ heap.cells.val.length := held_room hix.nodup hms
-  unfold eval.query.graph.given_rows
+  unfold eval.query.graph.try_given_rows
   refine spec_bind (own_end_spec hW hwf hS g hpath ends) ?_
-  rintro ⟨b1, W1⟩ ⟨hb1, p1, hW1e, hW1⟩
+  rintro ⟨r, W1, ⟨⟩⟩ ⟨⟨b1,eq,hb1⟩, p1, hW1e, hW1⟩
+  change r = .Ok b1 at eq
+  subst r
   simp only at hW1e
   subst hW1e
-  simp only [uncurry]
+  simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   have hown : ∀ k, OwnOf c ps ends g k ↔ b1 = true ∧
       Key.Matches (Φ.instance.path ++ [Segment.label g.label.val]) k := by
     intro k
@@ -912,20 +949,25 @@ theorem given_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.quer
   have hI : ∀ b2 m2 cnt2, TrieRep heap b2 m2 cnt2 → cnt2 ≤ 2 * G.length + 1 + ms.length →
       (∀ k, EndLang heap b2 m2 k ↔ (∃ g' ∈ G, GivenRows c ps ends g' k) ∨
         OwnOf c ps ends g k) →
-      eval.query.graph.consults_rows { W0 with paths := p1 } heap b2 g met ends ⦃ r =>
-        RowsOut nodes c ps ends heap W0 (G ++ [g]) r ⦄ :=
+      eval.query.graph.try_consults_rows Lemma_irEvalQueryGraphEdgeBuffer Lemma_irEvalPathsPathBuffer
+      Machine.knownSlot Lemma_irEvalContextSearchBuffer Lemma_irEvalContextDimensionBuffer
+      Lemma_irEvalQueryGraphUnitBuffer (Lemma_irPlanPremisesTableBuffer _) { W0 with paths := p1 } heap b2 g met ends () ⦃ r =>
+        RowsOut nodes c ps ends heap W0 (G ++ [g]) (r.1,r.2.1,r.2.2.1,r.2.2.2.1) ⦄ :=
     fun b2 m2 cnt2 hb2 hc2 hL2 => consults_rows_spec hkind hwf hS hrep hδ hcells hGl g hg' ends
       ⟨⟨p1, rfl, hW1⟩, ⟨ms, m2, cnt2, hix, hms, hseen, hb2, hc2, hL2⟩, I.members, I.targets⟩
   cases b1 with
   | true =>
     simp only [↓reduceIte]
-    refine spec_bind (end_given_spec hwf hb g hpath (by omega)) ?_
-    rintro b2 ⟨m2, -, hb2, hL2⟩
+    obtain ⟨b2,step,m2,_,hb2,hL2⟩ := spec_imp_exists (end_given_spec hwf hb g hpath (by omega))
+    have run := direct_unit_result
+      (call := eval.query.graph.GraphBuilder.try_chain_part directEdges
+        Lemma_irEvalPathsPathBuffer b heap g.instance (.Label g.label) ()) step
+    simp only [run,uncurry,bind_ok]
     refine hI b2 m2 (cnt + 1) hb2 (by omega) fun k => ?_
     rw [hL2 k, hL k, hown k]
     simp
   | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
     refine hI b m cnt hb (by omega) fun k => ?_
     rw [hL k, hown k]
     simp
@@ -942,17 +984,19 @@ theorem givens_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.que
     (ends : eval.query.graph.Ends) {W : eval.query.world.World}
     {b : eval.query.graph.GraphBuilder} {met : eval.query.graph.Consulted}
     (I : RowsInv nodes c ps ends heap W0 [] (fun _ => False) 0 W b met) :
-    eval.query.graph.givens_rows W heap b closed met ends ⦃ r =>
-      RowsOut nodes c ps ends heap W0 closed.givens.val r ⦄ := by
-  unfold eval.query.graph.givens_rows eval.query.graph.givens_rows_loop
-    eval.query.graph.givens_rows_loop.body
+    eval.query.graph.try_givens_rows Lemma_irEvalQueryGraphEdgeBuffer Lemma_irEvalPathsPathBuffer
+      Machine.knownSlot Lemma_irEvalContextSearchBuffer Lemma_irEvalContextDimensionBuffer
+      Lemma_irEvalQueryGraphUnitBuffer (Lemma_irPlanPremisesTableBuffer _) W heap b closed met ends () ⦃ r =>
+      RowsOut nodes c ps ends heap W0 closed.givens.val (r.1,r.2.1,r.2.2.1,r.2.2.2.1) ⦄ := by
+  unfold eval.query.graph.try_givens_rows eval.query.graph.try_givens_rows_loop
+    eval.query.graph.try_givens_rows_loop.body
   apply loop.spec_decr_nat
     (measure := fun (q : eval.query.world.World × eval.query.graph.GraphBuilder ×
-      eval.query.graph.Consulted × Usize) => closed.givens.val.length - q.2.2.2.val)
-    (inv := fun q => q.2.2.2.val ≤ closed.givens.val.length ∧
-      RowsInv nodes c ps ends heap W0 (closed.givens.val.take q.2.2.2.val) (fun _ => False) 0
+      eval.query.graph.Consulted × Unit × Usize) => closed.givens.val.length - q.2.2.2.2.val)
+    (inv := fun q => q.2.2.2.2.val ≤ closed.givens.val.length ∧
+      RowsInv nodes c ps ends heap W0 (closed.givens.val.take q.2.2.2.2.val) (fun _ => False) 0
         q.1 q.2.1 q.2.2.1)
-  · rintro ⟨W1, b1, met1, i⟩ ⟨hi, I1⟩
+  · rintro ⟨W1, b1, met1, ⟨⟩, i⟩ ⟨hi, I1⟩
     dsimp only at hi I1 ⊢
     by_cases hin : i.val < closed.givens.val.length
     · have hin' : i < alloc.vec.Vec.len closed.givens := by
@@ -966,7 +1010,7 @@ theorem givens_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.que
         rw [List.take_add_one, hgi]; rfl
       refine spec_bind (given_rows_spec hkind hwf hS hrep hδ hcells
         (by simp; omega) _ (hgs _ (List.getElem_mem hin)) ends I1) ?_
-      rintro ⟨r, W2, b2, met2⟩ hr
+      rintro ⟨r, W2, b2, met2, ⟨⟩⟩ hr
       unfold RowsOut at hr
       simp only at hr
       simp only [uncurry]

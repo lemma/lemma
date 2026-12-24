@@ -3,7 +3,7 @@ public import Specification.Ir.Primitives
 
 /-! The rules of evaluation: the outcome of an expression in a frame.
 
-`Eval c Φ e o` says that the expression `e` in the frame `Φ` has the outcome `o`, for the context
+`Step c M π rs o` says that the place `π` reads `rs` from the memo `M` and has outcome `o` in context
 `c`: the program, the request and the working precision, with the annotations of the plan
 (from which the ranking and the sites of instances follow). The rules compute nothing: a rule says which outcome
 follows from the outcomes of the places it reads. A state that no rule covers is a failure of the

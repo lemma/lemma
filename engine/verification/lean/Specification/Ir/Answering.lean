@@ -1,4 +1,7 @@
 module
+public import Specification.Ir.LabelFree
+public import Specification.Ir.InspectionScan
+public import Specification.Ir.ConditionalQuery
 public import Specification.Ir.ViableDemand
 public import Specification.Ir.Query
 public import Specification.Ir.Execution
@@ -83,7 +86,7 @@ working precision that the functions decide (`Faithful`), every run meets its co
 - `explain` returns the explanation of a place that has an entry in the answer of `total`, with the
   outcome that `eval`, `sweep` and `total` give each of its places, when the machine has the indices that the work of that answer asks;
 - `query`, for a place that has an entry in the answer of `total`, returns two key graphs that spell
-  exactly the keys that the answer for the place may still need (`SelectedDemand`) and those it knows
+  exactly the keys that the answer for the place may still need (`GuardedDemand`) and those it knows
   (`Known`); and `must` returns every key, and then every key is one without which the place never
   has a value (`Must`), or exactly the keys that are; both when the machine has the indices that their work asks, and
   they stop only when it does not.
@@ -110,10 +113,10 @@ def Answering (F : Functions) (W : Works) : Prop :=
     (F.explain c A π).Meets F.machine (demand (W.answer c ts))
       (fun xs => ExplainLaw c π xs ∧ Entries.Agree xs ts) ∧
     (F.query c A π).Meets F.machine (demand (W.query c A π)) (fun g =>
-      (∀ k, SelectedDemand c A π k ↔ g.1.Spells k) ∧ (∀ k, Known c A π k ↔ g.2.Spells k)) ∧
+      (∀ k, GuardedDemand c A π Set.univ k ↔ g.1.Spells k) ∧ (∀ k, Known c A π k ↔ g.2.Spells k)) ∧
     (F.must c A π).Meets F.machine (demand (W.must c A π)) (fun mk =>
       match mk with
-      | .all => ∀ k, Must c A π k
-      | .keys ks => ∀ k, Must c A π k ↔ k ∈ ks))
+      | .all => ∀ k, RequiredKey c A π k
+      | .keys ks => ∀ k, RequiredKey c A π k ↔ k ∈ ks))
 
 end Lemma.Ir

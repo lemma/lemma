@@ -853,3 +853,37 @@ rule bad: now in (start...start) + length
         "source-1.lemma:96..127: Right side of 'in' must be a range"
     );
 }
+
+#[test]
+fn month_span_at_midnight_in_a_fixed_offset() {
+    let code = r#"spec test
+uses lemma std
+data start: 2024-01-31T00:00:00+02:00
+data end: 2024-02-29T00:00:00+02:00
+rule months: start...end as month as number"#;
+    let answer = document::evaluate(code, "test");
+    assert_eq!(answer["months"], 1);
+}
+
+#[test]
+fn calendar_span_keeps_each_endpoint_offset_independent() {
+    let code = r#"spec subscription
+uses lemma std
+data start: 2024-01-31T00:00:00+02:00
+data anniversary: 2024-02-28T22:00:00
+data midnight: 2024-01-31T00:00:00
+data early: 2024-02-29T00:00:00+02:00
+rule exact: start...anniversary as month as number
+rule reversed: anniversary...start as month as number
+rule short: midnight...early as month as number
+rule hours: midnight...early as hour as number
+rule reached: start...anniversary >= 1 month
+rule before: midnight...early < 1 month"#;
+    let answer = document::evaluate(code, "subscription");
+    assert_eq!(answer["exact"], 1);
+    assert_eq!(answer["reversed"], 1);
+    assert_eq!(answer["short"], 0);
+    assert_eq!(answer["hours"], 694);
+    assert_eq!(answer["reached"].format(), Some("true"));
+    assert_eq!(answer["before"].format(), Some("true"));
+}

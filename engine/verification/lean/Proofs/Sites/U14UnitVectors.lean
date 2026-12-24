@@ -195,7 +195,7 @@ theorem unit_candidates_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotat
     (site_edges_spec ctx P A V.tables V.prog V.app (by have := V.room; omega))
   rw [he, bind_ok]
   obtain ⟨is_site, hs, hsl, hsite⟩ := spec_imp_exists (site_definitions_spec ctx P A
-    (alloc.vec.Vec.deref edges) hlen V.prog.2.2.1.1 (by rw [Proofs.deref_val]; exact hel)
+    (alloc.vec.Vec.deref edges) hlen V.prog.2.2.1 (by rw [Proofs.deref_val]; exact hel)
     (by rw [Proofs.deref_val]; exact hok) (by rw [Proofs.deref_val]; exact hall))
   dsimp only
   rw [hs, bind_ok]
@@ -231,12 +231,12 @@ def VectorRun (ctx : eval.context.Ctx) (P : Program) (A : Annotations)
     List.Forall₂ TgtOk target.val dim.val ∧
     eval.query.graph.unit_columns (Lemma_irPlanTypingSlot _) dims.deref target.deref ()
       = ok (.Ok columns,()) ∧
-    CInv (dims.val.flatMap (fun w => keysN w.val) ++ keysN target.val) columns.val ∧
+    CInvWithin measureLimit (dims.val.flatMap (fun w => keysN w.val) ++ keysN target.val) columns.val ∧
     eval.query.graph.dense_units_loop Lemma_irEvalQueryGraphUnitBuffer dims.deref columns.deref
       () (alloc.vec.Vec.new _) 0#usize = ok (.Ok u.vectors,()) ∧
     List.Forall₂ (DenseCall columns) u.vectors.val dims.val ∧
     eval.query.graph.dense (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _)
-      target.deref columns.deref () = ok (.Ok u.target,())
+      target.deref columns.deref () = ok (.Ok u.target,()) ∧ u.target.val.length = columns.val.length
 
 /-- **`unit_vectors`**: the units that an amount of the shape of the member may name
 (`Hnf.nameableUnits`), and the vectors of their measures and of the dimension of the member at the
@@ -281,12 +281,12 @@ theorem unit_vectors_run {ctx : eval.context.Ctx} {P : Program} {A : Annotations
       rw [wval_tgt htgv hdimnd, hdim.2.2 m]
   have hdl : dims.val.length = out.val.length := hdsv.length_eq
   -- the columns
-  let bound := min nameLimit Usize.max
+  let bound := min measureLimit Usize.max
   have hdk : ∀ w ∈ dims.val, ∀ p ∈ w.val, p.1.val < bound := by
     intro w hw p hp
     obtain ⟨x, -, hx⟩ := dimOk_mem hdsv hw
     have := (hx.1.2 p hp).1
-    have := V.rep.2.2.1.2.1
+    have := space.2.2
     have := space.1
     unfold bound
     omega
@@ -295,14 +295,14 @@ theorem unit_vectors_run {ctx : eval.context.Ctx} {P : Program} {A : Annotations
     obtain ⟨p, hp, hwp⟩ := tgt_mem htgv hw
     have hn : w.1.val < measureLimit := by rw [hwp.1]; exact (hdim.2.1 p hp).1
     have hr := hn.trans_le (Nat.min_le_right _ _)
-    exact lt_min (hn.trans_le measureLimit_le) (by omega)
+    exact lt_min hn (by omega)
   obtain ⟨⟨res,⟨⟩⟩, hcs, columns, eq, hc⟩ := spec_imp_exists
-    (cols_outer_spec (Nat.min_le_right nameLimit Usize.max) dims.deref target.deref
+    (cols_outer_spec (Nat.min_le_right measureLimit Usize.max) dims.deref target.deref
       (by rw [deref_val]; exact hdk) (by rw [deref_val]; exact htk))
   dsimp only at eq
   subst res
   rw [deref_val,deref_val] at hc
-  have hcsv : CInv (dims.val.flatMap (fun w => keysN w.val) ++ keysN target.val) columns.val :=
+  have hcsv : CInvWithin measureLimit (dims.val.flatMap (fun w => keysN w.val) ++ keysN target.val) columns.val :=
     ⟨hc.1, hc.2.1, fun c h => lt_of_lt_of_le (hc.2.2 c h) (Nat.min_le_left _ _)⟩
   simp only [hcs,uncurry,bind_ok]
   have hcols : columns.val.map (·.val) = unitAxes P A d.val l.val D := by
@@ -331,7 +331,7 @@ theorem unit_vectors_run {ctx : eval.context.Ctx} {P : Program} {A : Annotations
   simp only [htv,spec_ok,uncurry,bind_ok]
   rw [Proofs.deref_val, Proofs.deref_val] at htvv
   refine ⟨hunits, ?_, ?_, select, selected, dims, target, columns,
-    hds, calls, htg, htgv, hcs, hcsv, hvs, hvsv, htv⟩
+    hds, calls, htg, htgv, hcs, hcsv, hvs, hvsv, htv, by rw [QueryHnf.rowRep_length htvv, List.length_map]⟩
   · unfold QueryHnf.RowsRep unitVectors unitMeasures
     rw [← hunits]
     simp only [List.map_map]

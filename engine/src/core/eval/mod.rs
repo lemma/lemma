@@ -180,20 +180,22 @@ pub fn try_explain<M: storage::Storage>(
 }
 
 /// `query`: the keys that the answer for a place of the memo of `total` may still need, and those
-/// it knows, as key graphs. Select pending inputs using accepting-world
-/// viability. Known inputs retain the full widening-world reach.
+/// it knows, as key graphs. Select pending inputs using widening viability
+/// and compatible decisions of each shared guard. Known inputs retain the full widening-world reach.
 pub fn query(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
     place: Place,
 ) -> Result<(KeyGraph, KeyGraph), Stop> {
-    if memo.index_of(place).is_none() {
-        panic!("BUG: a queried place has an entry");
-    }
+    let root = match memo.index_of(place) {
+        Some(i) => i,
+        None => panic!("BUG: a queried place has an entry"),
+    };
     run_room(ctx)?;
     let mut world = World::new(ctx, Kind::Widening);
     let pending = query::machine::viable_pending(&mut world, heap, place)?;
+    let pending = query::refine(&world, heap, memo, root, pending)?;
     let needed = needed_graph(heap, &pending)?;
     let reaches = close(&mut world, heap, place, Closure::Reaches)?;
     let known = known_graph(&mut world, heap, &reaches)?;
@@ -204,12 +206,22 @@ pub fn query(
 /// in any request of the program (Lean `Functions.must`: `Must` in the world of the requests a
 /// plan may accept, `Ctx.accepting`, whose request supplies nothing).
 pub fn must(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place) -> Result<MustKeys, Stop> {
-    if memo.index_of(place).is_none() {
-        panic!("BUG: a place of must has an entry");
+    let root = match memo.index_of(place) {
+        Some(i) => i,
+        None => panic!("BUG: a place of must has an entry"),
+    };
+    if query::inspection::is_probe(ctx, place.expr) {
+        return query::inspection::try_inspection(
+            ctx,
+            heap,
+            memo,
+            root,
+            &mut crate::plan::occurrences::Direct,
+        );
     }
     let nothing = Request::new();
     let mut world = World::new(accepting(ctx, &nothing), Kind::Accepting);
-    query::machine::must(&mut world, heap, place)
+    query::dependencies(ctx, &mut world, heap, memo, root)
 }
 
 /// The accepting world is independent of the current request, including

@@ -21,7 +21,7 @@ pub fn run(workspace: &Path) -> Result<(), String> {
 fn check_roots(workspace: &Path, roots: &[&str]) -> Result<(), String> {
     let mut sources = Vec::new();
     for root in roots {
-        for file in source_files(&workspace.join(root))? {
+        for file in crate::source_files(&workspace.join(root), "rs")? {
             let text =
                 fs::read_to_string(&file).map_err(|e| format!("read {}: {e}", file.display()))?;
             sources.push((file, text));
@@ -105,27 +105,6 @@ struct Block {
     start: usize,
     end: usize,
     owner: String,
-}
-
-fn source_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut pending = vec![dir.to_path_buf()];
-    let mut files = Vec::new();
-    while let Some(next) = pending.pop() {
-        let entries =
-            fs::read_dir(&next).map_err(|e| format!("read_dir {}: {e}", next.display()))?;
-        for entry in entries {
-            let path = entry
-                .map_err(|e| format!("read_dir {}: {e}", next.display()))?
-                .path();
-            if path.is_dir() {
-                pending.push(path);
-            } else if path.extension().is_some_and(|ext| ext == "rs") {
-                files.push(path);
-            }
-        }
-    }
-    files.sort();
-    Ok(files)
 }
 
 fn scan_file(path: &Path, source: &str, defs: &mut Vec<FnDef>, hidden_dispatch: &mut Vec<String>) {

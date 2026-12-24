@@ -1193,6 +1193,64 @@ rule due: fee.tax",
     }
 
     #[test]
+    fn query_keeps_the_hosts_history_through_total_and_both_graphs() {
+        use super::super::{
+            tests::{earned, key, taxes, FIRST, SECOND_NET},
+            Input, Response,
+        };
+
+        let plan = taxes().load().unwrap();
+        for supplied in [false, true] {
+            every_refusal(|host| {
+                let input = if supplied {
+                    earned(100)
+                } else {
+                    Input::default()
+                };
+                let mut answer = Response::evaluate_on(&plan, plan.sources.selection, input, host)?;
+                let root = answer.root(SECOND_NET).expect("second rule");
+                let previous = host.requests.len();
+                let (needed, known) = answer.query_place_on(root, host)?;
+                assert!(answer.total);
+                assert!(host.requests.len() > previous);
+                assert_eq!(needed.spells(&key(FIRST)), !supplied);
+                assert_eq!(known.spells(&key(FIRST)), supplied);
+                Ok(())
+            });
+        }
+    }
+
+    #[test]
+    fn mandatory_inputs_keep_the_hosts_history_through_total_and_accepting_rounds() {
+        use super::super::{
+            tests::{earned, taxes, SECOND_NET},
+            MustKeys, Response, Segment,
+        };
+        use crate::verified::eval::cells::path_segments;
+
+        let plan = taxes().load().unwrap();
+        every_refusal(|host| {
+            let mut answer =
+                Response::evaluate_on(&plan, plan.sources.selection, earned(100), host)?;
+            answer.ensure_total_on(host)?;
+            let previous = host.requests.len();
+            let Some(MustKeys::Keys(keys)) = answer.must_on(SECOND_NET, host)? else {
+                panic!("BUG: the second net amount has a finite set of mandatory inputs");
+            };
+            assert!(host.requests.len() > previous);
+            assert_eq!(keys.len(), 1);
+            assert_eq!(
+                plan.caller_path(&path_segments(answer.heap(), keys[0])),
+                Some(vec![
+                    Segment::Application("first".into()),
+                    Segment::Member("income".into())
+                ])
+            );
+            Ok(())
+        });
+    }
+
+    #[test]
     fn unreferenced_input_paths_still_occupy_cells_before_the_first_root() {
         use super::super::{
             tests::{earned, taxes},

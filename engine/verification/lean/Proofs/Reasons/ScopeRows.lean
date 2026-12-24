@@ -212,7 +212,7 @@ theorem size_evidence {rp : ir.program.Program} {ra : ir.annotations.Annotations
       rw.name = ul) → AnnRefRep ra ann (A.size dl ml ul) ⦄ := by
   by_cases hex : ∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul
   · obtain ⟨tb, htb, hmt, rw', hrw', hn⟩ := hex
-    refine spec_mono (Lemma.Link.size_ann_rep hin.2.2.1 hDl htb hrw' d m u hd.1 (by rw [hm.1, hmt])
+    refine spec_mono (Lemma.Link.size_ann_rep hin.2.2.1 hin.2.2.2.2.2.1 hDl htb hrw' d m u hd.1 (by rw [hm.1, hmt])
       (by rw [hu.1, hn])) ?_
     intro ann hann _
     rw [hmt, hn] at hann

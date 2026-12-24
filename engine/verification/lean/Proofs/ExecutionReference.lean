@@ -35,13 +35,13 @@ theorem ReferenceCell.checked {id out} (b : ReferenceCell host m state prior h d
     (kind : (∃ i, d = .Inst i) ∨ ∃ j l, d = .FrameRoot j (some l))
     (ordinary : h.intern d = ok (id,out)) :
     ∃ next, (h.try_bare host d state = ok (.Ok id,out,next) ∧
-        Passed m (prior ++ b.events)) ∨
+        b.live next (prior ++ b.events) ∧ Passed m (prior ++ b.events)) ∨
       ∃ reason, h.try_bare host d state = ok (.Err reason,h,next) ∧
         GrowthStop m (prior ++ b.events) reason := by
   have cells := b.physical.cells
   have slots := b.physical.slots
   simp only [List.append_nil] at cells slots
-  obtain ⟨next,⟨run,_,paid⟩ | refusal⟩ :=
+  obtain ⟨next,⟨run,paid⟩ | refusal⟩ :=
     bare_same (g := b.growth) (cell := b.cell) (word := b.word) (capacity := b.capacity)
       width b.here paid (d := d) (by rcases kind with ⟨_,rfl⟩ | ⟨_,_,rfl⟩ <;> trivial)
         ordinary slots (fun miss => cells miss state b.here)
@@ -53,6 +53,23 @@ structure ReferenceHost (host : storage.Storage M) (m : Machine) (state : M)
   cell : ∀ d : heap.Draft, ((∃ i, d = .Inst i) ∨ ∃ j l, d = .FrameRoot j (some l)) →
     Nonempty (ReferenceCell host m state prior h d)
   reads : Nonempty (ForwardBuffer host m state prior)
+
+/-- Each private buffer invariant returns ownership of the successful
+    continuation to the caller. -/
+structure ReferenceSupply (host : storage.Storage M) (m : Machine) (state : M)
+    (prior : List Event) (h : heap.Heap) (resume : M → List Event → Prop) : Prop where
+  cell : ∀ d : heap.Draft, ((∃ i, d = .Inst i) ∨ ∃ j l, d = .FrameRoot j (some l)) →
+    ∃ b : ReferenceCell host m state prior h d, ∀ {t xs}, b.live t xs → resume t xs
+  reads : ∃ b : ForwardBuffer host m state prior, ∀ {t xs}, b.live t xs → resume t xs
+
+theorem ReferenceHost.supply (b : ReferenceHost host m state prior h) :
+    ReferenceSupply host m state prior h (fun _ _ => True) := by
+  constructor
+  · intro d kind
+    obtain ⟨cell⟩ := b.cell d kind
+    exact ⟨cell,fun _ => trivial⟩
+  · obtain ⟨buf⟩ := b.reads
+    exact ⟨buf,fun _ => trivial⟩
 
 inductive ReferenceWrites (host : storage.Storage M) (m : Machine) (state : M)
     (prior : List Event) (h : heap.Heap) (expr : Expr) : List Event → Prop where

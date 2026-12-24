@@ -61,9 +61,10 @@ impl DepthTracker {
     }
 
     pub fn pop_depth(&mut self) {
-        if self.depth > 0 {
-            self.depth -= 1;
-        }
+        self.depth = self
+            .depth
+            .checked_sub(1)
+            .expect("BUG: unbalanced parser depth");
     }
 
     pub fn max_depth(&self) -> usize {
@@ -484,7 +485,7 @@ pub enum ExpressionKind {
     LogicalNegation(ExprId, NegationType),
     MathematicalComputation(MathematicalComputation, ExprId),
     Veto(VetoExpression),
-    /// `expr is veto` / `veto is expr` — boolean: whether evaluating `expr` yields `OperationResult::Veto`.
+    /// Tests whether the operand yields a veto, in either operand order.
     ResultIsVeto(ExprId),
     /// Type in expression position: `text list`, `money list`, `money range list`.
     ListType {
@@ -781,21 +782,14 @@ impl Reference {
     }
 
     #[must_use]
-    pub fn from_path(path: Vec<String>) -> Self {
-        if path.is_empty() {
-            Self {
-                segments: Vec::new(),
-                name: String::new(),
-            }
-        } else {
-            // Safe: path is non-empty.
-            let name = ascii_lowercase_logical_name(path[path.len() - 1].clone());
-            let segments = path[..path.len() - 1]
-                .iter()
-                .map(|segment| ascii_lowercase_logical_name(segment.clone()))
-                .collect();
-            Self { segments, name }
-        }
+    pub fn from_path(mut path: Vec<String>) -> Self {
+        let name = path.pop().expect("BUG: empty reference path");
+        let mut reference = Self {
+            segments: path,
+            name,
+        };
+        canonicalize_reference(&mut reference);
+        reference
     }
 
     #[must_use]
@@ -2158,8 +2152,17 @@ impl<'a> fmt::Display for AsLemmaSource<'a, DataValue> {
 }
 
 pub(crate) fn canonicalize_value(value: &mut Value) {
-    if let Value::NumberWithUnit(_, unit) = value {
-        *unit = ascii_lowercase_logical_name(std::mem::take(unit));
+    let scalar = |item: &mut Value| {
+        if let Value::NumberWithUnit(_, unit) = item {
+            *unit = ascii_lowercase_logical_name(std::mem::take(unit));
+        }
+    };
+    match value {
+        Value::Range(left, right) => {
+            scalar(left);
+            scalar(right);
+        }
+        item => scalar(item),
     }
 }
 
@@ -2243,6 +2246,9 @@ pub(crate) fn canonicalize_expression(expression: &mut Expression) {
 /// Canonicalizes the payload a node owns. Child nodes are visited by the table sweep.
 fn canonicalize_expression_kind(kind: &mut ExpressionKind) {
     match kind {
+        ExpressionKind::UnitConversion(_, ConversionTarget::Unit { unit_name }) => {
+            *unit_name = ascii_lowercase_logical_name(std::mem::take(unit_name));
+        }
         ExpressionKind::Literal(value) => canonicalize_value(value),
         ExpressionKind::Reference(reference) => canonicalize_reference(reference),
         ExpressionKind::ListType { element } => canonicalize_parent_type(element),
@@ -2258,7 +2264,7 @@ fn canonicalize_expression_kind(kind: &mut ExpressionKind) {
         | ExpressionKind::Logical { .. }
         | ExpressionKind::Arithmetic { .. }
         | ExpressionKind::Comparison(..)
-        | ExpressionKind::UnitConversion(..)
+        | ExpressionKind::UnitConversion(_, ConversionTarget::Type(_))
         | ExpressionKind::LogicalNegation(..)
         | ExpressionKind::MathematicalComputation(..)
         | ExpressionKind::StepRounding { .. }
@@ -2425,6 +2431,18 @@ pub(crate) fn canonicalize_repository(repository: &mut LemmaRepository) {
 mod tests {
     use super::*;
     use crate::compiler::literals::DateGranularity;
+
+    #[test]
+    #[should_panic(expected = "BUG: empty reference path")]
+    fn references_require_a_name() {
+        drop(Reference::from_path(Vec::new()));
+    }
+
+    #[test]
+    #[should_panic(expected = "BUG: unbalanced parser depth")]
+    fn parser_depth_requires_a_matching_push() {
+        DepthTracker::with_max_depth(1).pop_depth();
+    }
 
     #[test]
     fn test_conversion_target_display() {

@@ -176,19 +176,23 @@ theorem graph_edges_lt (ht : GraphTables b) : ∀ e ∈ (builderGraph b).edges,
 
 /-! ## The raw operations -/
 
-/-- `pat`: the position of a part in `pats`, added after them when it is not there; the graph of the
-builder is kept. -/
+open plan.occurrences.Direct.Insts
+
+abbrev directEdges := Lemma_irEvalQueryGraphEdgeBuffer
+
+/-- Interning a pattern preserves the graph and existing positions. -/
 theorem pat_spec (ht : GraphTables b) (p : eval.query.graph.SegPat)
     (hroom : b.pats.val.length + 2 ≤ Usize.max) :
-    eval.query.graph.GraphBuilder.pat b p ⦃ r =>
-      r.2.nodes = b.nodes ∧ r.2.last = b.last ∧ r.2.paths = b.paths ∧ r.2.edges = b.edges ∧
-      r.2.edge_index = b.edge_index ∧ r.2.ends = b.ends ∧
-      r.2.pats.val[r.1.val]? = some p ∧
-      (∀ (c : Nat) q, b.pats.val[c]? = some q → r.2.pats.val[c]? = some q) ∧
-      r.2.pats.val.length ≤ b.pats.val.length + 1 ∧
-      (∀ (c : Nat), b.pats.val[c]? = some p → r.2.pats = b.pats) ∧
-      GraphTables r.2 ∧ (builderGraph r.2).edges = (builderGraph b).edges ⦄ := by
-  unfold eval.query.graph.GraphBuilder.pat
+    eval.query.graph.GraphBuilder.try_pat directEdges b p () ⦃ r =>
+      ∃ (idx : Usize) (dst : eval.query.graph.GraphBuilder), r = (.Ok idx,dst,()) ∧
+      dst.nodes = b.nodes ∧ dst.last = b.last ∧ dst.paths = b.paths ∧ dst.edges = b.edges ∧
+      dst.edge_index = b.edge_index ∧ dst.ends = b.ends ∧
+      dst.pats.val[idx.val]? = some p ∧
+      (∀ (c : Nat) q, b.pats.val[c]? = some q → dst.pats.val[c]? = some q) ∧
+      dst.pats.val.length ≤ b.pats.val.length + 1 ∧
+      (∀ (c : Nat), b.pats.val[c]? = some p → dst.pats = b.pats) ∧
+      GraphTables dst ∧ (builderGraph dst).edges = (builderGraph b).edges ⦄ := by
+  unfold eval.query.graph.GraphBuilder.try_pat
   rw [pat_key_eq, bind_ok]
   obtain ⟨o, ho, hov⟩ := spec_imp_exists (get_spec b.pat_index (patKeyU p) ht.pat_index)
   rw [ho, bind_ok]
@@ -196,7 +200,7 @@ theorem pat_spec (ht : GraphTables b) (p : eval.query.graph.SegPat)
   cases o with
   | some i =>
     rw [spec_ok]
-    dsimp only
+    refine ⟨i,b,rfl,?_⟩
     obtain ⟨q, hq, hqk⟩ := ht.pats_index _ _ _ _ hov.symm
     have hqp : q = p := patKey_inj hqk
     subst hqp
@@ -205,7 +209,6 @@ theorem pat_spec (ht : GraphTables b) (p : eval.query.graph.SegPat)
     have hnone : keyGet b.pat_index (patKey p).1 (patKey p).2.1 (patKey p).2.2 = none := by
       simpa using hov.symm
     obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec b.pats p (by omega))
-    rw [hv, bind_ok]
     have hlv : (alloc.vec.Vec.len v).val = b.pats.val.length + 1 := by
       rw [alloc.vec.Vec.len_val]; simp [alloc.vec.Vec.length, hvv]
     obtain ⟨i1, hi1, hi1v⟩ := usize_sub_ok (x := alloc.vec.Vec.len v) (y := 1#usize)
@@ -215,9 +218,9 @@ theorem pat_spec (ht : GraphTables b) (p : eval.query.graph.SegPat)
       i1 ht.pat_index (fun _ => by omega))
     have hget := keyGet_inserted hins
     simp only at hget
-    simp only [hi1, bind_ok, hpr]
-    show (ok (i1, { b with pats := v, pat_index := kt }) : Result _) ⦃ _ ⦄
-    rw [spec_ok]
+    simp only [Lemma_irPlanTypingSlot.store,
+      hv, hi1, Lemma_irEvalTableIndexBuffer.remember, hpr, uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch, spec_ok]
+    refine ⟨i1,{ b with pats := v, pat_index := kt },rfl,?_⟩
     have hi1' : i1.val = b.pats.val.length := by rw [hi1v, hlv]; simp
     have hvp : ∀ (c : Nat) q, b.pats.val[c]? = some q → v.val[c]? = some q := by
       intro c q hc
@@ -301,23 +304,18 @@ theorem edge_raw_spec (ht : GraphTables b) {x y : Usize} (hx : x.val < b.nodes.v
       (∀ e, e ∈ (builderGraph r.2).edges ↔
         e ∈ (builderGraph b).edges ∨ e = (x.val, decodeSegPat p, y.val)) ∧
       (r.1 = true ↔ (x.val, decodeSegPat p, y.val) ∉ (builderGraph b).edges) ⦄ := by
-  unfold eval.query.graph.GraphBuilder.edge
+  unfold eval.query.graph.GraphBuilder.edge eval.query.graph.GraphBuilder.try_edge
   rw [(massert_ok _).mpr (by scalar_tac), bind_ok, (massert_ok _).mpr (by scalar_tac), bind_ok]
-  obtain ⟨⟨i, b1⟩, hpr, hn1, hk1, hpa1, he1, hei1, hen1, hpi, hpk, hpl, hps, ht1, hg1⟩ :=
+  obtain ⟨_, hpr, i, b1, rfl, hn1, hk1, hpa1, he1, hei1, hen1, hpi, hpk, hpl, hps, ht1, hg1⟩ :=
     spec_imp_exists (pat_spec ht p hrp)
-  rw [hpr, bind_ok]
-  simp only at hn1 hk1 hpa1 he1 hei1 hen1 hpi hpk hpl hps ht1 hg1
+  simp only [directEdges] at hpr
+  simp only [hpr, uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
   have hent := ht1.edge_entries
   rw [he1] at hent
   obtain ⟨⟨added, kt⟩, hqr, hins, hw'⟩ := spec_imp_exists (insert_spec b1.edge_index (x, i, y)
     (alloc.vec.Vec.len b1.edges) ht1.edge_index (fun _ => by omega))
-  show (do
-    let pr ← eval.table.KeyTable.insert b1.edge_index (x, i, y) (alloc.vec.Vec.len b1.edges)
-    if pr.1 then
-      let v ← alloc.vec.Vec.push b1.edges (x, i, y)
-      ok (pr.1, { b1 with edges := v, edge_index := pr.2 })
-    else ok (pr.1, { b1 with edge_index := pr.2 })) ⦃ _ ⦄
-  rw [hqr, bind_ok]
+  simp only [Lemma_irEvalTableIndexBuffer.remember,
+    hqr, Lemma_irPlanTypingSlot.store, uncurry, bind_ok, plan.types.copied]
   have hget := keyGet_inserted hins
   simp only at hget
   -- the edge of the graph that the new edge of the builder gives
@@ -338,10 +336,8 @@ theorem edge_raw_spec (ht : GraphTables b) {x y : Usize} (hx : x.val < b.nodes.v
         (usize_ext hk'.2.2)))
     obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec b1.edges (x, i, y)
       (by rw [he1]; omega))
-    show (do
-      let v ← alloc.vec.Vec.push b1.edges (x, i, y)
-      ok (true, { b1 with edges := v, edge_index := kt })) ⦃ _ ⦄
-    rw [hv, bind_ok, spec_ok]
+    simp only [ite_true, hv, bind_ok, uncurry]
+    rw [spec_ok]
     have hil : i.val < b1.pats.val.length := (List.getElem?_eq_some_iff.mp hpi).1
     refine ⟨hn1, hk1, hpa1, hen1, hpk, hpl, hps, by simp only; rw [hvv, he1]; simp,
       ⟨ht1.pat_index, ht1.pats_find, ht1.pats_index, hw', fun a i' c => ?_, fun e he => ?_⟩,
@@ -389,7 +385,7 @@ theorem edge_raw_spec (ht : GraphTables b) {x y : Usize} (hx : x.val < b.nodes.v
       have := keyGet_entry he
       rw [hek] at this
       exact (ht1.edges_find _ _ _).mp this
-    show (ok (false, { b1 with edge_index := kt }) : Result _) ⦃ _ ⦄
+    simp only [Bool.false_eq_true, ite_false, uncurry, bind_ok]
     rw [spec_ok]
     subst hkt
     refine ⟨hn1, hk1, hpa1, hen1, hpk, hpl, hps, by simp only; rw [he1]; omega, ht1, fun e' => ?_,
@@ -420,18 +416,18 @@ theorem tables_of {b' : eval.query.graph.GraphBuilder} (ht : GraphTables b)
 theorem graphBuilder_new_spec : eval.query.graph.GraphBuilder.new ⦃ b =>
     GraphTables b ∧ b.nodes.val = 1 ∧ b.last = none ∧ PathsSpec.IxMap b.paths [] ∧
       b.pats.val = [] ∧ b.edges.val = [] ∧ IdSetRep b.ends [] ⦄ := by
-  unfold eval.query.graph.GraphBuilder.new
+  unfold eval.query.graph.GraphBuilder.new eval.query.graph.GraphBuilder.try_new
   obtain ⟨pi, hpi, hpir⟩ := spec_imp_exists PathsSpec.ix_new_map
   rw [hpi, bind_ok]
   obtain ⟨kt, hkt, hkte, hktw⟩ := spec_imp_exists new_spec
-  rw [hkt, bind_ok]
   obtain ⟨is, his, hisr⟩ := spec_imp_exists idSet_new_spec
-  rw [his, bind_ok, spec_ok]
+  simp only [direct_new_ids, his, Lemma_irEvalTableIndexBuffer.index, hkt, uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch,
+    plan.types.copied, spec_ok]
   have hnone : ∀ a c d, keyGet kt a c d = none := by
     intro a c d
     simp [keyGet_eq, hkte]
   refine ⟨⟨hktw, fun i p h => (by simp at h), fun a c d i h => (by rw [hnone] at h; cases h), hktw,
-    fun a i c => (by simp [hnone]), fun e he => (by simp at he)⟩, by simp, rfl, hpir, rfl, rfl, hisr⟩
+    fun a i c => (by simp [hnone]), fun e he => (by simp at he)⟩, by simp, True.intro, hpir, rfl, rfl, hisr⟩
 
 /-- `GraphBuilder::end`: a node becomes an end; whether it was none. -/
 theorem end_raw_spec {E : List Nat} (h : IdSetRep b.ends E) {n : Usize} (hn : n.val < b.nodes.val)
@@ -439,10 +435,10 @@ theorem end_raw_spec {E : List Nat} (h : IdSetRep b.ends E) {n : Usize} (hn : n.
     eval.query.graph.GraphBuilder.end b n ⦃ r =>
       r.1 = decide (n.val ∉ E) ∧ IdSetRep r.2.ends (if n.val ∈ E then E else E ++ [n.val]) ∧
       r.2 = { b with ends := r.2.ends } ⦄ := by
-  unfold eval.query.graph.GraphBuilder.end
+  unfold eval.query.graph.GraphBuilder.end eval.query.graph.GraphBuilder.try_end
   rw [(massert_ok _).mpr (by scalar_tac), bind_ok]
   obtain ⟨⟨added, is⟩, hpr, hb, his⟩ := spec_imp_exists (idSet_insert_spec h n hroom)
-  simp only [hpr, bind_ok]
+  simp only [direct_insert_id, hpr, uncurry, bind_ok, plan.types.copied]
   show (ok (added, { b with ends := is }) : Result _) ⦃ _ ⦄
   rw [spec_ok]
   exact ⟨hb, his, rfl⟩

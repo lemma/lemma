@@ -152,13 +152,14 @@ noncomputable def postUnits (rp : ir.program.Program) (ra : ir.annotations.Annot
   | _ => []
 
 private theorem inputs_of_room {d : PlanData} {P : Program} {A : Annotations}
-    (rep : PlanRep d P A) (hp : P.Representable)
+    (rep : PlanRep d P A) (hp : P.Representable) (ha : Annotations.Representable P A)
     (room : plan.room.room d.program d.annotations = ok (.Ok ())) :
     WalkInputs d.program d.annotations P A := by
   obtain ⟨r,call,post⟩ := measured_room rep.1 rep.2.1 rep.2.2.1 rep.2.2.2.1 hp
   rw [room,ok.injEq] at call
   subst r
-  exact ⟨rep.1,rep.2.1,rep.2.2.1,rep.2.2.2.1,post⟩
+  exact ⟨rep.1,rep.2.1,rep.2.2.1,rep.2.2.2.1,post.1,post.2.1,post.2.2,
+    ⟨ha.1,lt_nodeLimit ha.2.1 post.2.1,ha.2.2⟩⟩
 
 open plan.occurrences ControlFlow
 
@@ -176,7 +177,7 @@ private theorem walk_inputs {rp ra P A} (hin : WalkInputs rp ra P A)
     ∃ roots, indexed_roots rp ra i a (alloc.vec.Vec.new _) = ok roots ∧
       List.Forall₂ (RootEntryRep rp ra) roots.val (D.rootsOf A i.val) := by
   obtain ⟨roots,run,rep⟩ := spec_imp_exists (roots_walk_spec rp ra P A hin i i.val D hd hD)
-  have size := hin.2.2.2.2.2.2
+  have size := hin.2.2.2.2.2.2.1
   unfold DataRoom at size
   have := nodeLimit_room.1
   have large := nodeLimit_large
@@ -376,7 +377,7 @@ theorem checked_prepare {buffers : SearchBuffers} {d : PlanData} {P : Program} {
       simp only [room,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
       obtain ⟨_,⟨rootStart,rootSlots,rootTable⟩,_⟩ := lookup idx rfl
       obtain ⟨len,start,members,countDecl,_,⟨after,status⟩,buildIndex,sized,_⟩ :=
-        declaration_storage physical alive fits rep.1 (inputs_of_room rep hp room).2.2.2.2.1
+        declaration_storage physical alive fits rep.1 (inputs_of_room rep hp ha room).2.2.2.2.1
       have lookupHistory : lookupStorage d.program d.annotations P word entry buffers false =
           indexEvents P.memberCount word.val entry.val := by
         unfold lookupStorage
@@ -508,7 +509,7 @@ theorem checked_calls {d : PlanData} {P : Program} {A : Annotations}
         apply with_diagnostics
         intro r hr
         rw [hr] at observed ⊢
-        have layout := directory_layout rep.1 (inputs_of_room rep hp room).2.2.2.2.1 walkStride_size
+        have layout := directory_layout rep.1 (inputs_of_room rep hp ha room).2.2.2.2.1 walkStride_size
         obtain ⟨⟨response,after,occs⟩,reserve,rfl,result⟩ := spec_imp_exists
           (fresh_reserve physical.headers (alloc.vec.Vec.len d.program.definitions) alive fits
             physical.counting.width (by simpa [physical.counting.width] using layout))
@@ -548,16 +549,16 @@ theorem checked_calls {d : PlanData} {P : Program} {A : Annotations}
             change ok table' = ok table at ret
             rw [ok.injEq] at ret
             subst table'
-            obtain ⟨last,decision⟩ := collect_checked (g := g) A physical (inputs_of_room rep hp room)
+            obtain ⟨last,decision⟩ := collect_checked (g := g) A physical (inputs_of_room rep hp ha room)
               left right result.1 result.2.1 0#usize (alloc.vec.Vec.new _) table (readyWalk room) direct
             simp only [← List.append_assoc,alloc.vec.Vec.len_val] at decision ⊢
             rw [List.append_assoc _ (factEvents ..) (sealEvents ..),List.append_assoc _ (_ ++ sealEvents ..) (spotEvents ..),
               List.append_assoc _ ((_ ++ sealEvents ..) ++ spotEvents ..) (indexEvents ..)]
             rcases decision with ⟨run,alive',fits'⟩ | ⟨run,bytes,denied⟩
-            · have measured := inputs_of_room rep hp room
+            · have measured := inputs_of_room rep hp ha room
               have inputs : PlanInputs d.program d.annotations P A :=
                 ⟨rep.1,rep.2.1,rep.2.2.1,rep.2.2.2.1,measured.2.2.2.2.1,
-                  ⟨ha.1,lt_nodeLimit ha.2.1 measured.2.2.2.2.2.1,ha.2.2⟩,measured.2.2.2.2.2.2⟩
+                  measured.2.2.2.2.2.2.2,measured.2.2.2.2.2.2.1⟩
               obtain ⟨oc,ordinary,stored⟩ := all_occurrences_spec _ _ _ _ inputs
                 Produce.definitionOccurrences_proof
               unfold plan.occurrences.all_occurrences at ordinary
@@ -682,7 +683,7 @@ theorem checked_calls {d : PlanData} {P : Program} {A : Annotations}
           exact ⟨next,.inl ⟨by simp [← ok_injective eq,← ok_injective rest],alive,fits⟩⟩
         | true =>
           obtain ⟨len,start,members,countDecl,_,⟨after,status⟩,buildIndex,sized,_⟩ :=
-            declaration_storage physical.counting alive fits rep.1 (inputs_of_room rep hp room).2.2.2.2.1
+            declaration_storage physical.counting alive fits rep.1 (inputs_of_room rep hp ha room).2.2.2.2.1
           have index : lookupStorage d.program d.annotations P word entry buffers true =
               indexEvents P.memberCount word.val entry.val ++ (unitStorage d.program d.annotations word entry buffers ++
                 siteStorage d.program d.annotations word) := by
@@ -700,10 +701,10 @@ theorem checked_calls {d : PlanData} {P : Program} {A : Annotations}
               (unit_room rep.1 room rfl (by omega)) builtTables
             rw [← List.append_assoc]
             rcases status with ⟨built,liveEnd,passedEnd⟩ | ⟨refusal,bytes,failed⟩
-            · have walk := inputs_of_room rep hp room
+            · have walk := inputs_of_room rep hp ha room
               have input : PlanInputs d.program d.annotations P A :=
                 ⟨rep.1,rep.2.1,rep.2.2.1,rep.2.2.2.1,walk.2.2.2.2.1,
-                  fits_of_checked_room rep hp ha room,walk.2.2.2.2.2.2⟩
+                  walk.2.2.2.2.2.2.2,walk.2.2.2.2.2.2.1⟩
               obtain ⟨t,ct,tablesRep,_⟩ := RoomUnit.counted_tables_plan input accepted.hshaped
               have same : eval.context.counted_tables d.program d.annotations = ok tables := by
                 simp only [eval.context.counted_tables,countDecl,sized,buildIndex,rootSlots,
@@ -1153,10 +1154,10 @@ theorem checkedValidationTables {buffers : SearchBuffers} {d : PlanData} {P : Pr
     | Err => simp [core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from] at post
-  have walk := inputs_of_room rep hp room
+  have walk := inputs_of_room rep hp ha room
   have input : PlanInputs d.program d.annotations P A :=
     ⟨rep.1,rep.2.1,rep.2.2.1,rep.2.2.2.1,walk.2.2.2.2.1,
-      fits_of_checked_room rep hp ha room,walk.2.2.2.2.2.2⟩
+      walk.2.2.2.2.2.2.2,walk.2.2.2.2.2.2.1⟩
   obtain ⟨t,tables,correct,_⟩ := RoomUnit.counted_tables_plan input accepted.hshaped
   refine ⟨t,tables,correct,?_⟩
   obtain ⟨⟨out,next⟩,call,decision⟩ := spec_imp_exists

@@ -41,17 +41,17 @@ theorem wide_visits {I N width L K e t : Nat} {link : Usize}
     (links : SlotsAt (Option eval.query.ways.Link) host m live link)
     (bytes : bound * link.val < 2 ^ (m.bits - 1)) :
     VisitCalls host m live C ctx nodes c S P
-      ⟨stepAdds C e c.requestPaths t P N width K,metLen width K,runLen C e P N⟩ bound := by
+      ⟨stepAdds C e c.requestPaths t P N width K,metLen width K,C, e, N⟩ bound := by
   intro W h ps pi π state prior R hp hm space here paid
-  refine ensure_with_budget (word := word) (entry := entry) (place := place) (flag := flag)
+  refine ensure_with_budget_priced (word := word) (entry := entry) (place := place) (flag := flag)
     (record := record) (slot := slot) (stride := stride) (n := 0) hrep hδ B hC he ht (fun w' _ _ hN _ _ => ?_)
-    keys (fun w' _ hN _ => ?_) links bytes (stage_wide hS) R wide_calm hp hm ?_ here paid
+    keys (fun w' _ hN _ => ?_) .perPlace links bytes (stage_wide hS) R wide_calm hp hm ?_ here paid
   · obtain rfl := hN.1 _root_.id
     exact hs
   · obtain rfl := hN.1 _root_.id
     exact buffers
   · have cut : ¬ (wide c).cut := fun h => h.elim
-    rw [visitCharge,ite_eq_right cut]
+    rw [visitChargePriced,ite_eq_right cut]
     exact space
 
 end Lemma.Ir.Execution

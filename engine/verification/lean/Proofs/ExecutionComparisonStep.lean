@@ -50,7 +50,7 @@ theorem StrictHost.paired (b : StrictHost host m live)
     (gets : Gets (Memo.ofEntries entries) (xs.map fun e => ⟨Φ,e⟩) [x,y])
     (ordinary : pairRun ctx h frame op first second = ok (some v,dst)) :
     ∃ writes, StrictCost h.cells.val.length 2 0 (.Primitive op) writes ∧ ∃ next,
-      (pairCall host h frame kind first second state = ok (.Ok v,dst,next) ∧ Passed m (prior ++ writes)) ∨
+      (pairCall host h frame kind first second state = ok (.Ok v,dst,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, pairCall host h frame kind first second state = ok (.Err reason,partialHeap,next) ∧
         HeapExtends h partialHeap ∧ WfHeap ctx.program.exprs.nodes.val partialHeap ∧
         GrowthStop m (prior ++ writes) reason := by
@@ -65,7 +65,7 @@ theorem StrictHost.paired (b : StrictHost host m live)
       (os := Array.to_slice (Array.make 2#usize [first,second])) (xs := [x,y])
       (by simp [Array.make,Array.to_slice,left,right]) combined 2
     refine ⟨_,.basic (.operands charge),next,?_⟩
-    rcases call with ⟨done,_,pass⟩ | ⟨reason,denied,stop⟩
+    rcases call with ⟨done,pass⟩ | ⟨reason,denied,stop⟩
     · exact .inl ⟨done,pass⟩
     · exact .inr ⟨reason,h,denied,heapExtends_refl _,valid,stop⟩
   cases left <;> cases right <;> simp only [S1IsVal,Bool.true_eq_false,or_false,or_true,
@@ -94,7 +94,7 @@ theorem StrictHost.paired (b : StrictHost host m live)
   rw [← List.append_assoc]
   simp only [pairCall,steps.try_compare_values,call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
     comparison,sc,heap.Heap.try_bool]
-  rcases ret with ⟨done,_,passed⟩ | ⟨reason,denied,stop⟩
+  rcases ret with ⟨done,passed⟩ | ⟨reason,denied,stop⟩
   · exact .inl ⟨by simp [done,uncurry],passed⟩
   · exact .inr ⟨reason,h,by simp [denied,uncurry,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
@@ -110,14 +110,14 @@ theorem StrictHost.binary (b : StrictHost host m live)
     (plain : steps.step_prim ctx h memo p op es keep = ok (answer,dst)) :
     ∃ writes, StrictCost h.cells.val.length es.val.length 0 (.Primitive op) writes ∧ ∃ next,
       (steps.try_step_pair host h memo p kind es keep state = ok (.Ok answer,dst,next) ∧
-        Passed m (prior ++ writes)) ∨
+        live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, steps.try_step_pair host h memo p kind es keep state =
         ok (.Err reason,partialHeap,next) ∧ HeapExtends h partialHeap ∧
         WfHeap ctx.program.exprs.nodes.val partialHeap ∧
         GrowthStop m (prior ++ writes) reason := by
   rcases compared_inputs wf frame stored args two plain with
     ⟨q,miss,rfl,rfl⟩ | ⟨a,d,x,y,rs,v,hit,left,right,gets,reads,rfl,ordinary⟩
-  · exact ⟨[],.basic (.comparison .empty),state,.inl ⟨by simp [steps.try_step_pair,miss],by simpa⟩⟩
+  · exact ⟨[],.basic (.comparison .empty),state,.inl ⟨by simp [steps.try_step_pair,miss],by simpa using here,by simpa using paid⟩⟩
   unfold steps.try_step_pair
   rw [hit,bind_ok]
   cases keep with

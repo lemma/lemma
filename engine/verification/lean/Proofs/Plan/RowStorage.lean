@@ -59,7 +59,7 @@ theorem RowAligned.hit {t : KeyTable} {v : alloc.vec.Vec T}
   · intro x
     exact ⟨h.valid,by simp [h.length],h.position⟩
 
-private theorem RowAligned.append {t out : KeyTable} {v row : alloc.vec.Vec T}
+theorem RowAligned.append {t out : KeyTable} {v row : alloc.vec.Vec T}
     (h : RowAligned t v) (valid : WfKeyTable out)
     {key : Usize × Usize × Usize} (rows : out.entries.val = t.entries.val ++ [⟨key,v.len⟩])
     {x : T} (pushed : row.val = v.val ++ [x]) :

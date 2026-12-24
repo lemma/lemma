@@ -64,7 +64,7 @@ theorem StrictHost.find_exit (b : StrictHost host m live)
     ∃ writes, FindWrites h.cells.val.length limit writes ∧ ∃ next,
       (steps_lists.try_step_find_loop (steps_lists.FindBuffer.Blanket host) stop ctx.program
         ctx.annotations ctx.tables ctx.request h memo place.frame place.expr e state src v n k =
-        ok (.Ok step,out,next) ∧ Passed m (prior ++ writes)) ∨
+        ok (.Ok step,out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, steps_lists.try_step_find_loop (steps_lists.FindBuffer.Blanket host)
         stop ctx.program ctx.annotations ctx.tables ctx.request h memo place.frame place.expr e state
         src v n k = ok (.Err reason,partialHeap,next) ∧ HeapExtends h partialHeap ∧
@@ -108,7 +108,7 @@ theorem StrictHost.find_exit (b : StrictHost host m live)
       pass env wf frame (by have := room.slack; omega) raise
     refine ⟨_,.append cost cost',next,?_⟩
     rw [← List.append_assoc]
-    rcases result with ⟨call,_,passed⟩ | ⟨reason,partialHeap,call,ext,wf',denied⟩
+    rcases result with ⟨call,passed⟩ | ⟨reason,partialHeap,call,ext,wf',denied⟩
     · refine .inl ⟨?_,passed⟩
       apply lc_loop_done
       simp [steps_lists.try_step_find_loop.body,done,read,uncurry,
@@ -134,7 +134,7 @@ theorem StrictHost.find_exit (b : StrictHost host m live)
         rcases rest with ⟨_,bad,_⟩ | eq
         · cases bad
         cases eq
-        refine ⟨[],.bodies .none,state,.inl ⟨?_,by simpa using paid⟩⟩
+        refine ⟨[],.bodies .none,state,.inl ⟨?_,by simpa using here,by simpa using paid⟩⟩
         apply lc_loop_done
         simp [steps_lists.try_step_find_loop.body,pick,read,get,uncurry]
       case' some o => simp only [inc,bind_ok] at hb
@@ -154,7 +154,7 @@ theorem StrictHost.find_exit (b : StrictHost host m live)
       · cases bad
       cases eq
       refine ⟨_,cost,s₁,?_⟩
-      rcases checked with ⟨run,_,paid'⟩ | ⟨reason,run,denied⟩
+      rcases checked with ⟨run,paid'⟩ | ⟨reason,run,denied⟩
       · refine .inl ⟨?_,paid'⟩
         apply lc_loop_done
         simp_all only [steps_lists.try_step_find_loop.body,uncurry,bind_ok,

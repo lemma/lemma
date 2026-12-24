@@ -83,7 +83,7 @@ theorem StrictHost.map_step (c : StrictHost host m live)
     (ordinary : steps_lists.step_map h memo place a b = ok (step,out)) :
     ∃ writes, MapWrites h.cells.val.length limit writes ∧ ∃ next,
       (steps_lists.try_step_map (steps_lists.MapBuffer.Blanket host) h memo place a b state =
-        ok (.Ok step,out,next) ∧ Passed m (prior ++ writes)) ∨
+        ok (.Ok step,out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, steps_lists.try_step_map (steps_lists.MapBuffer.Blanket host)
         h memo place a b state = ok (.Err reason,partialHeap,next) ∧
         HeapExtends h partialHeap ∧ WfHeap nodes partialHeap ∧
@@ -102,9 +102,9 @@ theorem StrictHost.map_step (c : StrictHost host m live)
   | Need p =>
     simp only [uncurry,bind_ok] at ordinary
     cases ok_injective ordinary
-    exact ⟨[],.none,state,.inl ⟨rfl,by simpa using paid⟩⟩
+    exact ⟨[],.none,state,.inl ⟨rfl,by simpa using here,by simpa using paid⟩⟩
   | Pass p o =>
-    obtain ⟨rs,reads,next,⟨run,_,pass⟩ | ⟨reason,run,stop⟩⟩ := c.one_read width here paid p
+    obtain ⟨rs,reads,next,⟨run,pass⟩ | ⟨reason,run,stop⟩⟩ := c.one_read width here paid p
     · simp only [reads,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch] at ordinary
       cases ok_injective ordinary
       exact ⟨_,.read c.placeSize,next,.inl ⟨by simp [run,uncurry,
@@ -175,7 +175,7 @@ theorem StrictHost.map_step (c : StrictHost host m live)
       width alive3 pass3 room2 added grew.2.1.inv.few.1 total (list_payload thunks.deref) make
     refine ⟨_,.items c.placeSize few (.append (.append (.start c.collect.itemSize) charge) last),next,?_⟩
     rw [← List.append_assoc,← List.append_assoc,← List.append_assoc]
-    rcases result with ⟨run,_,passed⟩ | ⟨reason,run,stop⟩
+    rcases result with ⟨run,passed⟩ | ⟨reason,run,stop⟩
     · exact .inl ⟨by simp [steps.ListBuffer.Blanket.list,heap.Heap.try_list,run,uncurry],passed⟩
     · exact .inr ⟨reason,h2,by simp [steps.ListBuffer.Blanket.list,heap.Heap.try_list,run,uncurry,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from],

@@ -70,10 +70,10 @@ pub fn bind(target: &Target, mut payload: Value, arguments: &[String]) -> Result
             evaluation_at,
         });
     }
-    let mut pending = vec![(fields, String::new(), 0usize)];
+    let mut pending = vec![(fields, String::new(), 0usize, Vec::new())];
     let mut objects = vec![Data::new()];
     let mut groups = Vec::new();
-    while let Some((fields, prefix, parent)) = pending.pop() {
+    while let Some((fields, prefix, parent, supplied_lists)) = pending.pop() {
         let mut names = std::collections::BTreeSet::new();
         let mut children = Vec::new();
         for (field, value) in fields {
@@ -83,7 +83,10 @@ pub fn bind(target: &Target, mut payload: Value, arguments: &[String]) -> Result
             let name = field.to_ascii_lowercase();
             ensure!(names.insert(name.clone()), "Duplicate data key '{name}'");
             let path = format!("{prefix}{name}");
-            match target.plan.input_kind(target.effective_at, &path)? {
+            match target
+                .plan
+                .input_kind_in_rows(target.effective_at, &path, &supplied_lists)?
+            {
                 InputKind::Rows => {
                     let Value::Array(rows) = value else {
                         bail!("{path}: expected an array of rows");
@@ -91,11 +94,18 @@ pub fn bind(target: &Target, mut payload: Value, arguments: &[String]) -> Result
                     let start = objects.len();
                     objects.resize_with(start + rows.len(), Data::new);
                     groups.push((parent, name, start..objects.len()));
+                    let mut nested = supplied_lists.clone();
+                    nested.push(path.split('.').count());
                     for (i, row) in rows.into_iter().enumerate() {
                         let Value::Object(row) = row else {
                             bail!("{path}: expected an object at row {}", i + 1);
                         };
-                        children.push((row, format!("{path}.{}.", i + 1), start + i));
+                        children.push((
+                            row,
+                            format!("{path}.{}.", i + 1),
+                            start + i,
+                            nested.clone(),
+                        ));
                     }
                 }
                 InputKind::List(kind) => {

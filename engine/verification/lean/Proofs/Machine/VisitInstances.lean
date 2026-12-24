@@ -43,13 +43,15 @@ def VisitStop (host : storage.Storage M) (m : Execution.Machine) (initial : M)
       StepStop host m initial es W reason tracing) ∨
     (tracing = true ∧ RetainStop host m initial es.length reason)
 
-theorem keep_checked (physical : VisitHost host m initial) (width : m.bits = Usize.numBits)
+theorem keep_checked_live {live : M → List Event → Prop}
+    {running : M → stacks.PlaceStack → List Event → Prop}
+    (physical : VisitSupply host m initial live running) (width : m.bits = Usize.numBits)
     (item : TraceItem T) :
-    Keeps (checkedWork host m initial physical.toEvalHost width)
+    Keeps (checkedWorkLive host m initial physical.toEvalSupply width)
       (stacks.CheckedStack.Insts.Lemma_irPlanTypingSlot T host) es.length
       (VisitStop host m initial es W) := by
   rintro ⟨s,state⟩ row x ⟨events,hist⟩ lt room
-  obtain ⟨r,next,out,call,post⟩ := hist.save physical width item row x lt
+  obtain ⟨r,next,out,call,post⟩ := physical.save hist width item row x lt
   cases r with
   | Err reason =>
     simp [stacks.CheckedStack.Insts.Lemma_irPlanTypingSlot.store, plan.typing.Slot.Blanket.store,
@@ -64,16 +66,31 @@ theorem keep_checked (physical : VisitHost host m initial) (width : m.bits = Usi
       core.result.Result.Insts.CoreOpsTry.branch, spec_ok]
     exact ⟨⟨later,live⟩,rfl,value⟩
 
-def checkedVisit (physical : VisitHost host m initial) (width : m.bits = Usize.numBits)
+def checkedVisitLive {live : M → List Event → Prop}
+    {running : M → stacks.PlaceStack → List Event → Prop}
+    (physical : VisitSupply host m initial live running) (width : m.bits = Usize.numBits)
     (es : List Entry) (W : Nat) :
     VisitModel (stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack host)
       (stacks.CheckedStack.Insts.Lemma_irPlanTypingSlot Usize host) es W where
-  work := checkedWork host m initial physical.toEvalHost width
+  work := checkedWorkLive host m initial physical.toEvalSupply width
   blocked := VisitStop host m initial es W
   size := Or.inl
   start := fun h => .inr (.inl (.inr (.inl h)))
   step := fun h => .inr (.inl h)
-  position := keep_checked physical width .index
-  operands := keep_checked physical width .reads
+  position := keep_checked_live physical width .index
+  operands := keep_checked_live physical width .reads
+
+theorem keep_checked (physical : VisitHost host m initial) (width : m.bits = Usize.numBits)
+    (item : TraceItem T) :
+    Keeps (checkedWork host m initial physical.toEvalHost width)
+      (stacks.CheckedStack.Insts.Lemma_irPlanTypingSlot T host) es.length
+      (VisitStop host m initial es W) :=
+  keep_checked_live physical.supply width item
+
+def checkedVisit (physical : VisitHost host m initial) (width : m.bits = Usize.numBits)
+    (es : List Entry) (W : Nat) :
+    VisitModel (stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack host)
+      (stacks.CheckedStack.Insts.Lemma_irPlanTypingSlot Usize host) es W :=
+  checkedVisitLive physical.supply width es W
 
 end Lemma.Machine

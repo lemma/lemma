@@ -601,6 +601,72 @@ fn a_list_that_a_request_supplies_is_planned() {
     assert!(matches!(plan(&program, &annotations), Ok(Ok(()))));
 }
 
+#[test]
+fn a_list_bound_by_the_incoming_row_does_not_need_a_fallback() {
+    use crate::plan::{missing_list_fallback, try_missing_list_fallback};
+
+    let (mut program, mut annotations) = supplied();
+    let amounts = program.definitions[0].members.pop().unwrap();
+    annotations.members[2].definition = 1;
+    annotations.nodes[4] = node(1, &[]);
+    program.definitions.push(Definition {
+        members: vec![amounts],
+        key: Vec::new(),
+        tables: Vec::new(),
+    });
+    let empty = program.exprs.intern(Node::List(Vec::new(), Elem::Number));
+    let rows = Elem::Inst(vec![1]);
+    let no_rows = program
+        .exprs
+        .intern(Node::List(Vec::new(), Elem::Inst(vec![1])));
+    let staff = program.exprs.intern(Node::Given(3, Some(no_rows)));
+    program.definitions[0].members.extend([
+        Member {
+            label: 2,
+            about: 2,
+            ty: Ty::List(Elem::Number),
+            expr: empty,
+            row_arguments: Vec::new(),
+        },
+        Member {
+            label: 3,
+            about: 3,
+            ty: Ty::List(rows),
+            expr: staff,
+            row_arguments: vec![(2, 2)],
+        },
+    ]);
+    annotations
+        .nodes
+        .extend([node(0, &[]), node(0, &[]), node(1, &[6])]);
+    annotations.members.extend([
+        MemberAnn {
+            definition: 0,
+            label: 2,
+            root: 5,
+        },
+        MemberAnn {
+            definition: 0,
+            label: 3,
+            root: 7,
+        },
+    ]);
+    for expected in [None, Some((1, 2))] {
+        assert!(matches!(plan(&program, &annotations), Ok(Ok(()))));
+        assert_eq!(
+            missing_list_fallback(&program, &annotations).unwrap(),
+            expected
+        );
+        assert_eq!(
+            Reservations::check_prefixes(|host| {
+                try_missing_list_fallback(&program, &annotations, host)
+            }),
+            expected
+        );
+        program.definitions[0].members[3].row_arguments.clear();
+    }
+}
+
 /// The base program with a row member `r` (label 2) and `z = unit(first(r), 0, 0, 1)` (label 3),
 /// whose factor has the least type `row(0)`, and a measure of its own; with a table of the measure
 /// that has unit 0 in definition 0 when `table` holds. Expressions and evidence 4 to 7: the `given`

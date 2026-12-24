@@ -61,7 +61,7 @@ theorem measured_room {rp ra P A} (h : ProgramRep rp P) (wf : WfProgram rp)
       simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
     | Ok paid =>
       obtain ⟨sum, space⟩ := total
-      refine ⟨.Ok (), by simp only [bind_ok], fits, ?_, data⟩
+      refine ⟨.Ok (), by simp only [bind_ok], fits A (by omega), ?_, data⟩
       omega
 
 theorem roomRefines : RoomRefines := by

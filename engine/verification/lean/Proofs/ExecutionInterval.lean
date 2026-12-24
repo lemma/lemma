@@ -54,7 +54,7 @@ theorem StrictHost.interval (b : StrictHost host m live)
     (ordinary : S1FinishK h kind vs = ok (some answer,out)) :
     ∃ writes, StrictWrites h.cells.val.length vs.val.length writes ∧ ∃ next,
       (steps.try_interval host state h kind vs.deref = ok (.Ok answer,next,out) ∧
-        Passed m (prior ++ writes)) ∨
+        live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason, steps.try_interval host state h kind vs.deref = ok (.Err reason,next,h) ∧
         GrowthStop m (prior ++ writes) reason := by
   have reps : ValuesRep nodes h vs.deref xs := by
@@ -63,7 +63,7 @@ theorem StrictHost.interval (b : StrictHost host m live)
   | Lower | Upper =>
     obtain ⟨o,call,eq⟩ := (bind_eq_ok ..).mp ordinary
     cases ok_injective eq
-    exact ⟨[],.comparison .empty,state,.inl ⟨by simp [steps.try_interval,call],by simpa⟩⟩
+    exact ⟨[],.comparison .empty,state,.inl ⟨by simp [steps.try_interval,call],by simpa using here,by simpa using paid⟩⟩
   | Member =>
     obtain ⟨holds,_,checked,_⟩ := membership_checked reps
     have direct := checked.direct
@@ -85,7 +85,7 @@ theorem StrictHost.interval (b : StrictHost host m live)
     rw [← List.append_assoc]
     simp only [steps.try_interval,call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
       heap.Heap.try_bool]
-    rcases ret with ⟨done,_,passed⟩ | ⟨reason,denied,stop⟩
+    rcases ret with ⟨done,passed⟩ | ⟨reason,denied,stop⟩
     · exact .inl ⟨by simp [done,uncurry],passed⟩
     · exact .inr ⟨reason,by simp [denied,uncurry,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
@@ -110,7 +110,7 @@ theorem StrictHost.interval (b : StrictHost host m live)
     obtain ⟨_,charge,next,result⟩ := b.ordered_range (count := vs.val.length)
       width here paid room left right order
     refine ⟨_,charge,next,?_⟩
-    rcases result with ⟨call,_,pass⟩ | ⟨reason,call,stop⟩
+    rcases result with ⟨call,pass⟩ | ⟨reason,call,stop⟩
     · exact .inl ⟨by simp [steps.try_interval,i0,i1,call,uncurry,
         core.result.Result.Insts.CoreOpsTry.branch],pass⟩
     · exact .inr ⟨reason,by simp [steps.try_interval,i0,i1,call,uncurry,

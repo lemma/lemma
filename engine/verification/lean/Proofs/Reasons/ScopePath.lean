@@ -140,7 +140,7 @@ theorem checked_paths {members : eval.table.KeyTable} {rp : ir.program.Program}
   cases call
   obtain ⟨⟨x,ns⟩,atX,related⟩ := forall₂_mem_left rep mem
   refine ⟨ra,P,A,⟨dl,[]⟩,e,a,ns,x,e,a,false,index,?_,inside,shape yes,
-    by rw [← Cap.cap_annSize_eq_size]; exact annSize_ref_lt hin.2.2.2.2.2.2 hin.2.2.2.1 tree,?_,(reach x ns).mpr atX,?_,node,related.1⟩
+    by rw [← Cap.cap_annSize_eq_size]; exact annSize_ref_lt tree,?_,(reach x ns).mpr atX,?_,node,related.1⟩
   · exact ⟨hin,by simp [Scope.WF],⟨hd,by simp [alloc.vec.Vec.new]⟩,by simp; have := nodeLimit_large; omega⟩
   · rw [deref_val]
     exact related.2.2.2

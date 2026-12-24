@@ -112,8 +112,7 @@ rule step2: step1 * 2
 rule step3: step2 + 1
 rule check_step3: step3 is veto
 "#;
-    document::assert_uncatchable(code, "step3 is veto", "step3");
-    let engine = document::load_ok(code.split_once("rule check_step3").unwrap().0);
+    let engine = document::load_ok(code);
     let bad = engine
         .evaluate("deep_veto", "2026", "2026", data! {"input":-1})
         .unwrap();
@@ -126,6 +125,8 @@ rule check_step3: step3 is veto
         .evaluate("deep_veto", "2026", "2026", data! {"input":5})
         .unwrap();
     assert_eq!(good["step3"], 11);
+    assert_eq!(bad["check_step3"].format(), Some("true"));
+    assert_eq!(good["check_step3"].format(), Some("false"));
 }
 
 #[test]
@@ -139,9 +140,7 @@ rule result: 0
   unless validated > 50 then 100
   unless validated is veto then 0
 "#;
-    document::assert_uncatchable(code, "validated is veto", "validated");
-    let guarded = code.replace("validated is veto", "input > 1000");
-    let engine = document::load_ok(guarded);
+    let engine = document::load_ok(code);
     let large = engine
         .evaluate("unless_veto_cond", "2026", "2026", data! {"input":2000})
         .unwrap();
@@ -163,9 +162,7 @@ rule result: 0
   unless validated is veto then 0
   unless validated > 50 then 100
 "#;
-    document::assert_uncatchable(code, "validated is veto", "validated");
-    let guarded = code.replace("validated is veto", "input > 1000");
-    let engine = document::load_ok(guarded);
+    let engine = document::load_ok(code);
     let large = engine
         .evaluate("unless_veto_prop", "2026", "2026", data! {"input":2000})
         .unwrap();

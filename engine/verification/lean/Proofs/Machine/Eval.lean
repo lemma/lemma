@@ -84,10 +84,9 @@ theorem start_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
   | Ok u => simpa using hpost
   | Err s => simpa using hpost
 
-/-- The run from the root places, against an answer of the law of `eval`: it stops only for the
-work of the answer or when the work stack does, and what it returns is the memo of an answer of the
-law, with the root places. -/
-theorem evaluate_roots_spec (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
+/-- The allocated cells include the root frames, paths materialized by
+    reads and the charge for each evaluated place and supplied value. -/
+theorem evaluate_roots_sized (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry}
     (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (small : CellsSmall heap)
     (hrepr : c.Fits) (hδ : c.δ = δRust) (hset : Setup c c.ann) (hE : EvalLaw c E)
@@ -98,6 +97,8 @@ theorem evaluate_roots_spec (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, 
           model.startup (rootMembers c) reason) ∨
           Stopped (workFromCells c E heap.cells.val.length) reason
       | .Ok (m, roots) => ∃ (es : List Entry) (ps : List Place),
+        r.2.1.cells.val.length ≤ heap.cells.val.length + rootMembers c + 1 + c.requestPaths +
+          entryRate c E * E.length + supSum c E ∧
         model.live r.2.2 ∧ HeapExtends heap r.2.1 ∧
         List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.1) roots.val ps ∧
         (∃ D, c.prog.definitions[c.prog.root]? = some D ∧
@@ -182,10 +183,50 @@ theorem evaluate_roots_spec (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, 
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from] using post.imp_left Or.inl
     | Ok v =>
-      obtain ⟨⟨es, hext2, -, henv, -, hhas, hcl, -⟩, alive⟩ := post
+      obtain ⟨⟨es, hext2, used, henv, sub, hhas, hcl, -⟩, alive⟩ := post
       simp only [bind_ok, spec_ok]
-      exact ⟨es, psR, alive, HeapSpec.heapExtends_trans hext hext2, placesMono hext2 hpsR, order,
+      have answer := henv.2.2.2.2.2.2.1
+      have count : es.length ≤ E.length := by
+        have subset : es.map Entry.place ⊆ E.map Entry.place := by
+          intro π member
+          obtain ⟨e,he,rfl⟩ := List.mem_map.mp member
+          exact List.mem_map.mpr (sub e he)
+        simpa using (answer.1.subperm subset).length_le
+      have bound := used.trans (Nat.add_le_add (Nat.add_le_add
+        (Nat.add_le_add_right hlen1 _) (Nat.mul_le_mul_left _ count))
+          (supSum_le_ref answer.1 sub))
+      exact ⟨es, psR, bound, alive, HeapSpec.heapExtends_trans hext hext2, placesMono hext2 hpsR, order,
         hiff, henv, henv.2.2.2.2.2.2.1, fun π hπ => hhas π ((hiff π).mp hπ), hcl⟩
+
+/-- The run from the root places, against an answer of the law of `eval`: it stops only for the
+work of the answer or when the work stack does, and what it returns is the memo of an answer of the
+law, with the root places. -/
+theorem evaluate_roots_spec (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry}
+    (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (small : CellsSmall heap)
+    (hrepr : c.Fits) (hδ : c.δ = δRust) (hset : Setup c c.ann) (hE : EvalLaw c E)
+    {S : Type} {ops : eval.stacks.WorkStack S} (model : WorkModel ops) (stack : S)
+    (fresh : eval.stacks.PlaceStack.new = ok (model.view stack)) (active : model.live stack) :
+    eval.evaluate_roots ops ctx heap stack ⦃ r => match r.1 with
+      | .Err reason => (model.failed E (workFromCells c E heap.cells.val.length) reason ∨
+          model.startup (rootMembers c) reason) ∨
+          Stopped (workFromCells c E heap.cells.val.length) reason
+      | .Ok (m, roots) => ∃ (es : List Entry) (ps : List Place),
+        model.live r.2.2 ∧ HeapExtends heap r.2.1 ∧
+        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.1) roots.val ps ∧
+        (∃ D, c.prog.definitions[c.prog.root]? = some D ∧
+          ps = memberPlaces (.mk c.prog.root [] []) D.members) ∧
+        (∀ π, c.RootPlace π ↔ π ∈ ps) ∧
+        AnswerEnv ctx r.2.1 c m es ∧ EvalLaw c es ⦄ := by
+  refine spec_mono (evaluate_roots_sized hS hC hdet hrep hwf small hrepr hδ hset hE
+    model stack fresh active) ?_
+  rintro ⟨decision,h,st⟩ post
+  cases decision with
+  | Err => exact post
+  | Ok pair =>
+    obtain ⟨memo,roots⟩ := pair
+    obtain ⟨es,ps,_,result⟩ := post
+    exact ⟨es,ps,result⟩
 
 /-- `eval` returns the memo of an answer of its law, or stops for the work of the answer
 (`EvalRefines`, for works whose work of an answer is `machineWork`). -/

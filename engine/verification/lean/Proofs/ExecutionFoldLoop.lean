@@ -56,7 +56,7 @@ theorem StrictHost.fold_loop (b : StrictHost host m live)
     (trace : FoldTrace ctx h f op acc vs made i (some answer,out)) :
     ∃ writes, FoldCost stride.val h.cells.val.length (vs.val.length - i.val) writes ∧ ∃ next,
       (runFold host ctx h f op acc vs state made i =
-        ok (.Ok (some answer),out,next) ∧ Passed m (prior ++ writes)) ∨
+        ok (.Ok (some answer),out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, runFold host ctx h f op acc vs state made i =
         ok (.Err reason,partialHeap,next) ∧ HeapExtends h partialHeap ∧
         WfHeap ctx.program.exprs.nodes.val partialHeap ∧ GrowthStop m (prior ++ writes) reason := by

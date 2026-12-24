@@ -75,16 +75,13 @@ theorem StepAt.checked_lookup {M : Type} {host : storage.Storage M}
     (strict : StrictHost host m live) (entries : FreshHost outcome.Entry host m live dense)
     (width : m.bits = Usize.numBits) (here : live state prior) (paid : Passed m prior)
     (cap : h.cells.val.length ≤ heapRoom) (hmore : more.val.length ≤ heapRoom)
-    (physical : ∀ state prior, live state prior → StepBuffers host m state prior)
-    (retains : ∀ state prior next n writes, live state prior →
-      StepAction host m state prior next ⟨Φ,.lookup t ks⟩ n writes none → Passed m (prior ++ writes) →
-      live next (prior ++ writes)) :
+    (physical : ∀ state prior, live state prior → StepSupply host m state prior live) :
     lists.try_lookup (SearchBuffer.Blanket host) (SearchStep.Blanket host)
       (plan.typing.Slot.Blanket eval.query.table.Rep host) (plan.premises.TableBuffer.Blanket U32 host)
       ctx h ⟨ctx,rr⟩ loc more state
       ⦃ LookupEnded m live prior w A ⟨ctx,rr⟩ h gv loc ⟨Φ,.lookup t ks⟩ ⟨Φ,t⟩ more ⦄ := by
   obtain ⟨decision,search⟩ := H.lookup_space (m := m) (more := more) limits inputs
   exact b.checked_lookup slots reps limbs choices strict entries width here paid H.reps H.place
-    cap hmore decision search physical retains
+    cap hmore decision search physical
 
 end Lemma.Size

@@ -15,15 +15,13 @@ pub enum InputKind {
 
 impl Plan {
     pub(super) fn input_member(&self, instant: u64, input: &str) -> Option<(usize, usize)> {
-        self.member_at(instant, &super::data::segments(input)?)
+        let path = self
+            .execution
+            .key_at(instant, &super::data::segments(input)?)?;
+        self.member_at(&path)
     }
 
-    fn member_at(
-        &self,
-        instant: u64,
-        segments: &[crate::runtime::Segment],
-    ) -> Option<(usize, usize)> {
-        let path = self.execution.key_at(instant, segments)?;
+    fn member_at(&self, path: &[crate::runtime::eval::heap::Seg]) -> Option<(usize, usize)> {
         let (crate::runtime::eval::heap::Seg::Label(label), prefix) = path.split_last()? else {
             return None;
         };
@@ -36,34 +34,48 @@ impl Plan {
         effective_at: impl Into<crate::Effective<'date>>,
         path: &str,
     ) -> Result<InputKind, Error> {
+        self.input_kind_in_rows(effective_at, path, &[])
+    }
+
+    /// Resolve a field inside replacement lists. Each entry counts the path
+    /// segments through a supplied list name, in strictly increasing order.
+    /// For `staff.1.tasks.2.hours`, use `[1, 3]` when replacing both lists,
+    /// or `[1]` when addressing a written task inside a replacement staff row.
+    pub fn input_kind_in_rows<'date>(
+        &self,
+        effective_at: impl Into<crate::Effective<'date>>,
+        path: &str,
+        supplied_lists: &[usize],
+    ) -> Result<InputKind, Error> {
         let (instant, public) = self.selection(effective_at)?;
 
         super::data::check_clock_path(path)?;
         let path = path.to_ascii_lowercase();
         let invalid = || Error::InvalidPath(path.clone());
         let segments = super::data::segments(&path).ok_or_else(invalid)?;
-        let mut key = self.member_at(instant, &segments).ok_or_else(invalid)?;
-        let numbered = &self.formats.references.numbered;
-        if !numbered.is_empty() {
-            if let Some(position) = segments
-                .iter()
-                .position(|s| matches!(s, crate::runtime::Segment::Position(_)))
-            {
-                if self
-                    .member_at(instant, &segments[..position])
-                    .is_some_and(|list| numbered.contains_key(&list))
-                    && !self.execution.written_input(instant, &segments)
-                {
-                    return Err(invalid());
-                }
-            }
+        if supplied_lists.windows(2).any(|pair| pair[0] >= pair[1])
+            || supplied_lists.iter().any(|&end| {
+                !matches!(
+                    segments.get(end),
+                    Some(crate::runtime::Segment::Position(_))
+                )
+            })
+        {
+            return Err(invalid());
         }
-        // The root may supply an input which a recursive list binds on
-        // its children. The definition and label alone cannot distinguish them.
-        if matches!(
-            segments.as_slice(),
-            [.., crate::runtime::Segment::Position(_), _]
-        ) && !self.execution.written_input(instant, &segments)
+        let resolved = self
+            .execution
+            .key_at(instant, &segments)
+            .ok_or_else(invalid)?;
+        let mut key = self.member_at(&resolved).ok_or_else(invalid)?;
+        // A numbered binding can be nested under an open row or a uses
+        // alias. Resolve the whole path before exposing the terminal field.
+        if segments
+            .iter()
+            .any(|s| matches!(s, crate::runtime::Segment::Position(_)))
+            && !self
+                .execution
+                .written_input(resolved, &segments, supplied_lists)
         {
             return Err(invalid());
         }

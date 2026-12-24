@@ -34,7 +34,7 @@ theorem ctxAgree_of {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
 theorem pEnv_of {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {c : Ctx} (hw : WfHeap nodes heap) (hctx : CtxRep ctx heap c) (hwc : WfCtx ctx heap)
     (hS : Setup c c.ann) : PathsSpec.PEnv nodes ctx heap c :=
-  ⟨hw, ctxAgree_of hctx hwc hS, hctx.2.2⟩
+  ⟨hw, ctxAgree_of hctx hwc hS, hctx.2.2.1⟩
 
 /-- The world with other facts of paths that keep the invariant of the facts. -/
 theorem worldRep_paths {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
@@ -95,21 +95,21 @@ theorem key_of_fallback_spec {nodes : List ir.program.Node} {ctx : eval.context.
     eval.query.graph.key_of_fallback ctx heap paths key ⦃ r =>
       (r.1 = true ↔ c.evidence.KeyOfFallback c.prog κ) ∧
         ∃ ps', PathsSpec.PathsInv ctx heap c r.2 ps' ∧ ps ⊆ ps' ⦄ := by
-  unfold eval.query.graph.key_of_fallback
+  unfold eval.query.graph.key_of_fallback eval.query.graph.try_key_of_fallback
   have hsame : ∃ ps', PathsSpec.PathsInv ctx heap c paths ps' ∧ ps ⊆ ps' :=
     ⟨ps, I, fun _ h => h⟩
   generalize hkv : key.val = kv at hk
   cases hk with
   | nil h0 =>
     rw [← hkv] at h0
-    rw [vec_index_ok h0, bind_ok, spec_ok]
+    simp only [vec_index_ok h0,bind_ok,uncurry,plan.types.copied,spec_ok]
     refine ⟨?_, hsame⟩
     simp only [Bool.false_eq_true, false_iff]
     rintro ⟨p, l, d, D, m, e, hk', -⟩
     simp at hk'
   | @push _ before s κ' g h1 hp hs =>
     rw [← hkv] at h1
-    rw [vec_index_ok h1, bind_ok]
+    simp only [vec_index_ok h1,bind_ok]
     cases s with
     | Label l =>
       cases g with
@@ -117,16 +117,23 @@ theorem key_of_fallback_spec {nodes : List ir.program.Node} {ctx : eval.context.
         have hl : l.val = l' := hs.1
         subst hl
         have hz' : Segment.position 0 ∉ κ' := fun h => hz (List.mem_append_left _ h)
-        refine spec_bind (PathsSpec.at_spec E I before κ' hp) ?_
-        rintro ⟨pf, paths1⟩ ⟨hf, ps', hI', hsub, -⟩
-        simp only [uncurry]
+        obtain ⟨⟨pf, paths1⟩,atCall,hf,ps',hI',hsub,-⟩ :=
+          spec_imp_exists (PathsSpec.at_spec E I before κ' hp)
+        unfold eval.paths.Paths.at at atCall
+        obtain ⟨⟨z,ps1,⟨⟩⟩,call,eq⟩ := (bind_eq_ok ..).mp atCall
+        cases z <;> simp [uncurry] at eq
+        obtain ⟨eq1,eq2⟩ := eq
+        subst ps1
+        rename_i val
+        subst val
+        simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
         have hsite := site_of_facts hf
         rw [Key.one_of_not_mem hz'] at hsite
         rw [keyOfFallback_snoc]
         cases hpf : pf.site with
         | none =>
           rw [hpf] at hsite
-          simp only [spec_ok]
+          simp only [spec_ok,uncurry,bind_ok,plan.types.copied]
           refine ⟨?_, ps', hI', hsub⟩
           simp only [Bool.false_eq_true, false_iff, not_exists, not_and]
           intro d hd
@@ -134,11 +141,9 @@ theorem key_of_fallback_spec {nodes : List ir.program.Node} {ctx : eval.context.
         | some d =>
           rw [hpf] at hsite
           simp only
-          refine spec_bind (has_fallback_spec E.agree.prog E.agree.tables d l) ?_
-          intro b hb
-          rw [spec_ok]
+          obtain ⟨b,run,hb⟩ := spec_imp_exists (has_fallback_spec E.agree.prog E.agree.tables d l)
+          simp only [run,uncurry,plan.types.copied,bind_ok,spec_ok]
           refine ⟨?_, ps', hI', hsub⟩
-          simp only
           rw [hb]
           constructor
           · intro h
@@ -150,7 +155,7 @@ theorem key_of_fallback_spec {nodes : List ir.program.Node} {ctx : eval.context.
       | application n => exact hs.elim
       | position j => exact hs.elim
     | Application u =>
-      rw [spec_ok]
+      simp only [uncurry,bind_ok,plan.types.copied,spec_ok]
       refine ⟨?_, hsame⟩
       simp only [Bool.false_eq_true, false_iff]
       cases g with
@@ -158,7 +163,7 @@ theorem key_of_fallback_spec {nodes : List ir.program.Node} {ctx : eval.context.
       | label l => exact hs.elim
       | position j => exact hs.elim
     | Position u =>
-      rw [spec_ok]
+      simp only [uncurry,bind_ok,plan.types.copied,spec_ok]
       refine ⟨?_, hsame⟩
       simp only [Bool.false_eq_true, false_iff]
       cases g with
@@ -182,6 +187,8 @@ theorem world_facts_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
   rw [spec_ok]
   exact ⟨hf, p1, rfl, worldRep_paths hW ⟨ps', hI'⟩⟩
 
+open plan.occurrences.Direct.Insts
+
 /-- **`own_end`**: whether the own key of a `given` at the instance of a path ends a chain: with
 `Ends::All` always, with `Ends::Fallback` when the member of the site of the path has a fallback; the
 world gets path facts only. -/
@@ -190,40 +197,45 @@ theorem own_end_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.wo
     (hwf : WfHeap nodes heap) (hS : Setup c c.ann)
     (g : eval.query.machine.GivenAt) {k : Key} (hk : PathRep heap g.«instance».val k)
     (ends : eval.query.graph.Ends) :
-    eval.query.graph.own_end W heap g ends ⦃ r =>
-      (r.1 = true ↔ ends = .All ∨ ∃ d, c.evidence.site (Key.one k) = some d ∧
-        HasFallback c.prog d g.label.val) ∧
-      ∃ p1, r.2 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by
+    eval.query.graph.try_own_end Lemma_irEvalPathsPathBuffer W heap g ends () ⦃ r =>
+      (∃ yes, r.1 = .Ok yes ∧ (yes = true ↔ ends = .All ∨ ∃ d, c.evidence.site (Key.one k) = some d ∧
+        HasFallback c.prog d g.label.val)) ∧
+      ∃ p1, r.2.1 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by
   have E := pEnv_of hwf (worldRep_ctx hW) hW.wfCtx hS
-  unfold eval.query.graph.own_end
-  refine spec_bind (world_facts_spec hW hwf hS g.«instance» hk) ?_
-  rintro ⟨pf, W1⟩ ⟨hf, p1, hW1e, hW1⟩
-  simp only at hW1e
-  subst hW1e
-  simp only [uncurry]
+  obtain ⟨pps,I⟩ := worldRep_pathsInv hW
+  unfold eval.query.graph.try_own_end
+  refine spec_bind (PathsSpec.read_path_spec PathsSpec.directPaths heap.cells.property
+    (state := ()) trivial E I g.instance k hk) ?_
+  rintro ⟨r,p1,⟨⟩⟩ hr
+  cases r
+  case Err => exact False.elim hr
+  case Ok pf =>
+  obtain ⟨hf,_,I1,_,_⟩ := hr.2.2
+  have hW1 := worldRep_paths hW ⟨_,I1⟩
+  simp only [uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
   have hsite := site_of_facts hf
   have hend : ∀ fb : Bool, (fb = true ↔ ∃ d, c.evidence.site (Key.one k) = some d ∧
       HasFallback c.prog d g.label.val) →
       (do
         let b ← eval.query.graph.Ends.Insts.CoreCmpPartialEqEnds.eq ends eval.query.graph.Ends.All
-        if b = true then ok (true, ({ W with paths := p1 } : eval.query.world.World))
-        else ok (fb, ({ W with paths := p1 } : eval.query.world.World))) ⦃ r =>
-      (r.1 = true ↔ ends = .All ∨ ∃ d, c.evidence.site (Key.one k) = some d ∧
-        HasFallback c.prog d g.label.val) ∧
-      ∃ p2, r.2 = { W with paths := p2 } ∧ WorldRep nodes c (wide c) { W with paths := p2 } heap ps ⦄ := by
+        if b = true then ok ((.Ok true : core.result.Result Bool eval.storage.Stop), ({ W with paths := p1 } : eval.query.world.World), ())
+        else ok (core.result.Result.Ok fb, ({ W with paths := p1 } : eval.query.world.World), ())) ⦃ r =>
+      (∃ yes, r.1 = .Ok yes ∧ (yes = true ↔ ends = .All ∨ ∃ d, c.evidence.site (Key.one k) = some d ∧
+        HasFallback c.prog d g.label.val)) ∧
+      ∃ p2, r.2.1 = { W with paths := p2 } ∧ WorldRep nodes c (wide c) { W with paths := p2 } heap ps ⦄ := by
     intro fb hfbe
     rw [ends_eq_all', bind_ok]
     cases ends with
     | All =>
       simp only [isAllE, ↓reduceIte, spec_ok, true_or, iff_true]
-      exact ⟨trivial, p1, rfl, hW1⟩
+      exact ⟨⟨true,rfl,rfl⟩, p1, rfl, hW1⟩
     | Fallback =>
       simp only [isAllE, Bool.false_eq_true, ↓reduceIte, spec_ok, reduceCtorEq, false_or]
-      exact ⟨hfbe, p1, rfl, hW1⟩
+      exact ⟨⟨fb,rfl,hfbe⟩, p1, rfl, hW1⟩
   cases hpf : pf.site with
   | none =>
     rw [hpf] at hsite
-    simp only [bind_ok, uncurry]
+    simp only [bind_ok]
     refine hend false ?_
     simp only [Bool.false_eq_true, false_iff, not_exists, not_and]
     intro d hd
@@ -231,7 +243,7 @@ theorem own_end_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.wo
   | some d =>
     rw [hpf] at hsite
     obtain ⟨x, hx, hxb⟩ := spec_imp_exists (has_fallback_spec E.agree.prog E.agree.tables d g.label)
-    simp only [hx, bind_ok, uncurry]
+    simp only [hx, bind_ok]
     refine hend x ?_
     rw [hxb]
     constructor
@@ -244,7 +256,6 @@ theorem own_end_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.wo
 
 /-! ## The shape of a supplied value -/
 
-open plan.occurrences.Direct.Insts
 open Lemma.Link.PathsSpec (PEnv PathsInv)
 
 /-- **`World::known_paths`**: every path that the value names and only those, each with its facts,
@@ -344,7 +355,7 @@ theorem stepEnvCore_world {nodes : List ir.program.Node} {c : Ctx} {W : eval.que
   exact ⟨memo, worldRep_ctx hW, hW.wfCtx, hin, hδ, hS,
     ⟨by rw [hm0]; exact .nil, hmi⟩, by simp [MemoOk]⟩
 
-/-- **`World::shape`**: whether the value that the request supplies has the shape of the member
+/-- **`World::try_shape`**: whether the value that the request supplies has the shape of the member
 `l` of the instance of a frame (`Shape`), or it stops for the indices when the value has no room to
 be walked; the world gets path facts only. -/
 theorem world_shape_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
@@ -355,13 +366,15 @@ theorem world_shape_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
     (hf : FrameRep W.ctx.program.exprs.nodes.val heap frame.val Φ)
     (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l.val = some m)
     {RV : ReqVal} (hRV : ReqValRep W.ctx.request.values.val heap rv.val RV) (hnamed : RV.Named) :
-    eval.query.world.World.shape W heap frame l rv ⦃ r =>
+    eval.query.world.World.try_shape Lemma_irEvalPathsPathBuffer Machine.knownSlot
+      Machine.amountDirect Lemma_irEvalContextSearchBuffer Lemma_irEvalContextDimensionBuffer
+      W heap frame l rv () ⦃ r =>
       (match r.1 with
         | .Ok b => (b = true ↔ Shape c Φ.instance.definition l.val m.ty RV)
         | .Err s => s = .Index ∧ stepRoom < RV.cost) ∧
-      ∃ p1, r.2 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by
+      ∃ p1, r.2.1 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by
   obtain ⟨memo, hE⟩ := stepEnvCore_world hW hS hin hδ
-  unfold eval.query.world.World.shape
+  unfold eval.query.world.World.try_shape
   refine spec_bind (known_paths_spec hW hwf hS hcells hRV) ?_
   rintro ⟨r, W1, ⟨⟩⟩ ⟨hr, p1, hW1e, hW1⟩
   simp only at hW1e
@@ -373,9 +386,9 @@ theorem world_shape_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
     exact ⟨hr, p1, rfl, hW1⟩
   | Ok kn =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    obtain ⟨b, hbe, hiff⟩ := Machine.shape_of_member_ok hE hf rfl hD hm hRV hnamed
+    obtain ⟨src,raw,b,hbe,atValue,_,_,inspect,hiff⟩ := Machine.shape_of_member_checked hE hf rfl hD hm hRV hnamed
       (hr.rep (nodes := W.ctx.program.exprs.nodes.val) (M := Memo.ofEntries []) (F := False) id)
-    rw [hbe, bind_ok, spec_ok]
+    simp only [hbe,vec_index_ok atValue,inspect.direct,bind_ok,uncurry,spec_ok]
     exact ⟨hiff, p1, rfl, hW1⟩
 
 end Lemma.Link.QueryGraph

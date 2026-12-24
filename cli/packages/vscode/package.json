@@ -129,7 +129,8 @@
     "compile": "npm run check-types && node esbuild.js --production",
     "watch": "node esbuild.js --watch",
     "vscode:prepublish": "npm run compile",
-    "precommit": "npm ci && npm run compile"
+    "test": "node --test vendor/markdown.test.js",
+    "precommit": "npm ci && npm test && npm run compile"
   },
   "dependencies": {
     "vscode-languageclient": "^10.1.0"
@@ -144,7 +145,6 @@
   },
   "overrides": {
     "@vscode/vsce": "$@vscode/vsce",
-    "encoding-sniffer": "1.0.2",
     "keytar": "npm:noop2@2.0.0",
     "@azure/identity": "4.14.0",
     "@azure/msal-node": "7.1.1",
@@ -155,7 +155,6 @@
     "qs": "6.16.1",
     "undici": "7.30.1",
     "js-yaml": "4.3.2",
-    "css-what": "8.1.0",
     "glob": "14.0.9",
     "minimatch": "11.0.13"
   },

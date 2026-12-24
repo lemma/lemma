@@ -186,7 +186,7 @@ theorem apps_le {P : Program} {A : Annotations} (hp : ProgramRep ctx.program P)
 theorem supplied_value (hctx : CtxRep ctx heap c) (hwf : WfHeap ctx.program.exprs.nodes.val heap) {v : Usize}
     (h : Supplied ctx.request v) : ∃ k rv, c.req k = some rv ∧ ReqValRep ctx.request.values.val heap v.val rv := by
   obtain ⟨key, hl⟩ := h
-  have hr := hctx.2.2
+  have hr := hctx.2.2.1
   have : ∃ k, PathRep heap key.val k := by
     unfold eval.request.Request.lookup at hl
     obtain ⟨o, ho, hv⟩ := spec_imp_exists (given_first_entry ctx.request key)

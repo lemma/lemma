@@ -2,6 +2,7 @@ module
 public import Proofs.PlanRoom
 public import Specification.Link.Plan
 public import Proofs.Plan.OccAnn
+public import Proofs.Plan.OccSize
 
 /-! The trees of annotations are trees: a tree of the table has no more nodes than the table. A walk
 over an annotation tree that pushes the parts of the node it pops has a stack that is a partition of
@@ -36,7 +37,7 @@ theorem annSize_pos (a : Ann) : 1 ≤ annSize a := by
   rw [annSize_eq]; omega
 
 /-- A part is a part of one node only: the table is of trees. -/
-theorem parts_unique {ra : ir.annotations.Annotations} (h : WfAnnotations ra) {k1 k2 j : Nat}
+theorem parts_unique {ra : ir.annotations.Annotations} (h : TreeAnnotations ra) {k1 k2 j : Nat}
     {n1 n2 : ir.annotations.AnnNode} (h1 : ra.nodes.val[k1]? = some n1)
     (h2 : ra.nodes.val[k2]? = some n2) (hj1 : j ∈ ids n1.parts) (hj2 : j ∈ ids n2.parts) :
     k1 = k2 := by
@@ -60,7 +61,7 @@ theorem parts_unique {ra : ir.annotations.Annotations} (h : WfAnnotations ra) {k
 
 /-- The parts of a list of trees, with the node ids of the roots: the nodes that they have, no node
 twice, each below `i`, each a root or a part of a node of the list. -/
-theorem forest_ids {ra : ir.annotations.Annotations} (hw : WfAnnotations ra) (i : Nat)
+theorem forest_ids {ra : ir.annotations.Annotations} (hw : TreeAnnotations ra) (i : Nat)
     (ih : ∀ j, j < i → ∀ a, AnnTreeRep ra.nodes.val j a → ∃ L : List Nat, L.Nodup ∧
       L.length = annSize a ∧ (∀ x ∈ L, x ≤ j) ∧ j ∈ L ∧
       ∀ x ∈ L, x ≠ j → ∃ k ∈ L, ∃ n, ra.nodes.val[k]? = some n ∧ x ∈ ids n.parts)
@@ -128,7 +129,7 @@ theorem forest_ids {ra : ir.annotations.Annotations} (hw : WfAnnotations ra) (i 
         · exact Or.inr ⟨k, List.mem_append_right _ hk, n', hn', hxk⟩
 
 /-- A tree of the table has distinct nodes, so its size is at most the number of its root. -/
-theorem tree_ids {ra : ir.annotations.Annotations} (hw : WfAnnotations ra) :
+theorem tree_ids {ra : ir.annotations.Annotations} (hw : TreeAnnotations ra) :
     ∀ (i : Nat) (a : Ann), AnnTreeRep ra.nodes.val i a → ∃ L : List Nat, L.Nodup ∧
       L.length = annSize a ∧ (∀ x ∈ L, x ≤ i) ∧ i ∈ L ∧
       ∀ x ∈ L, x ≠ i → ∃ k ∈ L, ∃ n, ra.nodes.val[k]? = some n ∧ x ∈ ids n.parts := by
@@ -164,7 +165,7 @@ theorem tree_ids {ra : ir.annotations.Annotations} (hw : WfAnnotations ra) :
         · exact ⟨k, List.mem_cons_of_mem _ hk, n', hn', hxk⟩
 
 /-- The tree of a node has at most as many nodes as the table. -/
-theorem annSize_le {ra : ir.annotations.Annotations} (hw : WfAnnotations ra) {i : Nat} {a : Ann}
+theorem annSize_le {ra : ir.annotations.Annotations} (hw : TreeAnnotations ra) {i : Nat} {a : Ann}
     (h : AnnTreeRep ra.nodes.val i a) : annSize a ≤ ra.nodes.val.length := by
   obtain ⟨L, hnd, hlen, hle, -, -⟩ := tree_ids hw i a h
   obtain ⟨n, hn, -⟩ := AnnTreeRep.node_of h
@@ -175,20 +176,23 @@ theorem annSize_le {ra : ir.annotations.Annotations} (hw : WfAnnotations ra) {i 
   simp at this
   omega
 
-theorem annSize_ref_lt {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    (hR : DataRoom rp ra) (hw : WfAnnotations ra) {a : plan.AnnRef}
+namespace Cap
+
+mutual
+theorem cap_annSize_eq_size : (a : Ann) → annSize a = a.size
+  | .node r l ps => by
+    rw [annSize, Ann.size, List.attach_map_val (l := ps) (f := Ann.size), cap_annSizes_eq ps]
+theorem cap_annSizes_eq : (ps : List Ann) → annSizes ps = (ps.map Ann.size).sum
+  | [] => rfl
+  | p :: ps => by
+    simp only [annSizes, cap_annSize_eq_size p, cap_annSizes_eq ps, List.map_cons, List.sum_cons]
+end
+
+end Cap
+
+theorem annSize_ref_lt {ra : ir.annotations.Annotations} {a : plan.AnnRef}
     {xa : Ann} (h : AnnRefRep ra a xa) : annSize xa < nodeLimit := by
-  cases a with
-  | Default =>
-    have : xa = default := h
-    subst this
-    have := nodeLimit_large
-    simp [default, annSize, annSizes]
-    omega
-  | Node i =>
-    have := annSize_le hw h
-    have := hw.2.2.2.2
-    unfold DataRoom at hR
-    exact lt_nodeLimit (by unfold nameLimit; omega) (by omega)
+  rw [Cap.cap_annSize_eq_size]
+  exact h.size_lt
 
 end Lemma.Link

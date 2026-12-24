@@ -12,20 +12,27 @@
 //! decided in the order `μ`.
 
 use crate::eval::cells::{
-    frame_binder, frame_instance, frame_positions, instance_argument, instance_definition,
-    instance_path, member_place, path_push,
+    frame_binder, frame_instance, instance_argument, instance_definition, instance_path,
+    try_positions,
 };
 use crate::eval::context::Ctx;
 use crate::eval::heap::{Cell, Heap, Seg};
 use crate::eval::outcome::Place;
+use crate::eval::paths::PathBuffer;
+use crate::eval::query::astep::allocated;
+use crate::eval::query::graph::{UnitBuffer, UnitSites};
+use crate::eval::query::hnf::Pivot;
 use crate::eval::query::table::{room, Halt, IdSet};
-use crate::eval::query::world::{body_op, insts_of, Kind, World};
-use crate::eval::reads::places_of;
+use crate::eval::query::world::{body_op, try_insts_of, Kind, RoundBuffer, World};
+use crate::eval::reads::fill_places;
+use crate::eval::steps::ApplicationBuffer;
 use crate::eval::storage::{self, Stop};
 use crate::eval::table::{IndexBuffer, KeyTable};
 use crate::ir::program::{Branch, Node};
 use crate::plan::occurrences::Direct;
+use crate::plan::premises::TableBuffer;
 use crate::plan::types::copied;
+use crate::plan::typing::Slot;
 
 /// Which closure from an entry place: `Reaches` (every read, `MayRead'`, and the global reads of
 /// `openReads`) or `Pending` (the entry and every place read only if it may be `present`,
@@ -69,25 +76,52 @@ struct Machine {
     work: Vec<usize>,
 }
 
+/// One host handles ordinary reads, shared ways, and global unit discovery.
+pub(super) trait ClosureBuffer:
+    RoundBuffer
+    + UnitSites
+    + UnitBuffer
+    + TableBuffer<Pivot>
+    + Slot<IdSet>
+    + Slot<(usize, usize, IdSet)>
+    + Slot<GivenAt>
+{
+}
+
+impl ClosureBuffer for Direct {}
+impl<M: storage::Storage> ClosureBuffer for M {}
+
 impl Machine {
+    #[cfg(test)]
     fn new(closure: Closure) -> Machine {
-        Machine {
+        copied(Self::try_new(closure, &mut Direct))
+    }
+
+    fn try_new<M: IndexBuffer>(closure: Closure, host: &mut M) -> Result<Machine, Stop> {
+        let places = IdSet::try_new(host)?;
+        let followed = host.index()?;
+        Ok(Machine {
             out: Closed {
                 closure,
                 givens: Vec::new(),
-                places: IdSet::new(),
+                places,
             },
-            followed: KeyTable::new(),
+            followed,
             work: Vec::new(),
-        }
+        })
     }
 
-    fn finish(&mut self, world: &mut World, heap: &mut Heap) -> Result<(), Stop> {
+    fn finish<M: ClosureBuffer>(
+        &mut self,
+        world: &mut World,
+        heap: &mut Heap,
+        host: &mut M,
+    ) -> Result<(), Stop> {
         while !self.work.is_empty() {
             let n = self.work.len();
             let id = self.work[n - 1];
             self.work.resize(n - 1, 0);
-            self.visit(world, heap, id)?;
+            self.visit(world, heap, id, host)?;
         }
         Ok(())
     }
@@ -95,82 +129,112 @@ impl Machine {
     /// Use the same receivers for viability and the subsequent traversal.
     /// A singleton choice admits only the reads of viable arms. No key sets
     /// are collected during this pass.
-    fn select(&mut self, world: &mut World, heap: &mut Heap, id: usize) -> Result<(), Stop> {
+    fn try_select<M: MustBuffer>(
+        &mut self,
+        world: &mut World,
+        heap: &mut Heap,
+        id: usize,
+        host: &mut M,
+    ) -> Result<Musts, Stop> {
         let entry = world.table.place(id);
         let ctx = world.ctx;
-        let (sets, root) = solve(world, heap, entry, false)?;
+        let (sets, root) = try_solve(world, heap, entry, false, host)?;
         if sets.viable(root) {
             match &ctx.program.exprs.nodes[entry.expr] {
                 Node::Choose(_, branches, _) if branches.len() == 1 => {
-                    let reads = world.reads_of(id);
+                    let reads = world.try_reads_of(id, host)?;
                     let mut i = 0;
                     while i < reads.items.len() {
                         if sets.viable(reads.items[i]) {
-                            self.meet(world, heap, reads.items[i])?;
+                            self.try_meet(world, heap, reads.items[i], host)?;
                         }
                         i += 1;
                     }
                 }
                 _ => {
-                    self.out.places.insert(id);
-                    self.work.push(id);
+                    self.out.places.try_insert(id, host)?;
+                    host.store(&mut self.work, id)?;
                 }
             }
         }
-        Ok(())
+        Ok(sets)
     }
 
     /// A place met that the closure follows: kept, and visited once.
-    fn meet(&mut self, world: &mut World, heap: &mut Heap, id: usize) -> Result<(), Stop> {
-        if self.follows(world, heap, id)? && self.out.places.insert(id) {
-            self.work.push(id);
+    fn try_meet<M: RoundBuffer>(
+        &mut self,
+        world: &mut World,
+        heap: &mut Heap,
+        id: usize,
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        if self.try_follows(world, heap, id, host)? && self.out.places.try_insert(id, host)? {
+            host.store(&mut self.work, id)?;
         }
         Ok(())
     }
 
     /// Whether the closure follows a read of a place.
-    fn follows(&self, world: &mut World, heap: &mut Heap, id: usize) -> Result<bool, Stop> {
+    fn try_follows<M: RoundBuffer>(
+        &self,
+        world: &mut World,
+        heap: &mut Heap,
+        id: usize,
+        host: &mut M,
+    ) -> Result<bool, Stop> {
         match self.out.closure {
             Closure::Reaches => Ok(true),
             Closure::Pending => {
                 let q = world.table.place(id);
-                world.changes(heap, q)
+                world.changes(heap, q, host)
             }
         }
     }
 
     /// The `given` of a place, when no argument binds it.
-    fn visit_given(&mut self, world: &mut World, heap: &mut Heap, id: usize, p: Place) {
+    fn try_visit_given<M: PathBuffer + ApplicationBuffer + Slot<GivenAt>>(
+        &mut self,
+        world: &mut World,
+        heap: &mut Heap,
+        id: usize,
+        p: Place,
+        host: &mut M,
+    ) -> Result<(), Stop> {
         let ctx = world.ctx;
         if let Node::Given(l, fb) = &ctx.program.exprs.nodes[p.expr] {
             let instance = frame_instance(heap, p.frame);
             if instance_argument(heap, instance, *l).is_none() {
                 let path = instance_path(heap, instance);
-                let key = path_push(heap, path, Seg::Label(*l));
-                let open = world.supplies(heap, p.frame, *l);
-                self.out.givens.push(GivenAt {
-                    place: id,
-                    instance: path,
-                    definition: instance_definition(heap, instance),
-                    label: *l,
-                    fallback: fb.is_some(),
-                    supplied: ctx.request.lookup(key),
-                    open,
-                });
+                let key = host.extend(heap, path, Seg::Label(*l))?;
+                let open = world.try_supplies(heap, p.frame, *l, host)?;
+                host.store(
+                    &mut self.out.givens,
+                    GivenAt {
+                        place: id,
+                        instance: path,
+                        definition: instance_definition(heap, instance),
+                        label: *l,
+                        fallback: fb.is_some(),
+                        supplied: ctx.request.lookup(key),
+                        open,
+                    },
+                )?;
             }
         }
+        Ok(())
     }
 
     /// The places read from a place, those that the closure follows.
-    fn visit_reads(
+    fn try_visit_reads<M: RoundBuffer>(
         &mut self,
         world: &mut World,
         heap: &mut Heap,
         reads: &IdSet,
+        host: &mut M,
     ) -> Result<(), Stop> {
         let mut i = 0;
         while i < reads.items.len() {
-            self.meet(world, heap, reads.items[i])?;
+            self.try_meet(world, heap, reads.items[i], host)?;
             i += 1;
         }
         Ok(())
@@ -178,58 +242,77 @@ impl Machine {
 
     /// The places read on the ways from a place. Each way is followed once: what it reads does not
     /// depend on the place that has it.
-    fn visit_ways(&mut self, world: &mut World, heap: &mut Heap, ways: &IdSet) -> Result<(), Stop> {
+    fn try_visit_ways<M: RoundBuffer>(
+        &mut self,
+        world: &mut World,
+        heap: &mut Heap,
+        ways: &IdSet,
+        host: &mut M,
+    ) -> Result<(), Stop> {
         let mut stack = Vec::new();
-        self.push_ways(ways, &mut stack);
+        self.try_push_ways(ways, &mut stack, host)?;
         while !stack.is_empty() {
-            self.way_step(world, heap, &mut stack)?;
+            self.way_step(world, heap, &mut stack, host)?;
         }
         Ok(())
     }
 
     /// Follow the way on top of the stack: its own places met, the ways before it on the stack.
-    fn way_step(
+    fn way_step<M: RoundBuffer>(
         &mut self,
         world: &mut World,
         heap: &mut Heap,
         stack: &mut Vec<usize>,
+        host: &mut M,
     ) -> Result<(), Stop> {
         let n = stack.len();
         let k = stack[n - 1];
         stack.resize(n - 1, 0);
-        let own = world.ways.way(k).own.copy();
-        self.visit_reads(world, heap, &own)?;
-        self.push_ways(&world.ways.way(k).before, stack);
-        Ok(())
+        let own = world.ways.way(k).own.try_copy(host)?;
+        self.try_visit_reads(world, heap, &own, host)?;
+        self.try_push_ways(&world.ways.way(k).before, stack, host)
     }
 
     /// The ways of a set that are not followed yet, on a stack.
-    fn push_ways(&mut self, ways: &IdSet, stack: &mut Vec<usize>) {
+    fn try_push_ways<M: IndexBuffer>(
+        &mut self,
+        ways: &IdSet,
+        stack: &mut Vec<usize>,
+        host: &mut M,
+    ) -> Result<(), Stop> {
         let mut i = 0;
         while i < ways.items.len() {
-            if self.followed.insert((ways.items[i], 0, 0), 0) {
-                stack.push(ways.items[i]);
+            let k = ways.items[i];
+            if host.remember(&mut self.followed, (k, 0, 0), 0)? {
+                host.store(stack, k)?;
             }
             i += 1;
         }
+        Ok(())
     }
 
     /// Visit a place: its `given`, its reads and its global reads.
-    fn visit(&mut self, world: &mut World, heap: &mut Heap, id: usize) -> Result<(), Stop> {
+    fn visit<M: ClosureBuffer>(
+        &mut self,
+        world: &mut World,
+        heap: &mut Heap,
+        id: usize,
+        host: &mut M,
+    ) -> Result<(), Stop> {
         let p = world.table.place(id);
-        let r = world.record(heap, p)?;
+        let r = world.try_record(heap, p, host)?;
         storage::room(heap.cells.len())?;
         let ctx = world.ctx;
-        self.visit_given(world, heap, id, p);
-        self.visit_reads(world, heap, &r.reads)?;
-        self.visit_ways(world, heap, &r.ways)?;
+        self.try_visit_given(world, heap, id, p, host)?;
+        self.try_visit_reads(world, heap, &r.reads, host)?;
+        self.try_visit_ways(world, heap, &r.ways, host)?;
         if r.global {
             let (d, l) = match &ctx.program.exprs.nodes[p.expr] {
                 Node::Given(l, _) => (instance_definition(heap, frame_instance(heap, p.frame)), *l),
                 _ => panic!("BUG: a place with global reads is a given"),
             };
-            let g = world.global_reads(heap, d, l)?;
-            self.visit_reads(world, heap, &g)?;
+            let g = world.try_global_reads(heap, d, l, host)?;
+            self.try_visit_reads(world, heap, &g, host)?;
         }
         Ok(())
     }
@@ -243,37 +326,58 @@ pub fn close(
     entry: Place,
     closure: Closure,
 ) -> Result<Closed, Stop> {
+    try_close(world, heap, entry, closure, &mut Direct)
+}
+
+pub(super) fn try_close<M: ClosureBuffer>(
+    world: &mut World,
+    heap: &mut Heap,
+    entry: Place,
+    closure: Closure,
+    host: &mut M,
+) -> Result<Closed, Stop> {
     if world.kind != Kind::Widening {
         panic!("BUG: a closure is of the world of the requests that widen the request");
     }
-    let mut m = Machine::new(closure);
-    let first = world.id(entry)?;
-    m.meet(world, heap, first)?;
-    m.finish(world, heap)?;
+    let mut m = Machine::try_new(closure, host)?;
+    let first = world.try_id(entry, host)?;
+    m.try_meet(world, heap, first, host)?;
+    m.finish(world, heap, host)?;
     Ok(m.out)
 }
 
 /// Select pending sources before traversing the closure. A probe still
 /// needs the full pending closure of its operand, even when that operand
 /// can only establish a failure (Specification/Ir/ViableDemand).
-pub fn viable_pending(world: &mut World, heap: &mut Heap, entry: Place) -> Result<Closed, Stop> {
-    let mut m = Machine::new(Closure::Pending);
-    let id = world.id(entry)?;
-    if m.follows(world, heap, id)? {
-        m.select(world, heap, id)?;
-        m.finish(world, heap)?;
+pub(in super::super) fn viable_pending(
+    world: &mut World,
+    heap: &mut Heap,
+    entry: Place,
+) -> Result<(Closed, Option<Musts>), Stop> {
+    try_viable_pending(world, heap, entry, &mut Direct)
+}
+
+pub(super) fn try_viable_pending<M: ClosureBuffer + MustBuffer>(
+    world: &mut World,
+    heap: &mut Heap,
+    entry: Place,
+    host: &mut M,
+) -> Result<(Closed, Option<Musts>), Stop> {
+    let mut m = Machine::try_new(Closure::Pending, host)?;
+    let id = world.try_id(entry, host)?;
+    if m.try_follows(world, heap, id, host)? {
+        let sets = m.try_select(world, heap, id, host)?;
+        m.finish(world, heap, host)?;
+        Ok((m.out, Some(sets)))
+    } else {
+        Ok((m.out, None))
     }
-    Ok(m.out)
 }
 
 // -------------------------------------------------------------------------------------------
 // Must
 
 /// The ids of `x` that `y` holds, in the order of `x`.
-fn meet(x: &IdSet, y: &IdSet) -> IdSet {
-    copied(try_meet(x, y, &mut Direct))
-}
-
 fn try_meet<M: IndexBuffer>(x: &IdSet, y: &IdSet, host: &mut M) -> Result<IdSet, Stop> {
     let mut s = IdSet::try_new(host)?;
     let mut i = 0;
@@ -297,109 +401,144 @@ pub enum MustKeys {
 }
 
 /// A set of keys: every key, or finitely many.
-enum KeySet {
+pub(super) enum KeySet {
     All,
     Keys(IdSet),
 }
 
+pub(super) trait MustBuffer: RoundBuffer + Slot<KeySet> {}
+impl MustBuffer for Direct {}
+impl<M: storage::Storage> MustBuffer for M {}
+
 impl KeySet {
-    fn none() -> KeySet {
-        KeySet::Keys(IdSet::new())
+    fn try_none<M: IndexBuffer>(host: &mut M) -> Result<KeySet, Stop> {
+        Ok(KeySet::Keys(IdSet::try_new(host)?))
     }
 
-    fn is_all(&self) -> bool {
+    pub(super) fn is_all(&self) -> bool {
         matches!(self, KeySet::All)
     }
 
-    fn copy(&self) -> KeySet {
+    fn try_copy<M: IndexBuffer>(&self, host: &mut M) -> Result<KeySet, Stop> {
         match self {
-            KeySet::All => KeySet::All,
-            KeySet::Keys(s) => KeySet::Keys(s.copy()),
+            KeySet::All => Ok(KeySet::All),
+            KeySet::Keys(s) => Ok(KeySet::Keys(s.try_copy(host)?)),
         }
     }
 
-    fn union(a: &KeySet, b: &KeySet) -> KeySet {
+    fn try_union<M: IndexBuffer>(a: &KeySet, b: &KeySet, host: &mut M) -> Result<KeySet, Stop> {
         match (a, b) {
-            (KeySet::Keys(x), KeySet::Keys(y)) => KeySet::Keys(IdSet::union(x, y)),
-            _ => KeySet::All,
+            (KeySet::Keys(x), KeySet::Keys(y)) => Ok(KeySet::Keys(IdSet::try_union(x, y, host)?)),
+            _ => Ok(KeySet::All),
         }
     }
 
-    fn inter(a: &KeySet, b: &KeySet) -> KeySet {
+    fn try_inter<M: IndexBuffer>(a: &KeySet, b: &KeySet, host: &mut M) -> Result<KeySet, Stop> {
         match (a, b) {
-            (KeySet::All, _) => b.copy(),
-            (_, KeySet::All) => a.copy(),
-            (KeySet::Keys(x), KeySet::Keys(y)) => KeySet::Keys(meet(x, y)),
+            (KeySet::All, _) => b.try_copy(host),
+            (_, KeySet::All) => a.try_copy(host),
+            (KeySet::Keys(x), KeySet::Keys(y)) => Ok(KeySet::Keys(try_meet(x, y, host)?)),
         }
     }
 }
 
 /// The parts of an expression that its outcome needs a value of (Lean `Expr.strictParts`).
 pub fn strict_parts(node: &Node) -> Vec<usize> {
+    copied(try_strict_parts(node, &mut Direct))
+}
+
+pub(super) fn try_strict_parts<M: Slot<usize>>(
+    node: &Node,
+    host: &mut M,
+) -> Result<Vec<usize>, Stop> {
+    let mut out = Vec::new();
     match node {
-        Node::Prim(_, es) => es.to_vec(),
+        Node::Prim(_, es) => append_parts(&mut out, es, host)?,
         Node::Range(a, b) | Node::Member(a, b) | Node::Append(a, b) | Node::Top(a, b) => {
-            let mut out = Vec::new();
-            out.extend_from_slice(&[*a, *b]);
-            out
+            host.store(&mut out, *a)?;
+            host.store(&mut out, *b)?;
         }
         Node::Lower(x)
         | Node::Upper(x)
         | Node::First(x)
         | Node::Last(x)
         | Node::Unique(x)
-        | Node::Index(x) => {
-            let mut out = Vec::new();
-            out.extend_from_slice(&[*x]);
-            out
-        }
+        | Node::Index(x) => host.store(&mut out, *x)?,
         Node::Lookup(t, ks) => {
-            let mut out = Vec::new();
-            out.extend_from_slice(&[*t]);
-            out.extend_from_slice(ks);
-            out
+            host.store(&mut out, *t)?;
+            append_parts(&mut out, ks, host)?;
         }
         Node::Unit(fs) => {
-            let mut out = Vec::new();
             let mut i = 0;
             while i < fs.len() {
-                out.push(fs[i].instance);
+                host.store(&mut out, fs[i].instance)?;
                 i += 1;
             }
-            out
         }
-        _ => match body_op(node) {
-            Some((l, _)) => {
-                let mut out = Vec::new();
-                out.extend_from_slice(&[l]);
-                out
+        _ => {
+            if let Some((l, _)) = body_op(node) {
+                host.store(&mut out, l)?;
             }
-            None => Vec::new(),
-        },
+        }
     }
+    Ok(out)
+}
+
+fn append_parts<M: Slot<usize>>(
+    out: &mut Vec<usize>,
+    parts: &[usize],
+    host: &mut M,
+) -> Result<(), Stop> {
+    let mut i = 0;
+    while i < parts.len() {
+        host.store(out, parts[i])?;
+        i += 1;
+    }
+    Ok(())
 }
 
 /// Add the place of the member `l` of an instance to `out`, when its definition has one.
-fn add_member(ctx: Ctx, heap: &mut Heap, out: &mut Vec<Place>, j: usize, l: usize) {
+fn add_member<M: MustBuffer>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    out: &mut Vec<Place>,
+    j: usize,
+    l: usize,
+    host: &mut M,
+) -> Result<(), Stop> {
     if let Some(m) = ctx.member(instance_definition(heap, j), l) {
-        out.push(member_place(heap, j, l, m.expr));
+        let frame = host.frame(heap, j, Some(l))?;
+        host.store(
+            out,
+            Place {
+                frame,
+                expr: m.expr,
+            },
+        )?;
     }
+    Ok(())
 }
 
 /// The places of the member `l` of some instances, of those that have one.
-fn member_places(ctx: Ctx, heap: &mut Heap, js: &[usize], l: usize) -> Result<Vec<Place>, Halt> {
+fn member_places<M: MustBuffer>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    js: &[usize],
+    l: usize,
+    host: &mut M,
+) -> Result<Vec<Place>, Halt> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < js.len() {
         room(heap.cells.len())?;
-        add_member(ctx, heap, &mut out, js[i], l);
+        allocated(add_member(ctx, heap, &mut out, js[i], l, host))?;
         i += 1;
     }
     Ok(out)
 }
 
 /// The place of a pending thunk.
-fn pending_place(heap: &Heap, t: usize) -> Option<Place> {
+pub(super) fn pending_place(heap: &Heap, t: usize) -> Option<Place> {
     match heap.cells[t] {
         Cell::Pending(e, f) => Some(Place { frame: f, expr: e }),
         Cell::Ready(_) => None,
@@ -408,7 +547,7 @@ fn pending_place(heap: &Heap, t: usize) -> Option<Place> {
 }
 
 /// The keys each place must have.
-struct Musts {
+pub(in super::super) struct Musts {
     /// Viability retains only the distinction between All and a finite
     /// set. Union and intersection preserve this distinction exactly.
     collect_keys: bool,
@@ -427,6 +566,19 @@ struct Musts {
     changed: bool,
     /// The places whose sets this round computed.
     made: Vec<usize>,
+}
+
+/// A possible row need not exist in every accepting request.
+fn try_possible<M: IndexBuffer>(
+    possible: bool,
+    rules: KeySet,
+    host: &mut M,
+) -> Result<KeySet, Stop> {
+    if possible && !rules.is_all() {
+        KeySet::try_none(host)
+    } else {
+        Ok(rules)
+    }
 }
 
 impl Musts {
@@ -451,24 +603,37 @@ impl Musts {
     }
 
     /// Hold an entry for a place id.
-    fn hold(&mut self, id: usize) {
+    fn try_hold<M: Slot<KeySet> + Slot<bool>>(
+        &mut self,
+        id: usize,
+        host: &mut M,
+    ) -> Result<(), Stop> {
         while self.sets.len() <= id {
-            self.sets.push(KeySet::All);
-            self.finished.push(false);
-            self.waiting.push(false);
-            self.possible.push(false);
-            self.relied.push(false);
+            host.store(&mut self.sets, KeySet::All)?;
+            host.store(&mut self.finished, false)?;
+            host.store(&mut self.waiting, false)?;
+            host.store(&mut self.possible, false)?;
+            host.store(&mut self.relied, false)?;
         }
+        Ok(())
     }
 
     /// The set of a place: that of this round, or, below a possible row, the one it has so far when it
     /// is under way; else the place, to compute first.
-    fn get(&mut self, world: &mut World, q: Place) -> Result<KeySet, Halt> {
+    fn try_get<M: IndexBuffer + Slot<KeySet> + Slot<bool>>(
+        &mut self,
+        world: &World,
+        q: Place,
+        host: &mut M,
+    ) -> Result<KeySet, Halt> {
         let id = match world.table.id_of(q) {
             Some(id) => id,
             None => return Err(Halt::Need(q)),
         };
-        self.hold(id);
+        match self.try_hold(id, host) {
+            Ok(()) => (),
+            Err(reason) => return Err(Halt::Stop(reason)),
+        }
         if !self.finished[id] {
             if !self.waiting[id] {
                 return Err(Halt::Need(q));
@@ -481,38 +646,38 @@ impl Musts {
             }
             self.relied[id] = true;
         }
-        Ok(self.sets[id].copy())
+        match self.sets[id].try_copy(host) {
+            Ok(set) => Ok(set),
+            Err(reason) => Err(Halt::Stop(reason)),
+        }
     }
 
     /// Compute the set of a place id, under way from now on. `Halt::Need(q)` when the set of a place `q` is
     /// not computed yet; then `wanted` gets the places without a set that a projection needs, when it
     /// is one that lacks them.
-    fn advance(
+    fn try_advance<M: MustBuffer>(
         &mut self,
         world: &mut World,
         heap: &mut Heap,
         id: usize,
         wanted: &mut Vec<Place>,
+        host: &mut M,
     ) -> Result<(), Halt> {
         let p = world.table.place(id);
         let path = instance_path(heap, frame_instance(heap, p.frame));
-        let possible = world.facts(heap, path).possible;
-        self.hold(id);
+        let possible = allocated(world.paths.read_path(world.ctx, heap, path, host))?.possible;
+        allocated(self.try_hold(id, host))?;
         self.waiting[id] = true;
         self.possible[id] = possible;
-        let rules = self.compute(world, heap, p, wanted)?;
-        let set = if possible && !rules.is_all() {
-            KeySet::none()
-        } else {
-            rules
-        };
+        let rules = self.try_compute(world, heap, p, wanted, host)?;
+        let set = allocated(try_possible(possible, rules, host))?;
         if self.relied[id] && !set.is_all() && self.sets[id].is_all() {
             self.changed = true;
         }
         self.sets[id] = set;
         self.finished[id] = true;
         self.waiting[id] = false;
-        self.made.push(id);
+        allocated(host.store(&mut self.made, id))?;
         Ok(())
     }
 
@@ -532,28 +697,32 @@ impl Musts {
     /// `Must` of a place from the sets of the places its rules need (every rule of `Must`, joined): the
     /// rule of its form, and `strict`.
     /// `Halt::Need(q)` when the set of a place `q` is not computed yet (`advance`).
-    fn compute(
+    fn try_compute<M: MustBuffer>(
         &mut self,
         world: &mut World,
         heap: &mut Heap,
         p: Place,
         wanted: &mut Vec<Place>,
+        host: &mut M,
     ) -> Result<KeySet, Halt> {
         let ctx: Ctx = world.ctx;
-        let own = self.form_set(world, heap, p, wanted)?;
-        let parts = strict_parts(&ctx.program.exprs.nodes[p.expr]);
-        let strict = self.union_of(world, &places_of(p.frame, &parts))?;
-        Ok(KeySet::union(&own, &strict))
+        let own = self.try_form_set(world, heap, p, wanted, host)?;
+        let parts = allocated(try_strict_parts(&ctx.program.exprs.nodes[p.expr], host))?;
+        let space = allocated(host.fresh(parts.len()))?;
+        let places = fill_places(p.frame, &parts, space);
+        let strict = self.try_union_of(world, &places, host)?;
+        allocated(KeySet::try_union(&own, &strict, host))
     }
 
     /// The set by the rule of the form of a place: `given`, `bound`, `name`, `binder`, `and`, `or`,
     /// `choose`, `operand` and `member`, `violate`.
-    fn form_set(
+    fn try_form_set<M: MustBuffer>(
         &mut self,
         world: &mut World,
         heap: &mut Heap,
         p: Place,
         wanted: &mut Vec<Place>,
+        host: &mut M,
     ) -> Result<KeySet, Halt> {
         let ctx: Ctx = world.ctx;
         let instance = frame_instance(heap, p.frame);
@@ -561,62 +730,86 @@ impl Musts {
             Node::Given(l, fb) => match instance_argument(heap, instance, *l) {
                 // bound
                 Some(t) => match pending_place(heap, t) {
-                    Some(q) => self.get(world, q),
-                    None => Ok(KeySet::none()),
+                    Some(q) => self.try_get(world, q, host),
+                    None => Ok(allocated(KeySet::try_none(host))?),
                 },
                 // given
                 None => {
                     let path = instance_path(heap, instance);
-                    if self.collect_keys && fb.is_none() && !world.facts(heap, path).zero {
-                        let mut s = IdSet::new();
-                        s.insert(path_push(heap, path, Seg::Label(*l)));
+                    if self.collect_keys
+                        && fb.is_none()
+                        && !allocated(world.paths.read_path(ctx, heap, path, host))?.zero
+                    {
+                        let mut s = allocated(IdSet::try_new(host))?;
+                        let key = allocated(host.extend(heap, path, Seg::Label(*l)))?;
+                        allocated(s.try_insert(key, host))?;
                         Ok(KeySet::Keys(s))
                     } else {
-                        Ok(KeySet::none())
+                        Ok(allocated(KeySet::try_none(host))?)
                     }
                 }
             },
             Node::Name(l) => match ctx.member(instance_definition(heap, instance), *l) {
                 Some(m) => {
-                    let q = member_place(heap, instance, *l, m.expr);
-                    self.get(world, q)
+                    let frame = allocated(host.frame(heap, instance, Some(*l)))?;
+                    let q = Place {
+                        frame,
+                        expr: m.expr,
+                    };
+                    self.try_get(world, q, host)
                 }
-                None => Ok(KeySet::none()),
+                None => Ok(allocated(KeySet::try_none(host))?),
             },
             Node::Binder(i) => {
-                let positions = frame_positions(heap, p.frame);
+                let positions = allocated(try_positions(heap, p.frame, host))?;
                 match frame_binder(heap, p.frame, *i) {
                     Some(t) if *i < positions.len() && positions[*i] != 0 => {
                         match pending_place(heap, t) {
-                            Some(q) => self.get(world, q),
-                            None => Ok(KeySet::none()),
+                            Some(q) => self.try_get(world, q, host),
+                            None => Ok(allocated(KeySet::try_none(host))?),
                         }
                     }
-                    _ => Ok(KeySet::none()),
+                    _ => Ok(allocated(KeySet::try_none(host))?),
                 }
             }
             Node::And(es) | Node::Or(es) => {
                 if es.is_empty() {
-                    Ok(KeySet::none())
+                    Ok(allocated(KeySet::try_none(host))?)
                 } else {
-                    self.inter_of(world, &places_of(p.frame, es))
+                    let space = allocated(host.fresh(es.len()))?;
+                    self.try_inter_of(world, &fill_places(p.frame, es, space), host)
                 }
             }
-            Node::Choose(d, bs, _) => self.choose_set(world, p.frame, *d, bs),
-            Node::Project(e, l, _, _) => self.project_set(world, heap, p.frame, *e, *l, wanted),
+            Node::Choose(d, bs, _) => self.try_choose_set(world, p.frame, *d, bs, host),
+            Node::Project(e, l, _, _) => self.try_project_set(
+                world,
+                heap,
+                Place {
+                    frame: p.frame,
+                    expr: *e,
+                },
+                *l,
+                wanted,
+                host,
+            ),
             Node::Violate(_, _, _) => Ok(KeySet::All),
-            _ => Ok(KeySet::none()),
+            _ => Ok(allocated(KeySet::try_none(host))?),
         }
     }
 
     /// The union of the sets of some places.
-    fn union_of(&mut self, world: &mut World, ps: &[Place]) -> Result<KeySet, Halt> {
-        let mut acc = KeySet::none();
+    fn try_union_of<M: MustBuffer>(
+        &mut self,
+        world: &mut World,
+        ps: &[Place],
+        host: &mut M,
+    ) -> Result<KeySet, Halt> {
+        let mut acc = allocated(KeySet::try_none(host))?;
         let mut need = None;
         let mut i = 0;
         while need.is_none() && i < ps.len() {
-            match self.get(world, ps[i]) {
-                Ok(s) => acc = KeySet::union(&acc, &s),
+            match self.try_get(world, ps[i], host) {
+                Ok(s) => acc = allocated(KeySet::try_union(&acc, &s, host))?,
                 Err(x) => need = Some(x),
             }
             i += 1;
@@ -628,13 +821,18 @@ impl Musts {
     }
 
     /// The intersection of the sets of some places (every key for none).
-    fn inter_of(&mut self, world: &mut World, ps: &[Place]) -> Result<KeySet, Halt> {
+    fn try_inter_of<M: MustBuffer>(
+        &mut self,
+        world: &mut World,
+        ps: &[Place],
+        host: &mut M,
+    ) -> Result<KeySet, Halt> {
         let mut all = KeySet::All;
         let mut need = None;
         let mut i = 0;
         while need.is_none() && i < ps.len() {
-            match self.get(world, ps[i]) {
-                Ok(s) => all = KeySet::inter(&all, &s),
+            match self.try_get(world, ps[i], host) {
+                Ok(s) => all = allocated(KeySet::try_inter(&all, &s, host))?,
                 Err(x) => need = Some(x),
             }
             i += 1;
@@ -647,18 +845,19 @@ impl Musts {
 
     /// `MustChoose` over the branches as read, the last first: from the default, each branch adds
     /// what its condition must have, or what its body and the rest must have.
-    fn choose_set(
+    fn try_choose_set<M: MustBuffer>(
         &mut self,
         world: &mut World,
         frame: usize,
         d: usize,
         bs: &[Branch],
+        host: &mut M,
     ) -> Result<KeySet, Halt> {
-        let mut v = self.get(world, Place { frame, expr: d })?;
+        let mut v = self.try_get(world, Place { frame, expr: d }, host)?;
         let mut need = None;
         let mut i = 0;
         while need.is_none() && i < bs.len() {
-            match self.branch_set(world, frame, &bs[i], &v) {
+            match self.try_branch_set(world, frame, &bs[i], &v, host) {
                 Ok(s) => v = s,
                 Err(x) => need = Some(x),
             }
@@ -672,38 +871,47 @@ impl Musts {
 
     /// One branch of `MustChoose` on the set `rest` of the branches after it: its condition, or
     /// both its body and the rest.
-    fn branch_set(
+    fn try_branch_set<M: MustBuffer>(
         &mut self,
         world: &mut World,
         frame: usize,
         b: &Branch,
         rest: &KeySet,
+        host: &mut M,
     ) -> Result<KeySet, Halt> {
-        let cond = self.get(
+        let cond = self.try_get(
             world,
             Place {
                 frame,
                 expr: b.condition,
             },
+            host,
         )?;
-        let body = self.get(
+        let body = self.try_get(
             world,
             Place {
                 frame,
                 expr: b.value,
             },
+            host,
         )?;
-        Ok(KeySet::union(&cond, &KeySet::inter(&body, rest)))
+        let common = allocated(KeySet::try_inter(&body, rest, host))?;
+        allocated(KeySet::try_union(&cond, &common, host))
     }
 
     /// The places of some whose set is not computed yet.
-    fn lacking(&mut self, world: &mut World, ps: &[Place]) -> Result<Vec<Place>, Halt> {
+    fn try_lacking<M: MustBuffer>(
+        &mut self,
+        world: &mut World,
+        ps: &[Place],
+        host: &mut M,
+    ) -> Result<Vec<Place>, Halt> {
         let mut out = Vec::new();
         let mut i = 0;
         while i < ps.len() {
-            match self.get(world, ps[i]) {
+            match self.try_get(world, ps[i], host) {
                 Ok(_) => {}
-                Err(Halt::Need(q)) => out.push(q),
+                Err(Halt::Need(q)) => allocated(host.store(&mut out, q))?,
                 Err(Halt::Stop(s)) => return Err(Halt::Stop(s)),
             }
             i += 1;
@@ -715,76 +923,79 @@ impl Musts {
     /// must have in every instance the operand may be. Every member place is needed whatever the
     /// sets of the others are, so when some have no set yet, the first is the error and all of them
     /// go to `wanted`.
-    fn project_set(
+    fn try_project_set<M: MustBuffer>(
         &mut self,
         world: &mut World,
         heap: &mut Heap,
-        frame: usize,
-        e: usize,
+        op: Place,
         l: usize,
         wanted: &mut Vec<Place>,
+        host: &mut M,
     ) -> Result<KeySet, Halt> {
-        let op = Place { frame, expr: e };
-        let operand = self.get(world, op)?;
-        let orec = match world.record(heap, op) {
+        let operand = self.try_get(world, op, host)?;
+        let orec = match world.try_record(heap, op, host) {
             Ok(r) => r,
             Err(s) => return Err(Halt::Stop(s)),
         };
-        let js = insts_of(heap, &orec.rep);
-        let ps = member_places(world.ctx, heap, &js, l)?;
+        let js = allocated(try_insts_of(heap, &orec.rep, host))?;
+        let ps = member_places(world.ctx, heap, &js, l, host)?;
         room(heap.cells.len())?;
-        let missing = self.lacking(world, &ps)?;
+        let missing = self.try_lacking(world, &ps, host)?;
         if !missing.is_empty() {
             let first = missing[0];
             *wanted = missing;
             return Err(Halt::Need(first));
         }
-        let all = self.inter_of(world, &ps)?;
-        Ok(KeySet::union(&operand, &all))
+        let all = self.try_inter_of(world, &ps, host)?;
+        allocated(KeySet::try_union(&operand, &all, host))
     }
 }
 
 /// Put the places that a place under way needs on the stack of `must`: `q` on top, then the others
 /// in order. A place on the stack that is not under way is put on top again, to be computed first.
-fn push_needs(
+fn try_push_needs<M: MustBuffer>(
     world: &mut World,
     q: Place,
     more: &[Place],
     stack: &mut Vec<usize>,
+    host: &mut M,
 ) -> Result<(), Stop> {
     let mut k = more.len();
     while k > 0 {
         k -= 1;
-        stack.push(world.id(more[k])?);
+        let id = world.try_id(more[k], host)?;
+        host.store(stack, id)?;
     }
-    stack.push(world.id(q)?);
+    let id = world.try_id(q, host)?;
+    host.store(stack, id)?;
     Ok(())
 }
 
 /// Compute the set of the place on top of the stack and take it off, or put the places it needs on
 /// top.
-fn must_step(
+fn try_must_step<M: MustBuffer>(
     ms: &mut Musts,
     world: &mut World,
     heap: &mut Heap,
     stack: &mut Vec<usize>,
+    host: &mut M,
 ) -> Result<(), Stop> {
     storage::room(heap.cells.len())?;
     storage::room(world.table.len())?;
     storage::room(stack.len())?;
     let n = stack.len();
     let top = stack[n - 1];
-    ms.hold(top);
+    ms.try_hold(top, host)?;
     if ms.finished[top] {
         // put on the stack twice: computed already
         stack.resize(n - 1, 0);
     } else {
         let mut more = Vec::new();
-        match ms.advance(world, heap, top, &mut more) {
+        match ms.try_advance(world, heap, top, &mut more, host) {
             Ok(()) => stack.resize(n - 1, 0),
             Err(Halt::Need(q)) => {
                 storage::room(more.len())?;
-                push_needs(world, q, &more, stack)?;
+                try_push_needs(world, q, &more, stack, host)?;
             }
             Err(Halt::Stop(s)) => return Err(s),
         }
@@ -794,11 +1005,17 @@ fn must_step(
 
 /// Compute the set of a place id and of every place it needs that has none in this round, the places
 /// needed first.
-fn must_round(ms: &mut Musts, world: &mut World, heap: &mut Heap, id0: usize) -> Result<(), Stop> {
+fn try_must_round<M: MustBuffer>(
+    ms: &mut Musts,
+    world: &mut World,
+    heap: &mut Heap,
+    id0: usize,
+    host: &mut M,
+) -> Result<(), Stop> {
     let mut stack = Vec::new();
-    stack.push(id0);
+    host.store(&mut stack, id0)?;
     while !stack.is_empty() {
-        must_step(ms, world, heap, &mut stack)?;
+        try_must_step(ms, world, heap, &mut stack, host)?;
     }
     Ok(())
 }
@@ -806,23 +1023,124 @@ fn must_round(ms: &mut Musts, world: &mut World, heap: &mut Heap, id0: usize) ->
 /// A place requiring every key would require even the empty path,
 /// which no accepted request supplies. In viability mode omit all
 /// finite keys and use only this result after the final round.
-fn solve(
+fn try_solve<M: MustBuffer>(
     world: &mut World,
     heap: &mut Heap,
     place: Place,
     collect_keys: bool,
+    host: &mut M,
 ) -> Result<(Musts, usize), Stop> {
     if collect_keys && world.kind != Kind::Accepting {
         panic!("BUG: must is computed in the accepting world");
     }
-    let id0 = world.id(place)?;
+    let id0 = world.try_id(place, host)?;
     let mut ms = Musts::new(collect_keys);
-    must_round(&mut ms, world, heap, id0)?;
+    try_must_round(&mut ms, world, heap, id0, host)?;
     while ms.changed {
         ms.open_round();
-        must_round(&mut ms, world, heap, id0)?;
+        try_must_round(&mut ms, world, heap, id0, host)?;
     }
     Ok((ms, id0))
+}
+
+fn has_choice(ctx: Ctx, ps: &[Place], made: &[usize]) -> bool {
+    let mut found = false;
+    let mut i = 0;
+    while i < made.len() && !found {
+        let expr = ps[made[i]].expr;
+        if let Node::Choose(_, bs, _) = &ctx.program.exprs.nodes[expr] {
+            found = bs.len() == 1;
+        }
+        i += 1;
+    }
+    found
+}
+
+pub(super) fn refine<
+    M: MustBuffer + TableBuffer<Vec<usize>> + TableBuffer<bool> + TableBuffer<usize>,
+>(
+    world: &World,
+    heap: &mut Heap,
+    memo: &crate::eval::outcome::Memo,
+    target: usize,
+    pending: (Closed, Option<Musts>),
+    host: &mut M,
+) -> Result<Closed, Stop> {
+    let (mut out, solution) = pending;
+    if let Some(ms) = solution {
+        if !out.givens.is_empty() && has_choice(world.ctx, &world.table.places, &ms.made) {
+            let (answers, blocked) = super::conditions::Answers::widening(
+                &world.table,
+                &ms.finished,
+                memo,
+                ms.sets,
+                host,
+            )?;
+            let guards = answers.guards(world.ctx, heap, memo, host)?;
+            let selection = super::conditions::Selection {
+                memo,
+                target,
+                guards: &guards,
+            };
+            out.givens =
+                super::conditions::filter(world.ctx, heap, selection, &blocked, out.givens, host)?;
+        }
+    }
+    Ok(out)
+}
+
+/// Only an inspection or a pair of singleton choices can refine the
+/// ordinary answer. The accepting solver visits each active place once
+/// in its final round, even when several members share it.
+fn can_split(ctx: Ctx, ps: &[Place], made: &[usize]) -> bool {
+    let mut choice = false;
+    let mut split = false;
+    let mut i = 0;
+    while i < made.len() && !split {
+        let expr = ps[made[i]].expr;
+        if super::inspection::is_probe(ctx, expr) {
+            split = true;
+        } else if let Node::Choose(_, bs, _) = &ctx.program.exprs.nodes[expr] {
+            if bs.len() == 1 {
+                split = choice;
+                choice = true;
+            }
+        }
+        i += 1;
+    }
+    split
+}
+
+pub(super) fn dependencies<
+    M: MustBuffer
+        + crate::plan::premises::TableBuffer<Vec<usize>>
+        + crate::plan::premises::TableBuffer<usize>
+        + crate::plan::premises::TableBuffer<bool>
+        + crate::eval::steps::ApplicationBuffer,
+>(
+    ctx: Ctx,
+    world: &mut World,
+    heap: &mut Heap,
+    memo: &crate::eval::outcome::Memo,
+    root: usize,
+    host: &mut M,
+) -> Result<MustKeys, Stop> {
+    let place = memo.entries[root].place;
+    let (ms, id) = try_solve(world, heap, place, true, host)?;
+    if !can_split(ctx, &world.table.places, &ms.made) {
+        return output(&ms.sets[id], host);
+    }
+    let answers = super::conditions::Answers::columns(
+        &world.table,
+        &ms.finished,
+        ctx,
+        heap,
+        memo,
+        ms.sets,
+        host,
+    )?;
+    let guards = answers.guards(ctx, heap, memo, host)?;
+    answers.collect(ctx, heap, memo, root, &guards, host)
 }
 
 /// `Must c A π` (`Specification/Ir/Query.lean`) in the accepting world: every key, or the keys
@@ -832,10 +1150,27 @@ fn solve(
 /// computed again with that. No set grows from one round to the next and the places are finitely many,
 /// so a round comes in which none changes.
 pub fn must(world: &mut World, heap: &mut Heap, place: Place) -> Result<MustKeys, Stop> {
-    let (ms, id0) = solve(world, heap, place, true)?;
-    match &ms.sets[id0] {
+    try_must(world, heap, place, &mut Direct)
+}
+
+pub(super) fn try_must<M: MustBuffer>(
+    world: &mut World,
+    heap: &mut Heap,
+    place: Place,
+    host: &mut M,
+) -> Result<MustKeys, Stop> {
+    let (ms, id0) = try_solve(world, heap, place, true, host)?;
+    output(&ms.sets[id0], host)
+}
+
+fn output<M: MustBuffer>(set: &KeySet, host: &mut M) -> Result<MustKeys, Stop> {
+    match set {
         KeySet::All => Ok(MustKeys::All),
-        KeySet::Keys(s) => Ok(MustKeys::Keys(s.items.to_vec())),
+        KeySet::Keys(s) => {
+            let mut out = Vec::new();
+            append_parts(&mut out, &s.items, host)?;
+            Ok(MustKeys::Keys(out))
+        }
     }
 }
 

@@ -38,7 +38,7 @@ theorem choice_read {bs : List (Expr × Expr)} (setup : Setup c A)
     congr
   exact same.symm ▸ sim
 
-private theorem choice_prior {bs : List (Expr × Expr)} (setup : Setup c A)
+theorem choice_prior {bs : List (Expr × Expr)} (setup : Setup c A)
     (valid : Setup t A) (ext : Extends c t)
     (read : MayRead' (t.widening A) ⟨Φ,.choose d bs ty⟩ ρ) :
     MayRead' (c.widening A) ⟨Φ,.choose d bs ty⟩ ρ := by

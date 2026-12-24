@@ -18,9 +18,18 @@ structure TotalStorage (host : storage.Storage M) (m : Execution.Machine)
     (live : M → List Event → Prop) (word entry place : Usize) extends
     PlaceHost host m live word entry place where
   strict : StrictHost host m live
-  visit : ∀ {state prior}, live state prior → Passed m prior → VisitHost host (m.after prior) state
-  resume : ∀ {state prior next stack events tracing}, live state prior →
-    StackHistory host (m.after prior) state tracing next stack events → live next (prior ++ events)
+  visit : ∀ {state prior}, live state prior → Passed m prior →
+    ResumableVisit host (m.after prior) state (fun next events => live next (prior ++ events))
+
+/-- An evaluator that already supports every stack history satisfies the
+    narrower requirement for the actual visited prefixes. -/
+def TotalStorage.ofVisit (placeHost : PlaceHost host m live word entry place)
+    (strict : StrictHost host m live)
+    (visit : ∀ {state prior}, live state prior → Passed m prior → VisitHost host (m.after prior) state)
+    (resume : ∀ {state prior next stack events tracing}, live state prior →
+      StackHistory host (m.after prior) state tracing next stack events → live next (prior ++ events)) :
+    TotalStorage host m live word entry place :=
+  ⟨placeHost,strict,fun here paid => (visit here paid).resumable (resume here)⟩
 
 /-- An allocation segment between scheduled visits. Rule and element
 scans retain their own bounds even if their result is discarded. -/

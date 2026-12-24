@@ -484,11 +484,28 @@ theorem defRep_mono {nodes nodes' : List ir.program.Node} (h : nodes <+: nodes')
 theorem programRep_mono {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
     {E : ir.program.Exprs} (hpre : rp.exprs.nodes.val <+: E.nodes.val) :
     ProgramRep ⟨E, rp.definitions, rp.measures, rp.root⟩ P := by
-  obtain ⟨h1, h2, h3, h4⟩ := h
-  have hE := (HeapSpec.exprRep_mono (HeapSpec.NodesMono.of_prefix hpre)).1
-  exact ⟨h1.imp fun a b hab => defRep_mono hpre hab, h2, h3, fun D hD t ht r hr =>
-    let ⟨i, hi⟩ := h4 D hD t ht r hr
-    ⟨i, hE _ _ hi⟩⟩
+  exact ⟨h.1.imp fun _ _ hab => defRep_mono hpre hab, h.2⟩
+
+/-- Each row in the semantic program has a corresponding entry in the
+    sequence traversed by the interner, including repeated unit names. -/
+theorem interned_size_nodes {rp : ir.program.Program} {P : Program} {E : ir.program.Exprs}
+    (h : ProgramRep rp P)
+    (present : ∀ p ∈ defsPairs rp.definitions.val, ∃ i : Nat,
+      E.nodes.val[i]? = some (ir.program.Node.SizeOf p.1 p.2)) :
+    SizeNodesRust ⟨E, rp.definitions, rp.measures, rp.root⟩ P := by
+  intro D hd t ht r hr
+  obtain ⟨_,di⟩ := List.mem_iff_getElem?.mp hd
+  obtain ⟨_,ti⟩ := List.mem_iff_getElem?.mp ht
+  obtain ⟨_,ri⟩ := List.mem_iff_getElem?.mp hr
+  obtain ⟨rd,rdAt,dRep⟩ := forall₂_getElem?' h.1 di
+  obtain ⟨rt,rtAt,tRep⟩ := forall₂_getElem?' dRep.2.2 ti
+  obtain ⟨rr,rrAt,rRep⟩ := forall₂_getElem?' tRep.2 ri
+  have pair : (rt.measure,rr.name) ∈ defsPairs rp.definitions.val :=
+    List.mem_flatMap.mpr ⟨rd,List.mem_of_getElem? rdAt,
+      List.mem_flatMap.mpr ⟨rt,List.mem_of_getElem? rtAt,
+        List.mem_map.mpr ⟨rr,List.mem_of_getElem? rrAt,rfl⟩⟩⟩
+  obtain ⟨i,node⟩ := present _ pair
+  exact ⟨i,.sizeOf node tRep.1 rRep.1⟩
 
 theorem sum_forall₂_length {α β : Type} {R : α → β → Prop} {f : α → Nat} {g : β → Nat}
     (hfg : ∀ a b, R a b → f a = g b) {l : List α} {l' : List β} (h : List.Forall₂ R l l') :
@@ -648,7 +665,7 @@ theorem new_of_room {d : CtxData} {c : Ctx} (hrep : CtxDataRep d c) (hP : c.prog
   have hv : ∀ n ∈ d.program.exprs.nodes.val, NodeValid n := fun n hn => by
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hn
     exact hwp.1.2.2 i n hi
-  obtain ⟨p1, hp1, E, rfl, hinv, hvE, hpre, hlen, -⟩ :=
+  obtain ⟨p1, hp1, E, rfl, hinv, hvE, hpre, hlen, present⟩ :=
     spec_imp_exists (intern_sizes_spec d.program hv hwp.1 (defsPairs_names hpr) hwp.2 hsl hcap)
   have hwE : WfExprs E.nodes.val := wfExprs_new hwp.1 hinv hvE
   have hprE := programRep_mono hpr hpre
@@ -663,7 +680,7 @@ theorem new_of_room {d : CtxData} {c : Ctx} (hrep : CtxDataRep d c) (hP : c.prog
     (spotKeys c.prog) (unitRanks_in_spots hspots) hS)
   refine ⟨p, _, hp, rfl, ?_, ?_⟩
   · simp only [hpp, hpa]
-    exact ⟨hprE, hann, hreq⟩
+    exact ⟨hprE, hann, hreq, interned_size_nodes hpr present⟩
   · simp only [hpp, hpa]
     exact ⟨⟨hwE, hinv.index⟩, hwa, HeapSpec.wfHeap_extend_nodes hwh hpre hwE, hwr, hT⟩
 

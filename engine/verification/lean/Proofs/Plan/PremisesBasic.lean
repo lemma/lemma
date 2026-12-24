@@ -1,6 +1,7 @@
 module
 public import Specification.Link.Plan
 public import Proofs.CommonRust
+public import Proofs.Plan.ReportsSizes
 
 /-! The helpers that the premises (`engine/src/core/plan/premises.rs`) call: `contains`, `find_member`,
 `member_ann` and `size_ann`, and how a program and its annotations are read through `ProgramRep`
@@ -328,7 +329,7 @@ theorem PremSizeAnn_spec (ra : ir.annotations.Annotations) (d m u : Usize) :
 
 /-- The annotation of a member that the Rust finds stands for that of the Lean. -/
 theorem PremMemberAnn_rep {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hA : AnnRep ra P A) (d label : Usize) (dl : Nat) (D : Definition)
+    {A : Annotations} (hA : AnnRep ra P A) (fit : Annotations.Fits P A) (d label : Usize) (dl : Nat) (D : Definition)
     (m : MemberDecl) (hd : NatRep d dl) (hD : P.definitions[dl]? = some D) (hm : m ∈ D.members)
     (hl : NatRep label m.label) :
     plan.member_ann ra d label ⦃ r => AnnRefRep ra r (A.member dl m.label) ⦄ := by
@@ -342,10 +343,10 @@ theorem PremMemberAnn_rep {ra : ir.annotations.Annotations} {P : Program}
   · rw [hroot] at h1
     intro hr; subst hr; exact h1
   · rw [hroot] at h1
-    intro hr; subst hr; exact h1
+    intro hr; subst hr; exact ⟨h1, member_tree_lt fit hD hm⟩
 
 theorem PremSizeAnn_rep {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hA : AnnRep ra P A) (d m u : Usize) (dl : Nat) (D : Definition)
+    {A : Annotations} (hA : AnnRep ra P A) (fit : Annotations.Fits P A) (d m u : Usize) (dl : Nat) (D : Definition)
     (t : Table) (r : UnitRow) (hd : NatRep d dl) (hD : P.definitions[dl]? = some D)
     (ht : t ∈ D.tables) (hr : r ∈ t.rows) (hm : NatRep m t.measure) (hu : NatRep u r.name) :
     plan.size_ann ra d m u ⦃ x => AnnRefRep ra x (A.size dl t.measure r.name) ⦄ := by
@@ -359,6 +360,6 @@ theorem PremSizeAnn_rep {ra : ir.annotations.Annotations} {P : Program}
   · rw [hroot] at h1
     intro hx; subst hx; exact h1
   · rw [hroot] at h1
-    intro hx; subst hx; exact h1
+    intro hx; subst hx; exact ⟨h1, size_tree_lt fit hD ht hr⟩
 
 end Lemma.Link

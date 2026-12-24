@@ -4,8 +4,13 @@
 //! standard import migrated to preserve the local name `units`.
 #[path = "support/document.rs"]
 pub mod document;
-use lemma_engine::runtime::{ExecutionPlan, Input, Requirement, ResultValue, Segment, Value};
-use lemma_engine::{compile, data, Engine, ResourceLimits, Selection};
+#[path = "support/migration.rs"]
+mod migration;
+use lemma_engine::core::math::rationals::from_i64;
+use lemma_engine::runtime::{
+    ExecutionPlan, Input, ReqVal, Requirement, ResultValue, Segment, Value,
+};
+use lemma_engine::{data, Engine};
 use serde_json::{json, to_value};
 
 fn replay(source: &str, name: &str, rule: &str, display: Option<&str>) -> (Value, ExecutionPlan) {
@@ -18,25 +23,10 @@ fn replay(source: &str, name: &str, rule: &str, display: Option<&str>) -> (Value
     assert!(result.needed().paths().is_empty(), "{name}.{rule}");
     assert_eq!(result.format(), display, "{name}.{rule}");
 
-    // UTC microseconds since 0001-01-01 at the start of 2026.
-    let instant = 63_902_822_400_000_000;
-    let bytes = compile(
-        &file,
-        source,
-        Selection {
-            repository: None,
-            name,
-            instant,
-        },
-        &ResourceLimits::representation(),
-    )
-    .unwrap()
-    .into_bytes()
-    .unwrap();
-    let plan = ExecutionPlan::from_bytes(&bytes, bytes.len()).unwrap();
+    let plan = migration::saved_plan(source, name);
     let mut input = Input::default();
     if let Some(clock) = plan.key(&[Segment::Member("now".into())]) {
-        input.supply_instant(clock, instant);
+        input.supply_instant(clock, migration::START_2026);
     }
     let mut answer = plan.evaluate(input).unwrap();
     let Some(ResultValue::Value(value)) = answer.get(rule).unwrap() else {
@@ -165,14 +155,26 @@ fn decisive_disjunctions_keep_their_values() {
 #[test]
 fn version_selection_and_a_zero_minimum_still_need_their_inputs() {
     // dynamic_effective.rs line 1022 and dynamic_measure_unit_scales.rs line 353.
+    const START_2024: u64 = 63_839_664_000_000_000;
     for (source, name, rule, path, requests, unit, numerator, denominator) in [
         (
             include_str!("fixtures/migration/booking_date.lemma"),
             "invoice",
             "fee_in_usd",
             "booking_date",
-            ["2026-01-01", "2024-01-01", "2026-01-01"].map(|date| {
-                data! {"booking_date": lemma_engine::InputValue::Date(date.into())}
+            [
+                ("2026-01-01", migration::START_2026),
+                ("2024-01-01", START_2024),
+                ("2026-01-01", migration::START_2026),
+            ]
+            .map(|(date, instant)| {
+                let mut input = Input::default();
+                let value = input.instant(instant);
+                (
+                    data! {"booking_date": lemma_engine::InputValue::Date(date.into())},
+                    input,
+                    value,
+                )
             }),
             "usd",
             125,
@@ -183,15 +185,31 @@ fn version_selection_and_a_zero_minimum_still_need_their_inputs() {
             "t",
             "rr",
             "x.gewicht",
-            [1, 2, 1].map(|weight| data! {"x.gewicht": weight}),
+            [1, 2, 1].map(|weight| {
+                (
+                    data! {"x.gewicht": weight},
+                    Input::default(),
+                    ReqVal::Num(from_i64(weight)),
+                )
+            }),
             "kg_per_uur",
             5,
             1,
         ),
     ] {
-        let engine = document::load_ok(source);
+        let mut engine = Engine::new();
+        let file = format!("{name}.lemma");
+        document::plan_all(&mut engine, (file.as_str(), source)).unwrap();
         let plan = engine.plan(name).unwrap();
-        for inputs in requests {
+        let saved = migration::saved_plan(source, name);
+        let key = saved
+            .key(&lemma_engine::runtime::segments(path).unwrap())
+            .unwrap();
+        let mandatory = migration::pending(&saved, rule, path, &[]);
+        if path == "booking_date" {
+            assert!(mandatory);
+        }
+        for (inputs, mut input, value) in requests {
             let missing = plan.evaluate("2026", "2026", data! {}).unwrap();
             assert_eq!(document::present_paths(&missing, rule), [path]);
             assert_eq!(missing[rule].needed().paths(), [path]);
@@ -199,6 +217,79 @@ fn version_selection_and_a_zero_minimum_still_need_their_inputs() {
             let supplied = plan.evaluate("2026", "2026", inputs).unwrap();
             document::assert_amount(&supplied[rule], unit, numerator, denominator);
             assert!(supplied[rule].needed().is_empty());
+
+            input.supply(key.clone(), value);
+            let mut answer = saved.evaluate(input).unwrap();
+            let Some(ResultValue::Value(value)) = answer.get(rule).unwrap() else {
+                panic!("expected {name}.{rule} to have a value")
+            };
+            assert_eq!(
+                to_value(value).unwrap(),
+                to_value(supplied[rule].value().unwrap()).unwrap()
+            );
+            let label = saved.label(rule).unwrap();
+            let (needed, known) = answer.query(label).unwrap().unwrap();
+            assert!(needed.ends.is_empty());
+            assert!(known.spells(&key));
+            assert_eq!(migration::pending(&saved, rule, path, &[]), mandatory);
         }
     }
+}
+
+#[test]
+fn a_lookup_key_can_supply_a_projected_price_only_when_the_menu_has_rows() {
+    // show_row_needed_by_rules.rs line 124. A request can replace the default
+    // empty menu, but extending a request cannot replace a fallback.
+    let source = include_str!("fixtures/migration/coffee.lemma");
+    let engine = document::load_ok(source);
+    let direct = engine.plan("coffee").unwrap();
+    let saved = migration::saved_plan(source, "coffee");
+    let label = saved.label("selected_price").unwrap();
+    let ordered = saved.key(&[Segment::Member("ordered".into())]).unwrap();
+    for populated in [false, true, false] {
+        let mut input = Input::default();
+        let data = if populated {
+            input.set(&saved, "menu", ReqVal::Rows(1)).unwrap();
+            input
+                .set(
+                    &saved,
+                    "menu.1.drink",
+                    ReqVal::Text("latte".chars().map(u32::from).collect()),
+                )
+                .unwrap();
+            input
+                .set(&saved, "menu.1.price", ReqVal::Num(from_i64(3)))
+                .unwrap();
+            data! {"menu":[{"drink":"latte","price":3}]}
+        } else {
+            data! {}
+        };
+        let answer = direct.evaluate("2026", "2026", data).unwrap();
+        let expected = if populated { &["ordered"][..] } else { &[] };
+        assert_eq!(answer["selected_price"].needed().paths(), expected);
+        let mut replayed = saved.evaluate(input).unwrap();
+        let Some(ResultValue::Violation(causes)) = replayed.get("selected_price").unwrap() else {
+            panic!("expected a missing drink selection")
+        };
+        assert_eq!(
+            to_value(answer["selected_price"].violations()).unwrap(),
+            to_value(&causes).unwrap()
+        );
+        assert_eq!(causes.len(), 1);
+        assert_eq!(causes[0].path, "ordered");
+        assert_eq!(causes[0].requirement, Requirement::Present);
+        assert!(!replayed.trace(label).unwrap().unwrap().is_empty());
+        assert_eq!(
+            replayed.query(label).unwrap().unwrap().0.spells(&ordered),
+            populated
+        );
+    }
+    let complete = direct
+        .evaluate(
+            "2026",
+            "2026",
+            data! {"menu":[{"drink":"latte","price":3}], "ordered":"latte"},
+        )
+        .unwrap();
+    assert_eq!(complete["selected_price"], 3);
 }

@@ -29,7 +29,7 @@ theorem application_step
     ∃ writes, Collection (h.cells.val.length + Φ.positions.length + args.val.length + 2)
       args.val.length 16 writes ∧ ∃ next,
       (steps.try_step_apply (steps.ApplicationBuffer.Blanket host) h p f n args state =
-        ok (.Ok result,out,next) ∧ Passed m (prior ++ writes)) ∨
+        ok (.Ok result,out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, steps.try_step_apply (steps.ApplicationBuffer.Blanket host)
         h p f n args state = ok (.Err reason,partialHeap,next) ∧ HeapExtends h partialHeap ∧
         WfHeap nodes partialHeap ∧ GrowthStop m (prior ++ writes) reason := by
@@ -114,7 +114,7 @@ theorem application_step
       width live5 pass5 trivial (by omega) (by unfold bound; omega) value
   refine ⟨_,.append (.append cost4 c5) c6,s6,?_⟩
   rw [← List.append_assoc]
-  rcases final with ⟨call6,_,pass6⟩ | ⟨reason,call6,stop⟩
+  rcases final with ⟨call6,pass6⟩ | ⟨reason,call6,stop⟩
   · rw [plain] at ordinary
     cases ok_injective ordinary
     exact .inl ⟨by simp [call6,uncurry],pass6⟩

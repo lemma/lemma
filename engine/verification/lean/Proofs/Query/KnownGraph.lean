@@ -17,6 +17,7 @@ for the indices. -/
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Link.QueryGraph
+open plan.occurrences.Direct.Insts QueryTable
 
 open Lemma.Ir Lemma.Ir.Closure Lemma.Link Lemma.Link.HeapSpec
 
@@ -172,16 +173,12 @@ def MetStart (c : Ctx) (met : eval.query.graph.Consulted) : Prop :=
 theorem consulted_new_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hctx : CtxRep ctx heap c) :
     eval.query.graph.Consulted.new ctx ⦃ met => MetStart c met ⦄ := by
-  unfold eval.query.graph.Consulted.new
+  unfold eval.query.graph.Consulted.new eval.query.graph.Consulted.try_new
   obtain ⟨kt, hkt, hkte, hktw⟩ := spec_imp_exists TableSpec.new_spec
-  rw [hkt, bind_ok]
   obtain ⟨pi, hpi, hpir⟩ := spec_imp_exists PathsSpec.ix_new_map
-  rw [hpi, bind_ok]
-  obtain ⟨v, hv, hvv, -⟩ := spec_imp_exists
-    (alloc.vec.from_elem_spec core.clone.CloneBool false (alloc.vec.Vec.len ctx.program.definitions)
-      (by rfl))
-  simp only
-  rw [hv, bind_ok, spec_ok]
+  obtain ⟨v,hv,hvv⟩ := spec_imp_exists (unmarked_spec (alloc.vec.Vec.len ctx.program.definitions))
+  simp only [Lemma_irEvalTableIndexBuffer.index,hkt,hpi,Lemma_irPlanPremisesTableBuffer.fresh,
+    hv,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
   refine ⟨hktw, hkte, hpir, ?_⟩
   show v.val = _
   rw [hvv, alloc.vec.Vec.len_val]
@@ -217,14 +214,21 @@ theorem known_entries_spec {nodes : List ir.program.Node} {ctx : eval.context.Ct
     (hroom : heap.cells.val.length ≤ heapRoom ∧
       cnt + heap.cells.val.length ≤ Usize.max / 2)
     {kg : eval.query.graph.KeyGraph} (hkg : GraphWf kg) (hkn : kg.nodes.val + 2 ≤ Usize.max) :
-    eval.query.graph.known_entries ctx heap b kg ⦃ b' =>
+    directKnownEntries ctx heap b kg ⦃ b' =>
       ∃ m' cnt', TrieRep heap b' m' cnt' ∧ cnt' ≤ cnt + heap.cells.val.length ∧
         ∀ k, EndLang heap b' m' k ↔ EndLang heap b m k ∨ (c.req k ≠ none ∧ (decodeGraph kg).Spells k) ⦄ := by
   have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
-  refine known_entries_lang hw hctx.2.2 (fun κ hκ => ⟨QuerySimGiven.no_zero_of_req hI hκ, ?_⟩) hkg hb
+  refine known_entries_lang hw hctx.2.2.1 (fun κ hκ => ⟨QuerySimGiven.no_zero_of_req hI hκ, ?_⟩) hkg hb
     ⟨hkn, by omega⟩
   obtain ⟨p, l, -, -, -, rfl, -⟩ := hI.legal κ hκ
   simp
+
+/-- A trie keeps one node per held path, the root and a terminal.
+After the walk, pruning can only reduce each output vector. -/
+def reachLimit (ctx : eval.context.Ctx) (cells givens : Nat) : Nat :=
+  2 * cells + 2 * givens + 2 +
+    3 * (ctx.tables.members.entries.val.length + ctx.tables.application_of.entries.val.length) *
+      (ctx.program.definitions.val.length + 1)
 
 /-- **`reach_graph`** of a closure `Reaches` whose `given`s stand for places of the world spells
 what some `given` consults, or stops for the indices; the world gets path facts only. -/
@@ -239,12 +243,15 @@ theorem reach_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
       (match r.1 with
         | .Ok kg => GraphWf kg ∧ heap.cells.val.length ≤ heapRoom ∧
             cl.givens.val.length ≤ heapRoom ∧ kg.nodes.val + 2 ≤ Usize.max ∧
+            max kg.nodes.val kg.edges.val.length ≤
+              reachLimit W.ctx heap.cells.val.length cl.givens.val.length ∧
             ∀ k, (decodeGraph kg).Spells k ↔ ReachOf c c.ann ps cl.givens.val k
         | .Err s => GraphStop c W.ctx heap.cells.val.length cl.givens.val.length s) ∧
       ∃ p1, r.2 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by
   have hctx : CtxRep W.ctx heap c := hW.ctx
   have hwc := hW.wfCtx
-  unfold eval.query.graph.reach_graph
+  unfold eval.query.graph.reach_graph eval.query.graph.try_reach_graph
+  simp only [Std.bind_assoc]
   rw [hk]
   refine spec_bind (core.cmp.PartialEq.ne.trait_default.spec _ _ _ ?_) ?_
   · show eval.query.machine.Closure.Insts.CoreCmpPartialEqClosure.eq .Reaches .Reaches ⦃ _ ⦄
@@ -255,25 +262,26 @@ theorem reach_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
   simp only [massert, Bool.false_eq_true, not_false_eq_true, ↓reduceIte, bind_ok]
   refine spec_bind (Machine.room_spec _) ?_
   rintro (u | s) hr
-  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Std.bind_assoc]
     refine spec_bind (Machine.room_spec _) ?_
     rintro (u2 | s2) hr2
     · simp only
       rw [alloc.vec.Vec.len_val] at hr hr2
       simp only [alloc.vec.Vec.length] at hr hr2
       obtain ⟨b, hb, ht, hn, hl, hix, hp, he, hends⟩ := spec_imp_exists graphBuilder_new_spec
-      rw [hb]
-      simp only [bind_ok]
+      have init := direct_copy_result (call := eval.query.graph.GraphBuilder.try_new QueryTable.directIds ()) hb
+      simp only [QueryTable.directIds] at init
+      simp only [init,bind_ok,uncurry]
       have h0 := trie_new (heap := heap) ht hn hl hix he hp hends
       obtain ⟨met, hmet1, hmet⟩ := spec_imp_exists (consulted_new_spec hctx)
-      rw [hmet1]
-      simp only [bind_ok]
+      have start := direct_copy_result (call := eval.query.graph.Consulted.try_new
+        Lemma_irEvalTableIndexBuffer (Lemma_irPlanPremisesTableBuffer _) W.ctx ()) hmet1
+      simp only [start,bind_ok,uncurry,Std.bind_assoc]
       refine spec_bind (givens_rows_spec hkind hwf hS hrep hδ hr cl hr2 hgs .All
         (rowsInv_start hW .All h0 hmet)) ?_
-      rintro ⟨r2, W1, b', met'⟩ hrows
+      rintro ⟨r2, W1, b', met', ⟨⟩⟩ hrows
       unfold RowsOut at hrows
       simp only at hrows
-      simp only [uncurry]
       cases r2 with
       | Err s2 =>
         obtain ⟨hs2, p1, hW1e, hW1⟩ := hrows
@@ -284,11 +292,11 @@ theorem reach_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
       | Ok u2 =>
       obtain ⟨⟨p1, hW1e, hW1⟩, ⟨ms, m, cnt, hixm, hms, -, hb', hcnt, hlang⟩, -, hT⟩ := hrows
       subst hW1e
-      simp only [bind_ok]
+      simp only [bind_ok,Std.bind_assoc]
       have hmsl : ms.length ≤ heap.cells.val.length := held_room hixm.nodup hms
       rw [← funext fun dd => propext (targets_iff hgs dd)] at hT
-      refine spec_bind (site_walk_lang hwf hctx hwc hS hb' hT .All ⟨hr, by omega⟩) ?_
-      rintro ⟨r3, b2⟩ hsw
+      refine spec_bind (try_site_walk_lang hwf hctx hwc hS hb' hT .All ⟨hr, by omega⟩) ?_
+      rintro ⟨r3, b2, ⟨⟩⟩ hsw
       simp only [uncurry]
       cases r3 with
       | Err s3 =>
@@ -302,15 +310,20 @@ theorem reach_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
           omega⟩, hW1⟩
       | Ok u3 =>
         simp only at hsw
-        obtain ⟨hgt, hn2, hsz2, hends2, hsp2⟩ := hsw
+        obtain ⟨⟨size,-⟩, hgt, hn2, hsz2, hends2, hsp2⟩ := hsw
         simp only [bind_ok]
-        refine spec_bind (finish_spec hgt hn2 hends2) ?_
-        rintro kg ⟨hsz, hwfg, hsp⟩
-        rw [spec_ok]
-        have hkn : kg.nodes.val + 2 ≤ Usize.max := by
-          simp only [KeyGraph.size, decodeGraph, List.length_map] at hsz
+        obtain ⟨kg,finish,kn,ke,_,_,hwfg,hsp⟩ := spec_imp_exists (finish_counts hgt hn2 hends2)
+        have done := direct_copy_result (call := eval.query.graph.GraphBuilder.try_finish
+          Lemma_irEvalQueryGraphPruneBuffer b2 ()) finish
+        simp only [done,uncurry,bind_ok,spec_ok]
+        have nn := hb'.nodes_le
+        have ne := hb'.edges_le
+        have np := hb'.pats_le
+        have ml := hb'.length_le
+        have last : (if b'.last.isSome then 1 else 0) ≤ 1 := by split <;> omega
+        refine ⟨⟨hwfg, hr, hr2, by omega, ?_, fun k => ?_⟩, p1, rfl, hW1⟩
+        · unfold reachLimit
           omega
-        refine ⟨⟨hwfg, hr, hr2, hkn, fun k => ?_⟩, p1, rfl, hW1⟩
         rw [hsp k, hsp2 k, hlang k, reachOf_split, reachRows_iff]
         simp [endsSel]
     · simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
@@ -343,9 +356,15 @@ theorem known_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
       ∃ p1, r.2 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by
   have hctx : CtxRep W.ctx heap c := hW.ctx
   have hwc := hW.wfCtx
-  unfold eval.query.graph.known_graph
-  refine spec_bind (reach_graph_lang hW hkind hwf hS hrep hδ hk hgs) ?_
-  rintro ⟨r, W1⟩ ⟨hr, p1, hW1e, hW1⟩
+  unfold eval.query.graph.known_graph eval.query.graph.try_known_graph
+  simp only [Std.bind_assoc]
+  obtain ⟨⟨r,W1⟩,reach,hr,p1,hW1e,hW1⟩ := spec_imp_exists
+    (reach_graph_lang hW hkind hwf hS hrep hδ hk hgs)
+  unfold eval.query.graph.reach_graph at reach
+  obtain ⟨⟨a,t,⟨⟩⟩,reached,same⟩ := (bind_eq_ok ..).mp reach
+  simp only [uncurry,ok.injEq,Prod.mk.injEq] at same
+  obtain ⟨eq1,eq2⟩ := same; subst a; subst t
+  simp only [reached,bind_ok]
   simp only at hW1e
   subst hW1e
   simp only [uncurry]
@@ -356,22 +375,23 @@ theorem known_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
       core.convert.FromSame.from]
     exact ⟨hr, hW1⟩
   | Ok kg =>
-  obtain ⟨hkgwf, hrh, hrg, hkn, hreach⟩ := hr
+  obtain ⟨hkgwf, hrh, hrg, hkn, _, hreach⟩ := hr
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
   · obtain ⟨b, hb, ht, hn, hl, hix, hp, he, hends⟩ := spec_imp_exists graphBuilder_new_spec
-    rw [hb]
-    simp only [bind_ok]
+    have init := direct_copy_result (call := eval.query.graph.GraphBuilder.try_new QueryTable.directIds ()) hb
+    simp only [QueryTable.directIds] at init
+    simp only [init,bind_ok,uncurry]
     have h0 := trie_new (heap := heap) ht hn hl hix he hp hends
     obtain ⟨met, hmet1, hmet⟩ := spec_imp_exists (consulted_new_spec hctx)
-    rw [hmet1]
-    simp only [bind_ok]
+    have start := direct_copy_result (call := eval.query.graph.Consulted.try_new
+      Lemma_irEvalTableIndexBuffer (Lemma_irPlanPremisesTableBuffer _) W.ctx ()) hmet1
+    simp only [start,bind_ok,uncurry,Std.bind_assoc]
     have hkind1 : ({ W with paths := p1 } : eval.query.world.World).kind = .Widening := hkind
     refine spec_bind (givens_rows_spec hkind1 hwf hS hrep hδ hrh cl hrg hgs .Fallback
       (rowsInv_start hW1 .Fallback h0 hmet)) ?_
-    rintro ⟨r2, W2, b', met'⟩ hrows
+    rintro ⟨r2, W2, b', met', ⟨⟩⟩ hrows
     unfold RowsOut at hrows
     simp only at hrows
-    simp only [uncurry]
     cases r2 with
     | Err s2 =>
       obtain ⟨hs2, p2, hW2e, hW2⟩ := hrows
@@ -385,11 +405,14 @@ theorem known_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
     have hmsl : ms.length ≤ heap.cells.val.length := held_room hixm.nodup hms
     simp only [bind_ok]
     rw [← funext fun dd => propext (targets_iff hgs dd)] at hT
-    refine spec_bind (known_entries_spec hwf hctx hS.intake hb' ⟨hrh, by omega⟩ hkgwf hkn) ?_
-    rintro b2 ⟨m2, cnt2, hb2, hcnt2, hlang2⟩
-    refine spec_bind (site_walk_lang hwf hctx hwc hS hb2 hT .Fallback ⟨hrh, by omega⟩) ?_
-    rintro ⟨r3, b3⟩ hsw
-    simp only [uncurry]
+    obtain ⟨b2,insert,m2,cnt2,hb2,hcnt2,hlang2⟩ := spec_imp_exists
+      (known_entries_spec hwf hctx hS.intake hb' ⟨hrh, by omega⟩ hkgwf hkn)
+    have ready := direct_unit_result (call := eval.query.graph.try_known_entries
+      Lemma_irEvalQueryGraphEdgeBuffer Lemma_irEvalPathsPathBuffer
+      (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanTypingSlot _) W.ctx heap b' kg ()) insert
+    simp only [ready,uncurry,bind_ok,Std.bind_assoc]
+    refine spec_bind (try_site_walk_lang hwf hctx hwc hS hb2 hT .Fallback ⟨hrh, by omega⟩) ?_
+    rintro ⟨r3, b3, ⟨⟩⟩ hsw
     cases r3 with
     | Err s3 =>
       simp only at hsw
@@ -403,11 +426,12 @@ theorem known_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
           omega⟩, hW2⟩
     | Ok u3 =>
       simp only at hsw
-      obtain ⟨hgt, hn2, -, hends2, hsp2⟩ := hsw
+      obtain ⟨-, hgt, hn2, -, hends2, hsp2⟩ := hsw
       simp only [bind_ok]
-      refine spec_bind (finish_spec hgt hn2 hends2) ?_
-      rintro kg' ⟨-, -, hsp⟩
-      rw [spec_ok]
+      obtain ⟨kg',finish,-, -, hsp⟩ := spec_imp_exists (finish_spec hgt hn2 hends2)
+      have done := direct_copy_result (call := eval.query.graph.GraphBuilder.try_finish
+        Lemma_irEvalQueryGraphPruneBuffer b3 ()) finish
+      simp only [done,uncurry,bind_ok,spec_ok]
       refine ⟨fun k => ?_, p2, rfl, hW2⟩
       rw [hsp k, hsp2 k, hlang2 k, hlang k, hreach k, knownOf_split, knownRows_iff]
       simp only [endsSel, or_false]

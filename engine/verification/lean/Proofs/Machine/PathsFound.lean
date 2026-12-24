@@ -511,7 +511,7 @@ theorem find_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     have hqs : qs = [] := List.length_eq_zero_iff.mp (by rw [hF.lenq, hz']; rfl)
     have hAs : As = [] := List.length_eq_zero_iff.mp (by rw [hF.lenA, hz']; rfl)
     subst hqs hAs
-    obtain ⟨-, -, hrt, -⟩ := hP
+    obtain ⟨-, -, hrt⟩ := hP
     have hp0 : PathRep heap (0#usize).val [] := PathRep.nil hWH.1
     obtain ⟨inst, heap2, hmk, hext2, hlen2, hwf2, hinst, hsm2⟩ :=
       gv_make_instance_small hI hWH (by omega) hrt hp0 (d := ctx.program.root)

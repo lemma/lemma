@@ -258,14 +258,14 @@ structure UnitOk (nodes : List ir.program.Node) (c : Ctx) (f : Key × Nat × Nat
   site : ∃ d, Site c.prog c.evidence f.1 d
   size : ∃ i, ExprRep nodes i (.sizeOf f.2.1 f.2.2.1)
 
-theorem unitOk_of_shape (hS : Setup c c.ann) (A : At nodes c (wide c) R E id.val π pi W heap ps) {d l : Nat}
+theorem unitOk_of_shape (A : At nodes c (wide c) R E id.val π pi W heap ps) {d l : Nat}
     {T : Ty} {rv : ReqVal} (h : Shape c d l T rv) {f : Key × Nat × Nat × Int} (hf : rv.Names f) :
     UnitOk nodes c f := by
   obtain ⟨⟨dd, e, hs, he, -⟩, -⟩ := RKP.shape_names h hf
   refine ⟨⟨dd, (c.sitesRight _ _).mp hs⟩, ?_⟩
   obtain ⟨D, hD, hsz⟩ := Option.bind_eq_some_iff.mp he
   obtain ⟨i, mU, uU, hi, hm, hu⟩ :=
-    sizeNodes_of_program (c := c) (A.env (stage_wide hS)).agree.prog dd D f.2.1 f.2.2.1 e hD hsz
+    sizeNodes_of_program (ctx := W.ctx) (c := c) A.known.core.ctx.2.2.2 dd D f.2.1 f.2.2.1 e hD hsz
   exact ⟨i, A.known.core.nodesEq ▸ .sizeOf hi hm hu⟩
 
 /-- **`World::size_read`**: the place of the size of a unit of an instance, in a set. -/

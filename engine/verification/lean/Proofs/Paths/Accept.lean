@@ -16,10 +16,10 @@ open Lemma.Ir Lemma.Link Lemma.Link.Encode Lemma.Link.HeapSpec
 variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
   {c : Ctx} {paths : eval.paths.Paths} {ps : List Usize}
 
-theorem key_accepted_spec {M : Type} {ops : eval.paths.PathBuffer M}
-    (model : PathModel ops) {state : M} (active : model.live state)
+theorem key_accepted_spec_bounded {M : Type} {ops : eval.paths.PathBuffer M}
+    {limit : Nat} (model : PathModel ops limit) {state : M} (active : model.live state)
     (E : PEnv nodes ctx heap c) (I : PathsInv ctx heap c paths ps)
-    (key : Usize) (k : Key) (hk : PathRep heap key.val k) :
+    (key : Usize) (k : Key) (hk : PathRep heap key.val k) (bound : heap.cells.val.length ≤ limit) :
     eval.intake.key_accepted ops ctx heap paths key state ⦃ r => match r.1 with
       | .Err reason => model.stopped r.2.2 reason
       | .Ok b => model.live r.2.2 ∧ (b = true ↔ c.evidence.KeyOf c.prog k ∧ c.PathMade k) ∧
@@ -52,7 +52,7 @@ theorem key_accepted_spec {M : Type} {ops : eval.paths.PathBuffer M}
       rename_i l'
       obtain rfl : l.val = l' := hs.1
       simp only
-      refine spec_bind (read_path_spec model heap.cells.property active E I before kp hpp) ?_
+      refine spec_bind (read_path_spec model bound active E I before kp hpp) ?_
       rintro ⟨result, paths1, next⟩ checked
       cases result with
       | Err reason =>
@@ -133,5 +133,15 @@ theorem key_accepted_spec {M : Type} {ops : eval.paths.PathBuffer M}
               obtain ⟨d', D', m', hrun, hD', hm', hg', hsu', -⟩ := hko.mp hk1
               obtain rfl := hrun.det hsite
               exact hb1t (hb1.mpr ⟨D', m', hD', hm', hg', hsu'⟩)
+
+theorem key_accepted_spec {M : Type} {ops : eval.paths.PathBuffer M}
+    (model : PathModel ops) {state : M} (active : model.live state)
+    (E : PEnv nodes ctx heap c) (I : PathsInv ctx heap c paths ps)
+    (key : Usize) (k : Key) (hk : PathRep heap key.val k) :
+    eval.intake.key_accepted ops ctx heap paths key state ⦃ r => match r.1 with
+      | .Err reason => model.stopped r.2.2 reason
+      | .Ok b => model.live r.2.2 ∧ (b = true ↔ c.evidence.KeyOf c.prog k ∧ c.PathMade k) ∧
+        ∃ ps', PathsInv ctx heap c r.2.1 ps' ⦄ :=
+  key_accepted_spec_bounded model active E I key k hk heap.cells.property
 
 end Lemma.Link.PathsSpec

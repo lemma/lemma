@@ -1,4 +1,6 @@
 module
+public import Proofs.Query.ClosureProjection
+public import Proofs.Query.WalkDirect
 
 public import Proofs.Query.SizeGlobalWalk
 public import Proofs.Query.CloseLoop
@@ -11,6 +13,7 @@ visit adds, besides what `World::ensure` owes already, the key of a `given` and 
 @[expose] public section
 
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
+open Lemma.Link.WorldStorage Lemma.plan.occurrences.Direct.Insts
 
 namespace Lemma.Size
 
@@ -109,9 +112,9 @@ theorem Met.visits (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes c 
 /-- **`Machine::follows`** -/
 theorem follows_goes (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes c S wd heap ps)
     {id : Usize} (hi : ps[id.val]? = some π) (hm : Late.MadeP (wide c) c.ann S π) :
-    Post (eval.query.machine.Machine.follows M wd heap id) fun r => OnErr r.1 (Full (owes c S P rt b gl wd heap ps)) ∧
+    Post (directFollows M wd heap id) fun r => OnErr r.1 (Full (owes c S P rt b gl wd heap ps)) ∧
       ∀ u, r.1 = .Ok u → ∃ ps', Goes C ctx nodes c S P rt b gl 0 wd heap ps r.2.1 r.2.2 ps' := by
-  unfold eval.query.machine.Machine.follows
+  rw [follows_eq]
   cases M.out.closure with
   | Reaches => exact post_ok.mpr ⟨trivial, fun _ _ => ⟨ps, .refl R⟩⟩
   | Pending =>
@@ -124,10 +127,10 @@ theorem follows_goes (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes 
 /-- **`Machine::meet`** -/
 theorem meet_goes (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes c S wd heap ps)
     (hM : Met c S ps v M) {id : Usize} (hi : ps[id.val]? = some π) (hm : Late.MadeP (wide c) c.ann S π) :
-    Post (eval.query.machine.Machine.meet M wd heap id) fun r => OnErr r.1 (Full (owes c S P rt b gl wd heap ps)) ∧
+    Post (directMeet M wd heap id) fun r => OnErr r.1 (Full (owes c S P rt b gl wd heap ps)) ∧
       ∀ u, r.1 = .Ok u → ∃ ps', Goes C ctx nodes c S P rt b gl 0 wd heap ps r.2.2.1 r.2.2.2 ps' ∧
         Met c S ps' v r.2.1 := by
-  unfold eval.query.machine.Machine.meet
+  rw [meet_eq]
   refine post_bind (follows_goes (gl := gl) V R hi hm) ?_
   rintro ⟨r, W1, heap1⟩ ⟨h1, h2⟩
   dsimp only at h1 h2 ⊢
@@ -181,17 +184,19 @@ theorem meet_goes (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes c S
 theorem visit_reads_goes (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes c S wd heap ps)
     (hM : Met c S ps v M) {reads : eval.query.table.IdSet}
     (hr : IdsMade c S ps (reads.items.val.map (·.val))) :
-    Post (eval.query.machine.Machine.visit_reads M wd heap reads) fun r =>
+    Post (directVisitReads M wd heap reads) fun r =>
       OnErr r.1 (Full (owes c S P rt b gl wd heap ps)) ∧
       ∀ u, r.1 = .Ok u → ∃ ps', Goes C ctx nodes c S P rt b gl 0 wd heap ps r.2.2.1 r.2.2.2 ps' ∧
         Met c S ps' v r.2.1 := by
-  unfold eval.query.machine.Machine.visit_reads eval.query.machine.Machine.visit_reads_loop
+  unfold directVisitReads
+  apply drop_post
+  unfold eval.query.machine.Machine.try_visit_reads eval.query.machine.Machine.try_visit_reads_loop
   refine post_loop (fun x => ∃ ps', Goes C ctx nodes c S P rt b gl 0 wd heap ps x.2.1 x.2.2.1 ps' ∧
     Met c S ps' v x.1) ⟨ps, .refl R, hM⟩ ?_
-  rintro ⟨M1, W1, heap1, i⟩ ⟨ps1, g, hM1⟩
+  rintro ⟨M1, W1, heap1, ⟨⟩, i⟩ ⟨ps1, g, hM1⟩
   dsimp only at g hM1 ⊢
-  unfold eval.query.machine.Machine.visit_reads_loop.body
-  dsimp only
+  unfold eval.query.machine.Machine.try_visit_reads_loop.body
+  simp only [direct_meet,Std.bind_assoc,uncurry,bind_ok]
   split
   swap
   · exact post_ok.mpr ⟨trivial, fun _ _ => ⟨ps1, g, hM1⟩⟩
@@ -208,26 +213,29 @@ theorem visit_reads_goes (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
 
 /-- **`Machine::push_ways`** puts only ways of the set on the stack. -/
 theorem push_ways_goes (ways : eval.query.table.IdSet) (stack : alloc.vec.Vec Usize) :
-    Post (eval.query.machine.Machine.push_ways M ways stack) fun r => r.1.out = M.out ∧
-      r.1.work = M.work ∧ ∀ a ∈ r.2.val.map (·.val), a ∈ stack.val.map (·.val) ∨
+    Post (eval.query.machine.Machine.try_push_ways Lemma.Link.QueryTable.directIds M ways stack ()) fun r => r.1 = .Ok () ∧ r.2.1.out = M.out ∧
+      r.2.1.work = M.work ∧ ∀ a ∈ r.2.2.1.val.map (·.val), a ∈ stack.val.map (·.val) ∨
         a ∈ ways.items.val.map (·.val) := by
-  unfold eval.query.machine.Machine.push_ways eval.query.machine.Machine.push_ways_loop
+  unfold eval.query.machine.Machine.try_push_ways eval.query.machine.Machine.try_push_ways_loop
   refine post_loop (fun x => x.1.out = M.out ∧ x.1.work = M.work ∧
     ∀ a ∈ x.2.1.val.map (·.val), a ∈ stack.val.map (·.val) ∨ a ∈ ways.items.val.map (·.val))
     ⟨rfl, rfl, fun _ h => .inl h⟩ ?_
-  rintro ⟨M1, st, i⟩ ⟨h1, h2, h3⟩
+  rintro ⟨M1, st, ⟨⟩, i⟩ ⟨h1, h2, h3⟩
   dsimp only at h1 h2 h3 ⊢
-  unfold eval.query.machine.Machine.push_ways_loop.body
-  dsimp only
+  unfold eval.query.machine.Machine.try_push_ways_loop.body
+  simp only [Lemma_irEvalTableIndexBuffer.remember,
+    Lemma_irPlanTypingSlot.store,Std.bind_assoc,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   split
   swap
-  · exact post_ok.mpr ⟨h1, h2, h3⟩
+  · exact post_ok.mpr ⟨rfl,h1, h2, h3⟩
   refine post_bind (Aeneas_Std_alloc_vec_Vec_index _ _) fun id hid => ?_
   refine post_bind (post_true _) ?_
   rintro ⟨added, t⟩ -
+  split
+  swap
+  · exact post_bind (post_true _) fun _ _ => post_ok.mpr ⟨h1,h2,h3⟩
   refine post_bind (P := fun w => ∀ a ∈ w.val.map (·.val), a ∈ stack.val.map (·.val) ∨
     a ∈ ways.items.val.map (·.val)) ?_ fun w hw => post_bind (post_true _) fun _ _ => post_ok.mpr ⟨h1, h2, hw⟩
-  split
   · refine post_mono (Aeneas_Std_alloc_vec_Vec_push _ _) fun w hw a ha => ?_
     rw [hw, List.map_append] at ha
     rcases List.mem_append.mp ha with ha | ha
@@ -235,7 +243,7 @@ theorem push_ways_goes (ways : eval.query.table.IdSet) (stack : alloc.vec.Vec Us
     · rw [List.map_singleton, List.mem_singleton] at ha
       rw [ha]
       exact .inr (List.mem_map_of_mem (List.mem_of_getElem? hid))
-  · exact post_ok.mpr h3
+
 
 theorem WaysMade.before {xs : List Nat} (h : WaysMade c S wd.ways ps xs) (R : Rest C ctx nodes c S wd heap ps)
     {a : Nat} (ha : a ∈ xs) {wy : eval.query.ways.Way} (hk : wd.ways.ways.val[a]? = some wy) :
@@ -249,12 +257,12 @@ theorem WaysMade.before {xs : List Nat} (h : WaysMade c S wd.ways ps xs) (R : Re
 theorem way_step_goes (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes c S wd heap ps)
     (hM : Met c S ps v M) {stack : alloc.vec.Vec Usize}
     (hs : WaysMade c S wd.ways ps (stack.val.map (·.val))) :
-    Post (eval.query.machine.Machine.way_step M wd heap stack) fun r =>
+    Post (eval.query.machine.Machine.way_step Lemma_irEvalQueryWorldRoundBuffer M wd heap stack ()) fun r =>
       OnErr r.1 (Full (owes c S P rt b gl wd heap ps)) ∧
       ∀ u, r.1 = .Ok u → ∃ ps', Goes C ctx nodes c S P rt b gl 0 wd heap ps r.2.2.1 r.2.2.2.1 ps' ∧
-        Met c S ps' v r.2.1 ∧ WaysMade c S r.2.2.1.ways ps' (r.2.2.2.2.val.map (·.val)) := by
+        Met c S ps' v r.2.1 ∧ WaysMade c S r.2.2.1.ways ps' (r.2.2.2.2.1.val.map (·.val)) := by
   unfold eval.query.machine.Machine.way_step
-  dsimp only
+  simp only [try_copy_eq,direct_reads,Std.bind_assoc,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   refine post_bind (HSub_hSub _ _) fun i hi => ?_
   refine post_bind (Aeneas_Std_alloc_vec_Vec_index _ _) fun a ha => ?_
   refine post_bind (post_spec (alloc.vec.Vec.resize_spec core.clone.CloneUsize stack i 0#usize (by rfl)))
@@ -288,7 +296,9 @@ theorem way_step_goes (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes
   obtain ⟨ps1, g, hM1⟩ := h2 f rfl
   refine post_bind (Aeneas_Std_alloc_vec_Vec_index _ _) fun wy1 hwy1 => ?_
   refine post_bind (push_ways_goes _ _) ?_
-  rintro ⟨M2, st2⟩ ⟨e1, e2, e3⟩
+  rintro ⟨status, M2, st2, ⟨⟩⟩ ⟨eq,e1, e2, e3⟩
+  dsimp only at eq
+  subst status
   dsimp only at e1 e2 e3 ⊢
   refine post_ok.mpr ⟨trivial, fun _ _ => ⟨ps1, g, ⟨by rw [e1]; exact hM1.places, by rw [e2]; exact hM1.work,
     by rw [e1, e2]; exact hM1.count, by rw [e1]; exact hM1.givens⟩, fun x hx => ?_⟩⟩
@@ -300,30 +310,33 @@ theorem way_step_goes (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes
 theorem visit_ways_goes (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes c S wd heap ps)
     (hM : Met c S ps v M) {ways : eval.query.table.IdSet}
     (hw : WaysMade c S wd.ways ps (ways.items.val.map (·.val))) :
-    Post (eval.query.machine.Machine.visit_ways M wd heap ways) fun r =>
+    Post (eval.query.machine.Machine.try_visit_ways Lemma_irEvalQueryWorldRoundBuffer M wd heap ways ()) fun r =>
       OnErr r.1 (Full (owes c S P rt b gl wd heap ps)) ∧
-      ∀ u, r.1 = .Ok u → ∃ ps', Goes C ctx nodes c S P rt b gl 0 wd heap ps r.2.2.1 r.2.2.2 ps' ∧
+      ∀ u, r.1 = .Ok u → ∃ ps', Goes C ctx nodes c S P rt b gl 0 wd heap ps r.2.2.1 r.2.2.2.1 ps' ∧
         Met c S ps' v r.2.1 := by
-  unfold eval.query.machine.Machine.visit_ways
+  unfold eval.query.machine.Machine.try_visit_ways
   refine post_bind (push_ways_goes _ _) ?_
-  rintro ⟨M0, st0⟩ ⟨e1, e2, e3⟩
+  rintro ⟨status, M0, st0, ⟨⟩⟩ ⟨eq,e1, e2, e3⟩
+  dsimp only at eq
+  subst status
   dsimp only at e1 e2 e3 ⊢
-  unfold eval.query.machine.Machine.visit_ways_loop
+  simp only [uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
+  unfold eval.query.machine.Machine.try_visit_ways_loop
   refine post_loop (fun x => ∃ ps', Goes C ctx nodes c S P rt b gl 0 wd heap ps x.2.1 x.2.2.1 ps' ∧
-    Met c S ps' v x.1 ∧ WaysMade c S x.2.1.ways ps' (x.2.2.2.val.map (·.val)))
+    Met c S ps' v x.1 ∧ WaysMade c S x.2.1.ways ps' (x.2.2.2.2.val.map (·.val)))
     ⟨ps, .refl R, ⟨by rw [e1]; exact hM.places, by rw [e2]; exact hM.work, by rw [e1, e2]; exact hM.count, by rw [e1]; exact hM.givens⟩,
       fun x hx => ?_⟩ ?_
   · rcases e3 x hx with h | h
     · simp [alloc.vec.Vec.new] at h
     · exact hw x h
-  rintro ⟨M1, W1, heap1, st⟩ ⟨ps1, g, hM1, hst⟩
+  rintro ⟨M1, W1, heap1, ⟨⟩, st⟩ ⟨ps1, g, hM1, hst⟩
   dsimp only at g hM1 hst ⊢
-  unfold eval.query.machine.Machine.visit_ways_loop.body
+  unfold eval.query.machine.Machine.try_visit_ways_loop.body
   refine post_bind (post_true _) fun emp _ => ?_
   split
   · exact post_ok.mpr ⟨trivial, fun _ _ => ⟨ps1, g, hM1⟩⟩
   refine post_bind (way_step_goes (gl := gl) V g.rest hM1 hst) ?_
-  rintro ⟨r, M2, W2, heap2, st2⟩ ⟨h1, h2⟩
+  rintro ⟨r, M2, W2, heap2, st2, ⟨⟩⟩ ⟨h1, h2⟩
   dsimp only at h1 h2 ⊢
   have := g.size
   refine post_branch (fun f hr => ?_) (fun e hr => ?_) <;> subst hr
@@ -336,14 +349,15 @@ theorem visit_given_goes (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
     (hkind : wd.kind = .Widening) (hM : Met c S ps v M)
     (hv : M.out.givens.val.length + 1 ≤ v) (id : Usize) (hp : PlaceRep nodes heap pi π)
     (hroom : heap.cells.val.length ≤ heapRoom) :
-    Post (eval.query.machine.Machine.visit_given M wd heap id pi) fun r =>
-      Goes C ctx nodes c S P rt b gl 2 wd heap ps r.2.1 r.2.2 ps ∧ Met c S ps v r.1 := by
+    Post (eval.query.machine.Machine.try_visit_given Lemma_irEvalPathsPathBuffer
+      Lemma_irEvalStepsApplicationBuffer (Lemma_irPlanTypingSlot _) M wd heap id pi ()) fun r => r.1 = .Ok () ∧ r.2.1.followed = M.followed ∧
+      Goes C ctx nodes c S P rt b gl 2 wd heap ps r.2.2.1 r.2.2.2.1 ps ∧ Met c S ps v r.2.1 := by
   have hbig := usize_big
-  have hno : Post (ok (M, wd, heap)) fun r =>
-      Goes C ctx nodes c S P rt b gl 2 wd heap ps r.2.1 r.2.2 ps ∧ Met c S ps v r.1 :=
-    post_ok.mpr ⟨(Goes.refl R).mono (by omega), hM⟩
+  have hno : Post (ok ((core.result.Result.Ok () : core.result.Result Unit eval.storage.Stop), M, wd, heap, ())) fun r => r.1 = .Ok () ∧ r.2.1.followed = M.followed ∧
+      Goes C ctx nodes c S P rt b gl 2 wd heap ps r.2.2.1 r.2.2.2.1 ps ∧ Met c S ps v r.2.1 :=
+    post_ok.mpr ⟨rfl,rfl,(Goes.refl R).mono (by omega), hM⟩
   have hwe : WfExprs nodes := by rw [← R.rep.nodesEq]; exact R.rep.wfCtx.1.1
-  unfold eval.query.machine.Machine.visit_given
+  unfold eval.query.machine.Machine.try_visit_given
   refine post_bind (Aeneas_Std_alloc_vec_Vec_index _ _) fun n hn => ?_
   cases n with
   | Given l fb =>
@@ -359,26 +373,28 @@ theorem visit_given_goes (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
       rw [R.rep.nodesEq] at hg
       obtain ⟨l', fb', he, hl⟩ := Machine.exprRep_given_node hp.2 hg
       exact ⟨rfl, hl.1 ▸ hl.2⟩
+    simp only [Lemma_irEvalStepsApplicationBuffer.extend,Lemma_irPlanTypingSlot.store,Std.bind_assoc,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
     refine post_bind (post_and (post_spec (Apply.path_push_grew (Machine.gvInternAt_of hwe) (s := .Label l)
       (g := .label l.val) R.wf (by omega) hpath hl)) (eval_cells_path_push _ _ _)) ?_
     rintro ⟨key, heap1⟩ ⟨⟨⟨hext, hwf, hlen, hsm⟩, -⟩, hg⟩
     dsimp only at hext hwf hlen hsm hg ⊢
     have R1 := R.longer hext hwf (hsm R.rep.small)
-    refine post_bind (post_and (post_spec (CloseCalls.supplies_spec V.setup R1.rep hkind hwf
-      (heapExtends_frame hext hp.1) hl (by omega))) (eval_query_world_World_supplies R1.held _ _)) ?_
-    rintro ⟨opn, W2, heap2⟩ ⟨⟨-, hst, p1, rfl⟩, hf⟩
+    obtain ⟨⟨opn,W2,heap2⟩,supply,-,hst,p1,rfl⟩ := spec_imp_exists (CloseCalls.supplies_spec V.setup R1.rep hkind hwf
+      (heapExtends_frame hext hp.1) hl (by omega))
+    have hf := (eval_query_world_World_supplies R1.held _ _).out supply
+    simp only [supply_return supply,uncurry,bind_ok]
     dsimp only at hst hf ⊢
     refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ =>
       post_bind (Aeneas_Std_alloc_vec_Vec_push _ _) fun gs hgs => ?_
     have R2 := R1.longer hst.heap hst.wf hst.rep.small
-    refine post_ok.mpr ⟨⟨⟨hst.rep, hst.wf, R2.made, R2.elems, hf.caps, R2.outs, R2.table⟩, ?_,
+    refine post_ok.mpr ⟨rfl,rfl,⟨⟨hst.rep, hst.wf, R2.made, R2.elems, hf.caps, R2.outs, R2.table⟩, ?_,
       ⟨heapExtends_trans hext hst.heap, hst.wf, rfl, rfl, List.prefix_refl _, List.prefix_refl _,
         fun _ h => h⟩, fun K => K⟩, hM.places, hM.work, hM.count, by
         dsimp only; rw [hgs, List.length_append, List.length_singleton]; exact hv⟩
     have h1 := hf.size
     have h2 := hg.size
-    unfold owes owed wideDue due
-    change held _ heap2 + spare (c.widening c.ann) c.ann S P rt.step rt.path rt.ask wd ps [] +
+    unfold owes owed wideDue
+    change held _ heap2 + weightedSpare (c.widening c.ann) c.ann S rt.caps rt.parts P rt.runs rt.step rt.path wd ps [] +
       (P - wd.finished.val.count true) * b + (c.prog.memberCount - wd.globals.entries.val.length) * gl ≤ _
     unfold held at *
     dsimp only at *
@@ -390,12 +406,13 @@ theorem visit_goes {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nodes c S 
     (R : Rest C ctx nodes c S wd heap ps) (hkind : wd.kind = .Widening) (K : Keyed c wd)
     (hM : Met c S ps v M) (hv : M.out.givens.val.length + 1 ≤ v) {id : Usize} (hi : ps[id.val]? = some π)
     (hm : Late.MadeP (wide c) c.ann S π) :
-    Post (eval.query.machine.Machine.visit M wd heap id) fun r =>
+    Post (eval.query.machine.Machine.visit Lemma_irEvalQueryMachineClosureBuffer M wd heap id ()) fun r =>
       OnErr r.1 (Full (owes c S P rt (b + walkAdds C U) (readsAdds C U) wd heap ps + 2)) ∧
       ∀ u, r.1 = .Ok u → ∃ ps', Goes C ctx nodes c S P rt (b + walkAdds C U) (readsAdds C U) (2) wd heap ps
-        r.2.2.1 r.2.2.2 ps' ∧ Met c S ps' v r.2.1 := by
+        r.2.2.1 r.2.2.2.1 ps' ∧ Met c S ps' v r.2.1 := by
   have V' := V.mono (Nat.le_add_right b (walkAdds C U))
   unfold eval.query.machine.Machine.visit
+  simp only [direct_record,Std.bind_assoc,uncurry,bind_ok]
   refine post_bind (post_spec (QueryGraph.place_of_table R.rep.table hi)) fun p hp => ?_
   refine post_bind (post_and (post_spec (record_wide_spec V.setup V.rep V.step R.rep R.wf hp
     (Late.goodP_whole.mp hm.1))) (record_owed V' R hp hm)) ?_
@@ -428,13 +445,17 @@ theorem visit_goes {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nodes c S 
   have hkind1 := hst1.kind.trans hkind
   refine post_bind (visit_given_goes (gl := readsAdds C U) V' R1 hkind1 (hM.mono hst1.places) hv id (heapExtends_place hst1.heap hp)
     hcl) ?_
-  rintro ⟨M2, W2, heap2⟩ ⟨g2, hM2⟩
+  rintro ⟨status, M2, W2, heap2, ⟨⟩⟩ ⟨eq,_,g2, hM2⟩
+  dsimp only at eq
+  subst status
+  simp only [uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
   dsimp only at g2 hM2 ⊢
   have hrm : IdsMade c S ps1' (rc.reads.items.val.map (·.val)) := by
     intro i hi
     rw [hrs.1] at hi
     have hρ := List.getElem?_eq_getElem (hrsl i hi)
     exact ⟨_, hρ, hmade _ ((ha.reads _).mpr (.inl ((hreads _).mpr ⟨i, hρ, .inl hi⟩)))⟩
+  simp only [direct_reads,Std.bind_assoc,uncurry,bind_ok]
   refine post_bind (visit_reads_goes (gl := readsAdds C U) V' g2.rest hM2 hrm) ?_
   rintro ⟨r3, M3, W3, heap3⟩ ⟨h3, h4⟩
   dsimp only at h3 h4 ⊢
@@ -450,7 +471,7 @@ theorem visit_goes {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nodes c S 
     have hρ := List.getElem?_eq_getElem (WorldId.wayReads_lt R1.rep.ways hi)
     exact ⟨_, hρ, hmade _ ((ha.reads _).mpr (.inl ((hreads _).mpr ⟨i, hρ, .inr ⟨j, by rw [← hys.1]; exact hj, hi⟩⟩)))⟩
   refine post_bind (visit_ways_goes (gl := readsAdds C U) V' g3.rest hM3 (hwm.goes (g2.trans g3))) ?_
-  rintro ⟨r4, M4, W4, heap4⟩ ⟨h5, h6⟩
+  rintro ⟨r4, M4, W4, heap4, ⟨⟩⟩ ⟨h5, h6⟩
   dsimp only at h5 h6 ⊢
   refine post_branch (fun _ hr => ?_) (fun e hr => ?_) <;> subst hr
   swap
@@ -474,6 +495,7 @@ theorem visit_goes {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nodes c S 
   refine post_bind (post_spec (gv_instance_definition hinst)) fun d hd => ?_
   obtain rfl : u.val = l := hu.1
   have hog : OpenGiven (c.widening c.ann) ⟨Φ, .given u.val fb⟩ := ⟨Φ, u.val, fb, D, m, rfl, hb, hD, hm', hsup⟩
+  simp only [direct_global_reads,Std.bind_assoc,uncurry,bind_ok]
   refine post_bind (global_reads_owed hU V g4.rest (g14.step.kind.trans hkind) (g14.keyed K)
     (QueryWays.pre_get g14.step.places hi) hm hd.1.symm ⟨D, m, by rw [hd.1]; exact hD, hm'⟩) ?_
   rintro ⟨r5, W5, heap5⟩ ⟨h7, h8⟩
@@ -489,6 +511,7 @@ theorem visit_goes {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nodes c S 
     refine ⟨_, hρ, hmade _ ((ha.reads _).mpr (.inr ⟨hglob ▸ hgl, (CloseCalls.openRead_iff hog _).mpr ?_⟩))⟩
     rw [← hd.1]
     exact (hgr _).mpr ⟨i, hi, hρ⟩
+  simp only [direct_reads,Std.bind_assoc,uncurry,bind_ok]
   refine post_bind (visit_reads_goes (gl := readsAdds C U) V' R5 (hM4.mono hst5.places) hgm) ?_
   rintro ⟨r6, M6, W6, heap6⟩ ⟨h9, h10⟩
   dsimp only at h9 h10 ⊢
@@ -508,8 +531,8 @@ theorem id_goes (R : Rest C ctx nodes c S wd heap ps) (hp : PlaceRep nodes heap 
     ⟨by rw [R.rep.table.2.2.1, R.rep.table.1.length_eq], R.elems⟩
   refine post_mono (post_and (post_spec (world_id_rep R.rep R.wf hp))
     (post_and (eval_query_world_World_id R.held pi) (post_and (id_recs elemsOk_empty hT pi)
-      (post_and (post_spec (WorldId.world_id_core R.rep.toWorldCore hp)) (id_spare (K0 := rt.step) (M := rt.path)
-        (J := rt.ask) (w₀ := c.widening c.ann) (A := c.ann) (S := S) (P := P) R.rep.toWorldCore hp))))) ?_
+      (post_and (post_spec (WorldId.world_id_core R.rep.toWorldCore hp)) (id_weighted (K0 := rt.step) (M := rt.path)
+        (C := rt.caps) (e := rt.parts) (N := rt.runs) (w₀ := c.widening c.ann) (A := c.ann) (S := S) (P := P) R.rep.toWorldCore hp))))) ?_
   rintro ⟨r, W1⟩ ⟨⟨ps1, hW1, hst1, hdone, hr⟩, ⟨e1, z1⟩, hT1, ⟨-, added, -, -, -, -, hfi, -⟩, hsp⟩
   dsimp only at hW1 hst1 hdone hr e1 z1 hT1 hfi hsp ⊢
   replace hsp := hsp ps1 hW1.table
@@ -523,7 +546,7 @@ theorem id_goes (R : Rest C ctx nodes c S wd heap ps) (hp : PlaceRep nodes heap 
     exact R.made j ρ h1 h2
   · have hcnt : W1.finished.val.count true = wd.finished.val.count true := by rw [hfi]; simp [List.count_replicate]
     have := z1.size
-    unfold owed wideDue due
+    unfold owed wideDue
     rw [hcnt]
     omega
 
@@ -536,14 +559,16 @@ theorem finish_goes {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nodes c S
     (hkind : wd.kind = .Widening) (K : Keyed c wd)
     (start : Goes C ctx nodes c S P rt (b + walkAdds C U) (readsAdds C U) k wd heap ps wd' heap' ps')
     (initial : Met c S ps' 0 M) :
-    Post (eval.query.machine.Machine.finish M wd' heap') fun r =>
+    Post (directFinish M wd' heap') fun r =>
     OnErr r.1 (Full (owes c S P rt (b + walkAdds C U) (readsAdds C U) wd heap ps + (k + P * 2))) ∧
     ∀ u, r.1 = .Ok u → r.2.1.out.givens.val.length ≤ P ∧ ∃ ps', Goes C ctx nodes c S P rt
       (b + walkAdds C U) (readsAdds C U) ((k + P * 2)) wd heap ps r.2.2.1 r.2.2.2 ps' := by
+  unfold directFinish
+  apply drop_post
   unfold eval.query.machine.Machine.finish eval.query.machine.Machine.finish_loop
   refine post_loop (fun x => ∃ ps' v, Goes C ctx nodes c S P rt (b + walkAdds C U) (readsAdds C U) (k + v * 2)
-    wd heap ps x.2.1 x.2.2 ps' ∧ Met c S ps' v x.1) ⟨ps', 0, start.mono (by omega), initial⟩ ?_
-  rintro ⟨M3, W3, heap3⟩ ⟨ps3, v, g3, hM3⟩
+    wd heap ps x.2.1 x.2.2.1 ps' ∧ Met c S ps' v x.1) ⟨ps', 0, start.mono (by omega), initial⟩ ?_
+  rintro ⟨M3, W3, heap3, ⟨⟩⟩ ⟨ps3, v, g3, hM3⟩
   dsimp only at g3 hM3 ⊢
   have hv := hM3.visits V g3.rest
   unfold eval.query.machine.Machine.finish_loop.body
@@ -579,7 +604,7 @@ theorem finish_goes {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nodes c S
       omega
   obtain ⟨ρ, hρ, hρm⟩ := hM3.work x.val (List.mem_map_of_mem (List.mem_of_getElem? hx))
   refine post_bind (visit_goes hU V g3.rest (g3.step.kind.trans hkind) (g3.keyed K) hM3' (Nat.succ_le_succ hM3.givens) hρ hρm) ?_
-  rintro ⟨r, M4, W4, heap4⟩ ⟨h5, h6⟩
+  rintro ⟨r, M4, W4, heap4, ⟨⟩⟩ ⟨h5, h6⟩
   dsimp only at h5 h6 ⊢
   have s3 := g3.size
   have hle : v * 2 + 2 ≤ P * 2 := by
@@ -598,9 +623,12 @@ theorem close_goes {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nodes c S 
       ∀ u, r.1 = .Ok u → u.givens.val.length ≤ P ∧ ∃ ps', Goes C ctx nodes c S P rt (b + walkAdds C U) (readsAdds C U)
         (closeAdds P) wd heap ps r.2.1 r.2.2 ps' := by
   have V' := V.mono (Nat.le_add_right b (walkAdds C U))
-  unfold eval.query.machine.close closeAdds
+  apply Lemma.Link.WorldStorage.close_post
+  unfold eval.query.machine.try_close closeAdds
   refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => ?_
-  simp only [eval.query.machine.Machine.new, Std.bind_assoc, bind_ok]
+  simp only [eval.query.machine.Machine.try_new,Lemma.Link.QueryTable.direct_new_ids,
+    Lemma_irEvalTableIndexBuffer.index,try_id_eq,direct_meet,direct_finish,Std.bind_assoc,uncurry,bind_ok,
+    core.result.Result.Insts.CoreOpsTry.branch]
   refine post_bind (post_spec idSet_new_spec) fun is his => post_bind (post_true _) fun kt _ => ?_
   refine post_bind (id_goes (gl := readsAdds C U) (c := c) (S := S) (P := P) (rt := rt) (b := b + walkAdds C U) R hp) ?_
   rintro ⟨r, W1⟩ ⟨h1, h2⟩

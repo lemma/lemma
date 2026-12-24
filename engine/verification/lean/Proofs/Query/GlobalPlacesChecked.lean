@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.GlobalDirect
 public import Proofs.Query.GlobalStartChecked
 public import Proofs.Query.GlobalCollect
 public import Proofs.Query.GlobalSiteChecked
@@ -52,14 +53,14 @@ theorem WalkHost.unit_places {header edge : Usize} (sites : SiteHost host m live
     (space : 18 * (owed c S P rt (fee + g) W heap ps + unitAdds C g + 1) + 1 ≤ bound) :
     W.try_unit_places (RoundBuffer.Blanket host) (query.graph.UnitSites.Blanket host)
         (plan.typing.Slot.Blanket _ host) (plan.typing.Slot.Blanket _ host) heap units state ⦃ r =>
-      WorldEnded m live prior _root_.id (W.unit_places heap units)
+      WorldEnded m live prior _root_.id (WorldStorage.unitPlaces W heap units)
         (r.1,(r.2.1,r.2.2.1),r.2.2.2) ⦄ := by
   obtain ⟨es,t0,t1,leads,e1,e2,e3,e4,hL⟩ :=
     unit_leads V.setup V.rep R.rep.ctx R.rep.wfCtx hu
   have env := RoomUnit.vEnv_of_rep R.rep.ctx R.rep.wfCtx V.rep V.setup.planned.hshaped
   obtain ⟨ws,fit,v0,status⟩ :=
     sites.unit_sites here paid env V.rep.2.1 V.setup.planned.hshaped e1 e2
-  unfold eval.query.world.World.unit_places eval.query.world.World.try_unit_places
+  unfold WorldStorage.unitPlaces eval.query.world.World.try_unit_places
   rcases status with ⟨start,live0,pass0⟩ | ⟨start,denied⟩
   case inr =>
     simp only [start,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,WorldId.from_err,spec_ok]
@@ -82,7 +83,7 @@ theorem WalkHost.unit_places {header edge : Usize} (sites : SiteHost host m live
   have big := usize_big
   have wf : WfExprs nodes := by rw [← R.rep.nodesEq]; exact R.rep.wfCtx.1.1
   obtain ⟨root,h1,made,ext,len,valid,rep,compact⟩ := Lemma.Machine.make_instance_small
-    (Lemma.Machine.gvInternAt_of wf) R.wf (by omega) R.rep.small env.prog.2.2.1
+    (Lemma.Machine.gvInternAt_of wf) R.wf (by omega) R.rep.small env.prog.2.2
     (show PathRep heap (0#usize).val [] from .nil R.wf.1)
   have built := made
   unfold eval.cells.make_instance at built
@@ -135,7 +136,7 @@ theorem WalkHost.unit_places {header edge : Usize} (sites : SiteHost host m live
   refine WorldEnded.after_writes az pass2 ?_
   have R1 := R.longer ext valid compact
   have first : owed c S P rt (fee + g) W h1 ps ≤ owed c S P rt (fee + g) W heap ps + 1 := by
-    unfold owed wideDue due held; omega
+    unfold owed wideDue held; omega
   have startInv := root_queue (d := d) (l := l) (ps := ps) (c := c) (root := root) single one rep
   refine spec_bind (b.global_walk layout sets edges setBytes edgeBytes V visit hm hnl hu hL hg capacity allEdges
     active3 pass3 R1 hπ (heapExtends_place ext hpi) _ startInv.index startInv.insts rfl rfl

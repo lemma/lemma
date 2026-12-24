@@ -22,11 +22,11 @@ def GoodEntry (c : Ctx) (heap : eval.heap.Heap) (rq : eval.request.Request) (t :
 def AllGood (c : Ctx) (heap : eval.heap.Heap) (rq : eval.request.Request) : Prop :=
   ∀ t < rq.entries.val.length, FirstEntry rq.entries.val t → GoodEntry c heap rq t
 
-theorem intake_loop_spec {M : Type} {ops : eval.paths.PathBuffer M}
-    (model : PathModel ops) {state : M} (active : model.live state)
+theorem intake_loop_spec_bounded {M : Type} {ops : eval.paths.PathBuffer M}
+    {limit : Nat} (model : PathModel ops limit) {state : M} (active : model.live state)
     {nodes : List ir.program.Node} (ctx : eval.context.Ctx)
     (heap : eval.heap.Heap) {c : Ctx} (E : PEnv nodes ctx heap c) (paths : eval.paths.Paths)
-    (ps : List Usize) (I : PathsInv ctx heap c paths ps) :
+    (ps : List Usize) (I : PathsInv ctx heap c paths ps) (bound : heap.cells.val.length ≤ limit) :
     eval.intake.check_loop ops (.Ok true) ctx.program.exprs ctx.program.definitions ctx.program.measures
       ctx.program.root ctx.annotations ctx.tables ctx.request.values ctx.request.entries
       ctx.request.first heap state ctx.request.entries paths 0#usize ⦃ r =>
@@ -93,7 +93,7 @@ theorem intake_loop_spec {M : Type} {ops : eval.paths.PathBuffer M}
               simp only [hsf, Bool.false_eq_true, ↓reduceIte]
               have hfi : FirstEntry ctx.request.entries.val i.val :=
                 hFirst.mpr (by rw [hsf]; simp)
-              refine spec_bind (key_accepted_spec model alive E I' key k hk) ?_
+              refine spec_bind (key_accepted_spec_bounded model alive E I' key k hk bound) ?_
               rintro ⟨decision, paths2, next⟩ checked
               cases decision with
               | Err => exact (spec_ok _).mpr checked
@@ -130,5 +130,19 @@ theorem intake_loop_spec {M : Type} {ops : eval.paths.PathBuffer M}
             simpa [alloc.vec.Vec.len] using hc
           exact ⟨alive,fun _ t ht hf => hTall t (by omega) hf, fun h => by simp at h⟩
   · exact ⟨by simp,active,⟨ps,I⟩, fun _ t ht => by simp at ht, fun h => by simp at h⟩
+
+theorem intake_loop_spec {M : Type} {ops : eval.paths.PathBuffer M}
+    (model : PathModel ops) {state : M} (active : model.live state)
+    {nodes : List ir.program.Node} (ctx : eval.context.Ctx)
+    (heap : eval.heap.Heap) {c : Ctx} (E : PEnv nodes ctx heap c) (paths : eval.paths.Paths)
+    (ps : List Usize) (I : PathsInv ctx heap c paths ps) :
+    eval.intake.check_loop ops (.Ok true) ctx.program.exprs ctx.program.definitions ctx.program.measures
+      ctx.program.root ctx.annotations ctx.tables ctx.request.values ctx.request.entries
+      ctx.request.first heap state ctx.request.entries paths 0#usize ⦃ r =>
+        match r.1 with
+        | .Err reason => model.stopped r.2 reason
+        | .Ok b => model.live r.2 ∧ (b = true → AllGood c heap ctx.request) ∧
+          (b = false → ¬ AllGood c heap ctx.request) ⦄ :=
+  intake_loop_spec_bounded model active ctx heap E paths ps I heap.cells.property
 
 end Lemma.Link.Encode

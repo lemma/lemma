@@ -123,10 +123,10 @@ theorem WalkHost.global_step (b : WalkHost host m live word entry place flag rec
   dsimp only at R2 step
   have debit : owed c S P rt (fee + g) W2 h2 ps2 ≤ owed c S P rt (fee + g) W heap ps + g := by
     have old := move_spare (w₀ := c.widening c.ann) (A := c.ann) (S := S) (P := P)
-      (K0 := rt.step) (M0 := rt.path) (J := rt.ask) mv cost.met
+      (K0 := rt.step) (M0 := rt.path) (C := rt.caps) (e := rt.parts) (N := rt.runs) mv cost.met
     have added := cost.size
     dsimp only at old added
-    unfold owed wideDue due
+    unfold owed wideDue
     rw [count]
     omega
   refine spec_bind (visit R2 hp made (by unfold owed at debit space; omega) active2 pass2) ?_

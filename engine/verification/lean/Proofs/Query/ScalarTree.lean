@@ -114,7 +114,7 @@ theorem ScalarTree.excludes_sources {src : Place → Prop} (tree : ScalarTree c 
     exact .branch (different rfl out (.inl ty))
       (fun _ => right (fun _ => different rfl)) (fun _ => left (fun _ => different rfl))
   | binary _ _ _ left right =>
-    apply ExcludesSources.prim
+    apply SourceExclusion.prim
     intro p part
     simp only [List.mem_cons,List.not_mem_nil,or_false] at part
     rcases part with rfl | rfl

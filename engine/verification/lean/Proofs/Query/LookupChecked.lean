@@ -66,10 +66,7 @@ theorem MergeHost.checked_lookup {dense witness : Usize} {W : Nat}
     (cap : h.cells.val.length ≤ heapRoom) (hmore : more.val.length ≤ heapRoom)
     (layout : LookupRoom m place stride w gv R Φ t ks bound)
     (space : SearchSpace (lookup_searchAt env atPlace) m.bits word place dense witness more W)
-    (physical : ∀ state prior, live state prior → StepBuffers host m state prior)
-    (retains : ∀ state prior next n writes, live state prior →
-      StepAction host m state prior next ⟨Φ,.lookup t ks⟩ n writes none → Passed m (prior ++ writes) →
-      live next (prior ++ writes)) :
+    (physical : ∀ state prior, live state prior → StepSupply host m state prior live) :
     try_lookup (SearchBuffer.Blanket host) (SearchStep.Blanket host)
       (plan.typing.Slot.Blanket Rep host) (plan.premises.TableBuffer.Blanket U32 host)
       look.ctx h look loc more state
@@ -82,7 +79,7 @@ theorem MergeHost.checked_lookup {dense witness : Usize} {W : Nat}
     · simp only [uncurry,QueryWorld.branch_ok',bind_ok,lift]
       obtain ⟨⟨res,dst,ms,next⟩,run,ys,sy,post⟩ := spec_imp_exists
         (choices.checked_search strict b entries width active grants (lookup_searchAt env atPlace)
-          (Array.to_slice (Std.Array.empty outcome.Entry)) more rfl hmore space physical retains)
+          (Array.to_slice (Std.Array.empty outcome.Entry)) more rfl hmore space physical)
       rw [run,bind_ok]
       rcases post with ⟨current,passed,replay,_,post⟩ | ⟨reason,rfl,stop,_⟩
       · have result := lookup_handoff env.env.fam env atPlace cap direct post

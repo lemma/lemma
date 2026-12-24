@@ -447,7 +447,10 @@ rule line_total:
 
 With a positive quantity the calculation requires a price. A supplied price that violates its minimum remains a violation whenever the rule reads it.
 
-`veto` and `veto "message"` are only valid as a Rule or Unless result. See [Special expressions in the language reference](../reference/readme.md#special-expressions).
+Use `veto` or `veto "message"` as a rule or `unless` result. To choose another
+provider when every cause is final, use [`is veto`](../reference/readme.md#veto).
+If any cause is missing data, the comparison preserves all the causes and the
+fallback waits for that data.
 
 ### Veto vs Error vs Panic
 
@@ -460,7 +463,7 @@ Lemma distinguishes three outcomes:
 | Veto | Domain "no value" | Division by zero from Data, missing Data, invalid Data override, user `veto "..."`, date overflow |
 | Panic | Bug (invariant violated; should never happen after planning) | Internal consistency failure |
 
-After planning succeeds, a well-formed evaluate completes with Rule results (values or Vetoes). Data overrides that violate type constraints, minimum/maximum bounds, or allowed options bind as a Veto on that Data (dependent Rules veto); they are not a planning error. Unknown evaluation data keys and import aliases are ignored; a `MissingData` veto may suggest a near match from ignored keys. Duplicate canonical keys in the same request are a request Error and abort before evaluation. Numbers accept an optional sign, underscores, and an exponent (`1e3`).
+After planning succeeds, a well-formed evaluate completes with Rule results (values or Vetoes). Data overrides that violate type constraints, minimum/maximum bounds, or allowed options bind as a Veto on that Data (dependent Rules veto); they are not a planning error. Unknown evaluation data keys and import aliases cause a request error before evaluation. Duplicate canonical keys in the same request are a request Error and abort before evaluation. Numbers accept an optional sign, underscores, and an exponent (`1e3`).
 
 Veto is only for domain-level "no value", not for type errors or invalid operations in the Spec itself. Those are caught at planning time.
 

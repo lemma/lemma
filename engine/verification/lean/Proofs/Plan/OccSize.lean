@@ -4,7 +4,7 @@ public import Proofs.Plan.TypingMachineCount
 public import Proofs.Common
 
 /-! The trees of the evidence are trees: a tree of the table of annotations has no more nodes than
-the table (`WfAnnotations`: a node is a part of at most one node). -/
+the table (`TreeAnnotations`: a node is a part of at most one node). -/
 
 @[expose] public section
 
@@ -169,7 +169,7 @@ theorem annSet_card {nodes : List ir.annotations.AnnNode}
           omega
 
 /-- A tree of the table of annotations has no more nodes than the table. -/
-theorem AnnTreeRep.size_le {ra : ir.annotations.Annotations} (hw : WfAnnotations ra) {i : Nat}
+theorem AnnTreeRep.size_le {ra : ir.annotations.Annotations} (hw : TreeAnnotations ra) {i : Nat}
     {a : Ann} (h : AnnTreeRep ra.nodes.val i a) : a.size ≤ ra.nodes.val.length := by
   classical
   obtain ⟨hlt, -, -, hnd, -⟩ := hw
@@ -182,10 +182,8 @@ theorem AnnTreeRep.size_le {ra : ir.annotations.Annotations} (hw : WfAnnotations
         Finset.card_le_card (Finset.filter_subset _ _)
     _ = _ := Finset.card_range _
 
-/-- The tree of an annotation of the Rust that the machine has room for is below the limit of the
-nodes. -/
-theorem AnnRefRep.size_lt {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    (hR : DataRoom rp ra) (hw : WfAnnotations ra)
+/-- The expanded tree for an admitted occurrence fits, including every repeated child. -/
+theorem AnnRefRep.size_lt {ra : ir.annotations.Annotations}
     {a : plan.AnnRef} {x : Ann} (h : AnnRefRep ra a x) : x.size < nodeLimit := by
   cases a with
   | Default =>
@@ -194,10 +192,6 @@ theorem AnnRefRep.size_lt {rp : ir.program.Program} {ra : ir.annotations.Annotat
     have := nodeLimit_large
     simp [default, Lemma.Ir.Typing.Ann.size_node]
     omega
-  | Node i =>
-    have := AnnTreeRep.size_le hw h
-    have := hw.2.2.2.2
-    unfold DataRoom at hR
-    exact lt_nodeLimit (by unfold nameLimit; omega) (by omega)
+  | Node i => exact h.2
 
 end Lemma.Link

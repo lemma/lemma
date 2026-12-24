@@ -31,12 +31,19 @@ open Lemma.Link.WorldId (from_err world_id_core getElem?_rep_false)
 /-- The context of `c` with the request that supplies nothing. -/
 abbrev bare (c : Ctx) : Ctx := { c with req := fun _ => none }
 
-/-- The world of the first round over the requests that a plan may accept. -/
-noncomputable abbrev base (c : Ctx) (dp : Nat) : Late.World :=
-  Late.round c dp (fun _ _ => False) fun _ _ => False
+/-- Viability uses the current request. The public mandatory-key computation
+starts in the empty request with an accepting depth. -/
+abbrev requestContext (c : Ctx) (dp : Option Nat) : Ctx :=
+  { c with req := if dp.isSome then fun _ => none else c.req }
+
+/-- The initial world of the chosen solver. -/
+noncomputable abbrev base (c : Ctx) (dp : Option Nat) : Late.World :=
+  match dp with
+  | none => wide c
+  | some n => Late.round c n (fun _ _ => False) fun _ _ => False
 
 /-- A good place of the rounds. -/
-abbrev Gd (c : Ctx) (dp : Nat) (π : Place) : Prop := Late.GoodP (base c dp) c.ann π
+abbrev Gd (c : Ctx) (dp : Option Nat) (π : Place) : Prop := Late.GoodP (base c dp) c.ann π
 
 /-! ## The sizes of the world -/
 
@@ -51,9 +58,9 @@ structure Sizes where
 
 /-- What the sizes need of the world of the Rust, when they are counted: the world between two calls, in
 which the places of `G` are made. -/
-def Sz (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (w : Late.World)
+def Sz (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Option Nat) (w : Late.World)
     (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place) : Prop :=
-  ∀ z, Z = some z → Size.Rested z.C z.ctx nodes (bare c) w z.w₀ z.S W heap ps ∧
+  ∀ z, Z = some z → Size.Rested z.C z.ctx nodes (requestContext c dp) w z.w₀ z.S W heap ps ∧
     ∀ σ, z.G σ → Late.MadeP w c.ann z.S σ
 
 /-- The place is known to be made, when the sizes are counted. -/
@@ -61,25 +68,25 @@ def InG (Z : Option Sizes) (π : Place) : Prop := ∀ z, Z = some z → z.G π
 
 /-- What bounds the sizes: at most `P` places are made, and a call of `World::ensure` adds at most
 `b`. -/
-structure CutEnv (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (z : Sizes) (P b : Nat) : Prop where
-  places : ∀ {w : Late.World} {D : Place → Prop}, Stage (bare c) w → w.cut → Calm (bare c) dp w D →
+structure CutEnv (nodes : List ir.program.Node) (c : Ctx) (dp : Option Nat) (z : Sizes) (P b : Nat) : Prop where
+  places : ∀ {w : Late.World} {D : Place → Prop}, Stage (requestContext c dp) w → (w.cut ↔ dp.isSome = true) → Calm (requestContext c dp) (dp.getD 0) w D →
     Late.MadeTable w c.ann z.S → ∀ {gs : List Place}, gs.Nodup →
     (∀ ρ ∈ gs, Late.MadeP w c.ann z.S ρ) → gs.length ≤ P
   one : 1 ≤ b
   ensure : ∀ {w : Late.World} {wd : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
-    {pi : eval.outcome.Place} {π : Place}, Stage (bare c) w → w.cut → Calm (bare c) dp w (Done wd ps) →
-    Size.Rested z.C z.ctx nodes (bare c) w z.w₀ z.S wd heap ps → PlaceRep nodes heap pi π →
+    {pi : eval.outcome.Place} {π : Place}, Stage (requestContext c dp) w → (w.cut ↔ dp.isSome = true) → Calm (requestContext c dp) (dp.getD 0) w (Done wd ps) →
+    Size.Rested z.C z.ctx nodes (requestContext c dp) w z.w₀ z.S wd heap ps → PlaceRep nodes heap pi π →
     Late.MadeP w c.ann z.S π →
     Post (eval.query.world.World.ensure wd heap pi) fun r =>
       (Size.OnErr r.1 (Size.Full (Size.held wd heap + b)) ∧ Size.Fit z.C z.ctx wd heap b r.2.1 r.2.2) ∧
-        ∀ id, r.1 = .Ok id → ∃ w' ps', Stage (bare c) w' ∧ Next w w' ∧
-          Size.Rested z.C z.ctx nodes (bare c) w' z.w₀ z.S r.2.1 r.2.2 ps' ∧
-          Calm (bare c) dp w' (Done r.2.1 ps') ∧ HStep nodes wd heap ps r.2.1 r.2.2 ps' ∧
+        ∀ id, r.1 = .Ok id → ∃ w' ps', Stage (requestContext c dp) w' ∧ Next w w' ∧
+          Size.Rested z.C z.ctx nodes (requestContext c dp) w' z.w₀ z.S r.2.1 r.2.2 ps' ∧
+          Calm (requestContext c dp) (dp.getD 0) w' (Done r.2.1 ps') ∧ HStep nodes wd heap ps r.2.1 r.2.2 ps' ∧
           ps'[id.val]? = some π ∧ r.2.1.finished.val[id.val]? = some true ∧
           ∀ σ, Late.MadeP w c.ann z.S σ → Late.MadeP w' c.ann z.S σ
 
 /-- The bounds of the sizes, when they are counted. -/
-def SzEnv (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) : Prop :=
+def SzEnv (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Option Nat) : Prop :=
   ∀ z, Z = some z → ∃ P b, CutEnv nodes c dp z P b
 
 /-- A total claim and a partial one. -/
@@ -88,10 +95,10 @@ theorem spec_post {α : Type} {x : Result α} {P Q : α → Prop} (h : x ⦃ P �
   obtain ⟨a, rfl, ha⟩ := spec_imp_exists h
   exact (spec_ok _).mpr ⟨ha, post_ok.mp h'⟩
 
-variable {Z : Option Sizes} {nodes : List ir.program.Node} {c : Ctx} {dp : Nat}
+variable {Z : Option Sizes} {nodes : List ir.program.Node} {c : Ctx} {dp : Option Nat}
 
 theorem Sz.none {w : Late.World} {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} :
-    Sz none nodes c w W heap ps := fun _ h => by cases h
+    Sz none nodes c dp w W heap ps := fun _ h => by cases h
 
 theorem SzEnv.none : SzEnv none nodes c dp := fun _ h => by cases h
 
@@ -130,9 +137,9 @@ theorem SzEnv.more (h : SzEnv Z nodes c dp) (N : Place → Prop) : SzEnv (MustLo
 
 /-- The sizes of a world whose places `World::id` gives. -/
 theorem Sz.id {w : Late.World} {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
-    (h : Sz Z nodes c w W heap ps) (p : eval.outcome.Place) :
-    Post (eval.query.world.World.id W p) fun r => ∀ ps', WorldRep nodes (bare c) w r.2 heap ps' →
-      Done r.2 ps' = Done W ps → Sz Z nodes c w r.2 heap ps' := by
+    (h : Sz Z nodes c dp w W heap ps) (p : eval.outcome.Place) :
+    Post (eval.query.world.World.id W p) fun r => ∀ ps', WorldRep nodes (requestContext c dp) w r.2 heap ps' →
+      Done r.2 ps' = Done W ps → Sz Z nodes c dp w r.2 heap ps' := by
   refine post_iff.mpr fun r e ps' hW hd z hz => ?_
   obtain ⟨R, hG⟩ := h z hz
   have h1 := ((Size.eval_query_world_World_id R.held p).out e).2
@@ -145,27 +152,27 @@ theorem Sz.id {w : Late.World} {W : eval.query.world.World} {heap : eval.heap.He
 
 /-- The sizes of a world in a heap with more cells. -/
 theorem Sz.grow {w : Late.World} {W : eval.query.world.World} {heap heap' : eval.heap.Heap} {ps : List Place}
-    (h : Sz Z nodes c w W heap ps) (he : HeapExtends heap heap') (hwf : WfHeap nodes heap')
-    (hsm : CellsSmall heap') : Sz Z nodes c w W heap' ps := fun z hz => by
+    (h : Sz Z nodes c dp w W heap ps) (he : HeapExtends heap heap') (hwf : WfHeap nodes heap')
+    (hsm : CellsSmall heap') : Sz Z nodes c dp w W heap' ps := fun z hz => by
   obtain ⟨R, hG⟩ := h z hz
   exact ⟨⟨WorldMono.worldRep_mono R.rep he hwf hsm, hwf, R.made,
     ⟨R.elems.1, fun i r h1 h2 => (R.elems.2.1 i r h1 h2).mono he, fun r hr => (R.elems.2.2 r hr).mono he⟩,
     R.held.mono he.1, R.outs, R.table⟩, hG⟩
 
 /-- **`World::record`** of a good place, with the sizes when they are counted. -/
-theorem record_sz {w : Late.World} (hS : Stage (bare c) w) (hc : w.cut) (hrep : (bare c).Fits)
-    (hδ : (bare c).δ = δRust) (hZ : SzEnv Z nodes c dp)
+theorem record_sz {w : Late.World} (hS : Stage (requestContext c dp) w) (hc : w.cut ↔ dp.isSome = true) (hrep : (requestContext c dp).Fits)
+    (hδ : (requestContext c dp).δ = δRust) (hZ : SzEnv Z nodes c dp)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
-    (hW : WorldRep nodes (bare c) w W heap ps) (hC : Calm (bare c) dp w (Done W ps)) (hwf : WfHeap nodes heap)
-    (hz : Sz Z nodes c w W heap ps) {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ)
+    (hW : WorldRep nodes (requestContext c dp) w W heap ps) (hC : Calm (requestContext c dp) (dp.getD 0) w (Done W ps)) (hwf : WfHeap nodes heap)
+    (hz : Sz Z nodes c dp w W heap ps) {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ)
     (hg : Late.GoodP w c.ann ρ) (hm : ∀ z, Z = some z → Late.MadeP w c.ann z.S ρ) :
     eval.query.world.World.record W heap p ⦃ r => match r.1 with
-      | .Ok rc => ∃ w' ps' a, Stage (bare c) w' ∧ Next w w' ∧ WorldRep nodes (bare c) w' r.2.1 r.2.2 ps' ∧
-          Calm (bare c) dp w' (Done r.2.1 ps') ∧ HStep nodes W heap ps r.2.1 r.2.2 ps' ∧
+      | .Ok rc => ∃ w' ps' a, Stage (requestContext c dp) w' ∧ Next w w' ∧ WorldRep nodes (requestContext c dp) w' r.2.1 r.2.2 ps' ∧
+          Calm (requestContext c dp) (dp.getD 0) w' (Done r.2.1 ps') ∧ HStep nodes W heap ps r.2.1 r.2.2 ps' ∧
           Done r.2.1 ps' ρ ∧
           RecordRep nodes r.2.2 ps' r.2.1.ways rc a ∧ Late.ARec.Rep w' ρ a ∧
           (∀ j ∈ rc.ways.items.val.map (·.val), j < r.2.1.ways.ways.val.length) ∧
-          Sz Z nodes c w' r.2.1 r.2.2 ps'
+          Sz Z nodes c dp w' r.2.1 r.2.2 ps'
       | .Err s => s = .Index ⦄ := by
   cases Z with
   | none =>
@@ -206,16 +213,21 @@ theorem record_sz {w : Late.World} (hS : Stage (bare c) w) (hc : w.cut) (hrep : 
 /-! ## The world -/
 
 /-- **The world of the Rust in `must`**: it stands for the world of a round whose table is settled. -/
-structure WState (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (W : eval.query.world.World)
+structure WState (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Option Nat) (W : eval.query.world.World)
     (heap : eval.heap.Heap) (ps : List Place) : Prop where
-  ex : ∃ w, Stage (bare c) w ∧ w.cut ∧ WorldRep nodes (bare c) w W heap ps ∧
-    Calm (bare c) dp w (Done W ps) ∧ Sz Z nodes c w W heap ps
+  ex : ∃ w, Stage (requestContext c dp) w ∧ (w.cut ↔ dp.isSome = true) ∧ WorldRep nodes (requestContext c dp) w W heap ps ∧
+    Calm (requestContext c dp) (dp.getD 0) w (Done W ps) ∧ Sz Z nodes c dp w W heap ps
   wf : WfHeap nodes heap
 
-theorem WState.good {w : Late.World} {C : Place → Prop} (hC : Calm (bare c) dp w C) (hc : w.cut)
+theorem WState.good {w : Late.World} (stage : Stage (requestContext c dp) w) {C : Place → Prop} (hC : Calm (requestContext c dp) (dp.getD 0) w C) (hc : w.cut ↔ dp.isSome = true)
     (π : Place) : Late.GoodP w c.ann π ↔ Gd c dp π := by
-  obtain ⟨O, E, rfl, -⟩ := hC hc
-  exact Iff.rfl
+  cases dp with
+  | none =>
+    rw [stage.wide (fun cut => by cases hc.mp cut)]
+    exact Iff.rfl
+  | some n =>
+    obtain ⟨O, E, rfl, -⟩ := hC (hc.mpr rfl)
+    exact Iff.rfl
 
 variable {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
 
@@ -281,18 +293,18 @@ theorem WState.room (hW : WState Z nodes c dp W heap ps) : ps.length ≤ heapRoo
   obtain ⟨⟨w, -, -, hW, -⟩, -⟩ := hW
   exact hW.placesRoom
 
-theorem WState.env (hW : WState Z nodes c dp W heap ps) : PathsSpec.PEnv nodes W.ctx heap (bare c) := by
+theorem WState.env (hW : WState Z nodes c dp W heap ps) : PathsSpec.PEnv nodes W.ctx heap (requestContext c dp) := by
   obtain ⟨⟨w, hS, -, hW, -⟩, hwf⟩ := hW
-  have hctx : CtxRep W.ctx heap (bare c) := by
+  have hctx : CtxRep W.ctx heap (requestContext c dp) := by
     have := hW.ctx
     rwa [hS.ctx] at this
   exact ⟨hwf, ⟨hctx.1, hW.wfCtx.2.2.2.2, hS.setup.planned.hshaped, hS.setup.planned.hscope.1,
-    Encode.partsBelow_of_wf hW.wfCtx.1.1⟩, hctx.2.2⟩
+    Encode.partsBelow_of_wf hW.wfCtx.1.1⟩, hctx.2.2.1⟩
 
 /-- `World::facts`: the facts of a path. -/
 theorem facts_spec (hW : WState Z nodes c dp W heap ps) (path : Usize) {k : Key}
     (hk : PathRep heap path.val k) :
-    eval.query.world.World.facts W heap path ⦃ r => PathsSpec.FactsRep (bare c) heap r.1 k ∧
+    eval.query.world.World.facts W heap path ⦃ r => PathsSpec.FactsRep (requestContext c dp) heap r.1 k ∧
       WState Z nodes c dp r.2 heap ps ∧ HStep nodes W heap ps r.2 heap ps ⦄ := by
   have E := hW.env
   obtain ⟨⟨w, hS, hc, hW, hC, hz⟩, hwf⟩ := hW
@@ -302,7 +314,7 @@ theorem facts_spec (hW : WState Z nodes c dp W heap ps) (path : Usize) {k : Key}
   rintro ⟨pf, W1⟩ ⟨⟨hf, p1, pps', he, hI', -⟩, e⟩
   dsimp only at he hf ⊢
   subst he
-  have hW1 : WorldRep nodes (bare c) w { W with paths := p1 } heap ps :=
+  have hW1 : WorldRep nodes (requestContext c dp) w { W with paths := p1 } heap ps :=
     { hW with paths := ⟨pps', by rw [hS.ctx]; exact hI'⟩ }
   refine ⟨hf, ⟨⟨w, hS, hc, hW1, hC, fun z h => ?_⟩, hwf⟩, heapExtends_refl _, hwf, rfl,
     rfl, List.prefix_refl _, List.prefix_refl _, fun _ h => h⟩
@@ -332,6 +344,7 @@ structure MState (ms : eval.query.machine.Musts) (heap : eval.heap.Heap) (ps : L
   out : ∀ π, π ∉ ps → S π = Set.univ
   possible : ∀ (i : Nat) (π : Place), ps[i]? = some π → ms.waiting.val[i]? = some true → AtRow π →
     ms.possible.val[i]? = some true
+  reliedRow : ∀ (i : Nat) π, ps[i]? = some π → ms.relied.val[i]? = some true → AtRow π
 
 /-- What reading sets changes in the sets and flags: new entries, with every key, and the places read
 while they are under way. -/
@@ -373,7 +386,7 @@ theorem flag_pad {v v' : alloc.vec.Vec Bool} {ps ps' : List Place} {n : Nat}
 /-! ## The state -/
 
 /-- **The state of `must`**: the world, and the sets and flags over its places. -/
-structure St (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (S : Place → Set Key)
+structure St (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Option Nat) (S : Place → Set Key)
     (ms : eval.query.machine.Musts) (W : eval.query.world.World) (heap : eval.heap.Heap)
     (ps : List Place) : Prop where
   world : WState Z nodes c dp W heap ps
@@ -453,23 +466,29 @@ theorem MState.world {ms : eval.query.machine.Musts} (M : MState ms heap ps S)
   possible i π h1 h2 h3 := M.possible i π (QueryWays.pre_get_lt hp
     ((List.getElem?_eq_some_iff.mp h2).1.trans_le (M.waitingLen ▸ M.le)) h1) h2 h3
 
+  reliedRow i π h1 h2 := M.reliedRow i π (QueryWays.pre_get_lt hp
+    ((List.getElem?_eq_some_iff.mp h2).1.trans_le (M.reliedLen ▸ M.le)) h1) h2
+
 /-! ## `hold` and `get` -/
 
+open plan.occurrences.Direct.Insts
+
 /-- `Musts::hold`: an entry for the id of a place. -/
-theorem hold_spec (M : MState ms heap ps S) (hps : ps.length ≤ heapRoom + 1) (id : Usize)
+theorem try_hold_spec (M : MState ms heap ps S) (hps : ps.length ≤ heapRoom + 1) (id : Usize)
     (hid : id.val < ps.length) :
-    eval.query.machine.Musts.hold ms id ⦃ ms' => MState ms' heap ps S ∧ Pads ms ms' ∧
-      id.val < ms'.sets.val.length ⦄ := by
+    eval.query.machine.Musts.try_hold (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) ms id () ⦃ r =>
+      r.1 = .Ok () ∧ MState r.2.1 heap ps S ∧ Pads ms r.2.1 ∧ id.val < r.2.1.sets.val.length ⦄ := by
   have hbig := usize_big
-  unfold eval.query.machine.Musts.hold eval.query.machine.Musts.hold_loop
-  refine spec_bind (Pₘ := fun x => ∃ ms' : eval.query.machine.Musts, x = (ms'.collect_keys, ms'.sets, ms'.finished,
-    ms'.waiting, ms'.possible, ms'.relied, ms'.changed, ms'.made) ∧ MState ms' heap ps S ∧
+  unfold eval.query.machine.Musts.try_hold eval.query.machine.Musts.try_hold_loop
+  refine spec_bind (Pₘ := fun x => ∃ ms' : eval.query.machine.Musts, x = (core.result.Result.Ok (), ms'.collect_keys, ms'.sets, ms'.finished,
+    ms'.waiting, ms'.possible, ms'.relied, ms'.changed, ms'.made, ()) ∧ MState ms' heap ps S ∧
       Pads ms ms' ∧ id.val < ms'.sets.val.length) ?_ ?_
-  · apply loop.spec_decr_nat (measure := fun q => id.val + 1 - q.sets.val.length)
-      (inv := fun q => MState q heap ps S ∧ Pads ms q)
-    · rintro q ⟨Q, hQ⟩
-      unfold eval.query.machine.Musts.hold_loop.body
-      dsimp only
+  · apply loop.spec_decr_nat (measure := fun q => id.val + 1 - q.1.sets.val.length)
+      (inv := fun q => MState q.1 heap ps S ∧ Pads ms q.1)
+    · rintro ⟨q, ⟨⟩⟩ ⟨Q, hQ⟩
+      dsimp only at Q hQ
+      unfold eval.query.machine.Musts.try_hold_loop.body
+      simp only [Lemma_irPlanTypingSlot.store,Std.bind_assoc,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
       by_cases hlt : alloc.vec.Vec.len q.sets ≤ id
       · simp only [hlt, ↓reduceIte]
         have hl : q.sets.val.length ≤ id.val := by scalar_tac
@@ -494,7 +513,7 @@ theorem hold_spec (M : MState ms heap ps S) (hps : ps.length ≤ heapRoom + 1) (
           rw [h, show [false] = List.replicate 1 false from rfl] at h'
           exact (getElem?_rep_false h').2
         refine ⟨⟨⟨by simp [hv, hv1, l1], by simp [hv, hv2, l2], by simp [hv, hv3, l3],
-          by simp [hv, hv4, l4], by simp [hv]; omega, ?_, ?_, Q.out, ?_⟩, hQ.trans ⟨⟨1, hv, hv1, hv2⟩,
+          by simp [hv, hv4, l4], by simp [hv]; omega, ?_, ?_, Q.out, ?_, fun i π h1 h2 => Q.reliedRow i π h1 (old hv4 h2)⟩, hQ.trans ⟨⟨1, hv, hv1, hv2⟩,
             fun i hi => ?_, rfl, rfl, rfl⟩⟩, ?_⟩
         · intro i π ks h1 h2
           dsimp only at h2
@@ -526,40 +545,66 @@ theorem hold_spec (M : MState ms heap ps S) (hps : ps.length ≤ heapRoom + 1) (
         exact ⟨q, rfl, Q, hQ, by scalar_tac⟩
     · exact ⟨M, .refl ms⟩
   · rintro _ ⟨ms', rfl, h⟩
-    exact (spec_ok _).mpr h
+    exact (spec_ok _).mpr ⟨rfl,h⟩
+
+def directPad (ms : eval.query.machine.Musts) (i : Usize) : Result eval.query.machine.Musts := do
+  let (r,t,_) ← ms.try_hold (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) i ()
+  plan.types.copied r
+  ok t
+
+/-- After direct padding the table covers the requested place. -/
+theorem hold_spec (M : MState ms heap ps S) (hps : ps.length ≤ heapRoom + 1) (id : Usize)
+    (hid : id.val < ps.length) :
+    directPad ms id ⦃ ms' => MState ms' heap ps S ∧ Pads ms ms' ∧
+      id.val < ms'.sets.val.length ⦄ := by
+  unfold directPad
+  refine spec_bind (try_hold_spec M hps id hid) ?_
+  rintro ⟨r,t,⟨⟩⟩ ⟨eq,h⟩
+  dsimp only at eq
+  subst r
+  simp only [uncurry,plan.types.copied,bind_ok,spec_ok]
+  exact h
+
+def directLookup (ms : eval.query.machine.Musts) (W : eval.query.world.World)
+    (p : eval.outcome.Place) : Result (core.result.Result eval.query.machine.KeySet eval.query.table.Halt ×
+      eval.query.machine.Musts × eval.query.world.World) := do
+  let (r,t,_) ← ms.try_get QueryTable.directIds (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) W p ()
+  ok (r,t,W)
 
 /-- **`Musts::get`**: the set of a place, or the place itself when it has none and none is under way.
 A place whose set is under way is below a row that a request may yet give (`hw`). -/
-theorem get_spec (T : St Z nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max)
+theorem try_get_spec (T : St Z nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max)
     {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ)
     (hw : Wait ms ps ρ → AtRow ρ) :
-    eval.query.machine.Musts.get ms W p ⦃ r => ∃ ps', St Z nodes c dp S r.2.1 r.2.2 heap ps' ∧
-      Stp nodes ms W heap ps r.2.1 r.2.2 heap ps' ∧ match r.1 with
-      | .Ok ks => Tracks ms.collect_keys heap ks (S ρ) ∧ Avail r.2.1 ps' ρ
+    ms.try_get QueryTable.directIds (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) W p () ⦃ r =>
+      St Z nodes c dp S r.2.1 W heap ps ∧
+      Stp nodes ms W heap ps r.2.1 W heap ps ∧ match r.1 with
+      | .Ok ks => Tracks ms.collect_keys heap ks (S ρ) ∧ Avail r.2.1 ps ρ
       | .Err (.Need q) => q = p ∧ Fresh ms ps ρ
       | .Err (.Stop s) => s = .Index ⦄ := by
-  unfold eval.query.machine.Musts.get
-  refine spec_bind (rule_id_spec T.world hp) ?_
-  rintro ⟨r, W1⟩ ⟨ps1, hW1, hst1, hr⟩
-  dsimp only at hW1 hst1 hr
-  have hnd := hW1.table.2.1
-  have M1 := T.musts.world hst1.heap hst1.places hnd
+  unfold eval.query.machine.Musts.try_get
+  refine spec_bind (placeTable_id_of_spec T.world.exprs T.world.wf T.world.table hp) ?_
+  rintro id ⟨no, yes⟩
+  cases id with
+  | none =>
+    rw [spec_ok]
+    have absent := no.mp rfl
+    have off : ∀ v, ¬ Flag v ps ρ := by
+      rintro v ⟨i, hi, _⟩
+      exact absent (List.mem_of_getElem? hi)
+    exact ⟨T, T.refl, rfl, off _, off _⟩
+  | some id =>
+  have hr := (yes id rfl).1
+  have hnd := T.world.table.2.1
+  refine spec_bind (try_hold_spec T.musts T.world.room id (List.getElem?_eq_some_iff.mp hr).1) ?_
+  rintro ⟨status,ms1,⟨⟩⟩ ⟨eq,M2, hpad, hlt⟩
+  dsimp only at eq
+  subst status
   simp only [uncurry]
-  cases r with
-  | Err h =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
-    dsimp only at hr
-    subst hr
-    exact ⟨ps1, ⟨hW1, M1⟩, ⟨hst1, .refl ms⟩, rfl⟩
-  | Ok id =>
-  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-  dsimp only at hr
-  refine spec_bind (hold_spec M1 hW1.room id (List.getElem?_eq_some_iff.mp hr).1) ?_
-  intro ms1 ⟨M2, hpad, hlt⟩
-  have T2 : St Z nodes c dp S ms1 W1 heap ps1 := ⟨hW1, M2⟩
-  have hs2 : Stp nodes ms W heap ps ms1 W1 heap ps1 := ⟨hst1, hpad⟩
+  have T2 : St Z nodes c dp S ms1 W heap ps := ⟨T.world, M2⟩
+  have hs2 : Stp nodes ms W heap ps ms1 W heap ps := ⟨hstep_refl T.world.wf, hpad⟩
   have uniq : ∀ {v : alloc.vec.Vec Bool} {b : Bool}, v.val[id.val]? = some b →
-      (Flag v ps1 ρ ↔ b = true) := fun {v b} hb => by
+      (Flag v ps ρ ↔ b = true) := fun {v b} hb => by
     constructor
     · rintro ⟨i, h1, h2⟩
       have hi := (List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp h1).1 hnd).mp (h1.trans hr.symm)
@@ -582,10 +627,10 @@ theorem get_spec (T : St Z nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.va
   | true =>
     simp only [↓reduceIte]
     rw [vec_index_ok hks, bind_ok]
-    refine spec_bind (tracked_copy hkS (by omega)) ?_
-    intro ks1 hk1
-    rw [spec_ok]
-    exact ⟨ps1, T2, hs2, hk1, Or.inl ((uniq hb).mpr rfl)⟩
+    obtain ⟨ks1,cp,hk1⟩ := spec_imp_exists (tracked_copy hkS (by omega))
+    have run := QueryTable.direct_copy_result (call := eval.query.machine.KeySet.try_copy QueryTable.directIds ks ()) cp
+    simp only [run,uncurry,bind_ok,spec_ok]
+    exact ⟨T2, hs2, hk1, Or.inl ((uniq hb).mpr rfl)⟩
   | false =>
   simp only [Bool.false_eq_true, ↓reduceIte]
   rw [vec_index_ok hb1, bind_ok]
@@ -595,24 +640,33 @@ theorem get_spec (T : St Z nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.va
   cases b1 with
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-    refine ⟨ps1, T2, hs2, trivial, hnf, fun h => ?_⟩
+    refine ⟨T2, hs2, trivial, hnf, fun h => ?_⟩
     have := (uniq hb1).mp ((hs2.wait T ρ).mpr h)
     cases this
   | true =>
   simp only [↓reduceIte]
-  have hwait : Wait ms1 ps1 ρ := (uniq hb1).mpr rfl
+  have hwait : Wait ms1 ps ρ := (uniq hb1).mpr rfl
   have hrow := hw ((hs2.wait T ρ).mp hwait)
   rw [vec_index_ok (M2.possible id.val ρ hr hb1 hrow), bind_ok]
   simp only [↓reduceIte]
   rw [vec_index_mut_ok hb2, bind_ok]
   simp only [uncurry]
   rw [vec_index_ok hks, bind_ok]
-  refine spec_bind (tracked_copy hkS (by omega)) ?_
-  intro ks1 hk1
-  rw [spec_ok]
+  obtain ⟨ks1,cp,hk1⟩ := spec_imp_exists (tracked_copy hkS (by omega))
+  have run := QueryTable.direct_copy_result (call := eval.query.machine.KeySet.try_copy QueryTable.directIds ks ()) cp
+  simp only [run,uncurry,bind_ok,spec_ok]
   have hrl : id.val < ms1.relied.val.length := by rw [M2.reliedLen]; exact hlt
-  refine ⟨ps1, ⟨hW1, { M2 with reliedLen := by simpa using M2.reliedLen }⟩,
-    hs2.trans ⟨hstep_refl hW1.wf, ⟨0, by simp, by simp, by simp⟩, fun i hi => ?_, rfl, rfl, rfl⟩, hk1,
+  have row : ∀ (i : Nat) π, ps[i]? = some π → (ms1.relied.set id true).val[i]? = some true → AtRow π := by
+    intro i π loc bit
+    rw [alloc.vec.Vec.set_val_eq, List.getElem?_set] at bit
+    split at bit
+    · rename_i eq
+      subst i
+      cases loc.symm.trans hr
+      exact hrow
+    · exact M2.reliedRow i π loc bit
+  refine ⟨⟨T.world, { M2 with reliedLen := by simpa using M2.reliedLen, reliedRow := row }⟩,
+    hs2.trans ⟨hstep_refl T.world.wf, ⟨0, by simp, by simp, by simp⟩, fun i hi => ?_, rfl, rfl, rfl⟩, hk1,
     Or.inr ⟨hwait, hrow, id.val, hr, ?_⟩⟩
   · dsimp only
     rw [alloc.vec.Vec.set_val_eq, List.getElem?_set]
@@ -621,5 +675,18 @@ theorem get_spec (T : St Z nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.va
     · exact hi
   · dsimp only
     rw [alloc.vec.Vec.set_val_eq, List.getElem?_set_self hrl]
+
+theorem get_spec (T : St Z nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max)
+    {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ)
+    (hw : Wait ms ps ρ → AtRow ρ) :
+    directLookup ms W p ⦃ r => ∃ ps', St Z nodes c dp S r.2.1 r.2.2 heap ps' ∧
+      Stp nodes ms W heap ps r.2.1 r.2.2 heap ps' ∧ match r.1 with
+      | .Ok ks => Tracks ms.collect_keys heap ks (S ρ) ∧ Avail r.2.1 ps' ρ
+      | .Err (.Need q) => q = p ∧ Fresh ms ps ρ
+      | .Err (.Stop s) => s = .Index ⦄ := by
+  unfold directLookup
+  refine spec_bind (try_get_spec T hroom hp hw) ?_
+  rintro ⟨r,t,⟨⟩⟩ h
+  exact (spec_ok _).mpr ⟨ps,h⟩
 
 end Lemma.Link.MustLoop

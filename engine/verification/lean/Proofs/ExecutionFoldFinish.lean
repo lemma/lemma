@@ -73,7 +73,7 @@ theorem StrictHost.finish_fold (b : StrictHost host m live) {failed : Bool}
     (ordinary : finishFold directFold ctx h f op acc made failed () = ok (.Ok (some answer),out,())) :
     ∃ writes, FoldExit h.cells.val.length writes ∧ ∃ next,
       (finishFold (lists.FoldBuffer.Blanket host) ctx h f op acc made failed state =
-        ok (.Ok (some answer),out,next) ∧ Passed m (prior ++ writes)) ∨
+        ok (.Ok (some answer),out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, finishFold (lists.FoldBuffer.Blanket host) ctx h f op acc made failed state =
         ok (.Err reason,partialHeap,next) ∧ HeapExtends h partialHeap ∧
         WfHeap ctx.program.exprs.nodes.val partialHeap ∧ GrowthStop m (prior ++ writes) reason := by
@@ -87,7 +87,7 @@ theorem StrictHost.finish_fold (b : StrictHost host m live) {failed : Bool}
   cases failed with
   | false =>
     cases ok_injective ordinary
-    exact ⟨_,.result bill,t,.inl ⟨rfl,pass⟩⟩
+    exact ⟨_,.result bill,t,.inl ⟨rfl,alive,pass⟩⟩
   | true =>
     simp only [ite_true,plan.occurrences.Direct.Insts.Lemma_irEvalListsFoldBuffer.reject,
       Std.bind_assoc,uncurry,bind_ok] at ordinary
@@ -99,7 +99,7 @@ theorem StrictHost.finish_fold (b : StrictHost host m live) {failed : Bool}
       (heapExtends_frame grow.1 frame) (by omega) (.exactLimit op) raise
     refine ⟨_,.failure size bill charge,next,?_⟩
     rw [← List.append_assoc]
-    rcases attempt with ⟨call,_,grant⟩ | ⟨reason,partialHeap,fail,ext,valid,stop⟩
+    rcases attempt with ⟨call,grant⟩ | ⟨reason,partialHeap,fail,ext,valid,stop⟩
     · exact .inl ⟨by simp [lists.FoldBuffer.Blanket.reject,call,uncurry],grant⟩
     · exact .inr ⟨reason,partialHeap,by simp [lists.FoldBuffer.Blanket.reject,fail,uncurry],
         heapExtends_trans grow.1 ext,valid,stop⟩

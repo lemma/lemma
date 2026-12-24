@@ -207,7 +207,7 @@ theorem named_by_checked (b : WalkHost host m live word entry place flag record 
   refine spec_bind (b.checked_unit_ways layout slots size cells hS.setup hrep
     (us := RV.factorsRead) (fs := alloc.vec.Vec.deref fs)
     (fun f mem leaf => leaf_names (w := wide c) leaf hD hm hsh (factorsRead_names mem))
-    (fun _ mem => unitOk_of_shape hS.setup A2 hsh (factorsRead_names mem))
+    (fun _ mem => unitOk_of_shape A2 hsh (factorsRead_names mem))
     depth ulen (by simpa [alloc.vec.Vec.deref] using hfs) A2 hw2
     (Nat.le_trans (Nat.add_le_add_left (Nat.mul_le_mul_right _ count) _) enough)
     budget live4 pass4) ?_

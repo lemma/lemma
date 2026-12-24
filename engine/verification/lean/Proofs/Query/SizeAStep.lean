@@ -265,7 +265,7 @@ def NodesWithin (nodes : List ir.program.Node) (P : Lemma.Ir.Program) (size : ir
 
 /-- What the step of a place adds at most. -/
 def astepLen (C : Caps) (e m N : Nat) : Nat :=
-  keyedLen C.len C.insts C.keys N + overLen C.len N + 4 * N + C.insts + e + m + 5
+  keyedLen C.len C.insts C.keys N + overLen C.len N + 4 * N + C.insts + e + m + 3
 
 theorem RuleSize.mono {h : eval.heap.Heap} {more : alloc.vec.Vec eval.outcome.Place} {K K' M M' : Nat}
     {r} (hr : RuleSize h more K M r) (hK : K ≤ K') (hM : M ≤ M') : RuleSize h more K' M' r :=
@@ -330,7 +330,7 @@ theorem eval_query_astep_abstract_step {c : eval.context.Ctx} {h : eval.heap.Hea
         Result.ok (r1, h, more)) (RuleSize h more (astepLen C e rs.followed.met.val.length N)
           (C.len + N + C.insts)) := by
     intro es he b
-    have hk : e + 5 ≤ astepLen C e rs.followed.met.val.length N := by unfold astepLen; omega
+    have hk : e + 5 ≤ astepLen C e rs.followed.met.val.length N := by unfold astepLen overLen; omega
     clear none plain fold hs
     generalize astepLen C e rs.followed.met.val.length N = K at *
     unfold RuleSize
@@ -341,7 +341,7 @@ theorem eval_query_astep_abstract_step {c : eval.context.Ctx} {h : eval.heap.Hea
         (RuleSize h more (astepLen C e rs.followed.met.val.length N) (C.len + N + C.insts)) := by
     intro x hx
     refine post_mono (eval_query_astep_lists_body_operator (C := C) (N := N) h1 hl ?_ ?_)
-      fun r hr => hr.mono (by unfold astepLen; omega) (by omega)
+      fun r hr => hr.mono (by unfold astepLen overLen; omega) (by omega)
     · intro a b hm
       rw [hn] at hm
       cases hm
@@ -421,10 +421,10 @@ theorem eval_query_astep_abstract_step {c : eval.context.Ctx} {h : eval.heap.Hea
       (hs.pass rfl)) fun r hr => hr.mono (by unfold astepLen overLen; omega) (by omega)))
   case Unique l =>
     exact post_ok_bind (post_ok_bind (post_mono (eval_query_astep_lists_keyed (C := C) h1 hc hl
-      (hs.keyed _ (.inl rfl))) fun r hr => hr.mono (by unfold astepLen; omega) (by omega)))
+      (hs.keyed _ (.inl rfl))) fun r hr => hr.mono (by unfold astepLen overLen; omega) (by omega)))
   case Index l =>
     exact post_ok_bind (post_ok_bind (post_mono (eval_query_astep_lists_keyed (C := C) h1 hc hl
-      (hs.keyed _ (.inr rfl))) fun r hr => hr.mono (by unfold astepLen; omega) (by omega)))
+      (hs.keyed _ (.inr rfl))) fun r hr => hr.mono (by unfold astepLen overLen; omega) (by omega)))
   case Lookup t ks =>
     exact post_ok_bind (post_ok_bind (post_mono (hs.lookup t ks rfl) fun r hr => hr.mono (by unfold astepLen overLen; omega) (by omega)))
   case Map l b => exact post_ok_bind (post_ok_bind (body l (.inr ⟨b, rfl⟩)))

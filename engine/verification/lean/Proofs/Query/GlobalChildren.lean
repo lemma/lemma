@@ -173,9 +173,8 @@ theorem site_size_expr (hS : Setup c c.ann) (hrep : c.Fits)
   simp only [vals3] at hD e1 e2 hsz
   obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp hsz
   obtain ⟨D', hD', hsz⟩ := Option.bind_eq_some_iff.mp he
-  have hprog := (A1.env (stage_wide hS)).agree.prog
   obtain ⟨y, mU, uU, hy, hmU, huU⟩ :=
-    sizeNodes_of_program (c := c) hprog _ D' _ _ e hD' hsz
+    sizeNodes_of_program (ctx := W.ctx) (c := c) A1.known.core.ctx.2.2.2 _ D' _ _ e hD' hsz
   have hmr : NatRep x2 x2.val := ⟨rfl, by rw [e1]; exact hN.1⟩
   have hur : NatRep x3 x3.val := ⟨rfl, by rw [e2]; exact hN.2 row hrow⟩
   refine spec_mono (size_of_expr_rep (A1.env (stage_wide hS)).agree.tables hmr hur

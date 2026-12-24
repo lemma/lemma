@@ -59,7 +59,7 @@ theorem StepAt.dispatch_project {Φ : Ir.Frame} {e : Expr} {lab : Nat} {ds : Fin
   rw [s1_node_index ctx loc _ hnode,bind_ok]
   simp only [try_fold_operands,Std.uncurry_apply_pair,bind_ok,lists.allocated,QueryWorld.branch_ok',lift]
   refine spec_bind (b.choices.checked_search b.strict b.merge b.entries b.width here paid Sr
-    _ more rfl hmore fit b.physical b.retains) ?_
+    _ more rfl hmore fit b.physical) ?_
   rintro ⟨res,heap1,more1,s⟩ ⟨xs,ax,⟨alive,grants,replay,growth,post⟩ | ⟨reason,no,stop,_⟩⟩
   all_goals simp only [Std.uncurry_apply_pair]
   case inr =>

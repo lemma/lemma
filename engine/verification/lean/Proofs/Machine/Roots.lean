@@ -122,7 +122,7 @@ definition as the subsequent walk, in the same member order. -/
 theorem root_count_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {c : Ctx} (hrep : CtxRep ctx heap c) (hroot : c.prog.root < c.prog.definitions.length) :
     ∃ n, eval.context.Ctx.root_count ctx = ok n ∧ n.val = rootMembers c := by
-  obtain ⟨hdefs, -, hrt, -⟩ := hrep.1
+  obtain ⟨hdefs, -, hrt⟩ := hrep.1
   have hD := List.getElem?_eq_getElem hroot
   obtain ⟨d1,hd1,hdr⟩ := scan_forall₂_get? hdefs c.prog.root _ hD
   have heq := hrt.1
@@ -145,7 +145,7 @@ theorem root_places_spec_ordered {ctx : eval.context.Ctx} {heap : eval.heap.Heap
         (∃ D, c.prog.definitions[c.prog.root]? = some D ∧
           ps = memberPlaces (.mk c.prog.root [] []) D.members) ∧
         ∀ π, c.RootPlace π ↔ π ∈ ps ⦄ := by
-  obtain ⟨hdefs, -, hrt, -⟩ := hrep.1
+  obtain ⟨hdefs, -, hrt⟩ := hrep.1
   obtain ⟨D, hD⟩ : ∃ D, c.prog.definitions[c.prog.root]? = some D :=
     ⟨c.prog.definitions[c.prog.root], List.getElem?_eq_getElem hroot⟩
   have hwf : WfHeap ctx.program.exprs.nodes.val heap := hw.2.2.1

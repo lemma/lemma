@@ -2055,6 +2055,29 @@ fn inspection_of_a_mixed_failure_needs_the_missing_operand_and_preserves_its_sou
     ]);
     let prepared = planned(program(e, vec![root], vec![]), &[]);
     for supplied in [false, true] {
+        Reservations::check_prefixes(|host| {
+            let mut heap = Heap::new();
+            let data = if supplied {
+                request(&mut heap, &[(vec![l(0)], V::Num(2))])
+            } else {
+                Request::new()
+            };
+            let ctx = Ctx::new(&prepared, &data);
+            let memo = answer(ctx, &mut heap);
+            let roots = ctx.root_places(&mut heap);
+            for inspection in [roots[1], roots[2]] {
+                let checked = super::try_must(ctx, &mut heap, &memo, inspection, host)?;
+                let direct = must(ctx, &mut heap, &memo, inspection).unwrap();
+                let quantity_key = path_of(&mut heap, &[l(0)]);
+                for result in [checked, direct] {
+                    let Ks::Keys(keys) = must_ks(result) else {
+                        panic!("inspection settles when quantity is supplied");
+                    };
+                    assert_eq!(keys, [quantity_key]);
+                }
+            }
+            Ok(())
+        });
         let mut heap = Heap::new();
         let data = if supplied {
             request(&mut heap, &[(vec![l(0)], V::Num(2))])
@@ -2081,6 +2104,7 @@ fn inspection_of_a_mixed_failure_needs_the_missing_operand_and_preserves_its_sou
             assert!(is_bool(&heap, true, observed.outcome));
             assert!(is_bool(&heap, false, *outcome_at(&memo, roots[2])));
             junction_keys(&prepared, &mut heap, &data, 1, 1, &[], &[0]);
+            junction_keys(&prepared, &mut heap, &data, 2, 1, &[], &[0]);
         } else {
             assert!(matches!(observed.outcome, Outcome::Violation(v) if v == id));
             let other = Place {
@@ -2098,6 +2122,7 @@ fn inspection_of_a_mixed_failure_needs_the_missing_operand_and_preserves_its_sou
                 outcome_at(&memo, other)
             ));
             junction_keys(&prepared, &mut heap, &data, 1, 1, &[0], &[]);
+            junction_keys(&prepared, &mut heap, &data, 2, 1, &[0], &[]);
         }
     }
 }
@@ -4015,4 +4040,219 @@ fn pending_choice_does_not_expand_applications_behind_an_empty_first_row() {
     assert!(needed.spells(&[l(0)]));
     assert!(!needed.spells(&[l(1)]));
     assert!(known.spells(&[l(1)]));
+}
+
+#[test]
+fn opposite_arms_need_both_amounts_under_each_shared_guard_decision() {
+    use crate::eval::storage::Reservations;
+
+    let mut e = Exprs::new();
+    let guard = e.intern(Node::Given(0, None));
+    let x = e.intern(Node::Given(1, None));
+    let y = e.intern(Node::Given(2, None));
+    let test = e.intern(Node::Name(0));
+    let a = e.intern(Node::Name(1));
+    let b = e.intern(Node::Name(2));
+    let first = e.intern(Node::Choose(
+        b,
+        vec![Branch {
+            condition: test,
+            value: a,
+        }],
+        num_ty(),
+    ));
+    let second = e.intern(Node::Choose(
+        a,
+        vec![Branch {
+            condition: test,
+            value: b,
+        }],
+        num_ty(),
+    ));
+    let left = e.intern(Node::Name(3));
+    let right = e.intern(Node::Name(4));
+    let sum = e.intern(Node::Prim(Op::Add, vec![left, right]));
+    let root = def(vec![
+        member(0, bool_ty(), guard),
+        member(1, num_ty(), x),
+        member(2, num_ty(), y),
+        member(3, num_ty(), first),
+        member(4, num_ty(), second),
+        member(5, num_ty(), sum),
+    ]);
+    let prepared = planned(program(e, vec![root], vec![]), &[]);
+    let data = Request::new();
+    let ctx = Ctx::new(&prepared, &data);
+    let mut heap = Heap::new();
+    let memo = answer(ctx, &mut heap);
+    let roots = ctx.root_places(&mut heap);
+    let g = memo.index_of(roots[0]).unwrap();
+    let free = Reservations::check_prefixes(|host| {
+        let mut cells = Heap::new();
+        let entries = answer(ctx, &mut cells);
+        super::conditions::label_free(ctx, &mut cells, &entries, (1, true), host)
+    });
+    assert!(free[g]);
+    assert!(!free[memo.index_of(roots[1]).unwrap()]);
+    assert!(free[memo.index_of(roots[2]).unwrap()]);
+    let target = memo.index_of(roots[5]).unwrap();
+    for label in 0..3 {
+        let keep = Reservations::check_prefixes(|host| {
+            let mut cells = Heap::new();
+            let entries = answer(ctx, &mut cells);
+            let input = super::conditions::Selection {
+                memo: &entries,
+                target,
+                guards: &[g],
+            };
+            let base = vec![false; entries.entries.len()];
+            super::conditions::retain_label(ctx, &mut cells, input, &base, (label, true), host)
+        });
+        assert!(keep);
+    }
+    let public = Reservations::check_prefixes(|host| {
+        let mut cells = Heap::new();
+        let entries = answer(ctx, &mut cells);
+        let got = super::try_must(ctx, &mut cells, &entries, roots[5], host)?;
+        let required = (0..3)
+            .map(|id| path_of(&mut cells, &[l(id)]))
+            .collect::<Vec<_>>();
+        Ok((must_ks(got), required))
+    });
+    assert_eq!(public.0, Ks::Keys(public.1));
+    let direct = must(ctx, &mut heap, &memo, roots[5]).unwrap();
+    let expected = (0..3)
+        .map(|id| path_of(&mut heap, &[l(id)]))
+        .collect::<Vec<_>>();
+    assert_eq!(must_ks(direct), Ks::Keys(expected));
+    let selected = Reservations::check_prefixes(|host| {
+        let mut heap = Heap::new();
+        let memo = answer(ctx, &mut heap);
+        let mut sets = Vec::new();
+        let mut rows = Vec::new();
+        for row in &memo.entries {
+            rows.push(sets.len());
+            sets.push(
+                match must_ks(
+                    super::machine::must(
+                        &mut World::new(ctx, Kind::Accepting),
+                        &mut heap,
+                        row.place,
+                    )
+                    .unwrap(),
+                ) {
+                    Ks::All => super::machine::KeySet::All,
+                    Ks::Keys(keys) => {
+                        let mut ids = super::table::IdSet::new();
+                        for key in keys {
+                            ids.insert(key);
+                        }
+                        super::machine::KeySet::Keys(ids)
+                    }
+                },
+            );
+        }
+        let answers = super::conditions::Answers { sets, rows };
+        let keys = answers.collect(ctx, &mut heap, &memo, target, &[g], host)?;
+        let super::machine::MustKeys::Keys(finite) = keys else {
+            panic!("the sum has a value when all three inputs are supplied");
+        };
+        let expected = (0..3)
+            .map(|id| path_of(&mut heap, &[l(id)]))
+            .collect::<Vec<_>>();
+        Ok((finite, expected))
+    });
+    assert_eq!(selected.0, selected.1);
+    for label in 0..3 {
+        let key = path_of(&mut heap, &[l(label)]);
+        let mut base = Vec::new();
+        for row in &memo.entries {
+            let needed = match must_ks(
+                super::machine::must(&mut World::new(ctx, Kind::Accepting), &mut heap, row.place)
+                    .unwrap(),
+            ) {
+                Ks::All => true,
+                Ks::Keys(keys) => keys.contains(&key),
+            };
+            base.push(needed);
+        }
+        let required = Reservations::check_prefixes(|host| {
+            let mut heap = Heap::new();
+            let memo = answer(ctx, &mut heap);
+            super::conditions::mandatory(ctx, &mut heap, &memo, &base, target, &[g], host)
+        });
+        assert!(required);
+        for decision in [false, true] {
+            let left = Reservations::check_prefixes(|host| {
+                let mut heap = Heap::new();
+                let memo = answer(ctx, &mut heap);
+                let same = super::conditions::flags(ctx, &mut heap, &memo, g, host)?;
+                super::conditions::restrict(ctx, &mut heap, &memo, &base, &same, decision, host)
+            });
+            assert_eq!(left[target], 0);
+            let first = memo.index_of(roots[3]).unwrap();
+            let second = memo.index_of(roots[4]).unwrap();
+            assert_eq!(left[first] == 0, label == 0 || (label == 1) == decision);
+            assert_eq!(left[second] == 0, label == 0 || (label == 2) == decision);
+        }
+    }
+}
+
+#[test]
+fn contradictory_guard_keeps_only_the_test_through_every_refusal_prefix() {
+    use crate::eval::storage::Reservations;
+
+    let mut e = Exprs::new();
+    let guard = e.intern(Node::Given(0, None));
+    let input = e.intern(Node::Given(1, None));
+    let condition = e.intern(Node::Name(0));
+    let price = e.intern(Node::Name(1));
+    let zero = num(&mut e, 0);
+    let inner = e.intern(Node::Choose(
+        price,
+        vec![Branch {
+            condition,
+            value: zero,
+        }],
+        num_ty(),
+    ));
+    let value = e.intern(Node::Name(2));
+    let total = e.intern(Node::Choose(
+        zero,
+        vec![Branch { condition, value }],
+        num_ty(),
+    ));
+    let root = def(vec![
+        member(0, bool_ty(), guard),
+        member(1, num_ty(), input),
+        member(2, num_ty(), inner),
+        member(3, num_ty(), total),
+    ]);
+    let prepared = planned(program(e, vec![root], vec![]), &[]);
+    let data = Request::new();
+    let ctx = Ctx::new(&prepared, &data);
+    let checked = Reservations::check_prefixes(|host| {
+        let mut heap = Heap::new();
+        let memo = answer(ctx, &mut heap);
+        let target = ctx.root_places(&mut heap)[3];
+        let (needed, known) = super::try_query(ctx, &mut heap, &memo, target, host)?;
+        Ok((
+            needed.spells(&[l(0)]),
+            needed.spells(&[l(1)]),
+            known.spells(&[l(1)]),
+        ))
+    });
+    assert_eq!(checked, (true, false, false));
+    let mut heap = Heap::new();
+    let memo = answer(ctx, &mut heap);
+    let target = ctx.root_places(&mut heap)[3];
+    let (needed, known) = query(ctx, &mut heap, &memo, target).unwrap();
+    assert_eq!(
+        (
+            needed.spells(&[l(0)]),
+            needed.spells(&[l(1)]),
+            known.spells(&[l(1)])
+        ),
+        checked
+    );
 }

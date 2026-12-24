@@ -25,7 +25,7 @@ Prefer `std.mass`, `std.duration`, `std.length` over redefining units. Convert i
 
 **Qualifying units**
 
-Bare unit when exactly one declarer is in scope (`5 kilogram`, `5 eur`). When two or more types declare the same name (local type beside `uses lemma std`, or two imports), bare use is a planning error: write `Type.unit` or `alias.Type.unit` (not `alias.unit`), e.g. `std.mass.kilogram`, `crate_weight.kilogram`. Same rule for each factor in a compound unit. Builtin `percent` / `permille` (`%` / `%%`) are always bare primitives; `as percent` / `as permille` always works.
+Bare unit when exactly one declarer is in scope (`5 kilogram`, `5 eur`). When two or more types declare the same name (local type beside `uses lemma std`, or two imports), bare use is a planning error: write `Type.unit` or `alias.Type.unit` (or `alias.unit` when unique in the imported spec), e.g. `std.mass.kilogram`, `crate_weight.kilogram`. Same rule for each factor in a compound unit. Builtin `percent` / `permille` (`%` / `%%`) are always bare primitives; `as percent` / `as permille` always works.
 
 **Ranges: half-open intervals**
 

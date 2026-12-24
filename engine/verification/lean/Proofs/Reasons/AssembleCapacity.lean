@@ -50,16 +50,6 @@ theorem annPathsFrom_length : (i : Nat) → (ps : List Ann) → (annPathsFrom i 
       annPathsFrom_length (i + 1) ps]
 end
 
-mutual
-theorem cap_annSize_eq_size : (a : Ann) → annSize a = a.size
-  | .node r l ps => by
-    rw [annSize, Ann.size, List.attach_map_val (l := ps) (f := Ann.size), cap_annSizes_eq ps]
-theorem cap_annSizes_eq : (ps : List Ann) → annSizes ps = (ps.map Ann.size).sum
-  | [] => rfl
-  | p :: ps => by
-    simp only [annSizes, cap_annSize_eq_size p, cap_annSizes_eq ps, List.map_cons, List.sum_cons]
-end
-
 theorem annPaths_length_size (a : Ann) : (annPaths a).length = a.size := by
   rw [annPaths_length, cap_annSize_eq_size]
 

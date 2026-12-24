@@ -109,7 +109,7 @@ theorem tracks_failures (physical : FreshHost Usize w.host w.machine w.live w.wo
         have hmmem := Lemma.Ir.member_mem_label hmem
         rw [root_annotation_eq indexes.roots] at annotated
         obtain ⟨a,annot,hann⟩ := Lemma.Proofs.spec_imp_exists
-          (member_ann_rep hin.2.2.1 hDl hmmem.1 d l hd.1 (by rw [hl.1]; exact hmmem.2.symm))
+          (member_ann_rep hin.2.2.1 hin.2.2.2.2.2.1 hDl hmmem.1 d l hd.1 (by rw [hl.1]; exact hmmem.2.symm))
         rw [annotated,ok.injEq] at annot
         subst a
         rw [hmmem.2] at hann

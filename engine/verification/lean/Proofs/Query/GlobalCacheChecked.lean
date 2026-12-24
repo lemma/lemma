@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.GlobalDirect
 
 public import Proofs.Query.WalkFunding
 public import Proofs.Machine.PlaceRoom
@@ -28,9 +29,9 @@ theorem RecordHost.keep_globals (b : RecordHost host m live word entry place fla
     (space : W.global_sets.val.length < bound) :
     W.try_keep_globals (table.IndexBuffer.Blanket host)
         (plan.typing.Slot.Blanket _ host) d l out state ⦃ r =>
-      WorldEnded m live prior id (W.keep_globals d l out) r ⦄ := by
+      WorldEnded m live prior id (WorldStorage.keepGlobals W d l out) r ⦄ := by
   obtain ⟨check,test,-⟩ := spec_imp_exists (Lemma.Machine.room_spec W.global_sets.len)
-  unfold eval.query.world.World.keep_globals eval.query.world.World.try_keep_globals
+  unfold WorldStorage.keepGlobals eval.query.world.World.try_keep_globals
   simp only [test,bind_ok]
   cases check
   case Err =>

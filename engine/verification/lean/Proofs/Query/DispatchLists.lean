@@ -97,7 +97,7 @@ theorem StepAt.body_dispatch (hl : ExprRep ctx.program.exprs.nodes.val lI.val l)
   obtain ⟨scan,_,space,pending,room,cells,items,bytes,thunks,payload,bf,bi⟩ := layout.body l e hb
   refine spec_mono (H.checked_body hl hb cap hmore scan limits space pending room cells
     items bytes thunks payload bf bi b.merge b.strict a.rows a.fresh a.slots a.reps a.flags
-    a.candidates b.choices b.entries b.width here paid b.physical b.retains) ?_
+    a.candidates b.choices b.entries b.width here paid b.physical) ?_
   exact fun _ post => map_operator (fun _ q => ⟨q.1,astepPost_body (fun l' fb hx => by
     dsimp only at hx; subst hx; simp [Expr.bodyOp?] at hb) q.2⟩) post
 
@@ -111,7 +111,7 @@ theorem StepAt.ends_dispatch (first : Bool) (xend : x = endX first l)
   obtain ⟨_,room,space,few,cells,bytes⟩ := layout.ends first l xend
   subst x
   refine spec_mono (H.checked_end hl limits room space few cells bytes b.merge a.rows
-    a.slots b.choices b.strict b.entries b.width here paid hmore b.physical b.retains) ?_
+    a.slots b.choices b.strict b.entries b.width here paid hmore b.physical) ?_
   rintro ⟨r,dst,out,next⟩ ⟨xs,ax,⟨alive,grants,done⟩ | stop⟩
   · exact ⟨xs,ax,.inl ⟨alive,grants,done.1,astepPost_end (first := first) done.2⟩⟩
   · exact ⟨xs,ax,.inr stop⟩
@@ -129,7 +129,7 @@ theorem StepAt.keyed_dispatch (hl : ExprRep ctx.program.exprs.nodes.val lI.val l
   obtain ⟨flag,choice⟩ : ∃ flag : Bool, (x = .unique l ∧ flag = false) ∨ (x = .index l ∧ flag = true) :=
     hx.elim (fun h => ⟨false,.inl ⟨h,rfl⟩⟩) (fun h => ⟨true,.inr ⟨h,rfl⟩⟩)
   refine spec_mono (H.checked_keyed choice hl cap hmore room search b.merge b.strict a.slots
-    a.reps a.rows a.outcomes a.entries b.choices b.entries b.width here paid b.physical b.retains) ?_
+    a.reps a.rows a.outcomes a.entries b.choices b.entries b.width here paid b.physical) ?_
   rintro ⟨r,dst,out,next⟩ ⟨xs,ax,⟨alive,grants,done⟩ | stop⟩
   · exact ⟨xs,ax,.inl ⟨alive,grants,done.1,astepPost_keyed hx done.2⟩⟩
   · exact ⟨xs,ax,.inr stop⟩
@@ -143,7 +143,7 @@ theorem StepAt.lookup_dispatch {ks : List Expr} (hx : x = .lookup l ks) :
           AStepPost ctx.program.exprs.nodes.val w A h gv ⟨Φ,x⟩ more z) ⦄ := by
   subst x
   refine spec_mono (H.checked_lookup limits (layout.lookup _ _ rfl) b.merge a.slots a.reps a.limbs
-    b.choices b.strict b.entries b.width here paid cap hmore b.physical b.retains) ?_
+    b.choices b.strict b.entries b.width here paid cap hmore b.physical) ?_
   rintro ⟨r,dst,out,next⟩ ⟨xs,ax,⟨alive,grants,done⟩ | stop⟩
   · exact ⟨xs,ax,.inl ⟨alive,grants,done.1,astepPost_lookup done.2⟩⟩
   · exact ⟨xs,ax,.inr stop⟩

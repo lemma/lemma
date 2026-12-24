@@ -32,7 +32,7 @@ theorem supplied_value_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
           ReqValRep ctx.request.values.val heap rvu.val rv ∧
           PathRep heap key.val (π.frame.instance.path ++ [.label l]) ∧
           eval.request.Request.lookup ctx.request key = ok (some rvu) := by
-  have hreq := env.2.2
+  have hreq := env.2.2.1
   obtain ⟨inst, hie, hinst⟩ := Lemma.Link.s1_spec_exists (gv_frame_instance hp.1)
   obtain ⟨o, hoe, ho⟩ := Lemma.Link.s1_spec_exists (gv_instance_argument hinst lu)
   rw [hl.1] at ho

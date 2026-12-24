@@ -60,7 +60,7 @@ theorem nodes_le_expressions {P : Program} (hC : P.Counted) {nodes : List ir.pro
 
 theorem exists_program (P : Program) (hN : P.Named) (hC : P.Counted)
     (hw : LabelRoom P.largest) (nodesRoom : 64 * P.expressions ≤ Usize.max) :
-    ∃ rp : ir.program.Program, ProgramRep rp P ∧ WfProgram rp ∧
+    ∃ rp : ir.program.Program, ProgramRep rp P ∧ SizeNodesRust rp P ∧ WfProgram rp ∧
       rp.exprs.nodes.val.length < nameLimit ∧
       rp.exprs.slots.val.length ≤ max 16 (4 * rp.exprs.nodes.val.length) ∧
       ∀ i < rp.exprs.nodes.val.length, ∃ e, ExprRep rp.exprs.nodes.val i e ∧ P.HasExpr e := by
@@ -82,7 +82,7 @@ theorem exists_program (P : Program) (hN : P.Named) (hC : P.Counted)
   obtain ⟨s, hsl, hsf⟩ := exists_exprSlots (mkVec nodes (length_le_max hlen))
     (UScalar.ofNatCore (nodes.length + 1) hsz) (by simp)
   refine ⟨⟨⟨mkVec nodes (length_le_max hlen), s⟩, vecOf (P.definitions.map (encDef f)),
-    vecOf (P.measures.map encMeasureDecl), uz P.root⟩, ⟨?_, ?_, uz_natRep hroot, ?_⟩, ?_, ?_, ?_, ?_⟩
+    vecOf (P.measures.map encMeasureDecl), uz P.root⟩, ⟨?_, ?_, uz_natRep hroot⟩, ?_, ?_, ?_, ?_, ?_⟩
   · show List.Forall₂ _ (vecOf (P.definitions.map (encDef f))).val _
     refine vecOf_forall₂ (hle _ cdefs) fun D hD => ?_
     obtain ⟨hmem, hkey, htab⟩ := hdefs D hD

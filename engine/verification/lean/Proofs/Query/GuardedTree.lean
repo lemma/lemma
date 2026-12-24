@@ -106,14 +106,14 @@ theorem GuardedTree.exclude (tree : GuardedTree c D l b assign expr uses v)
     exact .absent (absent _ _ _ member input (.inl ty) (other _ (by simp)))
   | reference member _ ih => exact .name root.definition member (ih other)
   | choice _ ih =>
-    apply ExcludesSources.branch (absent _ _ _ root.member root.input (.inl root.boolean)
+    apply SourceExclusion.branch (absent _ _ _ root.member root.input (.inl root.boolean)
       (other _ List.mem_cons_self))
     all_goals
       intro compat
       cases compat root.aligned
       exact ih (fun i hi => other i (List.mem_cons_of_mem _ hi))
   | binary _ _ _ left right =>
-    apply ExcludesSources.prim
+    apply SourceExclusion.prim
     intro x part
     simp only [List.mem_cons,List.not_mem_nil,or_false] at part
     rcases part with rfl | rfl

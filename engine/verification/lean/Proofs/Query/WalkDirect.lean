@@ -11,6 +11,10 @@ namespace Lemma.Link.WorldStorage
 open eval eval.query.table eval.query.world plan.occurrences.Direct.Insts
 open Lemma.Link.QueryTable
 
+def directInsts (h : heap.Heap) (r : Rep) : Result (alloc.vec.Vec Usize) := do
+  let (result,_) ← try_insts_of (Lemma_irPlanTypingSlot _) h r ()
+  plan.types.copied result
+
 /-- The direct host leaves the shared heap unchanged while collecting receivers. -/
 def directForced (w : World) (h : heap.Heap) (t : Usize) :
     Result (core.result.Result (alloc.vec.Vec (Usize × Option outcome.Place)) Halt × World × heap.Heap) := do

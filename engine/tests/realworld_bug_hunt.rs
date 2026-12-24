@@ -187,14 +187,10 @@ rule step3: step2 + 1
 rule check_step3: step3 is veto
 "#;
     engine.load(("deep_veto.lemma", code)).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("deep_veto") else {
-        panic!("expected a planning diagnostic")
-    };
-    assert_eq!(&code[at.start..at.end], "step3");
-    assert_eq!(
-        message,
-        "state the condition that prevents the value and guard the read with unless"
-    );
+    let answer = engine
+        .evaluate("deep_veto", "2026", "2026", data! {"input":-1})
+        .unwrap();
+    assert_eq!(answer["check_step3"].format(), Some("true"));
 }
 
 // ===========================================================================
@@ -299,14 +295,10 @@ rule result: 0
   unless validated is veto then 0
 "#;
     engine.load(("unless_veto.lemma", code)).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("unless_veto_cond") else {
-        panic!("expected a planning diagnostic")
-    };
-    assert_eq!(&code[at.start..at.end], "validated");
-    assert_eq!(
-        message,
-        "state the condition that prevents the value and guard the read with unless"
-    );
+    let answer = engine
+        .evaluate("unless_veto_cond", "2026", "2026", data! {"input":2000})
+        .unwrap();
+    assert_eq!(answer["result"], 0);
 }
 
 #[test]
@@ -325,13 +317,16 @@ rule result: 0
   unless validated > 50 then 100
 "#;
     engine.load(("unless_veto_prop.lemma", code)).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("unless_veto_prop") else {
-        panic!("expected a planning diagnostic")
-    };
-    assert_eq!(&code[at.start..at.end], "validated");
+    let answer = engine
+        .evaluate("unless_veto_prop", "2026", "2026", data! {"input":2000})
+        .unwrap();
     assert_eq!(
-        message,
-        "state the condition that prevents the value and guard the read with unless"
+        answer["result"].violations(),
+        answer["validated"].violations()
+    );
+    assert_eq!(
+        answer["result"].violations()[0].message.as_deref(),
+        Some("too large")
     );
 }
 

@@ -33,17 +33,17 @@ theorem Tracks.mono (ext : HeapExtends heap heap') (h : Tracks collect heap a S)
     Tracks collect heap' a S := ⟨h.shape,kSet_mono ext h.keys⟩
 
 theorem tracked_none (collect : Bool) (heap : eval.heap.Heap) :
-    KeySet.none ⦃ r => Tracks collect heap r ∅ ⦄ := by
+    directKeyNone ⦃ r => Tracks collect heap r ∅ ⦄ := by
   refine spec_mono (ks_none_spec heap) fun r hr => ⟨.inr Set.finite_empty,?_⟩
   simpa [storedKeys,finite_ne (Set.finite_empty (α := Key))] using hr
 
 theorem tracked_copy (h : Tracks collect heap a S) (room : heap.cells.val.length + 2 ≤ Usize.max) :
-    a.copy ⦃ r => Tracks collect heap r S ⦄ :=
+    directKeyCopy a ⦃ r => Tracks collect heap r S ⦄ :=
   spec_mono (ks_copy_spec h.keys room) fun _ result => ⟨h.shape,result⟩
 
 theorem tracked_union (ha : Tracks collect heap a S) (hb : Tracks collect heap b T)
     (room : 2 * heap.cells.val.length + 2 ≤ Usize.max) :
-    KeySet.union a b ⦃ r => Tracks collect heap r (S ∪ T) ⦄ := by
+    directKeyUnion a b ⦃ r => Tracks collect heap r (S ∪ T) ⦄ := by
   refine spec_mono (ks_union_spec ha.keys hb.keys room) fun r hr => ?_
   rcases ha.shape with rfl | sa
   · exact ⟨.inl (by simp),by simpa [storedKeys] using hr⟩
@@ -55,7 +55,7 @@ theorem tracked_union (ha : Tracks collect heap a S) (hb : Tracks collect heap b
 theorem tracked_inter {nodes : List ir.program.Node} (wf : WfHeap nodes heap)
     (ha : Tracks collect heap a S) (hb : Tracks collect heap b T)
     (room : heap.cells.val.length + 2 ≤ Usize.max) :
-    KeySet.inter a b ⦃ r => Tracks collect heap r (S ∩ T) ⦄ := by
+    directKeyInter a b ⦃ r => Tracks collect heap r (S ∩ T) ⦄ := by
   refine spec_mono (ks_inter_spec wf ha.keys hb.keys room) fun r hr => ?_
   rcases ha.shape with rfl | sa
   · exact ⟨by simpa using hb.shape,by simpa [storedKeys] using hr⟩
@@ -64,5 +64,31 @@ theorem tracked_inter {nodes : List ir.program.Node} (wf : WfHeap nodes heap)
   have si : (S ∩ T).Finite := sa.subset Set.inter_subset_left
   refine ⟨.inr si,?_⟩
   cases collect <;> simpa [storedKeys,finite_ne sa,finite_ne sb,finite_ne si] using hr
+
+/-- A direct call whose value satisfies the representation proof has no
+    storage error. This gives both the tag and the value to its caller. -/
+theorem direct_key_result {call : Result (core.result.Result KeySet eval.storage.Stop × Unit)}
+    {P : KeySet → Prop} (direct : (do let (r,_) ← call; plan.types.copied r) ⦃ r => P r ⦄) :
+    call ⦃ r => ∃ a, r.1 = .Ok a ∧ P a ⦄ := by
+  obtain ⟨a,ok,h⟩ := spec_imp_exists direct
+  rw [QueryTable.direct_copy_result ok,spec_ok]
+  exact ⟨a,rfl,h⟩
+
+theorem try_none_spec (collect : Bool) (heap : eval.heap.Heap) :
+    KeySet.try_none QueryTable.directIds () ⦃ r => ∃ a, r.1 = .Ok a ∧ Tracks collect heap a ∅ ⦄ :=
+  direct_key_result (tracked_none collect heap)
+
+theorem try_union_spec (ha : Tracks collect heap a S) (hb : Tracks collect heap b T)
+    (room : 2 * heap.cells.val.length + 2 ≤ Usize.max) :
+    KeySet.try_union QueryTable.directIds a b () ⦃ r =>
+      ∃ out, r.1 = .Ok out ∧ Tracks collect heap out (S ∪ T) ⦄ :=
+  direct_key_result (tracked_union ha hb room)
+
+theorem try_inter_spec {nodes : List ir.program.Node} (wf : WfHeap nodes heap)
+    (ha : Tracks collect heap a S) (hb : Tracks collect heap b T)
+    (room : heap.cells.val.length + 2 ≤ Usize.max) :
+    KeySet.try_inter QueryTable.directIds a b () ⦃ r =>
+      ∃ out, r.1 = .Ok out ∧ Tracks collect heap out (S ∩ T) ⦄ :=
+  direct_key_result (tracked_inter wf ha hb room)
 
 end Lemma.Link.MustLoop

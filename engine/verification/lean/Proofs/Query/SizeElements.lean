@@ -22,7 +22,7 @@ theorem core_option_Option_expect {T : Type} (o : Option T) (m : Str) :
 
 theorem direct_instances (h : eval.heap.Heap) (r : eval.query.table.Rep) :
     eval.query.world.try_insts_of (Lemma_irPlanTypingSlot _) h r () = (do
-      let v ← eval.query.world.insts_of h r
+      let v ← Lemma.Link.WorldStorage.directInsts h r
       Result.ok (.Ok v,())) := by
   have ok : Post (eval.query.world.try_insts_of (Lemma_irPlanTypingSlot _) h r ())
       fun z => ∃ v, z.1 = .Ok v := by
@@ -35,7 +35,7 @@ theorem direct_instances (h : eval.heap.Heap) (r : eval.query.table.Rep) :
       core.result.Result.Insts.CoreOpsTry.branch,uncurry,bind_ok]
     size_auto
     exact ⟨_,rfl⟩
-  unfold eval.query.world.insts_of
+  unfold Lemma.Link.WorldStorage.directInsts
   cases eq : eval.query.world.try_insts_of (Lemma_irPlanTypingSlot _) h r () with
   | ret a =>
     rw [eq] at ok
@@ -43,7 +43,7 @@ theorem direct_instances (h : eval.heap.Heap) (r : eval.query.table.Rep) :
     obtain ⟨v,hv⟩ := post_ok.mp ok
     change res = .Ok v at hv
     subst res
-    simp [uncurry]
+    simp [uncurry,plan.types.copied]
   | div => simp
   | vis e k =>
     cases e with

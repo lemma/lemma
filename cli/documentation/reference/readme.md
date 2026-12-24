@@ -136,7 +136,7 @@ See [Veto](../learn/types_and_units.md#veto) to learn more about `veto` with for
 
 `or` binds looser than `and`: `a or b and c` is `a or (b and c)`. `not` before `and` or `or` takes the call form: `not(a) or b`.
 
-`and` and `or` are order-independent for their absorbing operand. A `false` operand decides `and`, and a `true` operand decides `or`, whatever the other operands are, so a missing or vetoed sibling does not matter. Without an absorbing operand, the first missing or vetoed operand in source order decides the result.
+`and` and `or` are order-independent for their absorbing operand. A `false` operand decides `and`, and a `true` operand decides `or`, whatever the other operands are, so a missing or vetoed sibling does not matter. Without an absorbing operand, the result includes every distinct cause from the missing or vetoed operands, in first-read order. A repeated cause appears only once.
 
 ### Mathematical
 
@@ -209,9 +209,11 @@ Lower binds looser. Use parentheses when an operand would otherwise bind too tig
 | | `^` |
 | | `as` |
 | | Mathematical prefixes (`sqrt`, `abs`, `lower`, `upper`, …) and unary signs (`+`, `-`) |
-| | `...` (range literal) |
+| | `...` (range literal, with the endpoint rules below) |
 | Highest | Atoms, `veto`, `now`, `past`/`future` windows |
 
+
+A range can include addition and subtraction in either endpoint. For example, `5 + 3...10` is `8...10`, and `5 + 3...10 + 3` is `8...13`.
 
 So `balance / rate as month` parses as `balance / (rate as month)`, and `rate * a...b` parses as `rate * (a...b)` because `...` binds tighter than `*`. Write `(rate * a)...b` when the product should be a range endpoint.
 
@@ -621,7 +623,7 @@ data tier: number range
 
 ### Span: `(lo...hi) as <unit>`
 
-Parentheses around a range literal or expression, then `as`, yield the **width** of the interval in the target unit (a scalar), not another range:
+Use `as` to get the **width** of an interval in the target unit. Parentheses around a range literal are optional.
 
 ```lemma
 spec range_spans
@@ -681,7 +683,7 @@ rule span_days:
   2024-02-15...2024-03-15 as day + 3 day
 ```
 
-**Span arithmetic** (adding to the width of an interval, not shifting an endpoint) requires parentheses around the range, as in `span_days` above. The `span_days` rule converts the span from a range to a duration, and then adds one day (span_days: 32 day)
+The `span_days` rule converts the 29-day span to days and adds three days, giving `32 day`. To add directly to a numeric range’s width, group the range first. For example, `(5 + 3...10) + 3` gives `5` because the range has width two.
 
 ### Range endpoints
 
@@ -914,13 +916,19 @@ Use `minimum` and `maximum` to include a boundary, and `above` and `below` to ex
 
 ```lemma
 spec admission
+
 data age: number
   -> minimum 18
   -> below 65
+
 data price: number
   -> above 0
-rule ticket_age: age
-rule amount: price
+
+rule ticket_age:
+  age
+
+rule amount:
+  price
 ```
 
 `option` and `options` constrain any type, including each element of a list. `-> option` adds one literal of that type. `-> options` adds literals of that type, or names exactly one rule whose result is a list of that type. A later `-> option` or `-> options` adds to the set. A list of spec instances takes no `-> option` or `-> options`; that is a planning error. A quoted string is text. A bare name that is both a legal value and a rule is a planning error. A value outside the set vetoes. No `options` leaves the value unconstrained by a set. On a list, `minimum`, `maximum`, `above`, `below`, `precision`, and `length` belong on the element type. Text keeps those static displays on the type as `options`, and `show` also publishes them as `enum`. A rule result's `missing_data_options` is the closed list of values for this run. A missing input with no entry is not constrained. An empty array means nothing is valid.
@@ -1016,7 +1024,7 @@ Qualify a unit when its bare name is ambiguous in scope; otherwise qualification
 | `std.mass.kilogram` | Import alias + type |
 | `lines.money.gbp` | Instance-list name + type: the unit of the list's rows |
 
-Several independent types may declare the same unit name, locally or through imports (`data bag: measure -> unit kilogram: 999` beside `uses lemma std`). Bare literals and `as` targets bind the only declarer in scope; when two or more types declare the name, a bare use is a planning error that lists the qualified forms to write instead. Qualified paths are `Type.unit` or `alias.Type.unit` (not `alias.unit`). Extensions inherit units: bare still binds the declarer; use `Type.unit` or cast to bind the extension. The same rule applies to each factor in a compound unit expression. A type and its extensions are one family, and so are the measure types that meet through the same data or rule of the same spec in different versions (through one import that spans several versions, or two imports at different versions), whatever each version calls the type. Types from unrelated places are not one family, even with identical units. Types of one family must give a shared unit name the same value, and a unit with a fixed value in one cannot be sized by data or a rule in another. Types that meet across versions must share a unit with a fixed value. Where versions meet, a measure type offers the units its versions share.
+Several independent types may declare the same unit name, locally or through imports (`data bag: measure -> unit kilogram: 999` beside `uses lemma std`). Bare literals and `as` targets bind the only declarer in scope; when two or more types declare the name, a bare use is a planning error that lists the qualified forms to write instead. Write `Type.unit` or `alias.Type.unit` to name the type. When the imported spec identifies a single declarer, `alias.unit` also works, as in `std.kilogram`. Extensions inherit units: bare still binds the declarer; use `Type.unit` or cast to bind the extension. The same rule applies to each factor in a compound unit expression. A type and its extensions are one family, and so are the measure types that meet through the same data or rule of the same spec in different versions (through one import that spans several versions, or two imports at different versions), whatever each version calls the type. Types from unrelated places are not one family, even with identical units. Types of one family must give a shared unit name the same value, and a unit with a fixed value in one cannot be sized by data or a rule in another. Types that meet across versions must share a unit with a fixed value. Where versions meet, a measure type offers the units its versions share.
 
 Units reach a spec only through `uses` imports and its own types. A list of a spec (`data lines: line list`) imports no units: outside the list's arguments a bare `gbp` binds the `uses line` instance's unit, and the rows' unit is written `lines.money.gbp`. Inside a list argument the row is in scope: a bare unit binds the row's own unit first (sized by that row's data and rules), and `line.money.gbp` names the import's. Literals and `as` targets resolve alike. A value read from a row keeps that row's scales also outside the list: `(lines -> first).amount as gbp` takes that row's scale of `gbp`.
 
@@ -1204,6 +1212,36 @@ rule result:
 ```
 
 A veto is not a boolean: it prevents the rule from producing any result at all. If another rule needs a vetoed value, the veto propagates. An `unless` arm that does not evaluate the vetoed dependency can still produce a value (the fallback wins). Missing open inputs and failed runtime constraints also surface as veto. See [Veto](../learn/types_and_units.md#veto).
+
+Use `is veto` to decide whether to try another provider.
+
+```lemma
+spec delivery
+
+data suspended: boolean
+
+rule price:
+  18
+  unless suspended then veto "Route suspended"
+
+rule charge:
+  price
+  unless price is veto then 25
+```
+
+With `suspended: false`, the charge is 18. With `suspended: true`, the charge is 25.
+With no answer to `suspended`, the charge still needs that input.
+
+| Outcome of `price` | `price is veto` | `price is not veto` |
+|---|---|---|
+| A value | `false` | `true` |
+| Every cause is final | `true` | `false` |
+| Any cause is missing data | Original violation | Original violation |
+
+`veto is price` and `not veto is price` give the same results as the two columns,
+respectively. Both comparisons preserve every cause in order when data is missing,
+even if another cause is final. They inspect the result itself. Inspecting a list
+does not evaluate each element.
 
 ## Date and time formats
 

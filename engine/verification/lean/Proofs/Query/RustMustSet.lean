@@ -59,43 +59,64 @@ theorem kSet_mono {heap heap' : eval.heap.Heap} (he : HeapExtends heap heap')
 
 /-! ## `none`, `copy`, `union` -/
 
+def directKeyNone : Result eval.query.machine.KeySet := do
+  let (r,_) ← eval.query.machine.KeySet.try_none QueryTable.directIds ()
+  plan.types.copied r
+
+def directKeyUnion (a b : eval.query.machine.KeySet) : Result eval.query.machine.KeySet := do
+  let (r,_) ← eval.query.machine.KeySet.try_union QueryTable.directIds a b ()
+  plan.types.copied r
+
+def directKeyInter (a b : eval.query.machine.KeySet) : Result eval.query.machine.KeySet := do
+  let (r,_) ← eval.query.machine.KeySet.try_inter QueryTable.directIds a b ()
+  plan.types.copied r
+
+def directKeyCopy (ks : eval.query.machine.KeySet) : Result eval.query.machine.KeySet := do
+  let (r,_) ← ks.try_copy QueryTable.directIds ()
+  plan.types.copied r
+
+def directKeyMeet (x y : eval.query.table.IdSet) : Result eval.query.table.IdSet := do
+  let (r,_) ← eval.query.machine.try_meet QueryTable.directIds x y ()
+  plan.types.copied r
+
 /-- `KeySet::none` is the empty set. -/
 theorem ks_none_spec (heap : eval.heap.Heap) :
-    eval.query.machine.KeySet.none ⦃ r => KSet heap r ∅ ⦄ := by
-  unfold eval.query.machine.KeySet.none
+    directKeyNone ⦃ r => KSet heap r ∅ ⦄ := by
   obtain ⟨s, hs, hr⟩ := spec_imp_exists idSet_new_spec
-  rw [hs, bind_ok, spec_ok]
+  simp only [directKeyNone,eval.query.machine.KeySet.try_none,direct_new_ids,
+    hs,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
   exact ⟨[], hr, by simp, by simp⟩
 
 /-- `KeySet::copy` is the same set. -/
 theorem ks_copy_spec {heap : eval.heap.Heap} {ks : eval.query.machine.KeySet} {S : Set Key}
     (h : KSet heap ks S) (hroom : heap.cells.val.length + 2 ≤ Usize.max) :
-    eval.query.machine.KeySet.copy ks ⦃ r => KSet heap r S ⦄ := by
+    directKeyCopy ks ⦃ r => KSet heap r S ⦄ := by
   cases ks with
   | All =>
-    simp only [eval.query.machine.KeySet.copy, spec_ok]
+    simp only [directKeyCopy,eval.query.machine.KeySet.try_copy,uncurry,bind_ok,plan.types.copied,spec_ok]
     exact h
   | Keys s =>
     obtain ⟨xs, hs, hk, hS⟩ := h
     have hl := ids_length_le hs.2.1 hk
     obtain ⟨r, hr, hrr⟩ := spec_imp_exists (idSet_copy_spec hs (by omega))
-    simp only [eval.query.machine.KeySet.copy]
-    rw [hr, bind_ok, spec_ok]
+    have call := direct_copy_result (call := eval.query.table.IdSet.try_copy QueryTable.directIds s ()) hr
+    simp only [directKeyCopy,eval.query.machine.KeySet.try_copy,call,uncurry,bind_ok,
+      core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
     exact ⟨xs, hrr, hk, hS⟩
 
 /-- `KeySet::union` is the union. -/
 theorem ks_union_spec {heap : eval.heap.Heap} {a b : eval.query.machine.KeySet} {S S' : Set Key}
     (ha : KSet heap a S) (hb : KSet heap b S') (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max) :
-    eval.query.machine.KeySet.union a b ⦃ r => KSet heap r (S ∪ S') ⦄ := by
+    directKeyUnion a b ⦃ r => KSet heap r (S ∪ S') ⦄ := by
   cases a with
   | All =>
-    simp only [eval.query.machine.KeySet.union, spec_ok]
+    simp only [directKeyUnion,eval.query.machine.KeySet.try_union,uncurry,bind_ok,plan.types.copied,spec_ok]
     show S ∪ S' = Set.univ
     rw [show S = Set.univ from ha, Set.univ_union]
   | Keys x =>
     cases b with
     | All =>
-      simp only [eval.query.machine.KeySet.union, spec_ok]
+      simp only [directKeyUnion,eval.query.machine.KeySet.try_union,uncurry,bind_ok,plan.types.copied,spec_ok]
       show S ∪ S' = Set.univ
       rw [show S' = Set.univ from hb, Set.union_univ]
     | Keys y =>
@@ -104,8 +125,9 @@ theorem ks_union_spec {heap : eval.heap.Heap} {a b : eval.query.machine.KeySet} 
       have hlx := ids_length_le hx.2.1 hkx
       have hly := ids_length_le hy.2.1 hky
       obtain ⟨r, hr, hrr⟩ := spec_imp_exists (idSet_union_spec hx hy (by omega))
-      simp only [eval.query.machine.KeySet.union]
-      rw [hr, bind_ok, spec_ok]
+      have call := direct_copy_result (call := eval.query.table.IdSet.try_union QueryTable.directIds x y ()) hr
+      simp only [directKeyUnion,eval.query.machine.KeySet.try_union,call,uncurry,
+        bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
       refine ⟨idUnion xs ys, hrr, fun i hi => ?_, fun k => ?_⟩
       · rcases mem_idUnion.mp hi with hi | hi
         · exact hkx i hi
@@ -193,13 +215,13 @@ theorem meet_loop_spec {x y s : eval.query.table.IdSet} {xs ys : List Nat} {i : 
 /-- `meet`: the ids of the first set that the second holds, in order. -/
 theorem meet_spec {x y : eval.query.table.IdSet} {xs ys : List Nat} (hx : IdSetRep x xs)
     (hy : IdSetRep y ys) (hroom : xs.length + 2 ≤ Usize.max) :
-    eval.query.machine.meet x y ⦃ r => IdSetRep r (xs.filter (· ∈ ys)) ⦄ := by
+    directKeyMeet x y ⦃ r => IdSetRep r (xs.filter (· ∈ ys)) ⦄ := by
   obtain ⟨s, hs, hsr⟩ := spec_imp_exists idSet_new_spec
   obtain ⟨⟨r,⟨⟩⟩,call,dst,eq,rep⟩ := spec_imp_exists
     (meet_loop_spec (s := s) (i := 0#usize) hx hy hroom (by simp) (by simpa using hsr))
   change r = _ at eq
   subst r
-  simp only [eval.query.machine.meet,eval.query.machine.try_meet,direct_new_ids,hs,call,
+  simp only [directKeyMeet,eval.query.machine.try_meet,direct_new_ids,hs,call,
     uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
   exact rep
 
@@ -207,17 +229,17 @@ theorem meet_spec {x y : eval.query.table.IdSet} {xs ys : List Nat} (hx : IdSetR
 theorem ks_inter_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hw : WfHeap nodes heap) {a b : eval.query.machine.KeySet} {S S' : Set Key}
     (ha : KSet heap a S) (hb : KSet heap b S') (hroom : heap.cells.val.length + 2 ≤ Usize.max) :
-    eval.query.machine.KeySet.inter a b ⦃ r => KSet heap r (S ∩ S') ⦄ := by
+    directKeyInter a b ⦃ r => KSet heap r (S ∩ S') ⦄ := by
   cases a with
   | All =>
-    simp only [eval.query.machine.KeySet.inter]
+    simp only [directKeyInter,eval.query.machine.KeySet.try_inter]
     have hS : S ∩ S' = S' := by rw [show S = Set.univ from ha, Set.univ_inter]
     rw [hS]
     exact ks_copy_spec hb hroom
   | Keys x =>
     cases b with
     | All =>
-      simp only [eval.query.machine.KeySet.inter]
+      simp only [directKeyInter,eval.query.machine.KeySet.try_inter]
       have hS : S ∩ S' = S := by rw [show S' = Set.univ from hb, Set.inter_univ]
       rw [hS]
       exact ks_copy_spec ha hroom
@@ -226,8 +248,9 @@ theorem ks_inter_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       obtain ⟨ys, hy, hky, hSy⟩ := hb
       have hlx := ids_length_le hx.2.1 hkx
       obtain ⟨r, hr, hrr⟩ := spec_imp_exists (meet_spec hx hy (by omega))
-      simp only [eval.query.machine.KeySet.inter]
-      rw [hr, bind_ok, spec_ok]
+      have call := direct_copy_result (call := eval.query.machine.try_meet QueryTable.directIds x y ()) hr
+      simp only [directKeyInter,eval.query.machine.KeySet.try_inter,call,uncurry,
+        bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
       have hinj := (wfHeap_iff.mp hw).2.1.path
       refine ⟨xs.filter (· ∈ ys), hrr, fun i hi => hkx i (List.mem_filter.mp hi).1, fun k => ?_⟩
       rw [Set.mem_inter_iff, hSx k, hSy k]

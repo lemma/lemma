@@ -30,7 +30,7 @@ theorem position_lengths {rp : ir.program.Program} {ra : ir.annotations.Annotati
     · simp only [ite_true,ok.injEq] at checked
       subst prepared
       exact rep
-  have bound := annSize_ref_lt hin.2.2.2.2.2.2 hin.2.2.2.1 hA
+  have bound := annSize_ref_lt hA
   intro pos mem
   obtain ⟨⟨x,ns⟩,inside,related⟩ := forall₂_mem_left ready mem
   have weight := follow_weight weigh_kidsB ns _ x ((reach x ns).mpr inside)
@@ -56,7 +56,7 @@ theorem positions_layout {rp : ir.program.Program} {ra : ir.annotations.Annotati
     (ann_positions_spec hin e a hHE expr ann hE hA)
   rw [run,ok.injEq,eq] at call
   cases call
-  have bound := annSize_ref_lt hin.2.2.2.2.2.2 hin.2.2.2.1 hA
+  have bound := annSize_ref_lt hA
   unfold positionEvents
   apply path_suffix_layout small
   · exact fun pos mem => position_lengths hin hHE hE hA run true queue rfl pos (before.subset mem)

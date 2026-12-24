@@ -41,7 +41,7 @@ theorem StrictHost.lookup (b : StrictHost host m live)
     (ordinary : keyed.lookup_out ctx h f vs = ok (some answer,out)) :
     ∃ writes, StrictWrites h.cells.val.length vs.val.length writes ∧ ∃ next,
       (keyed.try_lookup_out host ctx h f vs state = ok (.Ok answer,out,next) ∧
-        Passed m (prior ++ writes)) ∨
+        live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, keyed.try_lookup_out host ctx h f vs state =
         ok (.Err reason,partialHeap,next) ∧ HeapExtends h partialHeap ∧
         WfHeap ctx.program.exprs.nodes.val partialHeap ∧ GrowthStop m (prior ++ writes) reason := by
@@ -80,7 +80,7 @@ theorem StrictHost.lookup (b : StrictHost host m live)
       width active pass trivial (by omega) le_rfl made
     refine ⟨_,cost.append (.operands (.cell (Nat.zero_le _) charge)),next,?_⟩
     rw [← List.append_assoc]
-    rcases ret with ⟨run,_,paid'⟩ | ⟨reason,run,stop⟩
+    rcases ret with ⟨run,paid'⟩ | ⟨reason,run,stop⟩
     · exact .inl ⟨by simp [heap.Heap.try_inst,run,uncurry],paid'⟩
     · exact .inr ⟨reason,h,by simp [heap.Heap.try_inst,run,uncurry,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
@@ -106,6 +106,6 @@ theorem StrictHost.lookup (b : StrictHost host m live)
     rw [same] at attempt
     refine ⟨_,cost.append charge,next,?_⟩
     rw [← List.append_assoc]
-    exact attempt.imp_left fun ret => ⟨ret.1,ret.2.2⟩
+    exact attempt
 
 end Lemma.Ir.Execution

@@ -1032,7 +1032,7 @@ fn is_trimmed(a: &Parts) -> bool {
 }
 
 /// A small number is in lowest terms, with a denominator above zero and a numerator above -2^127.
-fn is_small_exact(x: &Small) -> bool {
+pub(crate) fn is_small_exact(x: &Small) -> bool {
     x.denominator > 0
         && x.numerator > -170141183460469231731687303715884105727 - 1
         && wide::is_one(wide::gcd(
@@ -1042,7 +1042,7 @@ fn is_small_exact(x: &Small) -> bool {
 }
 
 /// A large number does not fit the small form.
-fn is_large(a: &Parts) -> bool {
+pub(crate) fn is_large(a: &Parts) -> bool {
     !(naturals::below_top(&a.numerator) && naturals::below_top(&a.denominator))
 }
 

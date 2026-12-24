@@ -23,7 +23,7 @@ theorem checked_intake (b : IntakeHost host m live)
       | .Err reason => IntakeStop b state prior r.2 reason
       | .Ok accepted => (∃ history, IntakeHistory b state prior r.2 history) ∧
         (accepted = true ↔ c.Intake) ⦄ := by
-  obtain ⟨hprog, _, hreq⟩ := hrep
+  obtain ⟨hprog, _, hreq, _⟩ := hrep
   obtain ⟨hwp, _, hwh, _, hwt⟩ := hwf
   have hca : Encode.CtxAgree ctx c.prog c.ann :=
     ⟨hprog,hwt,hplan.hshaped,hplan.hscope.1,Encode.partsBelow_of_wf hwp.1⟩

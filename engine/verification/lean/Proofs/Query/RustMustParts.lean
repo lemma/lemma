@@ -1,4 +1,5 @@
 module
+public import Proofs.Heap.Slots
 public import Proofs.Plan.OccParts
 public import Specification.Ir.Query
 
@@ -39,99 +40,122 @@ def strictIds : ir.program.Node → List Nat
   | .Product l _ => [l.val]
   | _ => []
 
-theorem ext_one_spec (a : Usize) :
-    (do
-      let s ← lift (Array.to_slice (Array.make 1#usize [a]))
-      alloc.vec.Vec.extend_from_slice core.clone.CloneUsize (alloc.vec.Vec.new Usize) s) ⦃ r =>
-      r.val.map (·.val) = [a.val] ⦄ := by
-  have h := extend_usize_spec (alloc.vec.Vec.new Usize) (Array.make 1#usize [a] (by simp)).to_slice
-    (by simp; scalar_tac)
-  obtain ⟨v, hv, hp⟩ := Lemma.Proofs.spec_imp_exists h
-  simp only [lift, bind_ok]
-  rw [hv, spec_ok]
-  simp [hp]
+open plan.occurrences.Direct.Insts eval.query.machine HeapSpec
 
-theorem ext_two_spec (a b : Usize) :
-    (do
-      let s ← lift (Array.to_slice (Array.make 2#usize [a, b]))
-      alloc.vec.Vec.extend_from_slice core.clone.CloneUsize (alloc.vec.Vec.new Usize) s) ⦃ r =>
-      r.val.map (·.val) = [a.val, b.val] ⦄ := by
-  have h := extend_usize_spec (alloc.vec.Vec.new Usize)
-    (Array.make 2#usize [a, b] (by simp)).to_slice (by simp; scalar_tac)
-  obtain ⟨v, hv, hp⟩ := Lemma.Proofs.spec_imp_exists h
-  simp only [lift, bind_ok]
-  rw [hv, spec_ok]
-  simp [hp]
+theorem append_parts_spec (out : alloc.vec.Vec Usize) (parts : Slice Usize)
+    (room : out.val.length + parts.val.length ≤ Usize.max) :
+    append_parts (Lemma_irPlanTypingSlot _) out parts () ⦃ r =>
+      r.1 = .Ok () ∧ r.2.1.val = out.val ++ parts.val ⦄ := by
+  unfold append_parts append_parts_loop
+  apply loop.spec_decr_nat
+    (measure := fun q => parts.val.length - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ parts.val.length ∧
+      q.1.val.length = out.val.length + q.2.2.val ∧
+      out.val ++ parts.val = q.1.val ++ parts.val.drop q.2.2.val)
+  · rintro ⟨v,⟨⟩,j⟩ ⟨le,len,same⟩
+    dsimp only at le len same
+    simp only [append_parts_loop.body,Lemma_irPlanTypingSlot.store,Std.bind_assoc,
+      uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+    split
+    · rename_i h
+      have inside : j.val < parts.val.length := h
+      rw [slice_index_ok (List.getElem?_eq_getElem inside),bind_ok]
+      refine spec_bind (alloc.vec.Vec.push_spec v _ (by omega)) ?_
+      intro dst pushed
+      obtain ⟨next,inc,eq⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; omega)
+      have nv : next.val = j.val + 1 := by simpa using eq
+      rw [inc,bind_ok,spec_ok]
+      simp only [pushed,nv,List.length_append,List.length_singleton]
+      refine ⟨⟨by omega,by omega,?_⟩,by omega⟩
+      rw [same,List.drop_eq_getElem_cons inside,List.append_assoc,List.singleton_append]
+    · rename_i h
+      have ge : parts.val.length ≤ j.val := by scalar_tac
+      rw [List.drop_of_length_le ge,List.append_nil] at same
+      exact (spec_ok _).mpr ⟨rfl,same.symm⟩
+  · simp
 
-/-- The loop of `strict_parts` over the factors of a unit: their instances. -/
+/-- The factor loop appends the remaining instances in their original order. -/
 theorem strict_parts_loop_spec (fs : alloc.vec.Vec ir.program.Factor) (out : alloc.vec.Vec Usize)
     (i : Usize) (hi : i.val ≤ fs.val.length) (hlen : out.val.length = i.val) :
-    eval.query.machine.strict_parts_loop fs out i ⦃ r =>
-      r.val = out.val ++ (fs.val.drop i.val).map (·.instance) ⦄ := by
-  unfold eval.query.machine.strict_parts_loop
+    try_strict_parts_loop (Lemma_irPlanTypingSlot _) fs () out i ⦃ r =>
+      ∃ v, r.1 = .Ok v ∧ v.val = out.val ++ (fs.val.drop i.val).map (·.instance) ⦄ := by
+  unfold try_strict_parts_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Usize × Usize) => fs.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ fs.val.length ∧ q.1.val.length = q.2.val ∧
+    (measure := fun q => fs.val.length - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ fs.val.length ∧ q.2.1.val.length = q.2.2.val ∧
       out.val ++ (fs.val.drop i.val).map (·.instance) =
-        q.1.val ++ (fs.val.drop q.2.val).map (·.instance))
-  · rintro ⟨o, j⟩ ⟨hj, hl, he⟩
-    simp only at hj hl he ⊢
-    unfold eval.query.machine.strict_parts_loop.body
-    simp only []
+        q.2.1.val ++ (fs.val.drop q.2.2.val).map (·.instance))
+  · rintro ⟨⟨⟩,v,j⟩ ⟨le,len,same⟩
+    dsimp only at le len same
+    simp only [try_strict_parts_loop.body,Lemma_irPlanTypingSlot.store,Std.bind_assoc,
+      uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
     split
-    · rename_i hc
-      have hj' : j.val < fs.val.length := by simpa using hc
-      have hfl : fs.val.length ≤ Usize.max := fs.property
-      step as ⟨x, hx⟩
-      step as ⟨o1, ho1⟩
-      step as ⟨j1, hj1⟩
-      refine ⟨?_, ?_, ?_, ?_⟩
-      · show j1.val ≤ fs.val.length
-        scalar_tac
-      · show o1.val.length = j1.val
-        rw [ho1, hj1]
-        simp [hl]
-      · show out.val ++ (fs.val.drop i.val).map (·.instance) =
-          o1.val ++ (fs.val.drop j1.val).map (·.instance)
-        rw [he, ho1, hj1, List.drop_eq_getElem_cons hj', hx]
-        simp only [List.map_cons, List.append_assoc, List.singleton_append]
-      · show fs.val.length - j1.val < fs.val.length - j.val
-        scalar_tac
-    · rename_i hc
-      simp only [spec_ok]
-      have h1 : fs.val.length ≤ j.val := by simpa using hc
-      rw [he, List.drop_of_length_le h1]
-      simp
-  · exact ⟨hi, hlen, rfl⟩
+    · rename_i h
+      have inside : j.val < fs.val.length := h
+      have room : fs.val.length ≤ Usize.max := fs.property
+      rw [vec_index_ok (List.getElem?_eq_getElem inside),bind_ok]
+      refine spec_bind (alloc.vec.Vec.push_spec v _ (by omega)) ?_
+      intro dst pushed
+      obtain ⟨next,inc,eq⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; omega)
+      have nv : next.val = j.val + 1 := by simpa using eq
+      rw [inc,bind_ok,spec_ok]
+      simp only [pushed,nv,List.length_append,List.length_singleton]
+      refine ⟨⟨by omega,by omega,?_⟩,by omega⟩
+      rw [same,List.drop_eq_getElem_cons inside,List.map_cons,List.append_assoc,List.singleton_append]
+    · rename_i h
+      have ge : fs.val.length ≤ j.val := by scalar_tac
+      rw [List.drop_of_length_le ge,List.map_nil,List.append_nil] at same
+      exact (spec_ok _).mpr ⟨v,rfl,same.symm⟩
+  · exact ⟨hi,hlen,rfl⟩
 
-/-- **`strict_parts`** gives the ids `strictIds` of the node, with room for the ids of a lookup. -/
-theorem strict_parts_spec (n : ir.program.Node) (hroom : (strictIds n).length ≤ Usize.max) :
-    eval.query.machine.strict_parts n ⦃ r => r.val.map (·.val) = strictIds n ⦄ := by
+theorem try_strict_parts_spec (n : ir.program.Node) (room : (strictIds n).length ≤ Usize.max) :
+    try_strict_parts (Lemma_irPlanTypingSlot _) n () ⦃ r =>
+      ∃ v, r.1 = .Ok v ∧ v.val.map (·.val) = strictIds n ⦄ := by
   cases n <;>
-    simp only [eval.query.machine.strict_parts, eval.query.world.body_op, bind_ok, spec_ok,
-      strictIds]
-  all_goals try first
-    | exact ext_one_spec _
-    | exact ext_two_spec _ _
-    | rfl
+    simp only [try_strict_parts,eval.query.world.body_op,bind_ok,strictIds,Lemma_irPlanTypingSlot.store,
+      Std.bind_assoc,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
   case Unit fs =>
     refine spec_mono (strict_parts_loop_spec fs (alloc.vec.Vec.new Usize) 0#usize (by simp)
-      (by simp)) fun r hr => ?_
-    simp [hr, alloc.vec.Vec.new]
+      (by simp)) ?_
+    rintro r ⟨v,hv,eq⟩
+    exact ⟨v,hv,by simp [eq,Function.comp_def]⟩
   case Prim o es =>
-    refine spec_mono (to_vec_usize_spec (alloc.vec.Vec.deref es)) fun r hr => ?_
-    simp [hr, ids, alloc.vec.Vec.deref]
+    refine spec_bind (append_parts_spec _ _ (by simp [alloc.vec.Vec.deref])) ?_
+    rintro ⟨r,v,⟨⟩⟩ ⟨ok,eq⟩
+    dsimp only at ok eq
+    subst r
+    simp only [uncurry,bind_ok,spec_ok]
+    exact ⟨v,rfl,by simp [eq,ids,alloc.vec.Vec.deref]⟩
   case Lookup t ks =>
-    have h1 := extend_usize_spec (alloc.vec.Vec.new Usize)
-      (Array.make 1#usize [t] (by simp)).to_slice (by simp; scalar_tac)
-    obtain ⟨o, ho, hov⟩ := Lemma.Proofs.spec_imp_exists h1
-    simp only [lift, bind_ok]
-    rw [ho, bind_ok]
-    have hol : o.val = [t] := by simpa using hov
-    refine spec_mono (extend_usize_spec o (alloc.vec.Vec.deref ks) (by
-      simp only [strictIds, List.length_cons, ids, List.length_map] at hroom
-      simp [hol, alloc.vec.Vec.deref]; omega)) fun r hr => ?_
-    simp [hr, hol, ids, alloc.vec.Vec.deref]
+    refine spec_bind (alloc.vec.Vec.push_spec _ _ (by simp; scalar_tac)) ?_
+    intro out pushed
+    refine spec_bind (append_parts_spec _ _ (by
+      simp only [strictIds,List.length_cons,ids,List.length_map] at room
+      simp [pushed,alloc.vec.Vec.deref]; omega)) ?_
+    rintro ⟨r,v,⟨⟩⟩ ⟨ok,eq⟩
+    dsimp only at ok eq
+    subst r
+    simp only [uncurry,bind_ok,spec_ok]
+    exact ⟨v,rfl,by simp [eq,pushed,ids,alloc.vec.Vec.deref]⟩
+  all_goals
+    first
+    | exact (spec_ok _).mpr ⟨_,rfl,rfl⟩
+    | refine spec_bind (alloc.vec.Vec.push_spec _ _ (by simp; scalar_tac)) ?_
+      intro out pushed
+      first
+      | exact (spec_ok _).mpr ⟨out,rfl,by simp [pushed]⟩
+      | refine spec_bind (alloc.vec.Vec.push_spec _ _ (by simp [pushed]; scalar_tac)) ?_
+        intro dst appended
+        exact (spec_ok _).mpr ⟨dst,rfl,by simp [appended,pushed]⟩
+
+theorem strict_parts_spec (n : ir.program.Node) (hroom : (strictIds n).length ≤ Usize.max) :
+    eval.query.machine.strict_parts n ⦃ r => r.val.map (·.val) = strictIds n ⦄ := by
+  unfold eval.query.machine.strict_parts
+  refine spec_bind (try_strict_parts_spec n hroom) ?_
+  rintro ⟨r,⟨⟩⟩ ⟨out,ok,eq⟩
+  dsimp only at ok
+  subst r
+  exact (spec_ok _).mpr eq
 
 theorem factors_rep_inst {nodes : List ir.program.Node} :
     ∀ (fs : List ir.program.Factor) {fl : List (Expr × Nat × Nat × Int)}, FactorsRep nodes fs fl →

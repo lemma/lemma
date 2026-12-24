@@ -318,7 +318,7 @@ theorem walk_spec (hS : Setup c c.ann) (hrep : c.Fits)
       have h0 : PathRep heap (0#usize).val [] := .nil A.known.wf.1
       obtain ⟨root, heap1, hmk, hext, hlen, hwf, hroot, hsm⟩ := Machine.make_instance_small
         (Machine.gvInternAt_of A.exprs) A.known.wf (by unfold Fit at hfit; omega)
-        A.known.core.small hca.prog.2.2.1 h0
+        A.known.core.small hca.prog.2.2 h0
       rw [hmk, bind_ok]
       have hg : Grew nodes heap heap1 1 := ⟨hext, hwf, hlen, fun _ => hsm⟩
       have HW1 := WorldMono.walksRep_mono hext HW

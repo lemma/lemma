@@ -131,7 +131,7 @@ theorem family_loop (access : FrameHost host m live cell word)
           simp [memberPlaces]
         rw [placed,tail]
         exact List.rel_append (placesMono grows order)
-          (List.Forall₂.cons ⟨rep,rel.2.2.2⟩ List.Forall₂.nil)
+          (List.Forall₂.cons ⟨rep,rel.2.2.2.1⟩ List.Forall₂.nil)
       · rw [succ]
         exact .add capacity g mbr.label hist atD rel.1 storage call
     · obtain ⟨reason,call,denied⟩ := refused

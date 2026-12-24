@@ -45,7 +45,7 @@ fn branch_part(default: usize, branches: &[Branch], i: usize) -> Option<usize> {
 }
 
 /// The operand at a position in `Expr.parts`, including on unvalidated nodes.
-fn part_at(node: &Node, i: usize) -> Option<usize> {
+pub(super) fn part_at(node: &Node, i: usize) -> Option<usize> {
     match node {
         Node::Given(_, fallback) if i == 0 => *fallback,
         Node::Project(e, _, _, _)

@@ -67,7 +67,7 @@ theorem member_trees_spec (ev : Evidence ra P A sizes)
       obtain ⟨valid, rfl⟩ := List.getElem?_eq_some_iff.mp hx
       rw [List.drop_eq_getElem_cons valid, List.map_cons, List.sum_cons, memberTrees] at rest
       simp only [h, ↓reduceIte, vec_at i get, bind_ok, root_annotation_eq idx]
-      step with member_ann_rep ev.rep atD (List.getElem_mem valid) d rd.members.val[i.val].label
+      step with raw_member_ann_rep ev.rep atD (List.getElem_mem valid) d rd.members.val[i.val].label
         rfl hr.1.1 as ⟨tree, ht⟩
       step with size_of_tree_spec ev.length ev.trees ht as ⟨v, hv⟩
       advance_count (count_spec m v room)
@@ -102,7 +102,7 @@ theorem table_trees_spec (ev : Evidence ra P A sizes)
       obtain ⟨valid, rfl⟩ := List.getElem?_eq_some_iff.mp hx
       rw [List.drop_eq_getElem_cons valid, List.map_cons, List.sum_cons, rowTrees] at rest
       simp only [h, ↓reduceIte, vec_at i get, bind_ok]
-      step with size_ann_rep ev.rep atD atT (List.getElem_mem valid) d rt.measure
+      step with raw_size_ann_rep ev.rep atD atT (List.getElem_mem valid) d rt.measure
         rt.rows.val[i.val].name rfl rep.1.1 hr.1.1 as ⟨tree, ht⟩
       step with size_of_tree_spec ev.length ev.trees ht as ⟨v, hv⟩
       advance_count (count_spec m v room)

@@ -14,6 +14,25 @@ for (const [now, overdue] of [['2024-01-01', false], ['2025-01-02', true]]) {
   assert.equal(clock.evaluate({ ...invoice, data: { now } }).results.overdue.boolean, overdue);
 }
 
+const pricing = new Engine();
+pricing.load(`spec pricing
+data quantity: number
+rule price: veto "Product discontinued"
+rule total: quantity * price
+rule unavailable: total is veto
+rule recovered: total unless total is veto then 0`);
+const pending = pricing.evaluate({ spec: 'pricing' }).results;
+assert.deepEqual(pending.total.missing_data, []);
+assert.deepEqual(pending.unavailable.missing_data, ['quantity']);
+assert.deepEqual(pending.unavailable.violations.map(v => [v.path, v.requirement]), [
+  ['quantity', 'Present'], ['price', 'Stated'],
+]);
+assert.deepEqual(pending.recovered.violations, pending.unavailable.violations);
+const settled = pricing.evaluate({ spec: 'pricing', data: { quantity: '2' } }).results;
+assert.equal(settled.unavailable.boolean, true);
+assert.equal(settled.recovered.number, '0');
+assert.deepEqual(settled.recovered.violations, []);
+
 const ordered = new Engine();
 ordered.load({ 'source-2.lemma': 'spec zebra\nrule amount: 1' });
 ordered.load('spec alpha\nrule amount: 2');

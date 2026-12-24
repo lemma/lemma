@@ -31,10 +31,7 @@ theorem MergeHost.checked_fold (b : MergeHost host m live word entry)
       SearchSpace search m.bits word place dense witness (alloc.vec.Vec.new _) U ∧
         ∃ κ, Lemma.Size.NodeGrow search.loop ⟨ctx,rr⟩ loc κ ∧
           3 * (h.cells.val.length + Lemma.Size.treeCost search.loop κ) ≤ bound)
-    (physical : ∀ state prior, live state prior → StepBuffers host m state prior)
-    (retains : ∀ state prior next n writes, live state prior →
-      StepAction host m state prior next π n writes none → Passed m (prior ++ writes) →
-      live next (prior ++ writes))
+    (physical : ∀ state prior, live state prior → StepSupply host m state prior live)
     (few : πs.length ≤ bound) (room : bound + 2 ≤ Usize.max)
     (cells : (bound + 1) * 96 < 2 ^ (m.bits - 1)) (start : 16 * 8 < 2 ^ (m.bits - 1))
     (bytes : bound * place.val < 2 ^ (m.bits - 1)) :
@@ -158,7 +155,7 @@ theorem MergeHost.checked_fold (b : MergeHost host m live word entry)
             obtain ⟨⟨res,dst,ms,next⟩,run,ys,sy,post⟩ := spec_imp_exists
               (choices.checked_search strict b entries width active grants sr
                 (Array.to_slice (Std.Array.empty outcome.Entry)) (alloc.vec.Vec.new _) rfl
-                (by simp) layout physical retains)
+                (by simp) layout physical)
             erw [run,bind_ok]
             rcases post with ⟨current,passed,matchCall,charged,sem⟩ | ⟨reason,rfl,stop,denied⟩
             case inr =>

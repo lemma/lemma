@@ -100,24 +100,26 @@ theorem idSet_contains_spec {s : eval.query.table.IdSet} {xs : List Nat} (h : Id
   | some x => simp at hiff; simp [hiff]
 
 /-- `IdSet::insert` adds an id that the set lacks, after its ids, and says whether it did. -/
-theorem idSet_insert_spec {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetRep s xs)
-    (id : Usize) (hroom : xs.length + 2 ≤ Usize.max) :
+theorem idSet_insert_fresh {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetRep s xs)
+    (id : Usize) (hroom : id.val ∉ xs → xs.length + 1 ≤ Usize.max) :
     eval.query.table.IdSet.insert s id ⦃ r => r.1 = decide (id.val ∉ xs) ∧
       IdSetRep r.2 (if id.val ∈ xs then xs else xs ++ [id.val]) ⦄ := by
   obtain ⟨hitems, hnd, hw, hk⟩ := h
   have hent := idSetRep_entries ⟨hitems, hnd, hw, hk⟩
   have hlen : s.items.val.length = xs.length := by rw [← hitems, List.length_map]
+  have missing (hnew : ∀ e ∈ s.index.entries.val, e.key ≠ (id, 0#usize, 0#usize)) : id.val ∉ xs := by
+      intro hm
+      obtain ⟨e, he, h1, h2, h3⟩ := entry_of_keyGet ((hk _ 0 0).mpr ⟨hm, rfl, rfl⟩)
+      exact hnew e he (Prod.ext (usize_ext h1) (Prod.ext (usize_ext h2) (usize_ext h3)))
   rw [insert_id]
-  obtain ⟨p, hp, hins, hw'⟩ := spec_imp_exists (insert_spec s.index (id, 0#usize, 0#usize)
-    (alloc.vec.Vec.len s.items) hw (fun _ => by omega))
+  obtain ⟨p, hp, hins, hw'⟩ := spec_imp_exists (insert_spec' s.index (id, 0#usize, 0#usize)
+    (alloc.vec.Vec.len s.items) hw (fun fresh => by have := hroom (missing fresh); omega))
   rw [hp, bind_ok]
   obtain ⟨added, t'⟩ := p
   have hget := keyGet_inserted hins
   rcases hins with ⟨rfl, hnew, -⟩ | ⟨rfl, ⟨e, he, hek⟩, rfl⟩
-  · have hnot : id.val ∉ xs := by
-      intro hm
-      obtain ⟨e, he, h1, h2, h3⟩ := entry_of_keyGet ((hk _ 0 0).mpr ⟨hm, rfl, rfl⟩)
-      exact hnew e he (Prod.ext (usize_ext h1) (Prod.ext (usize_ext h2) (usize_ext h3)))
+  · have hnot := missing hnew
+    have enough := hroom hnot
     show (do
       let v ← s.items.push id
       ok (true, ({ items := v, index := t' } : eval.query.table.IdSet))) ⦃ _ ⦄
@@ -157,6 +159,12 @@ theorem idSet_insert_spec {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSe
     simp only [hin, ↓reduceIte]
     exact ⟨hitems, hnd, hw, hk⟩
 
+theorem idSet_insert_spec {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetRep s xs)
+    (id : Usize) (hroom : xs.length + 2 ≤ Usize.max) :
+    eval.query.table.IdSet.insert s id ⦃ r => r.1 = decide (id.val ∉ xs) ∧
+      IdSetRep r.2 (if id.val ∈ xs then xs else xs ++ [id.val]) ⦄ := by
+  exact idSet_insert_fresh h id (fun _ => by omega)
+
 /-- `IdSet::is_empty`: whether the set has no id. -/
 theorem idSet_is_empty_spec {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetRep s xs) :
     eval.query.table.IdSet.is_empty s ⦃ b => b = xs.isEmpty ⦄ := by
@@ -194,9 +202,10 @@ theorem idUnion_take_succ {xs ys : List Nat} (hy : ys.Nodup) {i : Nat} (hi : i <
 
 /-- The loop of `IdSet::insert_all`: after the `i` first ids of `other`, the set is the union with
 them, and it says whether one was added. -/
-theorem idSet_insert_all_loop_spec {self other : eval.query.table.IdSet} {xs ys : List Nat} {i : Usize}
+theorem idSet_insert_union_loop {self other : eval.query.table.IdSet} {xs ys : List Nat} {i : Usize}
     (hs : IdSetRep self (idUnion xs (ys.take i.val))) (ho : IdSetRep other ys)
-    (hroom : xs.length + ys.length + 2 ≤ Usize.max) (hi : i.val ≤ ys.length) (added : Bool)
+    (hroom : ∀ j (lt : j < ys.length), ys[j] ∉ idUnion xs (ys.take j) →
+      (idUnion xs (ys.take j)).length + 1 ≤ Usize.max) (hi : i.val ≤ ys.length) (added : Bool)
     (hadded : added = decide (∃ y ∈ ys.take i.val, y ∉ xs)) :
     eval.query.table.IdSet.try_insert_all_loop directIds self other () added i ⦃ r =>
       r.1 = .Ok (decide (∃ y ∈ ys, y ∉ xs)) ∧ IdSetRep r.2.1 (idUnion xs ys) ⦄ := by
@@ -221,9 +230,8 @@ theorem idSet_insert_all_loop_spec {self other : eval.query.table.IdSet} {xs ys 
         simp [List.getElem?_eq_getElem hlt'] at h2
         exact h2.symm
       rw [vec_index_ok hy, bind_ok]
-      have hul := @idUnion_length xs (ys.take j.val)
-      have htl : (ys.take j.val).length ≤ ys.length := by rw [List.length_take]; omega
-      obtain ⟨⟨b, s1⟩, hp, hb, hs1⟩ := spec_imp_exists (idSet_insert_spec hsj y (by omega))
+      obtain ⟨⟨b, s1⟩, hp, hb, hs1⟩ := spec_imp_exists
+        (idSet_insert_fresh hsj y (by rw [hyv]; exact hroom j.val hlt'))
       dsimp only at hb hs1
       simp only [direct_insert_id, hp, bind_ok, uncurry, core.result.Result.Insts.CoreOpsTry.branch]
       obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
@@ -266,6 +274,18 @@ theorem idSet_insert_all_loop_spec {self other : eval.query.table.IdSet} {xs ys 
       rw [hj', List.take_length] at hsj ha
       exact ⟨congrArg _ ha, hsj⟩
   · exact ⟨hi, hs, hadded⟩
+
+theorem idSet_insert_all_loop_spec {self other : eval.query.table.IdSet} {xs ys : List Nat} {i : Usize}
+    (hs : IdSetRep self (idUnion xs (ys.take i.val))) (ho : IdSetRep other ys)
+    (hroom : xs.length + ys.length + 2 ≤ Usize.max) (hi : i.val ≤ ys.length) (added : Bool)
+    (hadded : added = decide (∃ y ∈ ys.take i.val, y ∉ xs)) :
+    eval.query.table.IdSet.try_insert_all_loop directIds self other () added i ⦃ r =>
+      r.1 = .Ok (decide (∃ y ∈ ys, y ∉ xs)) ∧ IdSetRep r.2.1 (idUnion xs ys) ⦄ := by
+  apply idSet_insert_union_loop hs ho _ hi added hadded
+  intro j lt _
+  have := @idUnion_length xs (ys.take j)
+  rw [List.length_take] at this
+  omega
 
 /-- `IdSet::insert_all` adds the ids of another set that the set lacks, in their order, and says
 whether it added one. -/

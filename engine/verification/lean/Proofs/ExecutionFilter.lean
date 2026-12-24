@@ -98,7 +98,7 @@ theorem StrictHost.elementwise_step {op : Expr} {kind : steps_lists.Kind} {env :
       kind cursor = ok (step,out)) :
     ∃ writes, ElementCharge kind h.cells.val.length limit writes ∧ ∃ next,
       (steps_lists.try_elementwise host ctx h memo place (⟨a,b⟩,kind) cursor state =
-        ok (.Ok step,out,next) ∧ Passed m (prior ++ writes)) ∨
+        ok (.Ok step,out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, steps_lists.try_elementwise host ctx h memo place (⟨a,b⟩,kind) cursor state = ok (.Err reason,partialHeap,next) ∧
         HeapExtends h partialHeap ∧ WfHeap ctx.program.exprs.nodes.val partialHeap ∧
         GrowthStop m (prior ++ writes) reason := by
@@ -120,7 +120,7 @@ theorem StrictHost.elementwise_step {op : Expr} {kind : steps_lists.Kind} {env :
   cases rows with
   | Return step =>
     cases ok_injective rest
-    exact ⟨_,.scan kind (.bodies charge),next,.inl ⟨rfl,pass⟩⟩
+    exact ⟨_,.scan kind (.bodies charge),next,.inl ⟨rfl,active,pass⟩⟩
   | Ready ts reads os =>
   obtain ⟨same,few,⟨xs,reps,readRows⟩,ys,hys,short⟩ := post
   subst mid
@@ -140,7 +140,7 @@ theorem StrictHost.elementwise_step {op : Expr} {kind : steps_lists.Kind} {env :
   cases s with
   | Violation o =>
     cases ok_injective rest
-    exact ⟨_,.scan kind cost,s2,.inl ⟨rfl,paid2⟩⟩
+    exact ⟨_,.scan kind cost,s2,.inl ⟨rfl,live2,paid2⟩⟩
   | Values vs =>
   have same := s1_strict_values_heap strict
   subst h1
@@ -210,7 +210,7 @@ theorem StrictHost.elementwise_step {op : Expr} {kind : steps_lists.Kind} {env :
       width live3 paid3 (by omega) le_rfl valid.inv.few.1 rfl (list_payload sorted.deref) make
     refine ⟨_,.append reserved (.keep length last),s4,?_⟩
     rw [← List.append_assoc,← List.append_assoc]
-    rcases done with ⟨complete,_,paid4⟩ | ⟨reason,complete,denied⟩
+    rcases done with ⟨complete,paid4⟩ | ⟨reason,complete,denied⟩
     · exact .inl ⟨by simp [run,heap.Heap.try_list,complete,uncurry],paid4⟩
     · exact .inr ⟨reason,h,by simp [run,heap.Heap.try_list,complete,uncurry,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
@@ -246,7 +246,7 @@ theorem StrictHost.elementwise_step {op : Expr} {kind : steps_lists.Kind} {env :
     width live3 paid3 (by omega) le_rfl valid.inv.few.1 rfl (list_payload kept.deref) make
   refine ⟨_,.append reserved (.keep keepLe last),s4,?_⟩
   rw [← List.append_assoc,← List.append_assoc]
-  rcases done with ⟨complete,_,paid4⟩ | ⟨reason,complete,denied⟩
+  rcases done with ⟨complete,paid4⟩ | ⟨reason,complete,denied⟩
   · exact .inl ⟨by simp [start,lists.keep,keepRun,heap.Heap.try_list,complete,uncurry],paid4⟩
   · exact .inr ⟨reason,h,by simp [start,lists.keep,keepRun,heap.Heap.try_list,complete,uncurry,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from],

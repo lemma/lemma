@@ -231,7 +231,7 @@ theorem empty_spec (E : PEnv nodes ctx heap c) (hroot : paths.root = ctx.program
   simp only [spec_ok]
   refine ⟨by simp, by simp, ?_, Ctx.PathMade.nil c⟩
   simp only [Key.one_nil]
-  rw [hroot, E.agree.prog.2.2.1.1]
+  rw [hroot, E.agree.prog.2.2.1]
   exact .nil _
 
 /-- The path above a path held, or above the empty path, is held or is the empty path. -/

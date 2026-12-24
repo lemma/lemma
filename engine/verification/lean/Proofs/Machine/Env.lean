@@ -47,7 +47,7 @@ theorem wfRequest_mono {heap heap' : eval.heap.Heap} (hext : HeapExtends heap he
 theorem ctxRep_mono {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap} {c : Ctx}
     (hext : HeapExtends heap heap') (hw : WfCtx ctx heap) (h : CtxRep ctx heap c) :
     CtxRep ctx heap' c :=
-  ⟨h.1, h.2.1, requestRep_mono hext hw.2.2.1.2.1 h.2.2 hw.2.2.2.1⟩
+  ⟨h.1, h.2.1, requestRep_mono hext hw.2.2.1.2.1 h.2.2.1 hw.2.2.2.1, h.2.2.2⟩
 
 theorem wfCtx_mono {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap}
     (hext : HeapExtends heap heap')

@@ -16,6 +16,11 @@ def RefinedNeeded (c : Ctx) (A : Annotations) (π : Place) (guards : Set Place) 
 def RefinedMust (c : Ctx) (A : Annotations) (π : Place) (guards : Set Place) : Key → Prop :=
   (splitQuery c A π (insert π guards)).requires (Must c A π)
 
+/-- All independent one-condition deductions, including the target pass.
+The implementation only schedules distinct repeated terminal guards. -/
+def RequiredKey (c : Ctx) (A : Annotations) (π : Place) : Key → Prop :=
+  RefinedMust c A π Set.univ
+
 /-- Each independent pass needs a witness somewhere in the pattern.
 These witnesses can differ for unknown rows. For a concrete path there
 is only one possible witness. This permits one mask per pending path

@@ -20,7 +20,7 @@ theorem check_sites_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations
     (room : ctx.tables.application_of.entries.val.length + memBefore P P.definitions.length + 1 <
       Usize.max) :
     plan.input_lists.check_sites ctx ⦃ r => ListDecision P A r ⦄ := by
-  have root := env.prog.2.2.1.1
+  have root := env.prog.2.2.1
   unfold plan.input_lists.check_sites
   refine spec_bind (unbound_list_spec ctx env.prog ctx.program.root (by rw [root]; exact env.typed.1)
     none (fun _ => True) (fun _ => trivial)) ?_

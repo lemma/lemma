@@ -81,7 +81,7 @@ theorem StrictHost.batch_item (b : StrictHost host m live)
     gvSizePlaces_proof gvSizeSmall_proof gvSuppliedOut_proof Helper.factorsDimNarrow_proof Lists.gvRaise_proof
   have direct := helper_readsElem_proof Lists.gvRaise_proof hShapeLeaf hShapeElem hAmount
     gvRatioUnitSize_proof u.ctx h c u.memo es u.known u.member e id Φ Φ.instance l (.list E) E
-    xs[i.val] ns env.model env.pending (sizeNodes_of_program env.model.1.1) env.member env.source
+    xs[i.val] ns env.model env.pending (sizeNodes_of_program env.model.1.2.2.2) env.member env.source
     data.element rep (gv_dimTy_of_wf env.wf) room named record charged (by omega) safe small
   obtain ⟨grow,wf,size,cells,post⟩ := direct.1 result out run
   refine ⟨grow,wf,size,by omega,?_,raw,node,b.measured_elem width here paid env data.kind

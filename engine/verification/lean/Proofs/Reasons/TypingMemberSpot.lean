@@ -60,7 +60,7 @@ theorem memberPiece_proof : MemberPiece := by
   unfold tyRoomIn at hroom
   suffices hS : Spec' (SC.delivered (plan.typing_reasons.member_reasons SC.directReports dd.program dd.annotations sh
       (plan.reports.Spot.Member d l) d l ((),out))) (fun out' => ∃ new, out'.val = out.val ++ new ∧
-        TyAre (plan.reports.Spot.Member d l) (TyF P A (.member dl ll)) new
+        TyAre (MemberLt P A dl ll) (plan.reports.Spot.Member d l) (TyF P A (.member dl ll)) new
           (TyQ P A (.member dl ll)) ∧ new.length ≤ tyRoomNew) by
     obtain ⟨o, h1, new, h2, h3, h4⟩ := hS
     exact ⟨o, new, h1, h2, h3, h4⟩
@@ -68,7 +68,7 @@ theorem memberPiece_proof : MemberPiece := by
   simp only [uncurry]
   have hQe : ∀ (hnone : ∀ c, ¬ TyQ P A (.member dl ll) c),
       Spec' (ok out) (fun out' => ∃ new, out'.val = out.val ++ new ∧
-        TyAre (plan.reports.Spot.Member d l) (TyF P A (.member dl ll)) new
+        TyAre (MemberLt P A dl ll) (plan.reports.Spot.Member d l) (TyF P A (.member dl ll)) new
           (TyQ P A (.member dl ll)) ∧ new.length ≤ tyRoomNew) := by
     intro hnone
     refine Spec'.of_ok ⟨[], by simp, (TyAre.nil _ _).congr (fun c => ?_), by simp⟩
@@ -116,7 +116,7 @@ theorem memberPiece_proof : MemberPiece := by
         simpa [Program.MemberFails] using validRows
       obtain ⟨out1,emit,acc⟩ := hDcl.push_unless okRows _ violation .RowArguments .rowArguments
         trivial false ⟨by simp,fun h => absurd h (tyf_member_not (by simp) (by simp))⟩
-        (by rintro c ⟨-, rfl | rfl | rfl⟩ <;> simp) (by omega)
+        (by rintro c ⟨-, rfl | rfl | rfl⟩ <;> exact RLt.clause (by simp [Reason.slot])) (by omega)
       have h1 := acc.congr (Q' := fun c => P.MemberFails A dl m' c ∧
         (c = .declaredTypeNotWellFormed ∨ c = .rowMemberType ∨ c = .rowFallbackNotEmpty ∨
          c = .rowArguments)) (by
@@ -148,20 +148,20 @@ theorem memberPiece_proof : MemberPiece := by
       simp only [bind_ok,uncurry,SC.delivered_value]
       apply Spec'.of_ok
       have hh := ((((h1.trans h2 (by
-          rintro c ⟨-, hc⟩ ⟨hc2, -⟩
-          rcases hc with rfl | rfl | rfl | rfl <;> rcases hc2 with h | ⟨ns, h⟩ <;> cases h)).trans h3 (by
-          rintro c (⟨-, hc⟩ | ⟨hc2, -⟩) ⟨-, hc3⟩
-          · rcases hc with rfl | rfl | rfl | rfl <;> rcases hc3 with h | h <;> cases h
-          · rcases hc2 with rfl | ⟨ns, rfl⟩ <;> rcases hc3 with h | h <;> cases h)).trans h4 (by
-          rintro c ((⟨-, hc⟩ | ⟨hc2, -⟩) | ⟨-, hc3⟩) ⟨-, hc4⟩
-          · rcases hc with rfl | rfl | rfl | rfl <;> rcases hc4 with h | h <;> cases h
-          · rcases hc2 with rfl | ⟨ns, rfl⟩ <;> rcases hc4 with h | h <;> cases h
-          · rcases hc3 with rfl | rfl <;> rcases hc4 with h | h <;> cases h)).trans h5 (by
-          rintro c (((⟨-, hc⟩ | ⟨hc2, -⟩) | ⟨-, hc3⟩) | ⟨-, hc4⟩) ⟨-, hc5⟩
-          · rcases hc with rfl | rfl | rfl | rfl <;> rcases hc5 with h | h <;> cases h
-          · rcases hc2 with rfl | ⟨ns, rfl⟩ <;> rcases hc5 with h | h <;> cases h
-          · rcases hc3 with rfl | rfl <;> rcases hc5 with h | h <;> cases h
-          · rcases hc4 with rfl | rfl <;> rcases hc5 with h | h <;> cases h))
+          rintro c c' ⟨-, hc⟩ ⟨hc2, -⟩
+          rcases hc with rfl | rfl | rfl | rfl <;> rcases hc2 with rfl | ⟨ns, rfl⟩ <;> exact RLt.clause (by simp [Reason.slot]))).trans h3 (by
+          rintro c c' (⟨-, hc⟩ | ⟨hc2, -⟩) ⟨-, hc3⟩
+          · rcases hc with rfl | rfl | rfl | rfl <;> rcases hc3 with rfl | rfl <;> exact RLt.clause (by simp [Reason.slot])
+          · rcases hc2 with rfl | ⟨ns, rfl⟩ <;> rcases hc3 with rfl | rfl <;> exact RLt.clause (by simp [Reason.slot]))).trans h4 (by
+          rintro c c' ((⟨-, hc⟩ | ⟨hc2, -⟩) | ⟨-, hc3⟩) ⟨-, hc4⟩
+          · rcases hc with rfl | rfl | rfl | rfl <;> rcases hc4 with rfl | rfl <;> exact RLt.clause (by simp [Reason.slot])
+          · rcases hc2 with rfl | ⟨ns, rfl⟩ <;> rcases hc4 with rfl | rfl <;> exact RLt.clause (by simp [Reason.slot])
+          · rcases hc3 with rfl | rfl <;> rcases hc4 with rfl | rfl <;> exact RLt.clause (by simp [Reason.slot]))).trans h5 (by
+          rintro c c' (((⟨-, hc⟩ | ⟨hc2, -⟩) | ⟨-, hc3⟩) | ⟨-, hc4⟩) ⟨-, hc5⟩
+          · rcases hc with rfl | rfl | rfl | rfl <;> rcases hc5 with rfl | rfl <;> exact RLt.clause (by simp [Reason.slot])
+          · rcases hc2 with rfl | ⟨ns, rfl⟩ <;> rcases hc5 with rfl | rfl <;> exact RLt.clause (by simp [Reason.slot])
+          · rcases hc3 with rfl | rfl <;> rcases hc5 with rfl | rfl <;> exact RLt.clause (by simp [Reason.slot])
+          · rcases hc4 with rfl | rfl <;> rcases hc5 with rfl | rfl <;> exact RLt.clause (by simp [Reason.slot])))
       obtain ⟨new, hnew, hare, hlen⟩ := hh
       refine ⟨new, hnew, hare.congr (fun c => member_q_iff E.hD E.hmem c), ?_⟩
       unfold tyRoomNew

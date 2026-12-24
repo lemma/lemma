@@ -16,6 +16,14 @@ def MissingOn (P : Program) (A : Annotations) (parent : Nat)
     (outgoing : List (eval.heap.Seg × Usize)) (d l : Nat) : Prop :=
   ∃ x ∈ outgoing, x.2.val = d ∧ MissingAt P d (fun label => UnboundEdge P A parent label x.1) l
 
+/-- The pair is found at the first edge of the list, in its order, at whose definition a list is
+missing, and it is the first missing list of that definition there. -/
+def FirstOn (P : Program) (A : Annotations) (parent : Nat)
+    (outgoing : List (eval.heap.Seg × Usize)) (d l : Nat) : Prop :=
+  ∃ i x, outgoing[i]? = some x ∧ x.2.val = d ∧
+    FirstAt P d (fun label => UnboundEdge P A parent label x.1) l ∧
+    ∀ d' l', ¬MissingOn P A parent (outgoing.take i) d' l'
+
 theorem listsNeverMissing_iff_sites {P : Program} {A : Annotations}
     {edges : alloc.vec.Vec (alloc.vec.Vec (eval.heap.Seg × Usize))}
     {sites : alloc.vec.Vec Bool} (typed : WellTyped P A)

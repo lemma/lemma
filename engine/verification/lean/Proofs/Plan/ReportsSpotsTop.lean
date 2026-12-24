@@ -133,7 +133,7 @@ theorem spots_spec (rp : ir.program.Program) (P : Program) (hprog : ProgramRep r
     (hb : 1 + P.measures.length + ((List.range P.definitions.length).map (spotCountAt P)).sum ≤
       Usize.max)
     (hnm : P.measures.length ≤ nameLimit) (hnd : P.definitions.length ≤ nameLimit) :
-    plan.spots rp members (alloc.vec.Vec.new _) ⦃ r => List.Forall₂ SpotRep r.val (spotsL P) ⦄ := by
+    plan.spots rp members (alloc.vec.Vec.new _) ⦃ r => List.Forall₂ SpotRep r.val P.spots ⦄ := by
   have hml : rp.measures.val.length = P.measures.length := hprog.2.1.length_eq
   unfold plan.spots
   step with alloc.vec.Vec.push_spec (alloc.vec.Vec.new plan.reports.Spot) plan.reports.Spot.Program
@@ -151,7 +151,7 @@ theorem spots_spec (rp : ir.program.Program) (P : Program) (hprog : ProgramRep r
   rw [hml] at h5
   step with spots_defs_spec rp P hprog members ht o1 ([Spot.program] ++
     (List.range P.measures.length).map Spot.measure) h5 (by simp; omega) hnd as ⟨o2, ho2⟩
-  unfold spotsL
+  unfold Program.spots
   exact ho2
 
 end Lemma.Link

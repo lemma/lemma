@@ -237,22 +237,22 @@ theorem measurePiece_proof : MeasurePiece := by
         plan.reports.Reason.DimensionTooLarge bw
       rw [ho5]
       have hF := measure_tyF P A il
-      have t1 := tyAre_cond (plan.reports.Spot.Measure i) (TyF P A (.measure il)) plan.reports.Reason.FactorOutOfRange
+      have t1 := tyAre_cond (R := RLt (rowAt P A .typing (.measure il))) (plan.reports.Spot.Measure i) (TyF P A (.measure il)) plan.reports.Reason.FactorOutOfRange
         .factorOutOfRange trivial (hF _) oor _ hoo
-      have t2 := tyAre_cond (plan.reports.Spot.Measure i) (TyF P A (.measure il)) plan.reports.Reason.FactorExponentZero
+      have t2 := tyAre_cond (R := RLt (rowAt P A .typing (.measure il))) (plan.reports.Spot.Measure i) (TyF P A (.measure il)) plan.reports.Reason.FactorExponentZero
         .factorExponentZero trivial (hF _) zr _ hzz
-      have t3 := tyAre_cond (plan.reports.Spot.Measure i) (TyF P A (.measure il)) plan.reports.Reason.MeasureCycle
+      have t3 := tyAre_cond (R := RLt (rowAt P A .typing (.measure il))) (plan.reports.Spot.Measure i) (TyF P A (.measure il)) plan.reports.Reason.MeasureCycle
         .measureCycle trivial (hF _) bm _ hbm
-      have t4 := tyAre_cond (plan.reports.Spot.Measure i) (TyF P A (.measure il)) plan.reports.Reason.DimensionEmpty
+      have t4 := tyAre_cond (R := RLt (rowAt P A .typing (.measure il))) (plan.reports.Spot.Measure i) (TyF P A (.measure il)) plan.reports.Reason.DimensionEmpty
         .dimensionEmpty trivial (hF _) be _ hdim.symm
-      have t5 := tyAre_cond_not (plan.reports.Spot.Measure i) (TyF P A (.measure il))
+      have t5 := tyAre_cond_not (R := RLt (rowAt P A .typing (.measure il))) (plan.reports.Spot.Measure i) (TyF P A (.measure il))
         plan.reports.Reason.DimensionTooLarge .dimensionTooLarge trivial (hF _) bw
         (∃ m, ¬ ((P.dim il) m).natAbs ≤ 1024) (by
           rw [hbw]; simp only [not_exists, not_not])
-      have tt := ((((t1.append t2 (by rintro c ⟨h, -⟩ ⟨h', -⟩; subst h; cases h')).append t3
-        (by rintro c (⟨h, -⟩ | ⟨h, -⟩) ⟨h', -⟩ <;> subst h <;> cases h')).append t4
-        (by rintro c ((⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩) ⟨h', -⟩ <;> subst h <;> cases h')).append t5
-        (by rintro c (((⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) ⟨h', -⟩ <;> subst h <;> cases h'))
+      have tt := ((((t1.append t2 (by rintro c c' ⟨h, -⟩ ⟨h', -⟩; subst h h'; exact RLt.clause (by simp [Reason.slot]))).append t3
+        (by rintro c c' (⟨h, -⟩ | ⟨h, -⟩) ⟨h', -⟩ <;> subst h h' <;> exact RLt.clause (by simp [Reason.slot]))).append t4
+        (by rintro c c' ((⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩) ⟨h', -⟩ <;> subst h h' <;> exact RLt.clause (by simp [Reason.slot]))).append t5
+        (by rintro c c' (((⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) ⟨h', -⟩ <;> subst h h' <;> exact RLt.clause (by simp [Reason.slot])))
       refine ⟨o5, _, rfl, ?_, tt.congr (fun c => ?_), ?_⟩
       · rw [hv5, hv4, hv3, hv2, hv1]; simp only [List.append_assoc]
       · rw [measure_tyQ, mf_derived hfs]

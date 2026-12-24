@@ -29,9 +29,15 @@ theorem Ready.marked (r : Ready nodes c es memo bound keys (n+1) scan h)
     (edges : ∀ (j : Nat) (a : Entry), es[j]? = some a →
       (dst.marks.val[j]? = some true ↔ scan.marks.val[j]? = some true ∨ Edge c.prog e.place a.place))
     (same : dst.keys = scan.keys) :
-    Ready nodes c es memo bound keys n dst h := by
-  refine r.advance answer get onMark ((Grew.refl r.2.1).mono (by omega)) length edges ?_
-  intro S prev
-  simpa only [same,noLeaf,or_false,Set.ofPred_mem_eq] using prev
+    Ready nodes c es memo bound keys n dst h ∧ Stepped c es n scan dst h h := by
+  have stores : ∀ S, KSet h (.Keys scan.keys) S →
+      KSet h (.Keys dst.keys) {k | k ∈ S ∨ Leaf e.place k} := by
+    intro S prev
+    simpa only [same,noLeaf,or_false,Set.ofPred_mem_eq] using prev
+  refine ⟨r.advance answer get onMark ((Grew.refl r.2.1).mono (by omega)) length edges stores,?_⟩
+  intro a ha
+  obtain rfl : e = a := Option.some.inj (get.symm.trans ha)
+  exact ⟨fun s f => f.advance answer get onMark length edges (stores _ f.keys),
+    .inl ⟨noLeaf,same⟩⟩
 
 end Lemma.Ir.Execution.Inspection

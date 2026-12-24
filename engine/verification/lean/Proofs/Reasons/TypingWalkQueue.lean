@@ -42,15 +42,12 @@ theorem kidItems_length_le (P : Program) (it : TItem × List Nat) :
   omega
 
 theorem kidItems_paths (P : Program) (it : TItem × List Nat) :
-    (TItem.kidItems P it).Pairwise (fun a b => a.2 ≠ b.2) := by
+    (TItem.kidItems P it).Pairwise (fun a b => PathBefore a.2 b.2) := by
   unfold TItem.kidItems
   rw [List.pairwise_map]
   have h := kids_sorted P it.1
   rw [List.pairwise_map] at h
-  refine h.imp (fun {a b} hab h' => ?_)
-  have := List.append_cancel_left h'
-  simp at this
-  omega
+  exact h.imp fun hab => .sibling _ hab
 
 theorem kidItems_mem (P : Program) (it x : TItem × List Nat) (h : x ∈ TItem.kidItems P it) :
     ∃ i k, (i, k) ∈ it.1.kids P ∧ x = (k, it.2 ++ [i]) := by
@@ -89,9 +86,8 @@ theorem tbinv_step {P : Program} {root : TItem} {L : List (TItem × List Nat)} {
     have h2 := kidItems_size P it
     omega
   · rw [List.pairwise_append]
-    refine ⟨h.paths, kidItems_paths P it, fun a ha b hb hab => ?_⟩
+    refine ⟨h.paths, kidItems_paths P it, fun a ha b hb => ?_⟩
     obtain ⟨i, k, hk, rfl⟩ := kidItems_mem P it b hb
-    simp only at hab
     have haeq := h.eq
     have ha' : a ∈ (L.take next).flatMap (TItem.kidItems P) ∨ a = (root, []) := by
       conv at ha => rw [haeq]
@@ -101,13 +97,11 @@ theorem tbinv_step {P : Program} {root : TItem} {L : List (TItem × List Nat)} {
     rcases ha' with ha' | rfl
     · obtain ⟨a', ha'mem, ha'kid⟩ := List.mem_flatMap.mp ha'
       obtain ⟨j, k', hk', rfl⟩ := kidItems_mem P a' a ha'kid
-      simp only at hab
-      have h1 := List.append_inj' hab (by simp)
-      have hpa : a'.2 = it.2 := h1.1
-      have hP : (L.take next ++ it :: L.drop (next + 1)).Pairwise (fun a b => a.2 ≠ b.2) := by
+      have hP : (L.take next ++ it :: L.drop (next + 1)).Pairwise
+          (fun a b => PathBefore a.2 b.2) := by
         rw [← hdrop, List.take_append_drop]; exact h.paths
-      exact (List.pairwise_append.mp hP).2.2 a' ha'mem it List.mem_cons_self hpa
-    · simp at hab
+      exact ((List.pairwise_append.mp hP).2.2 a' ha'mem it List.mem_cons_self).nested _ _
+    · exact .root _ _
 
 theorem tbinv_room {P : Program} {root : TItem} {L : List (TItem × List Nat)} {next : Nat}
     (h : TBInv P root L next) {it : TItem × List Nat} (hit : L[next]? = some it) :

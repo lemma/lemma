@@ -20,7 +20,7 @@ theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog :
     (hroom : out.val.length + 6 + 2 * D.tables.length < Usize.max) :
     Spec' (SC.delivered (plan.typing_reasons.definition_reasons SC.directReports members rp d ((),out))) (fun r =>
       ∃ new, r.val = out.val ++ new ∧
-        TyAre (plan.reports.Spot.Definition d) F new (fun c => P.ShapeFails D c) ∧
+        TyAre SlotLt (plan.reports.Spot.Definition d) F new (fun c => P.ShapeFails D c) ∧
         new.length ≤ 6 + 2 * D.tables.length) := by
   have hmlenD : dr.members.val.length = D.members.length := hDR.1.length_eq
   have hlt : d < alloc.vec.Vec.len rp.definitions := by rw [vec_len_lt]; exact hdlt
@@ -32,7 +32,7 @@ theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog :
   obtain ⟨b1, hb1, hb1i⟩ := Lemma.Proofs.spec_imp_exists (Meas.distinct_labels_spec ht d dr (by rw [List.getElem?_eq_getElem hdlt,hdr]))
   rw [hb1]
   simp only [Aeneas.Std.bind_ok]
-  obtain ⟨o1, n1, h1, e1, a1, l1⟩ := push_unless (plan.reports.Spot.Definition d) F b1
+  obtain ⟨o1, n1, h1, e1, a1, l1⟩ := push_unless (R := SlotLt) (plan.reports.Spot.Definition d) F b1
     plan.reports.Reason.DuplicateMemberLabel .duplicateMemberLabel trivial (hF _) out
     (by omega)
   simp only [plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.report,
@@ -45,7 +45,7 @@ theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog :
   obtain ⟨b2, hb2, hb2i⟩ := Lemma.Proofs.spec_imp_exists (Meas.distinct_tables_spec dr)
   rw [hb2]
   simp only [Aeneas.Std.bind_ok]
-  obtain ⟨o2, n2, h2, e2, a2, l2⟩ := push_unless (plan.reports.Spot.Definition d) F b2
+  obtain ⟨o2, n2, h2, e2, a2, l2⟩ := push_unless (R := SlotLt) (plan.reports.Spot.Definition d) F b2
     plan.reports.Reason.DuplicateTableMeasure .duplicateTableMeasure trivial (hF _) o1
     (by rw [e1]; simp only [List.length_append]; omega)
   rw [← ite_not (b2 = true), SC.report_then, ite_not]
@@ -62,7 +62,7 @@ theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog :
   rw [hdr] at hb4i
   rw [hb4]
   simp only [Aeneas.Std.bind_ok]
-  obtain ⟨o4, n4, h4, e4, a4, l4⟩ := push_unless (plan.reports.Spot.Definition d) F b4
+  obtain ⟨o4, n4, h4, e4, a4, l4⟩ := push_unless (R := SlotLt) (plan.reports.Spot.Definition d) F b4
     plan.reports.Reason.DuplicateKeyLabel .duplicateKeyLabel trivial (hF _) o3
     (by rw [e3, e2, e1]; simp only [List.length_append]; omega)
   rw [← ite_not (b4 = true), SC.report_then, ite_not]
@@ -76,7 +76,7 @@ theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog :
     exact Lemma.Proofs.spec_imp_exists (Meas.key_members_exist_spec ht d (by rw [List.getElem?_eq_getElem hdlt, hdr]) hDR)
   rw [hme]
   simp only [Aeneas.Std.bind_ok]
-  obtain ⟨o5, n5, h5, e5, a5, l5⟩ := push_unless (plan.reports.Spot.Definition d) F me
+  obtain ⟨o5, n5, h5, e5, a5, l5⟩ := push_unless (R := SlotLt) (plan.reports.Spot.Definition d) F me
     plan.reports.Reason.KeyMemberMissing .keyMemberMissing trivial (hF _) o4
     (by rw [e4, e3, e2, e1]; simp only [List.length_append]; omega)
   rw [← ite_not (me = true), SC.report_then, ite_not]
@@ -88,7 +88,7 @@ theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog :
   rw [hb3]
   simp only [Aeneas.Std.bind_ok]
   refine Spec'.mono (Q := fun r => ∃ n6, r.val = o5.val ++ n6 ∧
-      TyAre (plan.reports.Spot.Definition d) F n6
+      TyAre SlotLt (plan.reports.Spot.Definition d) F n6
         (fun c => c = .keyNotPart ∧ D.key ≠ [] ∧ me = true ∧ D.keyParts = none) ∧ n6.length ≤ 1) ?_ ?_
   · by_cases hke : D.key = []
     · have hdk : decide (D.key = []) = true := by simpa using hke
@@ -102,7 +102,7 @@ theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog :
         obtain ⟨o, ho, hoi⟩ := Lemma.Proofs.spec_imp_exists (Meas.key_shape_spec ht d (by rw [List.getElem?_eq_getElem hdlt, hdr]) hDR)
         rw [ho]
         simp only [Aeneas.Std.bind_ok]
-        obtain ⟨o6, n6, h6, e6, a6, l6⟩ := push_unless (plan.reports.Spot.Definition d) F o
+        obtain ⟨o6, n6, h6, e6, a6, l6⟩ := push_unless (R := SlotLt) (plan.reports.Spot.Definition d) F o
           plan.reports.Reason.KeyNotPart .keyNotPart trivial (hF _) o5
           (by rw [e5, e4, e3, e2, e1]; simp only [List.length_append]; omega)
         simp only [Std.bind_pure]
@@ -169,26 +169,23 @@ theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog :
         · exact absurd (hmei.mp hb) h
     refine ⟨n1 ++ n2 ++ n3 ++ n4 ++ n5 ++ n6, ?_, ?_, ?_⟩
     · rw [e6, e5, e4, e3, e2, e1]; simp
-    · have hA := (((((a1.append a2 (fun c h1 h2 => by
-          obtain ⟨h1, -⟩ := h1; obtain ⟨h2, -⟩ := h2; subst h1; cases h2)).append a3
-        (fun c h1 h2 => by
+    · have hA := (((((a1.append a2 (fun c c' h1 h2 => by
+          obtain ⟨rfl, -⟩ := h1; obtain ⟨rfl, -⟩ := h2; exact RLt.clause (by simp [Reason.slot]))).append a3
+        (fun c c' h1 h2 => by
           rcases h2 with ⟨i, t, -, -, -, rfl⟩ | ⟨i, t, -, -, -, rfl⟩ <;>
-            rcases h1 with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h)).append a4
-        (fun c h1 h2 => by
-          obtain ⟨h2, -⟩ := h2
-          subst h2
-          rcases h1 with (⟨h, -⟩ | ⟨h, -⟩) | (⟨i, t, -, -, -, h⟩ | ⟨i, t, -, -, -, h⟩) <;>
-            cases h)).append a5
-        (fun c h1 h2 => by
-          obtain ⟨h2, -⟩ := h2
-          subst h2
-          rcases h1 with ((⟨h, -⟩ | ⟨h, -⟩) | (⟨i, t, -, -, -, h⟩ | ⟨i, t, -, -, -, h⟩)) | ⟨h, -⟩ <;>
-            cases h)).append a6
-        (fun c h1 h2 => by
-          obtain ⟨h2, -⟩ := h2
-          subst h2
-          rcases h1 with (((⟨h, -⟩ | ⟨h, -⟩) | (⟨i, t, -, -, -, h⟩ | ⟨i, t, -, -, -, h⟩)) | ⟨h, -⟩) |
-            ⟨h, -⟩ <;> cases h))
+            rcases h1 with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> exact RLt.clause (by simp [Reason.slot]))).append a4
+        (fun c c' h1 h2 => by
+          obtain ⟨rfl, -⟩ := h2
+          rcases h1 with (⟨rfl, -⟩ | ⟨rfl, -⟩) | (⟨i, t, -, -, -, rfl⟩ | ⟨i, t, -, -, -, rfl⟩) <;>
+            exact RLt.clause (by simp [Reason.slot]))).append a5
+        (fun c c' h1 h2 => by
+          obtain ⟨rfl, -⟩ := h2
+          rcases h1 with ((⟨rfl, -⟩ | ⟨rfl, -⟩) | (⟨i, t, -, -, -, rfl⟩ | ⟨i, t, -, -, -, rfl⟩)) | ⟨rfl, -⟩ <;>
+            exact RLt.clause (by simp [Reason.slot]))).append a6
+        (fun c c' h1 h2 => by
+          obtain ⟨rfl, -⟩ := h2
+          rcases h1 with (((⟨rfl, -⟩ | ⟨rfl, -⟩) | (⟨i, t, -, -, -, rfl⟩ | ⟨i, t, -, -, -, rfl⟩)) | ⟨rfl, -⟩) |
+            ⟨rfl, -⟩ <;> exact RLt.clause (by simp [Reason.slot])))
       refine hA.congr (fun c => ?_)
       cases c <;> simp [Program.ShapeFails, QTab, hb1', hb2', hb4', hme', hmei, List.getElem?_eq_some_iff]
     · simp only [List.length_append]

@@ -2,7 +2,8 @@ module
 public import Specification.Link.Plan
 public import Proofs.Plan.ReportsSpots
 
-/-! All the spots of a program, as a list: each once, in the order that `plan::spots` pushes them. -/
+/-! All the spots of a program, as a list (`Program.spots` of `Specification/Ir/Reports.lean`): each
+once, in the order that `plan::spots` pushes them. -/
 
 @[expose] public section
 
@@ -10,25 +11,11 @@ open Lemma.Ir
 
 namespace Lemma.Link
 
-/-- The spots of a definition: itself, its members and its sizes. -/
-def defSpots (d : Nat) (D : Definition) : List Spot :=
-  [Spot.definition d] ++ memberSpotsL d D D.members.length ++ sizeSpotsOf d (sizePairs D.tables)
-
 /-- What a definition adds to the number of spots, at most. -/
 def spotCount (D : Definition) : Nat := 1 + D.members.length + (D.tables.flatMap tablePairs).length
 
-def defSpotsAt (P : Program) (d : Nat) : List Spot :=
-  (P.definitions[d]?).elim [] (defSpots d)
-
 def spotCountAt (P : Program) (d : Nat) : Nat :=
   (P.definitions[d]?).elim 0 spotCount
-
-def defsSpotsL (P : Program) (n : Nat) : List Spot := (List.range n).flatMap (defSpotsAt P)
-
-/-- Every spot of a program, each once. -/
-def spotsL (P : Program) : List Spot :=
-  [Spot.program] ++ (List.range P.measures.length).map Spot.measure ++
-    defsSpotsL P P.definitions.length
 
 theorem defsSpotsL_succ (P : Program) (n : Nat) :
     defsSpotsL P (n + 1) = defsSpotsL P n ++ defSpotsAt P n := by
@@ -206,8 +193,8 @@ theorem defsSpotsL_nodup (P : Program) (n : Nat) : (defsSpotsL P n).Nodup := by
         have := Option.some.inj e2
         omega
 
-theorem spotsL_nodup (P : Program) : (spotsL P).Nodup := by
-  unfold spotsL
+theorem spotsL_nodup (P : Program) : P.spots.Nodup := by
+  unfold Program.spots
   refine List.nodup_append.mpr ⟨List.nodup_append.mpr ⟨List.nodup_singleton _,
     (List.nodup_range).map_on ?_ , ?_⟩, defsSpotsL_nodup P _, ?_⟩
   · intro a _ b _ h; exact Spot.measure.inj h
@@ -228,8 +215,8 @@ theorem spotsL_nodup (P : Program) : (spotsL P).Nodup := by
       subst hx; simp [spotDef] at e1
 
 /-- The spots of the list are those of the program. -/
-theorem spotsL_mem (P : Program) (s : Spot) : s ∈ spotsL P ↔ InProg P s := by
-  unfold spotsL
+theorem spotsL_mem (P : Program) (s : Spot) : s ∈ P.spots ↔ InProg P s := by
+  unfold Program.spots
   cases s with
   | program => simp [InProg]
   | measure m =>

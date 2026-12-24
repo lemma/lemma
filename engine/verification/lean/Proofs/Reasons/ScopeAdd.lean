@@ -25,16 +25,18 @@ def IsPathReason : Reason → Prop
   | .applicationOpen _ => True
   | _ => False
 
+variable {R : Reason → Reason → Prop}
+
 /-- The reports `new` are of the kind scope at the spot, none is secondary, and their reasons are
-exactly those that stand for a reason that `Q` holds of, each once. -/
-def ScAre (sp : plan.reports.Spot) (new : List plan.reports.Report) (Q : Reason → Prop) : Prop :=
+exactly those that stand for a reason that `Q` holds of, in the order `R`. -/
+def ScAre (R : Reason → Reason → Prop) (sp : plan.reports.Spot) (new : List plan.reports.Report) (Q : Reason → Prop) : Prop :=
   (∀ c, Q c → IsPathReason c) ∧
   (∀ r ∈ new, r.spot = sp ∧ r.rejection = plan.reports.Rejection.Scope ∧ r.secondary = false ∧
     ∃ c, Q c ∧ ReasonRep r.reason c) ∧
   (∀ c, Q c → ∃ r ∈ new, ReasonRep r.reason c) ∧
-  new.Pairwise (fun r r' => ∀ c, ReasonRep r.reason c → ¬ ReasonRep r'.reason c)
+  new.Pairwise (fun r r' => ∀ c c', ReasonRep r.reason c → ReasonRep r'.reason c' → R c c')
 
-theorem ScAre.nil (sp : plan.reports.Spot) : ScAre sp [] (fun _ => False) :=
+theorem ScAre.nil (R : Reason → Reason → Prop) (sp : plan.reports.Spot) : ScAre R sp [] (fun _ => False) :=
   ⟨fun _ h => h.elim, by simp, by simp, List.Pairwise.nil⟩
 
 theorem forall₂_natRep_map {p : List Usize} {ns : List Nat} (h : List.Forall₂ NatRep p ns) :
@@ -154,7 +156,7 @@ theorem present_spec (out : Slice plan.reports.Report) (fault : plan.scope_reaso
 
 
 theorem ScAre.congr {sp : plan.reports.Spot} {new : List plan.reports.Report} {Q Q' : Reason → Prop}
-    (h : ScAre sp new Q) (hQ : ∀ c, Q c ↔ Q' c) : ScAre sp new Q' := by
+    (h : ScAre R sp new Q) (hQ : ∀ c, Q c ↔ Q' c) : ScAre R sp new Q' := by
   obtain ⟨h0, h1, h2, h3⟩ := h
   refine ⟨fun c hc => h0 c ((hQ c).mpr hc), fun r hr => ?_, fun c hc => h2 c ((hQ c).mpr hc), h3⟩
   obtain ⟨a, b, c, d, hd, hrep⟩ := h1 r hr
@@ -196,11 +198,12 @@ theorem add_spec (out : alloc.vec.Vec plan.reports.Report) (spot : plan.reports.
     (tag : plan.scope_reasons.at_path fault path = ok reason) (y : Reason)
     (hy : ReasonRep reason y) (hpy : IsPathReason y) (out0 new0 : List plan.reports.Report)
     (hout : out.val = out0 ++ new0) (hs : start.val = out0.length) (Q0 : Reason → Prop)
-    (hnew0 : ScAre spot new0 Q0)
-    (hroom : holds = true → (¬ ∃ r ∈ new0, ReasonRep r.reason y) → out.val.length < Usize.max) :
+    (hnew0 : ScAre R spot new0 Q0)
+    (hroom : holds = true → (¬ ∃ r ∈ new0, ReasonRep r.reason y) → out.val.length < Usize.max)
+    (hord : holds = true → ¬ Q0 y → ∀ c, Q0 c → R c y) :
     plan.scope_reasons.add directReports ((),out) (spot, start) holds fault (alloc.vec.Vec.deref path) ⦃ r =>
       ∃ out', r = (.Ok out',()) ∧ ∃ new, out'.val = out0 ++ new ∧ new.length ≤ new0.length + 1 ∧
-        ScAre spot new (fun c => Q0 c ∨ (holds = true ∧ c = y)) ⦄ := by
+        ScAre R spot new (fun c => Q0 c ∨ (holds = true ∧ c = y)) ⦄ := by
   by_cases hh : holds = true
   · have hle : start.val ≤ (alloc.vec.Vec.deref out).val.length := by
       rw [Lemma.Proofs.deref_val, hout, hs]; simp
@@ -250,11 +253,12 @@ theorem add_spec (out : alloc.vec.Vec plan.reports.Report) (spot : plan.reports.
           exact ⟨r, List.mem_append.mpr (Or.inl hr), hrep⟩
         · exact ⟨_, List.mem_append.mpr (Or.inr (List.mem_singleton.mpr rfl)), hy⟩
       · rw [List.pairwise_append]
-        refine ⟨hnew0.2.2.2, List.pairwise_singleton _ _, fun r hr r' hr' c hrc hrc' => ?_⟩
+        refine ⟨hnew0.2.2.2, List.pairwise_singleton _ _, fun r hr r' hr' c c' hrc hrc' => ?_⟩
         obtain rfl := List.mem_singleton.mp hr'
-        have := ReasonRep.unique hy hrc'
-        subst this
-        exact hnot ⟨r, hr, hrc⟩
+        obtain rfl := ReasonRep.unique hy hrc'
+        obtain ⟨-, -, -, d, hd, hrep⟩ := hnew0.2.1 r hr
+        obtain rfl := ReasonRep.unique hrep hrc
+        exact hord hh (fun q => hnot (hnew0.2.2.1 _ q)) _ hd
     · simp only [Execution.diagnosticPath,hh,Bool.not_true,Bool.and_false,Bool.false_eq_true,↓reduceIte,spec_ok]
       have hex := hb'.mp (by rw [hbb])
       refine ⟨out,rfl,new0, hout, by omega, ?_⟩

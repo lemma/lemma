@@ -4,8 +4,8 @@ public import Proofs.Reasons.TypingSizeBools
 public import Proofs.Plan.ReportsSizes
 public import Proofs.Common
 
-/-! `size_no_type`: the reasons `SizeNoType` of every row of the spot, each once, with the or of the
-flags of the rows. -/
+/-! `size_no_type`: the reasons `SizeNoType` of every row of the spot, in the order of the rows and their
+paths, with the or of the flags of the rows. -/
 
 @[expose] public section
 
@@ -33,9 +33,9 @@ theorem ty_annSize_eq (n : Nat) : ∀ a : Ann, sizeOf a ≤ n → annSize a = a.
       omega
 
 /-- The paths of `Ls` are no more than the nodes of the evidence. -/
-theorem snrep_length_le {a : Ann} {Ls : List (List Nat × Bool)} (hnd : (Ls.map Prod.fst).Nodup)
+theorem snrep_length_le {O : List Nat → List Nat → Prop} (irrefl : ∀ a, ¬ O a a) {a : Ann} {Ls : List (List Nat × Bool)} (hnd : (Ls.map Prod.fst).Pairwise O)
     (hf : ∀ q ∈ Ls, (SC.follow SC.annKids q.1 a).isSome) : Ls.length ≤ a.size := by
-  have := SC.paths_le a (Ls.map Prod.fst) hnd (by
+  have := SC.paths_le a (Ls.map Prod.fst) (ordered_nodup irrefl hnd) (by
     intro q hq
     obtain ⟨q', hq', rfl⟩ := List.mem_map.mp hq
     exact hf q' hq')
@@ -66,6 +66,64 @@ theorem rowsEx_succ {D : Definition} {rows : Slice (Usize × Usize)} {k : Nat} {
     · exact ⟨j, by omega, h⟩
     · exact ⟨k, by omega, i1, i2, t, r, hkr, ht, hr, h⟩
 
+/-- The rows before the row `k` are those of earlier tables and the earlier ones of its table. -/
+theorem rowsEx_earlier {D : Definition} {rows : Slice (Usize × Usize)} {ml ul k : Nat}
+    (hrows : rows.val.map (fun p => (p.1.val, p.2.val)) = rowPairsIn D ml ul) {i1 i2 : Usize}
+    {t : Table} (hkr : rows.val[k]? = some (i1, i2)) (ht : D.tables[i1.val]? = some t)
+    (hm : t.measure = ml) (Φ : Table → UnitRow → Prop) :
+    RowsEx D rows k Φ ↔
+      (∃ i', i' < i1.val ∧ ∃ t', D.tables[i']? = some t' ∧ t'.measure = ml ∧
+          ∃ r' ∈ t'.rows, r'.name = ul ∧ Φ t' r') ∨
+        ∃ j', j' < i2.val ∧ ∃ r', t.rows[j']? = some r' ∧ r'.name = ul ∧ Φ t r' := by
+  have sorted := rowPairsIn_sorted D ml ul
+  rw [← hrows] at sorted
+  have place : ∀ {j : Nat} {a b : Usize}, rows.val[j]? = some (a, b) →
+      (rowPairsIn D ml ul)[j]? = some (a.val, b.val) := by
+    intro j a b h
+    rw [← hrows, List.getElem?_map, h]; rfl
+  obtain ⟨hkl, hke⟩ := List.getElem?_eq_some_iff.mp hkr
+  constructor
+  · rintro ⟨j, hj, a, b, t', r', hjr, ht', hr', yes⟩
+    obtain ⟨hjl, hje⟩ := List.getElem?_eq_some_iff.mp hjr
+    have order := List.pairwise_iff_getElem.mp sorted j k (by simpa using hjl) (by simpa using hkl) hj
+    simp only [List.getElem_map, hje, hke] at order
+    obtain ⟨t'', r'', ht'', hm', hr'', hn'⟩ :=
+      (mem_rowPairsIn D ml ul _ _).mp (List.mem_of_getElem? (place hjr))
+    rw [ht'] at ht''; cases ht''
+    rw [hr'] at hr''; cases hr''
+    rcases order with lt | ⟨same, lt⟩
+    · exact .inl ⟨a.val, lt, t', ht', hm', r', List.mem_of_getElem? hr', hn', yes⟩
+    · rw [same, ht] at ht'; cases ht'
+      exact .inr ⟨b.val, lt, r', hr', hn', yes⟩
+  · have back : ∀ {i j : Nat} {t' : Table} {r' : UnitRow}, D.tables[i]? = some t' → t'.measure = ml →
+        t'.rows[j]? = some r' → r'.name = ul → (i < i1.val ∨ (i = i1.val ∧ j < i2.val)) → Φ t' r' →
+        RowsEx D rows k Φ := by
+      intro i j t' r' ht' hm' hr' hn' lt yes
+      have mem := (mem_rowPairsIn D ml ul i j).mpr ⟨t', r', ht', hm', hr', hn'⟩
+      rw [← hrows] at mem
+      obtain ⟨n, hn, eq⟩ := List.mem_iff_getElem.mp mem
+      have hnl : n < rows.val.length := by simpa using hn
+      simp only [List.getElem_map, Prod.mk.injEq] at eq
+      refine ⟨n, ?_, rows.val[n].1, rows.val[n].2, t', r', List.getElem?_eq_getElem hnl,
+        by rw [eq.1]; exact ht', by rw [eq.2]; exact hr', yes⟩
+      by_contra late
+      rcases Nat.lt_or_eq_of_le (Nat.le_of_not_lt late) with lt' | same
+      · have order := List.pairwise_iff_getElem.mp sorted k n (by simpa using hkl) hn lt'
+        simp only [List.getElem_map, hke] at order
+        omega
+      · subst same
+        rw [hke] at eq
+        simp only at eq
+        omega
+    rintro (⟨i, lt, t', ht', hm', r', mem, hn', yes⟩ | ⟨j, lt, r', hr', hn', yes⟩)
+    · obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp mem
+      exact back ht' hm' hj hn' (.inl lt) yes
+    · exact back ht hm hr' hn' (.inr ⟨rfl, lt⟩) yes
+
+/-- The order of the paths of the reasons `SizeNoType` of the spot of a size. -/
+def RowPathBefore (P : Program) (A : Annotations) (dl ml ul : Nat) (a b : List Nat) : Prop :=
+  RLt (rowAt P A .typing (.size dl ml ul)) (.sizeNoType a) (.sizeNoType b)
+
 theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A)
     {members : eval.table.KeyTable} (hidx : KeyTableRep members (onTwo (memberAt rp)))
@@ -82,7 +140,7 @@ theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.an
     (out : alloc.vec.Vec plan.reports.Report) (hout : out.val = pre ++ skip) (start : Usize)
     (hstart : start.val = pre.length) (hroom : out.val.length + 2 * nodeLimit < Usize.max) :
     Spec' (SC.delivered (plan.typing_reasons.size_no_type SC.directReports members rp sp d key start ((),out))) (fun out' =>
-      ∃ rest Ls, out'.val = pre ++ (skip ++ rest) ∧ SNRep sp rest Ls ∧ (Ls.map Prod.fst).Nodup ∧
+      ∃ rest Ls, out'.val = pre ++ (skip ++ rest) ∧ SNRep sp rest Ls ∧ (Ls.map Prod.fst).Pairwise (RowPathBefore P A dl ml ul) ∧
         Ls.length ≤ (A.size dl ml ul).size ∧
         SemOk (fun x => ∃ t ∈ D.tables, t.measure = ml ∧
             ∃ r ∈ t.rows, r.name = ul ∧ Typed.NoTypeAt P ⟨dl, []⟩ r.size x)
@@ -95,14 +153,14 @@ theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.an
   apply loop_spec' (measure := fun (q : Unit × alloc.vec.Vec plan.reports.Report × RowCursor) =>
       rows.val.length - (pos q.2.2))
     (inv := fun q => RowCursorAt D ml ul q.2.2 (pos q.2.2) ∧ pos q.2.2 ≤ rows.val.length ∧ ∃ rest Ls, q.2.1.val = pre ++ (skip ++ rest) ∧
-      SNRep sp rest Ls ∧ (Ls.map Prod.fst).Nodup ∧
+      SNRep sp rest Ls ∧ (Ls.map Prod.fst).Pairwise (RowPathBefore P A dl ml ul) ∧
       (∀ q ∈ Ls, (SC.follow SC.annKids q.1 (A.size dl ml ul)).isSome) ∧
       SemOk (fun x => RowsEx D rows (pos q.2.2) (fun t r =>
           Typed.NoTypeAt P ⟨dl, []⟩ r.size x))
         (fun x => RowsEx D rows (pos q.2.2) (fun t r =>
           Typed.SecondaryAt P ⟨dl, []⟩ r.size x)) Ls)
     (post := SC.Delivered (fun out' : alloc.vec.Vec plan.reports.Report =>
-      ∃ rest Ls, out'.val = pre ++ (skip ++ rest) ∧ SNRep sp rest Ls ∧ (Ls.map Prod.fst).Nodup ∧
+      ∃ rest Ls, out'.val = pre ++ (skip ++ rest) ∧ SNRep sp rest Ls ∧ (Ls.map Prod.fst).Pairwise (RowPathBefore P A dl ml ul) ∧
         Ls.length ≤ (A.size dl ml ul).size ∧
         SemOk (fun x => ∃ t ∈ D.tables, t.measure = ml ∧
             ∃ r ∈ t.rows, r.name = ul ∧ Typed.NoTypeAt P ⟨dl, []⟩ r.size x)
@@ -146,7 +204,7 @@ theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.an
               hszr hnot
           rw [hfound1]
           simp only [bind_ok,uncurry]
-          have hLsl : Ls.length ≤ (A.size dl ml ul).size := snrep_length_le hnd hfol
+          have hLsl : Ls.length ≤ (A.size dl ml ul).size := snrep_length_le (fun _ => RLt.irrefl _ _) hnd hfol
           have hrestl : rest.length = Ls.length := hrep.length_eq
           have hroomI : o.val.length + Lr.length < Usize.max := by
             rw [hoe]
@@ -157,8 +215,14 @@ theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.an
             have hnl := nodeLimit_large
             omega
           obtain ⟨out1,call,rest', Ls', ho1, hrep', hnd', hsem'⟩ :=
-            size_inner_spec sp start found Lr hforall pre skip rest Ls hrep hnd hskip
-            o hoe hstart _ _ hsem hroomI
+            size_inner_spec (O := RowPathBefore P A dl ml ul) (fun _ => RLt.irrefl _ _) sp start found Lr hforall pre skip rest Ls hrep hnd hskip
+            o hoe hstart _ _ hsem hroomI hLr3 (by
+              intro q hq fresh x earlier
+              have before := fun x => rowsEx_earlier hrows hkr ht hm (fun _ r => Typed.NoTypeAt P ⟨dl, []⟩ r.size x)
+              refine rLt_size hD ht hm hr hn rfl (fun h => fresh ((before q.1).mpr h)) ?_
+              refine earlier.imp (before x).mp ?_
+              rintro ⟨q', mem, rfl, slot⟩
+              exact ⟨(hLr1 q' mem).1, .inl slot⟩)
           rw [SC.delivered_ok.mp call]
           simp only [bind_ok,uncurry]
           rw [hk1]
@@ -218,7 +282,7 @@ theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.an
     · have hkl : pos k = rows.val.length := by omega
       rw [post.finished hrows hkl] at call
       simp only [call,bind_ok]
-      have hLsl : Ls.length ≤ (A.size dl ml ul).size := snrep_length_le hnd hfol
+      have hLsl : Ls.length ≤ (A.size dl ml ul).size := snrep_length_le (fun _ => RLt.irrefl _ _) hnd hfol
       refine Spec'.of_ok ⟨rest, Ls, hoe, hrep, hnd, hLsl, ?_⟩
       rw [hkl] at hsem
       refine hsem.congr (fun x => ?_) (fun x => ?_)

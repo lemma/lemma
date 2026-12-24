@@ -1,6 +1,7 @@
 module
 public import Proofs.Reasons.TypingBase
 public import Specification.Link.ReasonsTyping
+public import Proofs.Reasons.ReportOrder
 
 /-! The walk of `Typed.NoTypeAt` as `plan::typing_reasons::no_type_paths` makes it, in the Lean:
 an item is a sub-expression with the evidence it fits, its scope, and the bit `alive` (the walk of the
@@ -60,7 +61,7 @@ structure TBInv (P : Program) (root : TItem) (L : List (TItem × List Nat)) (nex
   eq : L = (root, []) :: (L.take next).flatMap (TItem.kidItems P)
   le : next ≤ L.length
   size : next + ((L.drop next).map fun x => x.1.a.size).sum ≤ root.a.size
-  paths : L.Pairwise (fun a b => a.2 ≠ b.2)
+  paths : L.Pairwise (fun a b => PathBefore a.2 b.2)
 
 /-- The root of a walk: a scope with no binder that is well formed, an expression that its evidence
 fits and has no type. -/

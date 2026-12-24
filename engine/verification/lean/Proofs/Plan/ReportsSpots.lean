@@ -118,10 +118,6 @@ theorem member_spots_spec (rp : ir.program.Program) (members : eval.table.KeyTab
       exact hcur
   · exact ⟨by simp, by simpa [memberSpotsL] using hout⟩
 
-/-- The spots of the sizes of some pairs of measure and name. -/
-def sizeSpotsOf (dl : Nat) (S : List (Nat × Nat)) : List Spot :=
-  S.map fun p => Spot.size dl p.1 p.2
-
 /-- The suffix after the member spots belongs to the current definition. -/
 theorem seen_size_spec (seen : Slice plan.reports.Spot) (first : Usize)
     (dl : Nat) (L0 : List Spot) (S : List (Nat × Nat))

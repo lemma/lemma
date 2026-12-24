@@ -43,7 +43,7 @@ theorem programPiece_proof : ProgramPiece := by
     cases b <;> simp
   rw [← hbn, ho]
   refine ⟨o, _, rfl, hv, ?_, ?_⟩
-  · have := tyAre_cond plan.reports.Spot.Program (TyF P A .program) plan.reports.Reason.RootOutOfRange
+  · have := tyAre_cond (R := RLt (rowAt P A .typing .program)) plan.reports.Spot.Program (TyF P A .program) plan.reports.Reason.RootOutOfRange
       .rootOutOfRange trivial hF (!b) (¬ b = true) (by cases b <;> simp)
     exact this.congr (fun c => by rw [hQ c])
   · unfold tyRoomNew; split <;> simp; omega

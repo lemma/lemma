@@ -27,7 +27,7 @@ theorem table_reasons_spec (rp : ir.program.Program) (P : Program) (hprog : Prog
     (hroom : out.val.length + 2 * D.tables.length < Usize.max) :
     Spec' (SC.delivered (plan.typing_reasons.table_reasons SC.directReports rp d ((),out))) (fun r =>
       ∃ new, r.val = out.val ++ new ∧
-        TyAre (plan.reports.Spot.Definition d) F new (QTab P D D.tables.length) ∧
+        TyAre SlotLt (plan.reports.Spot.Definition d) F new (QTab P D D.tables.length) ∧
         new.length ≤ 2 * D.tables.length) := by
   have hTl : dr.tables.val.length = D.tables.length := hDR.2.2.length_eq
   have hmlen : rp.measures.val.length = P.measures.length := hprog.2.1.length_eq
@@ -36,9 +36,9 @@ theorem table_reasons_spec (rp : ir.program.Program) (P : Program) (hprog : Prog
   apply loop_spec' (measure := fun (q : Unit × alloc.vec.Vec plan.reports.Report × Usize) =>
       dr.tables.val.length - q.2.2.val)
     (inv := fun (q : Unit × alloc.vec.Vec plan.reports.Report × Usize) => q.2.2.val ≤ D.tables.length ∧ ∃ new, q.2.1.val = out.val ++ new ∧
-      TyAre (plan.reports.Spot.Definition d) F new (QTab P D q.2.2.val) ∧ new.length ≤ 2 * q.2.2.val)
+      TyAre SlotLt (plan.reports.Spot.Definition d) F new (QTab P D q.2.2.val) ∧ new.length ≤ 2 * q.2.2.val)
     (post := SC.Delivered (fun (r : alloc.vec.Vec plan.reports.Report) => ∃ new, r.val = out.val ++ new ∧
-        TyAre (plan.reports.Spot.Definition d) F new (QTab P D D.tables.length) ∧
+        TyAre SlotLt (plan.reports.Spot.Definition d) F new (QTab P D D.tables.length) ∧
         new.length ≤ 2 * D.tables.length))
   · rintro ⟨⟨⟩, o1, t⟩ ⟨ht, new, ho, ha, hl⟩
     simp only at ht ho ha hl ⊢
@@ -59,7 +59,7 @@ theorem table_reasons_spec (rp : ir.program.Program) (P : Program) (hprog : Prog
         Meas.forall₂_map_eq _ _ hrep.2 (fun a b hab => hab.1.1)
       have hroom1 : o1.val.length < Usize.max := by
         rw [ho]; simp only [List.length_append]; omega
-      obtain ⟨o2, n2, h2, e2, a2, l2⟩ := push_when (plan.reports.Spot.Definition d) F
+      obtain ⟨o2, n2, h2, e2, a2, l2⟩ := push_when (R := SlotLt) (plan.reports.Spot.Definition d) F
         (decide (dr.tables.val[t.val].measure ≥ alloc.vec.Vec.len rp.measures))
         (plan.reports.Reason.TableMeasureOutOfRange t) (.tableMeasureOutOfRange t.val)
         ⟨rfl, by omega⟩ (hF _) o1 hroom1
@@ -76,7 +76,7 @@ theorem table_reasons_spec (rp : ir.program.Program) (P : Program) (hprog : Prog
       obtain ⟨b, hb, hbi⟩ := Lemma.Proofs.spec_imp_exists hs
       rw [hb]
       simp only [Aeneas.Std.bind_ok]
-      obtain ⟨o3, n3, h3, e3, a3, l3⟩ := push_unless (plan.reports.Spot.Definition d) F b
+      obtain ⟨o3, n3, h3, e3, a3, l3⟩ := push_unless (R := SlotLt) (plan.reports.Spot.Definition d) F b
         (plan.reports.Reason.DuplicateUnitName t) (.duplicateUnitName t.val)
         ⟨rfl, by omega⟩ (hF _) o2 hroom2
       rw [← ite_not (b = true), SC.report_then, ite_not]
@@ -93,15 +93,19 @@ theorem table_reasons_spec (rp : ir.program.Program) (P : Program) (hprog : Prog
       have ht2v : t2.val = t.val + 1 := by scalar_tac
       refine Spec'.of_ok ?_
       show (t2.val ≤ D.tables.length ∧ ∃ new', o3.val = out.val ++ new' ∧
-        TyAre (plan.reports.Spot.Definition d) F new' (QTab P D t2.val) ∧
+        TyAre SlotLt (plan.reports.Spot.Definition d) F new' (QTab P D t2.val) ∧
           new'.length ≤ 2 * t2.val) ∧ dr.tables.val.length - t2.val < dr.tables.val.length - t.val
       refine ⟨⟨by omega, new ++ n2 ++ n3, ?_, ?_, ?_⟩, by omega⟩
       · rw [e3, e2, ho]; simp
-      · have hA := (ha.append a2 (fun c h1 h2 => by
+      · have hA := (ha.append a2 (fun c c' h1 h2 => by
+          obtain ⟨rfl, -⟩ := h2
           obtain ⟨i1, t1, hi1, -, -, rfl⟩ | ⟨i1, t1, hi1, -, -, rfl⟩ := h1 <;>
-            obtain ⟨hc, -⟩ := h2 <;> simp_all)).append a3 (fun c h1 h2 => by
-          rcases h1 with (⟨i1, t1, hi1, -, -, rfl⟩ | ⟨i1, t1, hi1, -, -, rfl⟩) | ⟨hc, -⟩ <;>
-            obtain ⟨hc2, -⟩ := h2 <;> simp_all)
+            exact .inr ⟨rfl, .inr ⟨rfl, .inl (.sibling [] hi1)⟩⟩)).append a3 (fun c c' h1 h2 => by
+          obtain ⟨rfl, -⟩ := h2
+          rcases h1 with (⟨i1, t1, hi1, -, -, rfl⟩ | ⟨i1, t1, hi1, -, -, rfl⟩) | ⟨rfl, -⟩
+          · exact .inr ⟨rfl, .inr ⟨rfl, .inl (.sibling [] hi1)⟩⟩
+          · exact .inr ⟨rfl, .inr ⟨rfl, .inl (.sibling [] hi1)⟩⟩
+          · exact .inr ⟨rfl, .inr ⟨rfl, .inr ⟨rfl, by simp [Reason.slot]⟩⟩⟩)
         refine hA.congr (fun c => ?_)
         simp only [QTab, ht2v]
         constructor

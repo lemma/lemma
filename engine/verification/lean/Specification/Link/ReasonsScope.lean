@@ -15,8 +15,8 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-/-- The new reports stand for exactly the reports of `Reports P A` of the kind scope at the spot, and
-no two stand for one report. -/
+/-- The new reports stand for exactly the reports of `Reports P A` of the kind scope at the spot, in
+the order of the reports (`Report.Before`), so no two stand for one report. -/
 def Decide.reasonsScope : Prop :=
   ∀ (rp : ir.program.Program) (ra : ir.annotations.Annotations)
     (sh : plan.Shared) (P : Program) (A : Annotations) (spot : plan.reports.Spot)
@@ -31,6 +31,6 @@ def Decide.reasonsScope : Prop :=
       ∃ new : List plan.reports.Report, out'.val = out.val ++ new ∧
         (∀ r ∈ new, ∃ x ∈ Reports P A, ReportRep r x ∧ x.kind = .scope ∧ x.spot = s) ∧
         (∀ x ∈ Reports P A, x.kind = .scope → x.spot = s → ∃ r ∈ new, ReportRep r x) ∧
-        new.Pairwise (fun r r' => ∀ x, ReportRep r x → ¬ ReportRep r' x)
+        new.Pairwise (fun r r' => ∀ x x', ReportRep r x → ReportRep r' x' → Report.Before P A x x')
 
 end Lemma.Link

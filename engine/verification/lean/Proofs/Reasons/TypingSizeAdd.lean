@@ -258,16 +258,23 @@ theorem hasPath_iff {sp : plan.reports.Spot} {rest : List plan.reports.Report}
   · intro e
     exact ⟨v, hv, (path_inj hvr hpath).mpr e⟩
 
-theorem add_path_spec (sp : plan.reports.Spot) (pre skip rest : List plan.reports.Report)
-    (Ls : List (List Nat × Bool)) (hrest : SNRep sp rest Ls) (hnd : (Ls.map Prod.fst).Nodup)
+/-- Paths in an order that no path is before itself in are distinct. -/
+theorem ordered_nodup {α : Type} {O : α → α → Prop} (irrefl : ∀ a, ¬ O a a) {l : List α}
+    (h : l.Pairwise O) : l.Nodup := by
+  refine List.Pairwise.imp ?_ h
+  rintro a b before rfl
+  exact irrefl a before
+
+theorem add_path_spec {O : List Nat → List Nat → Prop} (irrefl : ∀ a, ¬ O a a) (sp : plan.reports.Spot) (pre skip rest : List plan.reports.Report)
+    (Ls : List (List Nat × Bool)) (hrest : SNRep sp rest Ls) (hnd : (Ls.map Prod.fst).Pairwise O)
     (hskip : ∀ r ∈ skip, ∀ p, r.reason ≠ plan.reports.Reason.SizeNoType p)
     (out : alloc.vec.Vec plan.reports.Report) (hout : out.val = pre ++ (skip ++ rest))
     (start : Usize) (hstart : start.val = pre.length) (path : alloc.vec.Vec Usize) (ns : List Nat)
     (hpath : IndexPathRep path ns) (sec : Bool) (S F : List Nat → Prop) (hsem : SemOk S F Ls)
-    (hroom : out.val.length < Usize.max) :
+    (hroom : out.val.length < Usize.max) (hord : ¬ S ns → ∀ x, S x → O x ns) :
     Spec' (SC.delivered (plan.typing_reasons.add_path SC.directReports ((),out) start sp path sec)) (fun out' =>
       ∃ rest' Ls', out'.val = pre ++ (skip ++ rest') ∧ SNRep sp rest' Ls' ∧
-        (Ls'.map Prod.fst).Nodup ∧
+        (Ls'.map Prod.fst).Pairwise O ∧
         SemOk (fun x => S x ∨ x = ns) (fun x => F x ∨ (x = ns ∧ sec = true)) Ls' ∧
         out'.val.length ≤ out.val.length + 1) := by
   unfold plan.typing_reasons.add_path
@@ -298,12 +305,13 @@ theorem add_path_spec (sp : plan.reports.Spot) (pre skip rest : List plan.report
       Ls ++ [(ns, sec)], ?_, List.rel_append hrest (List.Forall₂.cons ⟨rfl, rfl, ⟨path, rfl, hpath⟩,
         Iff.rfl⟩ List.Forall₂.nil), ?_, ?_, ?_⟩
     · rw [hv, hout1]; simp
-    · simp only [List.map_append, List.map_cons, List.map_nil, List.nodup_append, List.nodup_cons,
-        List.not_mem_nil, not_false_eq_true, List.nodup_nil, and_true, List.mem_singleton]
-      refine ⟨hnd, trivial, fun a ha b hb => ?_⟩
-      subst hb
+    · simp only [List.map_append, List.map_cons, List.map_nil]
+      refine List.pairwise_append.mpr ⟨hnd, List.pairwise_singleton _ _, fun a ha b hb => ?_⟩
+      obtain rfl := List.mem_singleton.mp hb
       obtain ⟨q, hq, rfl⟩ := List.mem_map.mp ha
-      exact fun h => hnotin q hq h
+      refine hord (fun present => ?_) _ ((hsem.1 _).mp ⟨q, hq, rfl⟩)
+      obtain ⟨q', hq', same⟩ := (hsem.1 _).mpr present
+      exact hnotin q' hq' same
     · obtain ⟨h1, h2, h3⟩ := hsem
       refine ⟨fun y => ?_, fun q hq => ?_, fun y hy => ?_⟩
       · constructor
@@ -417,7 +425,7 @@ theorem add_path_spec (sp : plan.reports.Spot) (pre skip rest : List plan.report
             have heq : (Ls.map Prod.fst)[i]'(by simpa using hLi) =
                 (Ls.map Prod.fst)[j - skip.length]'(by simpa using hlenL) := by
               simp [hh, ← hq0ns, hq0g]
-            exact hij ((List.Nodup.getElem_inj_iff hnd).mp heq).symm
+            exact hij ((List.Nodup.getElem_inj_iff (ordered_nodup irrefl hnd)).mp heq).symm
           subst hqi
           rw [h2 _ (List.getElem_mem hLi)]
           constructor
@@ -437,18 +445,20 @@ theorem SemOk.congr {S S' F F' : List Nat → Prop} {Ls : List (List Nat × Bool
     fun x hx => (hS x).mp (h3 x ((hF x).mpr hx))⟩
 
 /-- The loop of `size_no_type` over the paths of one row. -/
-theorem size_inner_spec (sp : plan.reports.Spot) (start : Usize)
+theorem size_inner_spec {O : List Nat → List Nat → Prop} (irrefl : ∀ a, ¬ O a a) (sp : plan.reports.Spot) (start : Usize)
     (found : alloc.vec.Vec (alloc.vec.Vec Usize × Bool)) (Lr : List (List Nat × Bool))
     (hfound : List.Forall₂ (fun (p : alloc.vec.Vec Usize × Bool) (q : List Nat × Bool) =>
       IndexPathRep p.1 q.1 ∧ p.2 = q.2) found.val Lr)
     (pre skip rest0 : List plan.reports.Report) (Ls : List (List Nat × Bool))
-    (hrest : SNRep sp rest0 Ls) (hnd : (Ls.map Prod.fst).Nodup)
+    (hrest : SNRep sp rest0 Ls) (hnd : (Ls.map Prod.fst).Pairwise O)
     (hskip : ∀ r ∈ skip, ∀ p, r.reason ≠ plan.reports.Reason.SizeNoType p)
     (out : alloc.vec.Vec plan.reports.Report) (hout : out.val = pre ++ (skip ++ rest0))
     (hstart : start.val = pre.length) (S F : List Nat → Prop) (hsem : SemOk S F Ls)
-    (hroom : out.val.length + Lr.length < Usize.max) :
+    (hroom : out.val.length + Lr.length < Usize.max)
+    (sorted : (Lr.map Prod.fst).Pairwise PathBefore)
+    (hord : ∀ q ∈ Lr, ¬ S q.1 → ∀ x, (S x ∨ ∃ q' ∈ Lr, q'.1 = x ∧ PathBefore x q.1) → O x q.1) :
     Spec' (SC.delivered (plan.typing_reasons.size_failures SC.directReports sp start ((),out) found)) (fun out' =>
-      ∃ rest' Ls', out'.val = pre ++ (skip ++ rest') ∧ SNRep sp rest' Ls' ∧ (Ls'.map Prod.fst).Nodup ∧
+      ∃ rest' Ls', out'.val = pre ++ (skip ++ rest') ∧ SNRep sp rest' Ls' ∧ (Ls'.map Prod.fst).Pairwise O ∧
         SemOk (fun x => S x ∨ ∃ q ∈ Lr, q.1 = x)
           (fun x => F x ∨ ∃ q ∈ Lr, q.1 = x ∧ q.2 = true) Ls') := by
   have hlen : found.val.length = Lr.length := hfound.length_eq
@@ -459,11 +469,11 @@ theorem size_inner_spec (sp : plan.reports.Spot) (start : Usize)
     (inv := fun q => UnreadPaths found q.1 q.2.2.2.val ∧
       q.2.2.2.val ≤ found.val.length ∧ q.2.2.1.val.length ≤ out.val.length + q.2.2.2.val ∧
       ∃ rest' Ls', q.2.2.1.val = pre ++ (skip ++ rest') ∧ SNRep sp rest' Ls' ∧
-        (Ls'.map Prod.fst).Nodup ∧
+        (Ls'.map Prod.fst).Pairwise O ∧
         SemOk (fun x => S x ∨ ∃ q' ∈ Lr.take q.2.2.2.val, q'.1 = x)
           (fun x => F x ∨ ∃ q' ∈ Lr.take q.2.2.2.val, q'.1 = x ∧ q'.2 = true) Ls')
     (post := SC.Delivered (fun out' : alloc.vec.Vec plan.reports.Report => ∃ rest' Ls',
-      out'.val = pre ++ (skip ++ rest') ∧ SNRep sp rest' Ls' ∧ (Ls'.map Prod.fst).Nodup ∧
+      out'.val = pre ++ (skip ++ rest') ∧ SNRep sp rest' Ls' ∧ (Ls'.map Prod.fst).Pairwise O ∧
         SemOk (fun x => S x ∨ ∃ q ∈ Lr, q.1 = x)
           (fun x => F x ∨ ∃ q ∈ Lr, q.1 = x ∧ q.2 = true) Ls'))
   · rintro ⟨remaining, ⟨⟩, o, j⟩ ⟨unread, hj, hol, rest', Ls', hoe, hrep', hnd', hsem'⟩
@@ -480,10 +490,21 @@ theorem size_inner_spec (sp : plan.reports.Spot) (start : Usize)
       simp only [alloc.vec.Vec.index_mut_slice_index, vec_idx_mut j current, bind_ok,
         plan.typing_reasons.take_failure, core.mem.swap, uncurry]
       let v1 := found.val[j.val].1
+      have ordered : ¬ (S q.1 ∨ ∃ q' ∈ Lr.take j.val, q'.1 = q.1) →
+          ∀ x, (S x ∨ ∃ q' ∈ Lr.take j.val, q'.1 = x) → O x q.1 := by
+        intro fresh x earlier
+        refine hord q (List.mem_of_getElem? hq) (fun h => fresh (.inl h)) x (earlier.imp id ?_)
+        rintro ⟨q', mem, rfl⟩
+        refine ⟨q', List.mem_of_mem_take mem, rfl, ?_⟩
+        obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp mem
+        obtain ⟨hjl, rfl⟩ := List.getElem?_eq_some_iff.mp hq
+        rw [List.length_take] at hi
+        have := List.pairwise_iff_getElem.mp sorted i j.val (by simp; omega) (by simpa using hjl) (by omega)
+        simpa using this
       have hol1 : o.val.length < Usize.max := by omega
       obtain ⟨out1,call,rest'', Ls'', ho1, hrep'', hnd'', hsem'', hlen1⟩ :=
-        add_path_spec sp pre skip rest' Ls' hrep' hnd' hskip o hoe start hstart v1 q.1
-          hqr.1 found.val[j.val].2 _ _ hsem' hol1
+        add_path_spec irrefl sp pre skip rest' Ls' hrep' hnd' hskip o hoe start hstart v1 q.1
+          hqr.1 found.val[j.val].2 _ _ hsem' hol1 ordered
       rw [SC.delivered_ok.mp call]
       simp only [bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
       obtain ⟨j1, hj1, hj1v⟩ := usize_succ j found.val.length hc' (by have := found.property; omega)

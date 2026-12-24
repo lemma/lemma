@@ -72,7 +72,7 @@ working precision that the functions decide (`Faithful`), every run meets its co
 (`Run.Meets`): none is broken, and
 
 - `plan` returns, accepted exactly when the program is accepted (`Accepted`), and otherwise each
-  report of `Reports` once, when the machine has the indices that the work of planning asks, and it
+  report of `Reports` once, in the order of the reports (`Report.Before`), when the machine has the indices that the work of planning asks, and it
   stops only when it does not;
 - the list check returns, true exactly when no list is missing (`ListsNeverMissing`), so that the two
   decide `Planned`, when the machine has the indices of that same work, and it stops only when it does
@@ -96,13 +96,15 @@ working precision that the functions decide (`Faithful`), every run meets its co
   equal `SemanticNeeded` and `SemanticMust` on the fragments of `ExactInputsAt` only. Both return
   when the machine has the indices that their work asks, and they stop only when it does not.
 
-The reports are given in one order, which the statement leaves open. -/
+The reports are given in the order `Report.Before`: by the spot in the order of `Program.spots`,
+then scope, typing, ranking, then by clause, row, path and reason. -/
 def Answering (F : Functions) (W : Works) : Prop :=
   Faithful F.precision ∧
   (∀ P A, P.Representable → Annotations.Representable P A →
     (F.plan P A).Meets F.machine (demand (W.plan P A)) (fun r =>
       (r = .ok () ↔ Accepted P A) ∧
-      ∀ rs, r = .error rs → rs.Nodup ∧ rs ≠ [] ∧ ∀ x, x ∈ rs ↔ x ∈ Reports P A)) ∧
+      ∀ rs, r = .error rs → rs.Nodup ∧ rs ≠ [] ∧ (∀ x, x ∈ rs ↔ x ∈ Reports P A) ∧
+        rs.Pairwise (Report.Before P A))) ∧
   (∀ P A, P.Representable → Annotations.Representable P A → Accepted P A →
     (F.lists P A).Meets F.machine (demand (W.plan P A)) (fun b => b = true ↔ ListsNeverMissing P A)) ∧
   (∀ c, c.Representable → Planned c.prog c.ann →

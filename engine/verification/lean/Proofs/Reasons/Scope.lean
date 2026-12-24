@@ -28,7 +28,7 @@ theorem scope_failures_spec {rp : ir.program.Program} {ra : ir.annotations.Annot
     (hnH : ¬ Spot.Holds P A .scope s) :
     plan.scope_reasons.scope_failures directReports rp ra sh spot ((),out) ⦃ result =>
       ∃ out', result = (.Ok out',()) ∧
-      ∃ new, out'.val = out.val ++ new ∧ ScOut spot new (QScope P A s) ⦄ := by
+      ∃ new, out'.val = out.val ++ new ∧ ScOut (RLt (rowAt P A .scope s)) spot new (QScope P A s) ⦄ := by
   cases spot with
   | Program =>
     cases s <;> simp only [SpotRep] at hspot
@@ -63,10 +63,10 @@ theorem scope_failures_spec {rp : ir.program.Program} {ra : ir.annotations.Annot
 /-- From the reasons that the reports stand for to the statement of `Decide.reasonsScope`. -/
 theorem scope_final (P : Program) (A : Annotations) (spot : plan.reports.Spot)
     (s : Spot) (hs : SpotRep spot s) (new : List plan.reports.Report) (Q : Reason → Prop)
-    (h : ScOut spot new Q) (hQ : ∀ c, Q c ↔ QScope P A s c) :
+    (h : ScOut (RLt (rowAt P A .scope s)) spot new Q) (hQ : ∀ c, Q c ↔ QScope P A s c) :
     (∀ r ∈ new, ∃ x ∈ Reports P A, ReportRep r x ∧ x.kind = .scope ∧ x.spot = s) ∧
     (∀ x ∈ Reports P A, x.kind = .scope → x.spot = s → ∃ r ∈ new, ReportRep r x) ∧
-    new.Pairwise (fun r r' => ∀ x, ReportRep r x → ¬ ReportRep r' x) := by
+    new.Pairwise (fun r r' => ∀ x y, ReportRep r x → ReportRep r' y → Report.Before P A x y) := by
   obtain ⟨h1, h2, h3⟩ := h
   have hsec : ∀ c, ¬ Spot.Secondary P A .scope s c := fun c => by
     simp [Spot.Secondary]
@@ -95,8 +95,12 @@ theorem scope_final (P : Program) (A : Annotations) (spot : plan.reports.Spot)
     · rw [hsp, hxs]; exact hs
     · rw [hk, hxk]; rfl
     · rw [hsc, hy2]
-  · refine List.Pairwise.imp_of_mem (fun {r r'} hr hr' hrr' y hry hry' => ?_) h3
-    exact hrr' y.reason hry.2.2.1 hry'.2.2.1
+  · refine List.Pairwise.imp_of_mem (fun {r r'} hr hr' hrr' x y hx hy => ?_) h3
+    have at_spot {r : plan.reports.Report} {x : Report} (hr : r ∈ new) (hx : ReportRep r x) :
+        x.spot = s ∧ x.kind = .scope := by
+      obtain ⟨hsp,hk,-⟩ := h1 r hr
+      exact ⟨SpotRep.unique (hsp ▸ hx.1) hs,by rw [← hx.2.1,hk]; rfl⟩
+    exact before_of_rLt (at_spot hr hx) (at_spot hr' hy) (hrr' _ _ hx.2.2.1 hy.2.2.1)
 
 end Lemma.Link.SC
 

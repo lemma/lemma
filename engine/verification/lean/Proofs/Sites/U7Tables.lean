@@ -37,15 +37,23 @@ theorem binv_end_count {rp : ir.program.Program} {S : eval.context.ApplicationSe
     simp [this]
   omega
 
+/-- The entries of each definition name its applications in the order of the walks from its roots,
+each name once. -/
+def TableNamed (rp : ir.program.Program) (t : eval.table.KeyTable) : Prop :=
+  ∀ a D, rp.definitions.val[a]? = some D →
+    entryNames t a = firstNames rp.exprs.nodes.val (visited rp.exprs.nodes.val (defRoots D))
+
 /-- `application_table` gives the table of applications that `ApplicationsRep` says, with no more
-entries than the nodes that the roots of the definitions reach, each. -/
+entries than the nodes that the roots of the definitions reach, each, in the order of the walks. -/
 theorem application_table_count_spec (rp : ir.program.Program) (hok : SearchOk rp) :
     eval.context.application_table rp ⦃ p => (∀ t : eval.context.Tables,
       t.application_of = p.1 → t.applications = p.2 → ApplicationsRep rp t) ∧
-      p.1.entries.val.length ≤ prefixCount rp rp.definitions.val.length ⦄ := by
+      p.1.entries.val.length ≤ prefixCount rp rp.definitions.val.length ∧
+      TableNamed rp p.1 ⦄ := by
   refine spec_mono (application_table_binv rp hok.ready) ?_
   rintro _ ⟨S,rfl,_,hS⟩
-  exact ⟨applicationsRep_of_binv hS, binv_end_count hS⟩
+  exact ⟨applicationsRep_of_binv hS, binv_end_count hS, fun a D hD =>
+    hS.2.2.2.2.2.2.2.1 a D (List.getElem?_eq_some_iff.mp hD).1 hD⟩
 
 /-! ## The table of the ranks of the units -/
 
@@ -148,24 +156,27 @@ theorem counted_tables_count_spec (annotations : ir.annotations.Annotations) (p1
     (hnodes : p1.exprs.nodes.val.length + 1 ≤ Usize.max)
     (hanns : annotations.members.val.length + 1 ≤ Usize.max) :
     eval.context.counted_tables p1 annotations ⦃ t => TablesRep p1 annotations t ∧
-      t.application_of.entries.val.length ≤ prefixCount p1 p1.definitions.val.length ⦄ := by
+      t.application_of.entries.val.length ≤ prefixCount p1 p1.definitions.val.length ∧
+      TableNamed p1 t.application_of ⦄ := by
   apply counted_tables_bind p1 annotations hmembers hanns
   intro t1 t5 h1 h5
   apply unit_tables_bind p1 annotations htables hrows
   intro units hmeas hrow hrank hsize
   unfold eval.context.finish_tables
-  step with application_table_count_spec p1 hok as ⟨ao, apps, hA, hc⟩
+  step with application_table_count_spec p1 hok as ⟨ao, apps, hA, hc, hN⟩
   step with measure_table_spec p1 htables _ hmeas.1 hmeas.2 as ⟨t2, h2⟩
   step with unit_row_table_spec p1 hrows _ hrow.1 hrow.2 as ⟨t3, h3⟩
   step with size_of_table_spec p1 hnodes _ hsize.1 hsize.2 as ⟨t4, h4⟩
   step with unit_rank_table_full_spec annotations _ hrank.1 hrank.2 as ⟨t6, h6⟩
-  exact ⟨⟨h1, h2, h3, h4, hA _ rfl rfl, h5, h6⟩, hc⟩
+  exact ⟨⟨h1, h2, h3, h4, hA _ rfl rfl, h5, h6⟩, hc, hN⟩
 
-/-- `counted_tables` for the input of a plan whose evidence fits its expressions. -/
-theorem counted_tables_plan {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
+/-- `counted_tables` for the input of a plan whose evidence fits its expressions, with the order of
+the table of applications. -/
+theorem counted_tables_all {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (hin : PlanInputs rp ra P A) (hshaped : Shaped P A) :
-    ∃ t, eval.context.counted_tables rp ra = ok t ∧ TablesRep rp ra t ∧
-      t.application_of.entries.val.length ≤ prefixCount rp rp.definitions.val.length := by
+    eval.context.counted_tables rp ra ⦃ t => TablesRep rp ra t ∧
+      t.application_of.entries.val.length ≤ prefixCount rp rp.definitions.val.length ∧
+      TableNamed rp t.application_of ⦄ := by
   have space := hin.workspace
   obtain ⟨hprog, hwp, -, -, hP, hA, -⟩ := hin
   have hok := searchOk_of hprog hwp.1 hshaped hA
@@ -173,8 +184,24 @@ theorem counted_tables_plan {rp : ir.program.Program} {ra : ir.annotations.Annot
     have h1 := hwp.2.1
     have h2 : rp.exprs.slots.val.length ≤ Usize.max := rp.exprs.slots.property
     omega
-  obtain ⟨t, ht, hT, hc⟩ := spec_imp_exists (counted_tables_count_spec ra rp hok
-    space.members space.tables space.rows hnodes space.annotations)
+  exact counted_tables_count_spec ra rp hok
+    space.members space.tables space.rows hnodes space.annotations
+
+/-- `counted_tables` for the input of a plan whose evidence fits its expressions. -/
+theorem counted_tables_plan {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
+    {A : Annotations} (hin : PlanInputs rp ra P A) (hshaped : Shaped P A) :
+    ∃ t, eval.context.counted_tables rp ra = ok t ∧ TablesRep rp ra t ∧
+      t.application_of.entries.val.length ≤ prefixCount rp rp.definitions.val.length := by
+  obtain ⟨t, ht, hT, hc, -⟩ := spec_imp_exists (counted_tables_all hin hshaped)
   exact ⟨t, ht, hT, hc⟩
+
+/-- The table of applications of the tables of a plan is in the order of the walks. -/
+theorem counted_tables_named {rp : ir.program.Program} {ra : ir.annotations.Annotations}
+    {P : Program} {A : Annotations} (hin : PlanInputs rp ra P A) (hshaped : Shaped P A)
+    {t : eval.context.Tables} (ht : eval.context.counted_tables rp ra = ok t) :
+    TableNamed rp t.application_of := by
+  obtain ⟨t', ht', -, -, hN⟩ := spec_imp_exists (counted_tables_all hin hshaped)
+  obtain rfl : t = t' := Result.ok_injective (ht.symm.trans ht')
+  exact hN
 
 end Lemma.Link.RoomUnit

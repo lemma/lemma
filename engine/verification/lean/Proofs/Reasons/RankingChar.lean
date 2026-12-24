@@ -65,7 +65,7 @@ theorem rk_size_char {P : Program} {A : Annotations} {dl ml ul : Nat} {D : Defin
     (hDl : P.definitions[dl]? = some D) {fs : List (List Nat × Bool)} {U : Bool}
     (hU : U = true ↔ (∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul) ∧
       ¬ (A.size dl ml ul).rank < A.unitRank dl ml ul)
-    (hAgg : Agg fs (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
+    (hAgg : Agg (RankRowBefore P A dl ml ul) fs (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
         tb.measure = ml ∧
         ∃ rw ∈ tb.rows, rw.name = ul ∧ Ranked.FailsAt P A ⟨dl, []⟩ rw.size (A.size dl ml ul) ns)
       (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
@@ -165,13 +165,13 @@ theorem indexPathRep_map {p : List Usize} {ns : List Nat} (h : List.Forall₂ Na
 theorem rk_final {P : Program} {A : Annotations} {sp : plan.reports.Spot} {s : Spot}
     (hs : SpotRep sp s) {new : List plan.reports.Report} {U : Bool}
     {fs : List (List Nat × Bool)} (hout : RkOut sp new U fs)
-    (hnd : fs.Pairwise (fun a b => a.1 ≠ b.1))
+    (ordered : fs.Pairwise fun a b => RLt (rowAt P A .ranking s) (.rank a.1) (.rank b.1))
     (hchar : ∀ x : Report, (x ∈ Reports P A ∧ x.spot = s ∧ x.kind = .ranking) ↔
       ((∃ ns b, (ns, b) ∈ fs ∧ x = ⟨s, .ranking, .rank ns, b⟩) ∨
         (U = true ∧ x = ⟨s, .ranking, .unitRank, false⟩))) :
     (∀ r ∈ new, ∃ x ∈ Reports P A, x.spot = s ∧ x.kind = .ranking ∧ ReportRep r x) ∧
     (∀ x ∈ Reports P A, x.spot = s → x.kind = .ranking → ∃ r ∈ new, ReportRep r x) ∧
-    new.Pairwise (fun r r' => ∀ x, ReportRep r x → ¬ ReportRep r' x) := by
+    new.Pairwise (fun r r' => ∀ x x', ReportRep r x → ReportRep r' x' → Report.Before P A x x') := by
   obtain ⟨fl, hfl, hidx, rfl⟩ := hout
   have hmapfs : ∀ g ∈ fl, (g.path.val.map (·.val), g.secondary) ∈ fs := by
     intro g hg
@@ -211,25 +211,21 @@ theorem rk_final {P : Program} {A : Annotations} {sp : plan.reports.Spot} {s : S
       · have : U = false := by simpa using hU
         simp [this]
     · rw [List.pairwise_map]
-      have hpw : fl.Pairwise (fun g g' => (g.path.val.map (·.val)) ≠ (g'.path.val.map (·.val))) := by
-        rw [← hfl, List.pairwise_map] at hnd
-        exact hnd
-      refine hpw.imp_of_mem (fun {g g'} hg hg' hne y hy hy' => ?_)
-      obtain ⟨-, -, hr1, -⟩ := hy
-      obtain ⟨-, -, hr2, -⟩ := hy'
-      cases hyr : y.reason <;> simp only [hyr, mkRankReport, ReasonRep] at hr1 hr2
-      rename_i ns
-      have e1 : g.path.val.map (·.val) = ns := indexPathRep_map hr1
-      have e2 : g'.path.val.map (·.val) = ns := indexPathRep_map hr2
-      exact hne (e1.trans e2.symm)
-    · intro a ha b hb y hy hy'
+      rw [← hfl, List.pairwise_map] at ordered
+      refine ordered.imp_of_mem (fun {g g'} hg hg' before y y' hy hy' => ?_)
+      obtain rfl := ReportRep.unique (hrep g hg) hy
+      obtain rfl := ReportRep.unique (hrep g' hg') hy'
+      exact before_of_rLt ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ before
+    · intro a ha b hb y y' hy hy'
       by_cases hU : U = true
       · simp only [hU, ↓reduceIte, List.mem_singleton] at ha
         subst ha
         obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hb
-        obtain ⟨-, -, hr1, -⟩ := hy
-        obtain ⟨-, -, hr2, -⟩ := hy'
-        cases hyr : y.reason <;> simp only [hyr, unitRankReport, mkRankReport, ReasonRep] at hr1 hr2
+        obtain rfl := ReportRep.unique (hrep g hg) hy'
+        have unit : ReportRep (unitRankReport sp) ⟨s, .ranking, .unitRank, false⟩ :=
+          ⟨hs, rfl, trivial, rfl⟩
+        obtain rfl := ReportRep.unique unit hy
+        exact before_of_rLt ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ (.clause (by simp [Reason.slot]))
       · have : U = false := by simpa using hU
         simp [this] at ha
 

@@ -8,9 +8,6 @@ public import Proofs.Reports.ReportsCompleteHolds
 
 namespace Lemma.Ir
 
-def MemberDecl.MissingList (m : MemberDecl) : Prop :=
-  (∃ e, m.ty = .list e) ∧ (∃ l, m.expr = .given l none) ∧ m.ty.Suppliable
-
 theorem listsNeverMissing_iff_candidates {P : Program} {A : Annotations} (typed : WellTyped P A) :
     ListsNeverMissing P A ↔ ∀ d D, P.definitions[d]? = some D →
       ∀ m ∈ D.members, m.MissingList → ¬P.InputMember A d m.label := by
@@ -31,7 +28,16 @@ theorem listsNeverMissing_iff_candidates {P : Program} {A : Annotations} (typed 
       | some x => exact ⟨x,by rw [label,lab]⟩
     | _ => simp [hg,Expr.IsGiven] at given
 
-def MissingAt (P : Program) (d : Nat) (free : Nat → Prop) (l : Nat) : Prop :=
-  ∃ D, P.definitions[d]? = some D ∧ ∃ m ∈ D.members, m.MissingList ∧ m.label = l ∧ free l
+/-- The label `l` is of the first member of the definition `d`, in the order of its members, that
+is a missing list and is free. -/
+def FirstAt (P : Program) (d : Nat) (free : Nat → Prop) (l : Nat) : Prop :=
+  ∃ D i m, P.definitions[d]? = some D ∧ D.members[i]? = some m ∧ m.label = l ∧ m.MissingList ∧
+    free l ∧ ∀ m' ∈ D.members.take i, m'.MissingList → ¬ free m'.label
+
+/-- The first missing list of a definition is a missing list of it. -/
+theorem FirstAt.missing {P : Program} {d : Nat} {free : Nat → Prop} {l : Nat}
+    (h : FirstAt P d free l) : MissingAt P d free l := by
+  obtain ⟨D, i, m, hd, hm, lab, missing, yes, -⟩ := h
+  exact ⟨D, hd, m, List.mem_of_getElem? hm, missing, lab, yes⟩
 
 end Lemma.Ir

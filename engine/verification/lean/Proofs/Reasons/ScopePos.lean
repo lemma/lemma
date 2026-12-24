@@ -43,6 +43,24 @@ def PosQ (P : Program) (A : Annotations) (dl : Nat) (e0 : Expr) (fit : Bool) (it
     (c : Reason) : Prop :=
   PosN P dl e0 fit it c ∨ PosO P A it c
 
+/-- The reasons of a position are at its path, and an open application is the last of them. -/
+theorem posN_slot {P : Program} {dl : Nat} {e0 : Expr} {fit : Bool} {it : Nd × List Nat} {c : Reason}
+    (h : PosN P dl e0 fit it c) : c.slot.1 = 0 ∧ c.slot.2.1 = it.2 ∧ c.slot.2.2 < 5 := by
+  obtain ⟨⟨x,xa,b⟩,ns⟩ := it
+  rcases h with ⟨-,rfl,-⟩ | ⟨-,rfl,-⟩ | ⟨-,Γ,x',-,⟨rfl,-⟩ | ⟨rfl,-⟩ | ⟨rfl,-⟩⟩ <;>
+    exact ⟨rfl,rfl,by simp [Reason.slot]⟩
+
+theorem posQ_slot {P : Program} {A : Annotations} {dl : Nat} {e0 : Expr} {fit : Bool}
+    {it : Nd × List Nat} {c : Reason} (h : PosQ P A dl e0 fit it c) :
+    c.slot.1 = 0 ∧ c.slot.2.1 = it.2 := by
+  rcases h with h | h
+  · exact ⟨(posN_slot h).1,(posN_slot h).2.1⟩
+  · obtain ⟨⟨x,xa,b⟩,ns⟩ := it
+    obtain ⟨-,rfl,-⟩ := h
+    exact ⟨rfl,rfl⟩
+
+variable {R : Reason → Reason → Prop}
+
 theorem misfit_gate {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (hin : PlanInputs rp ra P A) (fit : Bool) (x : Expr) (xa : Ann) (b : Bool)
     (hHEx : P.HasExpr x) (pos : plan.scope_reasons.AnnPos)
@@ -100,12 +118,14 @@ theorem position_reasons_spec (hL : Decide.leastType)
     (hmem : follow kidsB it.2 (e0, a0, false) = some it.1) (hnl : it.2.length < nodeLimit)
     (spot : plan.reports.Spot) (start : Usize) (out : alloc.vec.Vec plan.reports.Report)
     (out0 new0 : List plan.reports.Report) (hout : out.val = out0 ++ new0)
-    (hs : start.val = out0.length) (Q0 : Reason → Prop) (hnew0 : ScAre spot new0 Q0)
-    (hroom : out0.length + new0.length + 6 ≤ Usize.max) :
+    (hs : start.val = out0.length) (Q0 : Reason → Prop) (hnew0 : ScAre R spot new0 Q0)
+    (hroom : out0.length + new0.length + 6 ≤ Usize.max)
+    (hord : ∀ y c, PosN P dl e0 fit it y → ¬ Q0 y →
+      (Q0 c ∨ (PosN P dl e0 fit it c ∧ c.slot.2.2 < y.slot.2.2)) → R c y) :
     plan.scope_reasons.position_reasons directReports members rp ra (d, expr, fit) (spot, start) pos ((),out) ⦃ r =>
       ∃ out', r = (.Ok out',()) ∧
       ∃ new, out'.val = out0 ++ new ∧ new.length ≤ new0.length + 5 ∧
-        ScAre spot new (fun c => Q0 c ∨ PosN P dl e0 fit it c) ⦄ := by
+        ScAre R spot new (fun c => Q0 c ∨ PosN P dl e0 fit it c) ⦄ := by
   unfold plan.scope_reasons.position_reasons
   obtain ⟨⟨x, xa, b⟩, ns⟩ := it
   have whole := hpos
@@ -120,17 +140,24 @@ theorem position_reasons_spec (hL : Decide.leastType)
   have hP := hin.1
   have hlen0 : out.val.length = out0.length + new0.length := by rw [hout]; simp
   step with misfit_gate hin fit x xa b hHEx pos _ whole marked as ⟨b1, hb1⟩
+  have p1 : b1 = true → PosN P dl e0 fit ((x,xa,b),ns) (.annotationShape ns) :=
+    fun h => .inl ⟨(hb1.mp h).1,rfl,(hb1.mp h).2⟩
   obtain ⟨_,call,out1,rfl,new1, hout1, hl1, hS1⟩ := Lemma.Proofs.spec_imp_exists
     (add_spec out spot start b1 .AnnotationShape pos.path (.AnnotationShape pos.path) rfl
     (Reason.annotationShape ns) hpp (by simp [IsPathReason]) out0 new0 hout hs Q0 hnew0
-    (fun _ _ => by omega))
+    (fun _ _ => by omega) (fun h fresh c hc => hord _ c (p1 h) fresh (.inl hc)))
   rw [call]
   simp only [bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
   step with unknown_gate hP fit hpE hn as ⟨b2, hb2⟩
+  have p2 : b2 = true → PosN P dl e0 fit ((x,xa,b),ns) (.unknownDefinition ns) :=
+    fun h => .inr (.inl ⟨(hb2.mp h).1,rfl,(hb2.mp h).2⟩)
   obtain ⟨_,call,out2,rfl,new2, hout2, hl2, hS2⟩ := Lemma.Proofs.spec_imp_exists
     (add_spec out1 spot start b2 .UnknownDefinition pos.path (.UnknownDefinition pos.path) rfl
     (Reason.unknownDefinition ns) hpp (by simp [IsPathReason]) out0 new1 hout1 hs _ hS1
-    (fun _ _ => by rw [hout1]; simp; omega))
+    (fun _ _ => by rw [hout1]; simp; omega) (fun h fresh c hc => hord _ c (p2 h) (fun q => fresh (.inl q)) (by
+      rcases hc with q | ⟨h1,rfl⟩
+      · exact .inl q
+      · exact .inr ⟨p1 h1,by simp [Reason.slot]⟩)))
   rw [call]
   simp only [bind_ok,uncurry]
   cases fit
@@ -185,24 +212,45 @@ theorem position_reasons_spec (hL : Decide.leastType)
       have hsfit := fitE_of_follow hfit0 hsz hmem
       obtain ⟨b4,checked,hb4⟩ := unresolved_name_spec hidx env hpE hn hsfit
       simp only [checked.1,uncurry,bind_ok]
+      have p4 : b4 = true → PosN P dl e0 true ((x',xa,b),ns) (.unresolvedName ns) :=
+        fun h => .inr (.inr ⟨rfl,Γ,x',hnf,.inl ⟨rfl,(hb4.mp h).1,(hb4.mp h).2⟩⟩)
       obtain ⟨_,call,out4,rfl,new4, hout4, hl4, hS4⟩ := Lemma.Proofs.spec_imp_exists
         (add_spec out2 spot start b4 .UnresolvedName pos.path (.UnresolvedName pos.path) rfl
         (Reason.unresolvedName ns) hpp (by simp [IsPathReason]) out0 new2 hout2 hs _ hS2
-        (fun _ _ => by rw [hout2]; simp; omega))
+        (fun _ _ => by rw [hout2]; simp; omega) (fun h fresh c hc => hord _ c (p4 h) (fun q => fresh (.inl (.inl q))) (by
+          rcases hc with (q | ⟨h1,rfl⟩) | ⟨h2,rfl⟩
+          · exact .inl q
+          · exact .inr ⟨p1 h1,by simp [Reason.slot]⟩
+          · exact .inr ⟨p2 h2,by simp [Reason.slot]⟩)))
       rw [call]
       simp only [bind_ok,uncurry]
       step with duplicate_arguments_spec hpE hn as ⟨b5, hb5⟩
+      have p5 : b5 = true → PosN P dl e0 true ((x',xa,b),ns) (.duplicateArgument ns) :=
+        fun h => .inr (.inr ⟨rfl,Γ,x',hnf,.inr (.inl ⟨rfl,hb5.mp h⟩)⟩)
       obtain ⟨_,call,out5,rfl,new5, hout5, hl5, hS5⟩ := Lemma.Proofs.spec_imp_exists
         (add_spec out4 spot start b5 .DuplicateArgument pos.path (.DuplicateArgument pos.path) rfl
         (Reason.duplicateArgument ns) hpp (by simp [IsPathReason]) out0 new4 hout4 hs _ hS4
-        (fun _ _ => by rw [hout4]; simp; omega))
+        (fun _ _ => by rw [hout4]; simp; omega) (fun h fresh c hc => hord _ c (p5 h) (fun q => fresh (.inl (.inl (.inl q)))) (by
+          rcases hc with ((q | ⟨h1,rfl⟩) | ⟨h2,rfl⟩) | ⟨h4,rfl⟩
+          · exact .inl q
+          · exact .inr ⟨p1 h1,by simp [Reason.slot]⟩
+          · exact .inr ⟨p2 h2,by simp [Reason.slot]⟩
+          · exact .inr ⟨p4 h4,by simp [Reason.slot]⟩)))
       rw [call]
       simp only [bind_ok,uncurry]
       step with ungiven_arguments_spec hP hidx hpE hn as ⟨b6, hb6⟩
+      have p6 : b6 = true → PosN P dl e0 true ((x',xa,b),ns) (.argumentNotGiven ns) :=
+        fun h => .inr (.inr ⟨rfl,Γ,x',hnf,.inr (.inr ⟨rfl,hb6.mp h⟩)⟩)
       obtain ⟨_,call,out6,rfl,new6, hout6, hl6, hS6⟩ := Lemma.Proofs.spec_imp_exists
         (add_spec out5 spot start b6 .ArgumentNotGiven pos.path (.ArgumentNotGiven pos.path) rfl
         (Reason.argumentNotGiven ns) hpp (by simp [IsPathReason]) out0 new5 hout5 hs _ hS5
-        (fun _ _ => by rw [hout5]; simp; omega))
+        (fun _ _ => by rw [hout5]; simp; omega) (fun h fresh c hc => hord _ c (p6 h) (fun q => fresh (.inl (.inl (.inl (.inl q))))) (by
+          rcases hc with (((q | ⟨h1,rfl⟩) | ⟨h2,rfl⟩) | ⟨h4,rfl⟩) | ⟨h5,rfl⟩
+          · exact .inl q
+          · exact .inr ⟨p1 h1,by simp [Reason.slot]⟩
+          · exact .inr ⟨p2 h2,by simp [Reason.slot]⟩
+          · exact .inr ⟨p4 h4,by simp [Reason.slot]⟩
+          · exact .inr ⟨p5 h5,by simp [Reason.slot]⟩)))
       rw [call]
       simp only [bind_ok,uncurry,spec_ok]
       refine ⟨out6, rfl, new6, hout6, by omega, hS6.congr (fun c => ?_)⟩

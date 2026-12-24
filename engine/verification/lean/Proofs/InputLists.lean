@@ -65,7 +65,7 @@ theorem input_lists_spec (ctx : eval.context.Ctx) (P : Program) (A : Annotations
         P.definitions[d.val]? = some D → D.member l.val = some m →
         m.expr.IsGiven → m.ty = .list e → m.ty.Suppliable →
         InputAt P A edges sites d.val l.val → eval.query.graph.has_fallback ctx d l = ok true) := by
-  obtain ⟨edges,sites,he,hs,-,-,atSite⟩ := inputAt_spec ctx P A hT hprog
+  obtain ⟨edges,sites,he,hs,-,-,atSite,-,-⟩ := inputAt_spec ctx P A hT hprog
     (appAgree_of ctx hprog wf hT) hroom
   refine ⟨edges,sites,he,hs,?_⟩
   rw [listsNeverMissing_iff]

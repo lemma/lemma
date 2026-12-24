@@ -2,7 +2,8 @@ module
 public import Specification.Link.Plan
 public import Proofs.Plan.ReportsLean
 
-/-! The spots of a program as lists: the members by first label, and the sizes by measure and name,
+/-! The spots of a program as lists (`memberSpotsL` and `sizePairs` of
+`Specification/Ir/Reports.lean`): the members by first label, and the sizes by measure and name,
 each once, in the order that `plan::spots` pushes them. -/
 
 @[expose] public section
@@ -12,18 +13,6 @@ open Lemma.Ir
 namespace Lemma.Link
 
 /-! ## The members -/
-
-/-- The spot of the member at the place `i` of a definition: the spot of its label when it is the
-first with that label. -/
-def memberStep (d : Nat) (D : Definition) (i : Nat) : Option Spot :=
-  (D.members[i]?).bind fun x =>
-    if D.members.findIdx? (fun y => decide (y.label = x.label)) = some i then
-      some (Spot.member d x.label)
-    else none
-
-/-- The spots of the members of the first `m` places of a definition. -/
-def memberSpotsL (d : Nat) (D : Definition) (m : Nat) : List Spot :=
-  (List.range m).filterMap (memberStep d D)
 
 theorem memberSpotsL_succ (d : Nat) (D : Definition) (m : Nat) :
     memberSpotsL d D (m + 1) = memberSpotsL d D m ++ (memberStep d D m).toList := by
@@ -77,13 +66,6 @@ theorem memberSpotsL_mem (d : Nat) (D : Definition) (l : Nat) :
 
 /-! ## The sizes -/
 
-/-- The measure and the name of every unit of a table. -/
-def tablePairs (t : Table) : List (Nat × Nat) := t.rows.map fun r => (t.measure, r.name)
-
-/-- A pair is kept the first time it is seen. -/
-def ddStep (seen : List (Nat × Nat)) (x : Nat × Nat) : List (Nat × Nat) :=
-  if x ∈ seen then seen else seen ++ [x]
-
 theorem ddFold_nodup (l seen : List (Nat × Nat)) (h : seen.Nodup) :
     (l.foldl ddStep seen).Nodup := by
   induction l generalizing seen with
@@ -134,9 +116,6 @@ theorem ddFold_length_le (l seen : List (Nat × Nat)) :
     unfold ddStep
     split <;> simp
     omega
-
-/-- The pairs of measure and name of the units of the tables, each once, in order. -/
-def sizePairs (ts : List Table) : List (Nat × Nat) := (ts.flatMap tablePairs).foldl ddStep []
 
 theorem sizePairs_nodup (ts : List Table) : (sizePairs ts).Nodup :=
   ddFold_nodup _ _ List.nodup_nil

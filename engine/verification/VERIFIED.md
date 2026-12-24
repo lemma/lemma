@@ -236,8 +236,8 @@ It is composed by `answering_of_refines` (proven) from these parts:
 | Part | What it says | State |
 |---|---|---|
 | `Encode.newRefines` | the Rust builds its context from a request | proven |
-| `planRefines` | `plan` accepts exactly the accepted programs and reports the others | proven |
-| `listsRefines` | the list check is true exactly when no list is missing | proven (2026-12-19, `Proofs/ListsRefines.lean`) |
+| `planRefines` | `plan` accepts exactly the accepted programs and reports the others, each report once, in the order `Report.Before` | proven |
+| `listsRefines` | the list check finds no list exactly when no list is missing, and the list it finds is the first missing list of the search (`Program.firstMissingList`) | proven (`Proofs/ListsRefines.lean`) |
 | `Encode.intakeRefines` | `intake` takes exactly the requests of the plan, or stops for the work of the request; it takes the empty request when preparation fits (`intake_empty`), always on 64 bits (`intake_empty64`) | proven |
 | `machineOfStep` | `eval`, `sweep`, `total` and `explain` return the answers of their laws, or stop for the work of the answer | proven (step 4) |
 | `stepRefines`, `stepCursor_proof` | the rule of every place | proven |
@@ -247,6 +247,18 @@ It is composed by `answering_of_refines` (proven) from these parts:
 | `faithful_δRust` | the working precision is faithful | proven |
 | `determinism` | two answers agree | proven |
 | `answersExist` | every request of a plan has an answer of each law | proven |
+
+## The order of the results
+
+| Result | Order that is stated |
+|---|---|
+| Sources of a violation | the list is part of the outcome (`Outcome.violation`), and an outcome is one value (`determinism`) |
+| Reports of `plan` | `Report.Before` ([`Specification/Ir/Reports.lean`](lean/Specification/Ir/Reports.lean)): by the spot in the order of `Program.spots`, then scope, typing, ranking, then by clause, row, path and reason |
+| Missing list | the list check names one list, `Program.firstMissingList` ([`Specification/Ir/MissingList.lean`](lean/Specification/Ir/MissingList.lean)): the root, then the definitions that have a site by index, their steps in the order of `Program.siteSteps`, and the members in their order |
+| Steps of an explanation | the order of the memo of the call. The order of the memo is stated only as far as a place comes after its reads |
+| Keys of `must` at an inspection | the order of the scan of the memo (`InspectionScan.met`, [`mustScanOrdered_holds`](lean/Proofs/Query/MustOrder.lean)) |
+| Keys of `must` at any other place | not stated: the theorems say which keys, not their order |
+| Edges and ends of the graphs of `query` | not stated: the theorems say which keys the graphs spell. `Needed::paths`, which lists them, is outside the extraction |
 
 ## When a run completes
 

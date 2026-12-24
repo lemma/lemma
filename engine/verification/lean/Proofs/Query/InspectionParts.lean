@@ -56,6 +56,7 @@ theorem ordinary {word entry : Usize} {node : ir.program.Node}
     (appBuf := Lemma_irEvalStepsApplicationBuffer) uses place.2 form read (state := ()) direct
   simp only [run,bind_ok] at grant plain
   refine ⟨writes,fit,{scan with marks := ⟨dst⟩},h,next,.inl ⟨grant,alive,paid,?_,plain⟩⟩
+  refine And.left (b := Stepped c es n scan ({scan with marks := ⟨dst⟩} : Scan) h h) ?_
   refine ready.marked answer get active ?_ len ?_ rfl
   · rintro k ⟨j,eq,_⟩
     change x = .given j none at eq

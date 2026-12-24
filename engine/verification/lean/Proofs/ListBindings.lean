@@ -1,7 +1,8 @@
 module
 public import Proofs.ListScan
 
-/-! Inspect the members of a definition at one particular incoming application or row. -/
+/-! Inspect the members of a definition at one particular incoming application or row, in their
+order: the label that is found is that of the first member that is a missing list and is free. -/
 
 @[expose] public section
 
@@ -24,7 +25,7 @@ theorem unbound_list_spec (ctx : eval.context.Ctx) {P : Program} (prog : Program
     (free : Nat → Prop) (binding : ChecksBinding ctx edge free) :
     plan.input_lists.unbound_list ctx d edge ⦃ r => match r with
       | none => ∀ l, ¬MissingAt P d.val free l
-      | some l => MissingAt P d.val free l.val ⦄ := by
+      | some l => FirstAt P d.val free l.val ⦄ := by
   have hd := List.getElem?_eq_getElem valid
   obtain ⟨rd,hrd,rep⟩ := forall₂_getElem?' prog.1 hd
   let ms := P.definitions[d.val].members
@@ -52,8 +53,8 @@ theorem unbound_list_spec (ctx : eval.context.Ctx) {P : Program} (prog : Program
         · exact prior m mem
         · exact no
       have found (yes : free rm.label.val) (missing : ms[i.val].MissingList) :
-          MissingAt P d.val free rm.label.val :=
-        ⟨_,hd,_,List.getElem_mem hi,missing,repM.1.1.symm,yes⟩
+          FirstAt P d.val free rm.label.val :=
+        ⟨_,i.val,_,hd,hm,repM.1.1.symm,missing,yes,prior⟩
       simp only [lt,↓reduceIte,vec_at i hrm,bind_ok,run]
       cases b with
       | false =>

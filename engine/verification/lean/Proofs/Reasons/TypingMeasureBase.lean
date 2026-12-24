@@ -48,10 +48,10 @@ theorem cond_push_not (out : alloc.vec.Vec plan.reports.Report) (hroom : out.val
   · exact ⟨out, by simp, by simp, by simp⟩
 
 /-- The report pushed where the flag does not hold stands for the reason that holds where `Pb` does. -/
-theorem tyAre_cond_not (sp : plan.reports.Spot) (F : Reason → Prop) (rsn : plan.reports.Reason)
+theorem tyAre_cond_not {R : Reason → Reason → Prop} (sp : plan.reports.Spot) (F : Reason → Prop) (rsn : plan.reports.Reason)
     (c0 : Reason) (hrep : ReasonRep rsn c0) (hF : ¬ F c0) (b : Bool) (Pb : Prop)
     (hb : b = true ↔ ¬ Pb) :
-    TyAre sp F (if b = true then [] else [tyRep sp rsn false]) (fun c => c = c0 ∧ Pb) := by
+    TyAre R sp F (if b = true then [] else [tyRep sp rsn false]) (fun c => c = c0 ∧ Pb) := by
   cases b
   · have hP : Pb := by
       by_contra hn; exact absurd (hb.mpr hn) (by simp)
@@ -64,10 +64,10 @@ theorem tyAre_cond_not (sp : plan.reports.Spot) (F : Reason → Prop) (rsn : pla
     simp [this]
 
 /-- The report pushed where the flag holds stands for the reason that holds where `Pb` does. -/
-theorem tyAre_cond (sp : plan.reports.Spot) (F : Reason → Prop) (rsn : plan.reports.Reason)
+theorem tyAre_cond {R : Reason → Reason → Prop} (sp : plan.reports.Spot) (F : Reason → Prop) (rsn : plan.reports.Reason)
     (c0 : Reason) (hrep : ReasonRep rsn c0) (hF : ¬ F c0) (b : Bool) (Pb : Prop)
     (hb : b = true ↔ Pb) :
-    TyAre sp F (if b = true then [tyRep sp rsn false] else []) (fun c => c = c0 ∧ Pb) := by
+    TyAre R sp F (if b = true then [tyRep sp rsn false] else []) (fun c => c = c0 ∧ Pb) := by
   cases b
   · refine (TyAre.nil sp F).congr (fun c => ?_)
     simp only [Bool.false_eq_true, false_iff] at hb

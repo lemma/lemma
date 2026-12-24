@@ -44,7 +44,8 @@ theorem checkedPlan (physical : PlannerHost host m live word entry header root s
         (verdict = .Ok () ↔ Accepted P A) ∧
         ∀ rs, verdict = .Err rs → (∃ xs, List.Forall₂ ReportRep rs.val xs) ∧
           ∀ xs, List.Forall₂ ReportRep rs.val xs →
-            xs.Nodup ∧ xs ≠ [] ∧ ∀ x, x ∈ xs ↔ x ∈ Reports P A) := by
+            xs.Nodup ∧ xs ≠ [] ∧ (∀ x, x ∈ xs ↔ x ∈ Reports P A) ∧
+              xs.Pairwise (Report.Before P A)) := by
   obtain ⟨r,old,post⟩ := planRefines_of roomRefines d P A rep hp ha
   apply ((checked_calls physical here passed rep hp ha).1 g observations reportsPolicy writes).meets physical.counting.width old
   cases r with
@@ -67,7 +68,10 @@ theorem checkedLists {buffers : SearchBuffers}
       lookupStorage d.program d.annotations P word entry buffers true
     (runChecked m events (planWork P A)
       (plan.input_lists.try_missing_list_fallback host d.program d.annotations initial)).Meets
-      m (events ++ demand (planWork P A)) (fun found => found = none ↔ ListsNeverMissing P A) := by
+      m (events ++ demand (planWork P A)) (fun found =>
+        (found = none ↔ ListsNeverMissing P A) ∧
+        (∀ d l, found = some (d, l) → MissingAt P d.val (P.InputMember A d.val) l.val) ∧
+        found.map (fun p => (p.1.val, p.2.val)) = P.firstMissingList A) := by
   obtain ⟨r,old,post⟩ := listsRefines_of roomRefines d P A rep hp ha accepted
   apply ((checked_calls physical here passed rep hp ha).2 buffers search accepted).meets physical.counting.width old
   cases r with
@@ -164,6 +168,6 @@ theorem checkedPreparation {M : Type} {host : eval.storage.Storage M}
   change eval.context.Prepared.new d.program d.annotations = ok (.Ok p) at third
   rw [third,ok.injEq] at make
   subst r
-  exact ⟨live3,pass3,first,second,third,accepted,found.mp rfl,post⟩
+  exact ⟨live3,pass3,first,second,third,accepted,found.1.mp rfl,post⟩
 
 end Lemma.Proofs

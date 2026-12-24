@@ -332,7 +332,7 @@ theorem answering_of_refines {W : Works} (hn : NewRefines) (hp : PlanRefines) (h
       exact stopped_meets (hbig hsized)
     refine returned_meets ?_
     rw [Option.isNone_iff_eq_none]
-    exact hcase
+    exact hcase.1
   · -- intake
     intro c hc hPl
     change (rustIntake W c).Meets _ _ _

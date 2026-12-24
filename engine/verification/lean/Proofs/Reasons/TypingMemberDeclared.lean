@@ -79,7 +79,7 @@ theorem declared_rest {rp : ir.program.Program} {ra : ir.annotations.Annotations
     (hty : TyRep ty m.ty) (bad : Bool)
     (hbad : bad = true ↔ ¬ ((∀ r, m.ty ≠ .elem (.row r)) ∧
       ∀ r, m.ty = .list (.row r) → r = dl ∧ m.expr.IsGiven))
-    (hacc : Acc sp (TyF P A (.member dl ll)) out out1
+    (hacc : Acc (MemberLt P A dl ll) sp (TyF P A (.member dl ll)) out out1
       (fun c => P.MemberFails A dl m c ∧ c = .declaredTypeNotWellFormed) 1)
     (hroom : out.val.length + 4 < Usize.max) :
     Spec' (do
@@ -90,7 +90,7 @@ theorem declared_rest {rp : ir.program.Program} {ra : ir.annotations.Annotations
       if b1 = true then ok out2 else (do
         let r ← plan.typing_reasons.report sp plan.reports.Reason.RowFallbackNotEmpty false
         alloc.vec.Vec.push out2 r))
-      (fun out' => Acc sp (TyF P A (.member dl ll)) out out'
+      (fun out' => Acc (MemberLt P A dl ll) sp (TyF P A (.member dl ll)) out out'
         (fun c => P.MemberFails A dl m c ∧
           (c = .declaredTypeNotWellFormed ∨ c = .rowMemberType ∨ c = .rowFallbackNotEmpty)) 3) := by
   have hF : ∀ c : Reason, (∀ ns, c ≠ .noType ns) → c ≠ .declaredTypeMismatch →
@@ -98,7 +98,7 @@ theorem declared_rest {rp : ir.program.Program} {ra : ir.annotations.Annotations
     ⟨fun h => absurd h (by simp), fun h => absurd h (tyf_member_not h1 h2)⟩
   refine Spec'.bind (Acc.push_if (n := 1) hacc bad _ hbad plan.reports.Reason.RowMemberType
     .rowMemberType trivial false (hF _ (by simp) (by simp)) ?_ ?_) ?_
-  · rintro c ⟨-, rfl⟩; simp
+  · rintro c ⟨-, rfl⟩; exact RLt.clause (by simp [Reason.slot])
   · have := hacc.length; omega
   intro out2 hacc2
   obtain ⟨b1, hb1, hbi⟩ := Lemma.Proofs.spec_imp_exists (PremRowFallback_spec (rp := rp) ty m.ty rm.expr m.expr hty
@@ -108,7 +108,7 @@ theorem declared_rest {rp : ir.program.Program} {ra : ir.annotations.Annotations
   refine Spec'.mono (Acc.push_unless (n := 2) hacc2 b1 _ (by
       rw [hbi]; exact not_not.symm) plan.reports.Reason.RowFallbackNotEmpty .rowFallbackNotEmpty
     trivial false (hF _ (by simp) (by simp)) ?_ ?_) ?_
-  · rintro c ((⟨-, rfl⟩ | ⟨rfl, -⟩)) <;> simp
+  · rintro c ((⟨-, rfl⟩ | ⟨rfl, -⟩)) <;> exact RLt.clause (by simp [Reason.slot])
   · have := hacc2.length; omega
   · intro o ho
     refine (ho.congr (fun c => ?_)).mono (by omega)
@@ -130,7 +130,7 @@ theorem declared_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     (sp : plan.reports.Spot) (out : alloc.vec.Vec plan.reports.Report)
     (hroom : out.val.length + 4 < Usize.max) :
     Spec' (SC.delivered (plan.typing_reasons.declared_reasons SC.directReports rp sp d mi ((),out)))
-      (fun out' => Acc sp (TyF P A (.member dl ll)) out out'
+      (fun out' => Acc (MemberLt P A dl ll) sp (TyF P A (.member dl ll)) out out'
         (fun c => P.MemberFails A dl m c ∧
           (c = .declaredTypeNotWellFormed ∨ c = .rowMemberType ∨ c = .rowFallbackNotEmpty)) 3) := by
   have hF : ∀ c : Reason, (∀ ns, c ≠ .noType ns) → c ≠ .declaredTypeMismatch →
@@ -152,13 +152,13 @@ theorem declared_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     cases rm.ty with
     | Elem e | List e => cases e <;> simp only [bind_ok, uncurry, Std.bind_assoc, SC.delivered_value, Std.bind_pure]
     | Keyed => simp only [bind_ok, SC.delivered_value, Std.bind_pure]
-  refine Spec'.bind (Acc.push_unless (n := 0) (Acc.refl sp (TyF P A (.member dl ll)) out) b
+  refine Spec'.bind (Acc.push_unless (n := 0) (Acc.refl (R := MemberLt P A dl ll) sp (TyF P A (.member dl ll)) out) b
     (P.MemberFails A dl m .declaredTypeNotWellFormed) (by
       show _ ↔ ¬ ¬ _
       rw [not_not]; exact hbi) plan.reports.Reason.DeclaredTypeNotWellFormed
     .declaredTypeNotWellFormed trivial false (hF _ (by simp) (by simp)) (by simp) (by omega)) ?_
   intro out1 hacc1
-  have hacc1' : Acc sp (TyF P A (.member dl ll)) out out1
+  have hacc1' : Acc (MemberLt P A dl ll) sp (TyF P A (.member dl ll)) out out1
       (fun c => P.MemberFails A dl m c ∧ c = .declaredTypeNotWellFormed) 1 := by
     refine (hacc1.congr (fun c => ?_)).mono (by omega)
     constructor
@@ -178,7 +178,7 @@ theorem declared_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
       if b1 = true then ok out2 else (do
         let r ← plan.typing_reasons.report sp plan.reports.Reason.RowFallbackNotEmpty false
         alloc.vec.Vec.push out2 r))
-      (fun out' => Acc sp (TyF P A (.member dl ll)) out out'
+      (fun out' => Acc (MemberLt P A dl ll) sp (TyF P A (.member dl ll)) out out'
         (fun c => P.MemberFails A dl m c ∧
           (c = .declaredTypeNotWellFormed ∨ c = .rowMemberType ∨ c = .rowFallbackNotEmpty)) 3) :=
     fun bad hbad => declared_rest E sp out out1 rm.ty E.hmr.2.1 bad hbad hacc1' hroom

@@ -23,7 +23,7 @@ theorem rr_rank_rows (hTy : Decide.typedAs)
       ∀ rw ∈ tb.rows, rw.name = ul → Ann.Fits (A.size dl ml ul) rw.size) :
     Spec' (rank_rows SC.directReports () members roots rp ra (d,m,u) (ann,paths)) (fun v =>
       ∃ (found : RankFailures) (any : Bool), ∃ fs, v = (.Ok (found,any),()) ∧ FoundRep found.val fs ∧
-        Agg fs (fun ns => ∃ t ∈ D.tables, t.measure = ml ∧
+        Agg (RankRowBefore P A dl ml ul) fs (fun ns => ∃ t ∈ D.tables, t.measure = ml ∧
             ∃ rw ∈ t.rows, rw.name = ul ∧ RowF P A dl ml ul paths rw ns)
           (fun ns => ∃ t ∈ D.tables, t.measure = ml ∧
             ∃ rw ∈ t.rows, rw.name = ul ∧ RowS P A dl ml ul paths rw ns) ∧
@@ -55,7 +55,7 @@ theorem rr_rank_rows (hTy : Decide.typedAs)
         apply Spec'.of_ok
         refine ⟨⟨validNext,by show pos (i,j1) ≤ rows.val.length; omega,seenNext,fs,hfs,?_⟩,decreases⟩
         rw [count]
-        exact RankRows.step agg hit ht hr (more := []) (fun h => nomatch h) (fun _ => rfl)
+        exact RankRows.step agg hD pairs hit ht measure hr rowName (more := []) (fun h => nomatch h) (fun _ => rfl)
       | true =>
         have tb := List.mem_of_getElem? ht
         have row := List.mem_of_getElem? hr
@@ -79,7 +79,7 @@ theorem rr_rank_rows (hTy : Decide.typedAs)
         · rw [← hfr]
           simpa using correct fs hfs
         · rw [count]
-          exact RankRows.step agg hit ht hr (fun _ => ranked) (fun h => nomatch h)
+          exact RankRows.step agg hD pairs hit ht measure hr rowName (fun _ => ranked) (fun h => nomatch h)
     · have endPos : pos k = rows.val.length := by omega
       rw [post.finished pairs endPos] at call
       simp only [call,bind_ok]

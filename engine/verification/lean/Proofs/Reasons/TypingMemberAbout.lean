@@ -22,7 +22,7 @@ theorem about_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
     (sp : plan.reports.Spot) (out : alloc.vec.Vec plan.reports.Report)
     (hroom : out.val.length + 4 < Usize.max) :
     Spec' (SC.delivered (plan.typing_reasons.about_reasons SC.directReports rp sh sp d mi ((),out)))
-      (fun out' => Acc sp (TyF P A (.member dl ll)) out out'
+      (fun out' => Acc (MemberLt P A dl ll) sp (TyF P A (.member dl ll)) out out'
         (fun c => P.MemberFails A dl m c ∧ (c = .aboutMissing ∨ c = .givenAboutOther)) 2) := by
   have hF : ∀ c : Reason, (∀ ns, c ≠ .noType ns) → c ≠ .declaredTypeMismatch →
       (false = true ↔ TyF P A (.member dl ll) c) := fun c h1 h2 =>
@@ -49,7 +49,7 @@ theorem about_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
     Std.bind_assoc,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,
     SC.delivered_bind,SC.delivered_if,SC.delivered_value,Std.bind_pure]
   rw [SC.report_then]
-  refine Spec'.bind (Acc.push_if (n := 0) (Acc.refl sp (TyF P A (.member dl ll)) out) _ _ hmiss
+  refine Spec'.bind (Acc.push_if (n := 0) (Acc.refl (R := MemberLt P A dl ll) sp (TyF P A (.member dl ll)) out) _ _ hmiss
     plan.reports.Reason.AboutMissing .aboutMissing trivial false (hF _ (by simp) (by simp))
     (by simp) (by omega)) ?_
   intro out1 hacc1
@@ -63,10 +63,10 @@ theorem about_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
   rw [hb1]
   simp only [Std.bind_ok]
   have hl1 := hacc1.length
-  have hfin : ∀ out', Acc sp (TyF P A (.member dl ll)) out out'
+  have hfin : ∀ out', Acc (MemberLt P A dl ll) sp (TyF P A (.member dl ll)) out out'
       (fun c => (False ∨ (c = .aboutMissing ∧ P.MemberFails A dl m .aboutMissing)) ∨
         (c = .givenAboutOther ∧ P.MemberFails A dl m .givenAboutOther)) 2 →
-      Acc sp (TyF P A (.member dl ll)) out out'
+      Acc (MemberLt P A dl ll) sp (TyF P A (.member dl ll)) out out'
         (fun c => P.MemberFails A dl m c ∧ (c = .aboutMissing ∨ c = .givenAboutOther)) 2 := by
     intro out' h
     refine h.congr (fun c => ?_)
@@ -89,7 +89,7 @@ theorem about_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
       .givenAboutOther trivial false (hF _ (by simp) (by simp)) ?_ ?_) (fun o' h => hfin o' ?_)
     · rintro c (h | ⟨rfl, -⟩)
       · exact h.elim
-      · simp
+      · exact RLt.clause (by simp [Reason.slot])
     · omega
     · exact (h.congr (fun c => Iff.rfl)).mono (by omega)
   · simp only [hb, Bool.false_eq_true, ↓reduceIte]

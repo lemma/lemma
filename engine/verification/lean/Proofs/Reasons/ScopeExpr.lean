@@ -19,6 +19,8 @@ def ExprQ (P : Program) (A : Annotations) (dl : Nat) (e0 : Expr) (a0 : Ann) (fit
   ∃ (ns : List Nat) (x : Nd), follow kidsB ns (e0, a0, false) = some x ∧
     PosQ P A dl e0 fit (x, ns) c
 
+variable {R : Reason → Reason → Prop}
+
 theorem expression_loop_spec (hL : Decide.leastType)
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (sh : plan.Shared) (indexes : ReportIndexes rp ra P A sh)
@@ -34,12 +36,15 @@ theorem expression_loop_spec (hL : Decide.leastType)
     (spot : plan.reports.Spot) (start : Usize) (out0 : List plan.reports.Report)
     (Q0 : Reason → Prop) (i : Usize) (hi : i.val ≤ L.length)
     (out : alloc.vec.Vec plan.reports.Report) (new0 : List plan.reports.Report)
-    (hout : out.val = out0 ++ new0) (hs : start.val = out0.length) (hnew0 : ScAre spot new0 Q0)
-    (hroom : out0.length + new0.length + 6 * (L.length - i.val) ≤ Usize.max) :
+    (hout : out.val = out0 ++ new0) (hs : start.val = out0.length) (hnew0 : ScAre R spot new0 Q0)
+    (hroom : out0.length + new0.length + 6 * (L.length - i.val) ≤ Usize.max)
+    (sorted : L.Pairwise fun a b => PathBefore a.2 b.2)
+    (hord : ∀ y c, ExprQ P A dl e0 a0 fit y → ¬ Q0 y →
+      (Q0 c ∨ (ExprQ P A dl e0 a0 fit c ∧ SlotBefore c y)) → R c y) :
     plan.scope_reasons.emit_positions_loop directReports rp ra sh d expr fit (spot, start) () out positions i ⦃ r =>
       ∃ out', r = (.Ok out',()) ∧
       ∃ new, out'.val = out0 ++ new ∧ new.length ≤ new0.length + 6 * (L.length - i.val) ∧
-        ScAre spot new (fun c => Q0 c ∨ ∃ j, i.val ≤ j ∧ ∃ it, L[j]? = some it ∧
+        ScAre R spot new (fun c => Q0 c ∨ ∃ j, i.val ≤ j ∧ ∃ it, L[j]? = some it ∧
           PosQ P A dl e0 fit it c) ⦄ := by
   unfold plan.scope_reasons.emit_positions_loop plan.scope_reasons.emit_positions_loop.body
   have hplen := hpos.length_eq
@@ -47,7 +52,7 @@ theorem expression_loop_spec (hL : Decide.leastType)
     (measure := fun (q : plan.Shared × Unit × alloc.vec.Vec plan.reports.Report × Usize) => L.length - q.2.2.2.val)
     (inv := fun q => q.1 = sh ∧ i.val ≤ q.2.2.2.val ∧ q.2.2.2.val ≤ L.length ∧ ∃ new, q.2.2.1.val = out0 ++ new ∧
       new.length ≤ new0.length + 6 * (q.2.2.2.val - i.val) ∧
-      ScAre spot new (fun c => Q0 c ∨ ∃ j, i.val ≤ j ∧ j < q.2.2.2.val ∧ ∃ it, L[j]? = some it ∧
+      ScAre R spot new (fun c => Q0 c ∨ ∃ j, i.val ≤ j ∧ j < q.2.2.2.val ∧ ∃ it, L[j]? = some it ∧
         PosQ P A dl e0 fit it c))
   · rintro ⟨saved, host, q, k⟩ ⟨hsaved, hik, hkL, new, hq, hl, hS⟩
     change saved = sh at hsaved
@@ -68,9 +73,27 @@ theorem expression_loop_spec (hL : Decide.leastType)
         have h2 := (weigh_kidsB).pos it.1
         simp only [wB] at this h2
         have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega
+      have ordered : ∀ y c, PosQ P A dl e0 fit it y → ¬ Q0 y →
+          (Q0 c ∨ (∃ j, i.val ≤ j ∧ j < k.val ∧ ∃ it', L[j]? = some it' ∧ PosQ P A dl e0 fit it' c) ∨
+            (PosQ P A dl e0 fit it c ∧ c.slot.2.2 < y.slot.2.2)) → R c y := by
+        intro y c hy fresh hc
+        refine hord y c ⟨it.2,it.1,hmem,hy⟩ fresh ?_
+        rcases hc with q | ⟨j,-,hj2,it',hit',hP⟩ | ⟨hP,sub⟩
+        · exact .inl q
+        · refine .inr ⟨⟨it'.2,it'.1,hL1 it' (List.mem_of_getElem? hit'),hP⟩,.inl ?_⟩
+          rw [(posQ_slot hP).2,(posQ_slot hy).2]
+          obtain ⟨hj',rfl⟩ := List.getElem?_eq_some_iff.mp hit'
+          obtain ⟨hk',rfl⟩ := List.getElem?_eq_some_iff.mp hit
+          exact List.pairwise_iff_getElem.mp sorted j k.val hj' hk' hj2
+        · exact .inr ⟨⟨it.2,it.1,hmem,hP⟩,.inr ⟨(posQ_slot hP).2.trans (posQ_slot hy).2.symm,sub⟩⟩
       obtain ⟨_,call,out1,rfl,new1, hq1, hl1, hS1⟩ := Lemma.Proofs.spec_imp_exists
         (position_reasons_spec hL hin indexes.members e0 a0 hHE fit hfit hsz d expr dl hd hE ap it hreps
-        (fun bad => marked bad _ (Nat.zero_le _) ap it hap hit) hmem hnl spot start q out0 new hq hs _ hS (by omega))
+        (fun bad => marked bad _ (Nat.zero_le _) ap it hap hit) hmem hnl spot start q out0 new hq hs _ hS (by omega)
+        (fun y c hy fresh hc => ordered y c (.inl hy) (fun q => fresh (.inl q)) (by
+          rcases hc with (q | ⟨j,hj1,hj2,it',hit',hP⟩) | ⟨hP,sub⟩
+          · exact .inl q
+          · exact .inr (.inl ⟨j,hj1,hj2,it',hit',hP⟩)
+          · exact .inr (.inr ⟨.inl hP,sub⟩))))
       rw [call]
       simp only [bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
       obtain ⟨⟨x, xa, b⟩, ns⟩ := it
@@ -84,7 +107,14 @@ theorem expression_loop_spec (hL : Decide.leastType)
       obtain ⟨_,call,out2,rfl,new2, hq2, hl2, hS2⟩ := Lemma.Proofs.spec_imp_exists
         (add_spec out1 spot start b3 .ApplicationOpen ap.path (.ApplicationOpen ap.path) rfl
         (Reason.applicationOpen ns) hpp (by simp [IsPathReason]) out0 new1 hq1 hs _ hS1
-        (fun _ _ => by rw [hq1]; simp; omega))
+        (fun _ _ => by rw [hq1]; simp; omega)
+        (fun h fresh c hc => by
+          obtain ⟨hib,ex⟩ := hb3.mp h
+          refine ordered _ c (.inr ⟨by rw [← hpb]; exact hib,rfl,ex⟩) (fun q => fresh (.inl (.inl q))) ?_
+          rcases hc with (q | earlier) | hP
+          · exact .inl q
+          · exact .inr (.inl earlier)
+          · exact .inr (.inr ⟨.inl hP,(posN_slot hP).2.2⟩)))
       rw [call]
       simp only [bind_ok,uncurry]
       step as ⟨k1, hk1⟩
@@ -137,12 +167,14 @@ theorem expression_reasons_spec (hL : Decide.leastType)
     (hE : ExprRep rp.exprs.nodes.val expr.val e0) (ann : plan.AnnRef) (hA : AnnRefRep ra ann a0)
     (spot : plan.reports.Spot) (start : Usize) (out : alloc.vec.Vec plan.reports.Report)
     (out0 new0 : List plan.reports.Report) (hout : out.val = out0 ++ new0)
-    (hs : start.val = out0.length) (Q0 : Reason → Prop) (hnew0 : ScAre spot new0 Q0)
-    (hroom : out0.length + new0.length + 6 * nodeLimit ≤ Usize.max) :
+    (hs : start.val = out0.length) (Q0 : Reason → Prop) (hnew0 : ScAre R spot new0 Q0)
+    (hroom : out0.length + new0.length + 6 * nodeLimit ≤ Usize.max)
+    (hord : ∀ y c, ExprQ P A dl e0 a0 fit y → ¬ Q0 y →
+      (Q0 c ∨ (ExprQ P A dl e0 a0 fit c ∧ SlotBefore c y)) → R c y) :
     plan.scope_reasons.expression_reasons directReports rp ra sh (d, expr, ann) (spot, start) fit ((),out) ⦃ r =>
       ∃ out', r = (.Ok out',()) ∧
       ∃ new, out'.val = out0 ++ new ∧ new.length ≤ new0.length + 6 * nodeLimit ∧
-        ScAre spot new (fun c => Q0 c ∨ ExprQ P A dl e0 a0 fit c) ⦄ := by
+        ScAre R spot new (fun c => Q0 c ∨ ExprQ P A dl e0 a0 fit c) ⦄ := by
   unfold plan.scope_reasons.expression_reasons
   have hsz : Ann.size a0 < nodeLimit := AnnRefRep.size_lt hA
   have hbig : annSize a0 < nodeLimit := annSize_ref_lt hA
@@ -162,7 +194,7 @@ theorem expression_reasons_spec (hL : Decide.leastType)
   simp only [run,bind_ok]
   step with expression_loop_spec hL hin sh indexes hSe e0 a0 hHE fit hfit hsz d expr dl hd hE hbig prepared L
     related marked hL1 spot start out0 Q0 0#usize (by simp) out new0 hout hs hnew0 (by simp; omega)
-    as ⟨result, out', eq, new, hout', hl, hS⟩
+    walk.paths hord as ⟨result, out', eq, new, hout', hl, hS⟩
   refine ⟨out',eq,new, hout', by simp at hl; omega, hS.congr (fun c => ?_)⟩
   constructor
   · rintro (h | ⟨j, -, ⟨x, ns⟩, hj, hP⟩)

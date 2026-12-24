@@ -5,7 +5,8 @@ public import Proofs.ListSites
 public import Proofs.InputLists
 public import Proofs.Query.SiteWalk
 
-/-! Each edge checks its own argument bindings, even when two edges have the same target. -/
+/-! Each edge checks its own argument bindings, even when two edges have the same target. The
+edges are checked in their order: the pair that is found is of the first edge with a missing list. -/
 
 @[expose] public section
 
@@ -26,7 +27,8 @@ theorem check_edges_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations
     (valid : ∀ x ∈ outgoing.val, EdgeOk P A parent.val x) :
     plan.input_lists.check_edges ctx parent outgoing ⦃ r => match r with
       | none => ∀ d l, ¬MissingOn P A parent.val outgoing.val d l
-      | some (d,l) => MissingOn P A parent.val outgoing.val d.val l.val ⦄ := by
+      | some (d,l) => MissingOn P A parent.val outgoing.val d.val l.val ∧
+          FirstOn P A parent.val outgoing.val d.val l.val ⦄ := by
   unfold plan.input_lists.check_edges plan.input_lists.check_edges_loop
   apply loop.spec_decr_nat
     (measure := fun i : Usize => outgoing.val.length - i.val)
@@ -63,7 +65,7 @@ theorem check_edges_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations
       cases result with
       | some label =>
         simp only [spec_ok]
-        exact ⟨_,mem,rfl,post⟩
+        exact ⟨⟨_,mem,rfl,FirstAt.missing post⟩,i.val,_,atIndex,rfl,post,prior⟩
       | none =>
         step as ⟨j,hj⟩
         refine ⟨by omega,?_,by omega⟩

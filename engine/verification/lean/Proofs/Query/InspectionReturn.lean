@@ -87,7 +87,7 @@ theorem direct_loop {n : Usize} {scan : Scan} {h : heap.Heap}
       exact okStep
     | Ok =>
       simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
-      obtain ⟨ext,next⟩ := okStep
+      obtain ⟨ext,next,-⟩ := okStep
       refine spec_mono (direct_loop (n := j) next answer exprs prog tables small) ?_
       exact fun _ result => result.extend ext
 termination_by n.val

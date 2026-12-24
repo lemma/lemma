@@ -117,7 +117,7 @@ theorem tracks_rank_rows (physical : FreshHost Usize w.host w.machine w.live w.w
       simp only [Bool.false_eq_true,ite_false,bind_ok]
       exact tracks_rank_rows physical width hin ready hAll hMembers hRoots hd hD scan annotation pairs fit
         stops tail found true (t,j) (k+1) step fs hfs
-        (RankRows.step agg atRow tableAt rowAt (more := []) (fun h => nomatch h) (fun _ => rfl))
+        (RankRows.step agg hD pairs atRow tableAt measure rowAt rowName (more := []) (fun h => nomatch h) (fun _ => rfl))
     | true =>
       simp only [ite_true,Std.bind_assoc]
       have tableMem := List.mem_of_getElem? tableAt
@@ -153,7 +153,7 @@ theorem tracks_rank_rows (physical : FreshHost Usize w.host w.machine w.live w.w
         stops tail merged true (t,j) (k+1) step (addFound fs moreFs)
       · rw [← represented]
         simpa using correct fs hfs
-      · exact RankRows.step agg atRow tableAt rowAt (fun _ => rankedPaths) (fun h => nomatch h)
+      · exact RankRows.step agg hD pairs atRow tableAt measure rowAt rowName (fun _ => rankedPaths) (fun h => nomatch h)
 termination_by (rowPairsIn D ml ul).length - k
 decreasing_by all_goals omega
 

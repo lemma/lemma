@@ -69,12 +69,12 @@ theorem spots_bounds (P : Program) (A : Annotations) (hrep : P.Fits)
 /-- Every prefix of the append-only report locations fits the reservation,
 even when several declarations denote the same location. -/
 theorem spot_prefix {P : Program} {out : alloc.vec.Vec plan.reports.Spot}
-    (rel : List.Forall₂ SpotRep out.val (spotsL P))
+    (rel : List.Forall₂ SpotRep out.val P.spots)
     {written : List plan.reports.Spot} (before : List.IsPrefix written out.val) :
     written.length ≤ Execution.reportSlots P := by
   apply le_trans before.length_le
   rw [rel.length_eq,← spot_slots_eq]
-  simp only [spotsL,List.length_append,List.length_singleton,List.length_map,List.length_range]
+  simp only [Program.spots,List.length_append,List.length_singleton,List.length_map,List.length_range]
   exact Nat.add_le_add_left (defsSpotsL_length_le P _) _
 
 end Lemma.Link

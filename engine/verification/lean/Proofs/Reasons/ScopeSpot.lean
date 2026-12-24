@@ -20,18 +20,18 @@ def QScope (P : Program) (A : Annotations) (s : Spot) (c : Reason) : Prop :=
   Spot.Fails P A .scope s c ∧ (c.WalksExpression → Spot.RootFits P A s)
 
 /-- The reports `new` are of the kind scope at the spot, none is secondary, and their reasons are
-exactly those that stand for a reason that `Q` holds of, each once. -/
-def ScOut (sp : plan.reports.Spot) (new : List plan.reports.Report) (Q : Reason → Prop) : Prop :=
+exactly those that stand for a reason that `Q` holds of, in the order `R`. -/
+def ScOut (R : Reason → Reason → Prop) (sp : plan.reports.Spot) (new : List plan.reports.Report) (Q : Reason → Prop) : Prop :=
   (∀ r ∈ new, r.spot = sp ∧ r.rejection = plan.reports.Rejection.Scope ∧ r.secondary = false ∧
     ∃ c, Q c ∧ ReasonRep r.reason c) ∧
   (∀ c, Q c → ∃ r ∈ new, ReasonRep r.reason c) ∧
-  new.Pairwise (fun r r' => ∀ c, ReasonRep r.reason c → ¬ ReasonRep r'.reason c)
+  new.Pairwise (fun r r' => ∀ c c', ReasonRep r.reason c → ReasonRep r'.reason c' → R c c')
 
-theorem ScAre.out {sp : plan.reports.Spot} {new : List plan.reports.Report} {Q : Reason → Prop}
-    (h : ScAre sp new Q) : ScOut sp new Q := ⟨h.2.1, h.2.2.1, h.2.2.2⟩
+theorem ScAre.out {R : Reason → Reason → Prop} {sp : plan.reports.Spot} {new : List plan.reports.Report} {Q : Reason → Prop}
+    (h : ScAre R sp new Q) : ScOut R sp new Q := ⟨h.2.1, h.2.2.1, h.2.2.2⟩
 
-theorem ScOut.congr {sp : plan.reports.Spot} {new : List plan.reports.Report} {Q Q' : Reason → Prop}
-    (h : ScOut sp new Q) (hQ : ∀ c, Q c ↔ Q' c) : ScOut sp new Q' := by
+theorem ScOut.congr {R : Reason → Reason → Prop} {sp : plan.reports.Spot} {new : List plan.reports.Report} {Q Q' : Reason → Prop}
+    (h : ScOut R sp new Q) (hQ : ∀ c, Q c ↔ Q' c) : ScOut R sp new Q' := by
   obtain ⟨h1, h2, h3⟩ := h
   refine ⟨fun r hr => ?_, fun c hc => h2 c ((hQ c).mpr hc), h3⟩
   obtain ⟨a, b, c, d, hd, hrep⟩ := h1 r hr
@@ -45,7 +45,7 @@ theorem scope_failures_program (P : Program) (A : Annotations)
     (out : alloc.vec.Vec plan.reports.Report) (hout0 : out.val.length ≤ Usize.max / 2)
     (hnH : ¬ Spot.Holds P A .scope .program) :
     alloc.vec.Vec.push out (scopeReport plan.reports.Spot.Program plan.reports.Reason.Cycle) ⦃ out' =>
-      ∃ new, out'.val = out.val ++ new ∧ ScOut plan.reports.Spot.Program new
+      ∃ new, out'.val = out.val ++ new ∧ ScOut (RLt (rowAt P A .scope .program)) plan.reports.Spot.Program new
         (QScope P A .program) ⦄ := by
   have limit := nodeLimit_room.1
   have large := nodeLimit_large
@@ -111,7 +111,7 @@ theorem scope_failures_member (hL : Decide.leastType)
     plan.scope_reasons.scope_failures directReports rp ra sh (plan.reports.Spot.Member d l) ((),out) ⦃ result =>
       ∃ out', result = (.Ok out',()) ∧
       ∃ new, out'.val = out.val ++ new ∧
-        ScOut (plan.reports.Spot.Member d l) new (QScope P A (.member dl ll)) ⦄ := by
+        ScOut (RLt (rowAt P A .scope (.member dl ll))) (plan.reports.Spot.Member d l) new (QScope P A (.member dl ll)) ⦄ := by
   unfold plan.scope_reasons.scope_failures
   dsimp only
   have hmax := nodeLimit_room
@@ -145,10 +145,16 @@ theorem scope_failures_member (hL : Decide.leastType)
       rw [hmmem.2] at hfiti
       rw [hfitc]
       simp only [bind_ok]
+      have ordered : ∀ y c, ExprQ P A dl m.expr (A.member dl ll) fit y → ¬ False →
+          (False ∨ (ExprQ P A dl m.expr (A.member dl ll) fit c ∧ SlotBefore c y)) →
+          RLt (rowAt P A .scope (.member dl ll)) c y := by
+        rintro y c ⟨_,_,_,hy⟩ - (h | ⟨⟨_,_,_,hc⟩,slot⟩)
+        · exact h.elim
+        · exact .inr ⟨(posQ_slot hc).1.trans (posQ_slot hy).1.symm,.inr ⟨rfl,slot⟩⟩
       step with expression_reasons_spec hL hin sh indexes hSe m.expr (A.member dl ll) hHE fit
         (fun h => hfiti.mp h) d rm.expr dl hd hmrep.2.2.2.1 ann hann (plan.reports.Spot.Member d l)
         out.len out out.val [] (by simp) (by simp) (fun _ => False)
-        (by simpa using ScAre.nil (plan.reports.Spot.Member d l)) (by simp; omega) as ⟨result, out', same, new, hq, hl', hS⟩
+        (by simpa using ScAre.nil _ (plan.reports.Spot.Member d l)) (by simp; omega) ordered as ⟨result, out', same, new, hq, hl', hS⟩
       subst result
       simp only [bind_ok,core.result.Result.Insts.CoreOpsTry.branch,spec_ok]
       refine ⟨out', rfl, new, hq, (hS.out).congr (fun c => ?_)⟩
@@ -173,7 +179,7 @@ theorem scope_failures_size (hL : Decide.leastType)
     plan.scope_reasons.scope_failures directReports rp ra sh (plan.reports.Spot.Size d m u) ((),out) ⦃ result =>
       ∃ out', result = (.Ok out',()) ∧
       ∃ new, out'.val = out.val ++ new ∧
-        ScOut (plan.reports.Spot.Size d m u) new (QScope P A (.size dl ml ul)) ⦄ := by
+        ScOut (RLt (rowAt P A .scope (.size dl ml ul))) (plan.reports.Spot.Size d m u) new (QScope P A (.size dl ml ul)) ⦄ := by
   unfold plan.scope_reasons.scope_failures
   dsimp only
   simp only [Spot.Holds, not_forall] at hnH
@@ -191,7 +197,7 @@ theorem scope_failures_definition (P : Program) (A : Annotations) (d : Usize)
     (hnH : ¬ Spot.Holds P A .scope (.definition dl)) :
     alloc.vec.Vec.push out (scopeReport (plan.reports.Spot.Definition d)
       plan.reports.Reason.DuplicateName) ⦃ out' =>
-      ∃ new, out'.val = out.val ++ new ∧ ScOut (plan.reports.Spot.Definition d) new
+      ∃ new, out'.val = out.val ++ new ∧ ScOut (RLt (rowAt P A .scope (.definition dl))) (plan.reports.Spot.Definition d) new
         (QScope P A (.definition dl)) ⦄ := by
   have limit := nodeLimit_room.1
   have large := nodeLimit_large

@@ -31,7 +31,7 @@ theorem given_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
     (sp : plan.reports.Spot) (out : alloc.vec.Vec plan.reports.Report)
     (hroom : out.val.length + 4 < Usize.max) :
     Spec' (SC.delivered (plan.typing_reasons.given_reasons SC.directReports rp sh sp d mi ((),out)))
-      (fun out' => Acc sp (TyF P A (.member dl ll)) out out'
+      (fun out' => Acc (MemberLt P A dl ll) sp (TyF P A (.member dl ll)) out out'
         (fun c => P.MemberFails A dl m c ∧ (c = .givenNotWhole ∨ c = .givenLabelMismatch)) 2) := by
   have hF : ∀ c : Reason, (∀ ns, c ≠ .noType ns) → c ≠ .declaredTypeMismatch →
       (false = true ↔ TyF P A (.member dl ll) c) := fun c h1 h2 =>
@@ -59,7 +59,7 @@ theorem given_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
     Std.bind_assoc,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,
     SC.delivered_bind,SC.delivered_if,SC.delivered_value,Std.bind_pure]
   rw [← ite_not (whole = true), SC.report_then, ite_not]
-  refine Spec'.bind (Acc.push_unless (n := 0) (Acc.refl sp (TyF P A (.member dl ll)) out) whole
+  refine Spec'.bind (Acc.push_unless (n := 0) (Acc.refl (R := MemberLt P A dl ll) sp (TyF P A (.member dl ll)) out) whole
     (P.MemberFails A dl m .givenNotWhole) (by
       show whole = true ↔ ¬ ¬ ∀ x ∈ Expr.occ (A.member dl m.label) m.expr,
         x.1.IsGiven → x.1 = m.expr
@@ -79,13 +79,14 @@ theorem given_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
       Spec' (if mm = true then (do
           let r ← plan.typing_reasons.report sp plan.reports.Reason.GivenLabelMismatch false
           alloc.vec.Vec.push out1 r) else ok out1)
-        (fun out' => Acc sp (TyF P A (.member dl ll)) out out'
+        (fun out' => Acc (MemberLt P A dl ll) sp (TyF P A (.member dl ll)) out out'
           (fun c => P.MemberFails A dl m c ∧ (c = .givenNotWhole ∨ c = .givenLabelMismatch)) 2) := by
     intro mm hmm
     refine Spec'.mono (Acc.push_if (n := 1) hacc1 mm _ hmm plan.reports.Reason.GivenLabelMismatch
       .givenLabelMismatch trivial false (hF _ (by simp) (by simp)) ?_ (by omega)) ?_
-    · rintro c ((h | ⟨rfl, -⟩)) <;> simp
-      exact h.elim
+    · rintro c (h | ⟨rfl, -⟩)
+      · exact h.elim
+      · exact RLt.clause (by simp [Reason.slot])
     · intro o ho
       refine (ho.congr (fun c => ?_)).mono (by omega)
       constructor

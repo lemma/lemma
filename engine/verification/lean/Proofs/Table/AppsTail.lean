@@ -1,5 +1,5 @@
 module
-public import Proofs.Table.AppsOrder
+public import Proofs.Table.AppsNames
 public import Proofs.Plan.SearchReplay
 
 /-! A step of a walk of the search for the applications (`ApplicationSearch::walk`), on a node that
@@ -67,11 +67,14 @@ theorem reached_of_wseen {nodes : List ir.program.Node} {d k ρ : Nat}
   · exact ⟨(owner, ρu), List.mem_of_getElem? hR, by rw [hρ]; exact hre⟩
 
 /-- The order of a walk from the root `ρ` of the definition `d` with the stack `S` (its top last):
-the marked nodes are `V`, which holds the marks `V0` from before the walk, and the walk ends with the
-nodes that `ρ` reaches and `V0` does not hold added in the order of `outsideOrder` (`Run`). -/
-def WOrd (nodes : List ir.program.Node) (d ρ : Nat) (seen : List Usize) (S : List Nat) : Prop :=
-  ∃ V0 V : List Nat, (∀ e, Stamped seen (d + 1) e ↔ e ∈ V) ∧ V0 <+: V ∧
-    Run nodes V S.reverse (V0 ++ dedupEx V0 (outsideOrder nodes ρ))
+the marked nodes are `V`, which holds the marks `V0` of the walks before it, the walk ends with the
+nodes that `ρ` reaches and `V0` does not hold added in the order of `outsideOrder` (`Run`), and the
+entries of the table name the applications in the order of the marks (`Named`). -/
+def WOrd (rp : ir.program.Program) (d ρ : Nat) (V0 : List Nat) (kt : eval.table.KeyTable)
+    (seen : List Usize) (S : List Nat) : Prop :=
+  ∃ V : List Nat, (∀ e, Stamped seen (d + 1) e ↔ e ∈ V) ∧ V0 <+: V ∧
+    Run rp.exprs.nodes.val V S.reverse
+      (V0 ++ dedupEx V0 (outsideOrder rp.exprs.nodes.val ρ)) ∧ Named rp d kt V
 
 /-- What a walk from the root `ρ`, the root `k` of `R`, of the definition `d` keeps, with at most
 `base` entries of the earlier definitions. -/
@@ -82,7 +85,7 @@ def WInv (rp : ir.program.Program) (d : Nat) (R : List (Option Usize × Usize)) 
   kt.entries.val.length ≤ base + stampW seen (d + 1) (fun _ => 1) ∧
   WSeen rp.exprs.nodes.val d R k ρ seen ((stackItems st).map (·.val)) ∧
   StackOk st ∧ st.top.val ≤ 1 + stampW seen (d + 1) (partsW rp.exprs.nodes.val) ∧
-  WOrd rp.exprs.nodes.val d ρ seen ((stackItems st).map (·.val))
+  WOrd rp d ρ (visited rp.exprs.nodes.val (R.take k)) kt seen ((stackItems st).map (·.val))
 
 /-- The measure of a walk: the nodes it has not marked, then the stack. -/
 def wMeasure (rp : ir.program.Program) (d : Nat) (seen : List Usize) (top : Nat) : Nat :=
@@ -132,7 +135,7 @@ theorem tail_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
             ⟨kt,v,alloc.vec.Vec.set seen id stamp,st1⟩ s du owner id state) ∧ WInv rp d R k ρ.val base r.2.1.table r.2.1.applications.val
           r.2.1.seen.val r.2.1.stack ∧
         wMeasure rp d r.2.1.seen.val r.2.1.stack.top.val < wMeasure rp d seen.val st.top.val ⦄ := by
-  obtain ⟨hT, hcnt, hW, hok, htopW, V0, V, hVs, hV0, hrun⟩ := hI
+  obtain ⟨hT, hcnt, hW, hok, htopW, V, hVs, hV0, hrun, hnames⟩ := hI
   rw [hit, List.map_append, List.map_singleton, List.reverse_append, List.reverse_singleton,
     List.singleton_append] at hrun
   have hidV : id.val ∉ V := fun h => hun ((hVs id.val).mpr h)
@@ -185,12 +188,12 @@ theorem tail_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
             else ok v
           ok (kt2, v4) : Result (eval.table.KeyTable × alloc.vec.Vec eval.context.Application))
       ⦃ q => TabInv rp d R (k + 1) q.1 q.2.val (seen.val.set id.val stamp) ∧
-        q.1.entries.val.length ≤ kt.entries.val.length + 1 ⦄ := by
+        q.1.entries.val.length ≤ kt.entries.val.length + 1 ∧ Named rp d q.1 (V ++ [id.val]) ⦄ := by
     cases happ : appName node with
     | none =>
       show (ok (kt, v)) ⦃ _ ⦄
       rw [spec_ok]
-      exact ⟨tab_mark hT hnode happ stamp, by dsimp only; omega⟩
+      exact ⟨tab_mark hT hnode happ stamp, by dsimp only; omega, named_mark hnames hnode happ⟩
     | some nm =>
       dsimp only
       have hlv : (alloc.vec.Vec.len v).val = v.val.length := alloc.vec.Vec.len_val _
@@ -211,16 +214,17 @@ theorem tail_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
           simpa using this
         · rw [← isAppNamed_iff_bool, isAppNamed_iff hnode, happ]; rfl
       obtain ⟨hTi, hli⟩ := tab_insert hT hnode happ hR hreach hW.2.2.1 hfirst hdu hlv hinsP hw2 hsa stamp
+      have hNi := named_insert hnames hnode happ hdu hT.2.2.2.2.2.1 hinsP
       cases b1 with
       | true =>
         obtain ⟨v4, hv4, hv4v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v
           ({ owner, expr := id } : eval.context.Application) hvl)
         simp only [ite_true, hv4, bind_ok, spec_ok]
-        refine ⟨by rw [hv4v]; simpa using hTi, hli⟩
+        refine ⟨by rw [hv4v]; simpa using hTi, hli, hNi⟩
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte, bind_ok, spec_ok]
-        exact ⟨by simpa using hTi, hli⟩
-  obtain ⟨⟨kt1,v3⟩,record,hT1,hl1⟩ := spec_imp_exists hmatch
+        exact ⟨by simpa using hTi, hli, hNi⟩
+  obtain ⟨⟨kt1,v3⟩,record,hT1,hl1,hN1⟩ := spec_imp_exists hmatch
   obtain ⟨⟨_,st2,⟨⟩⟩,push,rfl,hok2,hit2,htop2⟩ := spec_imp_exists hpush
   have visit : eval.context.ApplicationSearch.visit directSearch
       ⟨kt,v,alloc.vec.Vec.set seen id stamp,st1⟩ s du owner id () =
@@ -264,7 +268,7 @@ theorem tail_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
     · intro M host m live state prior physical obs here passed
       exact PlanRoom.search_visit physical here passed (g := g) obs (by rw [hs]; exact hnode)
         hT.2.1.symm hok1 (by omega) (by change st1.top.val + _ ≤ _; omega) visit
-  dsimp only at hT1 hl1 hok2 hit2 htop2 ⊢
+  dsimp only at hT1 hl1 hN1 hok2 hit2 htop2 ⊢
   have hlenP : (alloc.vec.Vec.len parts).val = parts.val.length := alloc.vec.Vec.len_val _
   rw [hlenP, List.take_length] at hit2
   rw [hlenP] at htop2
@@ -273,7 +277,7 @@ theorem tail_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
     rw [hit2, List.map_append, List.map_reverse]
     congr 2
   refine ⟨⟨by rw [hset]; exact hT1, ?_, by rw [hset, hS2]; exact hS, hok2, ?_,
-    V0, V ++ [id.val], fun e => ?_, hV0.trans (List.prefix_append _ _), ?_⟩, ?_⟩
+    V ++ [id.val], fun e => ?_, hV0.trans (List.prefix_append _ _), ?_, hN1⟩, ?_⟩
   · rw [hset, hc1]; omega
   · rw [hset, hw1, htop2, hpl, hpw]; omega
   · rw [hset]

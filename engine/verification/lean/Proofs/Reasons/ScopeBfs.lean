@@ -1,5 +1,5 @@
 module
-public import Specification.Link.Plan
+public import Proofs.Reasons.ReportOrder
 
 /-! A walk by a queue (`ann_positions` of `engine/src/core/plan/scope_reasons.rs`) over any nodes with a
 function of their parts: the queue holds the nodes that the paths of the root lead to, each once with
@@ -50,17 +50,14 @@ theorem kidItems_mem (K : N → List N) (it x : N × List Nat) (h : x ∈ kidIte
     exact ⟨j, k, hk, hj.symm⟩
 
 theorem kidItems_paths (K : N → List N) (it : N × List Nat) :
-    (kidItems K it).Pairwise (fun a b => a.2 ≠ b.2) := by
+    (kidItems K it).Pairwise (fun a b => Lemma.Ir.PathBefore a.2 b.2) := by
   unfold kidItems
   rw [List.pairwise_map]
   have h1 : ((K it.1).zipIdx 0).map Prod.snd = List.range' 0 (K it.1).length := by
     rw [List.zipIdx_map_snd]
   have h2 : (List.range' 0 (K it.1).length).Pairwise (· < ·) := List.pairwise_lt_range'
   rw [← h1, List.pairwise_map] at h2
-  refine h2.imp (fun {a b} hab h => ?_)
-  have := List.append_cancel_left h
-  simp at this
-  omega
+  exact h2.imp fun hab => .sibling _ hab
 
 theorem sum_ge_length (l : List Nat) (h : ∀ x ∈ l, 1 ≤ x) : l.length ≤ l.sum := by
   induction l with
@@ -97,14 +94,14 @@ theorem Weigh.kidItems_length_le {K : N → List N} {w : N → Nat} (hw : Weigh 
   omega
 
 /-- What the queue of the walk holds after `next` nodes are done: the root and the nodes that the
-done ones go to, each at its path, the paths distinct, and the weight of the nodes that are not done
+done ones go to, each at its path, the paths in order, and the weight of the nodes that are not done
 no larger than what the root has left. -/
 structure BInv (K : N → List N) (w : N → Nat) (root : N) (L : List (N × List Nat))
     (next : Nat) : Prop where
   later : ∀ i < next, i < 1 + ((L.take i).flatMap (kidItems K)).length
   eq : L = (root, []) :: (L.take next).flatMap (kidItems K)
   sound : ∀ it ∈ L, follow K it.2 root = some it.1
-  paths : L.Pairwise (fun a b => a.2 ≠ b.2)
+  paths : L.Pairwise (fun a b => Lemma.Ir.PathBefore a.2 b.2)
   le : next ≤ L.length
   size : next + ((L.drop next).map (fun x => w x.1)).sum ≤ w root
 
@@ -144,9 +141,8 @@ theorem BInv.step {K : N → List N} {w : N → Nat} (hw : Weigh K w) {root : N}
       have hs := h.sound it (List.mem_of_getElem? hit)
       simp only [follow_append, hs, Option.bind_some, follow, hk]
   · rw [List.pairwise_append]
-    refine ⟨h.paths, kidItems_paths K it, fun a ha b hb hab => ?_⟩
+    refine ⟨h.paths, kidItems_paths K it, fun a ha b hb => ?_⟩
     obtain ⟨i, k, hk, rfl⟩ := kidItems_mem K it b hb
-    simp only at hab
     have haeq := h.eq
     have ha' : a ∈ (L.take next).flatMap (kidItems K) ∨ a = (root, []) := by
       conv at ha => rw [haeq]
@@ -156,13 +152,11 @@ theorem BInv.step {K : N → List N} {w : N → Nat} (hw : Weigh K w) {root : N}
     rcases ha' with ha' | rfl
     · obtain ⟨a', ha'mem, ha'kid⟩ := List.mem_flatMap.mp ha'
       obtain ⟨j, k', hk', rfl⟩ := kidItems_mem K a' a ha'kid
-      simp only at hab
-      have h1 := List.append_inj' hab (by simp)
-      have hpa : a'.2 = it.2 := h1.1
-      have hP : (L.take next ++ it :: L.drop (next + 1)).Pairwise (fun a b => a.2 ≠ b.2) := by
+      have hP : (L.take next ++ it :: L.drop (next + 1)).Pairwise
+          (fun a b => Lemma.Ir.PathBefore a.2 b.2) := by
         rw [← hdrop, List.take_append_drop]; exact h.paths
-      exact (List.pairwise_append.mp hP).2.2 a' ha'mem it List.mem_cons_self hpa
-    · simp at hab
+      exact ((List.pairwise_append.mp hP).2.2 a' ha'mem it List.mem_cons_self).nested _ _
+    · exact .root _ _
   · simp only [List.length_append]; omega
   · have hdrop2 : (L ++ kidItems K it).drop (next + 1) = L.drop (next + 1) ++ kidItems K it :=
       List.drop_append_of_le_length (by omega)
@@ -205,7 +199,7 @@ theorem BInv.final {K : N → List N} {w : N → Nat} {root : N} {L : List (N ×
     (h : BInv K w root L L.length) :
     (∀ (x : N) (ns : List Nat), follow K ns root = some x ↔ (x, ns) ∈ L) ∧
       L.Pairwise (fun a b => a.2 ≠ b.2) := by
-  refine ⟨fun x ns => ⟨fun hx => ?_, fun hx => ?_⟩, h.paths⟩
+  refine ⟨fun x ns => ⟨fun hx => ?_, fun hx => ?_⟩, h.paths.imp fun before => before.ne⟩
   · have hroot : (root, ([] : List Nat)) ∈ L := by
       have heq := h.eq
       rw [heq]

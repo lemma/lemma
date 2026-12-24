@@ -8,7 +8,8 @@ public import Proofs.Plan.DecisionsOnly
 public import Proofs.Plan.OccurrenceStorage
 public import Proofs.ExecutionWrites
 
-/-! `Decide.reports`: the reports of `plan::reports` are exactly those of `Reports`, each once. From
+/-! `Decide.reports`: the reports of `plan::reports` are exactly those of `Reports`, each once, in
+the order of the reports. From
 the reasons of the three kinds at a spot, the decisions of the Rust, and the capacity of the
 reports. -/
 
@@ -46,7 +47,7 @@ theorem report_prefix_layout64 {d : PlanData} {P : Program} {A : Annotations}
     exact ⟨x,hx⟩)
   apply lt_of_le_of_lt (Nat.mul_le_mul_right stride before.length_le)
   rw [rel.length_eq]
-  apply reports_layout64 program annotations size ys (forall₂_nodup rel distinct)
+  apply reports_layout64 program annotations size ys (nodup_of_before (forall₂_before rel distinct))
   intro x hx
   obtain ⟨r,hr,rx⟩ := forall₂_mem_right rel hx
   obtain ⟨y,hy,ry⟩ := sound r hr

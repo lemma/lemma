@@ -23,7 +23,7 @@ def Spot.InProgram (P : Program) : Spot → Prop
 
 /-- `Decide.reasonsRanking`: for the plan data, a spot of the program and the reports found so far,
 `ranking_reasons` ends and appends reports that stand for exactly the reports of `Reports P A` of the
-kind ranking at the spot, each once. A `rank` report is made only where the evidence fits the root
+kind ranking at the spot, each once, in the order of the reports (`Report.Before`). A `rank` report is made only where the evidence fits the root
 expression of the spot (`Spot.RootFits`: `Reason.WalksExpression`), which is also where the typer that
 the walk runs on the operands is bounded (`Annotations.Fits`); there is no premise on the
 expressions. The caller bounds the reports found so far (a quarter of the indices, so that no `push` overflows). -/
@@ -39,6 +39,6 @@ def Decide.reasonsRanking : Prop :=
         ∃ new : List plan.reports.Report, out'.val = out.val ++ new ∧
           (∀ r ∈ new, ∃ x ∈ Reports P A, x.spot = s ∧ x.kind = .ranking ∧ ReportRep r x) ∧
           (∀ x ∈ Reports P A, x.spot = s → x.kind = .ranking → ∃ r ∈ new, ReportRep r x) ∧
-          new.Pairwise (fun r r' => ∀ x, ReportRep r x → ¬ ReportRep r' x)
+          new.Pairwise (fun r r' => ∀ x x', ReportRep r x → ReportRep r' x' → Report.Before P A x x')
 
 end Lemma.Link

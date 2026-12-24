@@ -62,6 +62,35 @@ theorem mem_rowPairsIn (D : Definition) (m u t r : Nat) :
     simp only [hm, ↓reduceIte, List.mem_filterMap, List.mem_range]
     exact ⟨r, (List.getElem?_eq_some_iff.mp hrw).1, by simp [hrw, hn]⟩
 
+/-- The rows of the spot are table by table, and in one table row by row. -/
+theorem rowPairsIn_sorted (D : Definition) (m u : Nat) :
+    (rowPairsIn D m u).Pairwise fun p q => p.1 < q.1 ∨ (p.1 = q.1 ∧ p.2 < q.2) := by
+  have table : ∀ {tb : Table} {t R : Nat} {p : Nat × Nat}, p ∈ tableRowsTo tb t u R → p.1 = t := by
+    intro tb t R p h
+    obtain ⟨r, -, h⟩ := List.mem_filterMap.mp h
+    split at h
+    · split at h
+      · cases h; rfl
+      · cases h
+    · cases h
+  unfold rowPairsIn rowPairsTo
+  refine List.pairwise_flatMap.mpr ⟨fun t _ => ?_, List.pairwise_lt_range.imp fun lt x hx y hy => ?_⟩
+  · split
+    · split
+      · refine List.pairwise_filterMap.mpr (List.pairwise_lt_range.imp fun lt b hb b' hb' => ?_)
+        split at hb <;> split at hb'
+        · split at hb <;> split at hb'
+          · cases hb; cases hb'; exact .inr ⟨rfl, lt⟩
+          all_goals simp_all
+        all_goals simp_all
+      · exact .nil
+    · exact .nil
+  · split at hx <;> split at hy
+    · split at hx <;> split at hy
+      · exact .inl (by rw [table hx, table hy]; exact lt)
+      all_goals simp_all
+    all_goals simp_all
+
 theorem tableRowsTo_succ (tb : Table) (t u R : Nat) :
     tableRowsTo tb t u (R + 1) = tableRowsTo tb t u R ++
       (match tb.rows[R]? with

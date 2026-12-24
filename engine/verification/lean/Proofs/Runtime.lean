@@ -604,7 +604,7 @@ theorem admitted_setup {d : PlanData} {ctx : eval.context.Ctx} {heap : eval.heap
   obtain ⟨r2, run, iff⟩ := listsRefines d c.prog c.ann planRep hc.1 hc.2.1 acc
   rw [lists] at run
   obtain rfl := Result.ok_injective run
-  have hl : ListsNeverMissing c.prog c.ann := iff.mp rfl
+  have hl : ListsNeverMissing c.prog c.ann := iff.1.mp rfl
   have pl : Planned c.prog c.ann := { toAccepted := acc, hlists := hl }
   have hc := admitted_fits planRep planned hc
   obtain ⟨b, ib, legal⟩ := Encode.intakeRefines ctx heap c rep wf hc pl

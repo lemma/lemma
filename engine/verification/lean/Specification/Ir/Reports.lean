@@ -5,7 +5,8 @@ public import Specification.Ir.Static
 `Spot.Holds`: for the program as a whole, every measure, every definition and every expression of a
 definition (the expression of a member, the size of a unit), whether the premises of each kind hold
 there. The diagnosis is `Reports`: every innermost failure of every kind, each flagged primary or
-secondary. There is no first kind and no order of the kinds. -/
+secondary. The reports are one list, in the order `Report.Before`: by spot (`Program.spots`), then
+by kind, clause, row, path and reason. -/
 
 @[expose] public section
 
@@ -571,5 +572,188 @@ expression alone at a spot whose evidence does not fit it. -/
 def ReportsExact : Prop :=
   ∀ P A k s c, Spot.Fails P A k s c → (c.WalksExpression → Spot.RootFits P A s) →
     ∃ r ∈ Reports P A, r.spot = s ∧ r.kind = k ∧ r.reason = c
+
+/-! ## The spots of a program
+
+Every spot of a program once, as a list. Its order is the first part of the order of the reports. -/
+
+/-- The spot of the member at the place `i` of a definition: the spot of its label when it is the
+first with that label. -/
+def memberStep (d : Nat) (D : Definition) (i : Nat) : Option Spot :=
+  (D.members[i]?).bind fun x =>
+    if D.members.findIdx? (fun y => decide (y.label = x.label)) = some i then
+      some (Spot.member d x.label)
+    else none
+
+/-- The spots of the members of the first `m` places of a definition. -/
+def memberSpotsL (d : Nat) (D : Definition) (m : Nat) : List Spot :=
+  (List.range m).filterMap (memberStep d D)
+
+/-- The measure and the name of every unit of a table. -/
+def tablePairs (t : Table) : List (Nat × Nat) := t.rows.map fun r => (t.measure, r.name)
+
+/-- A pair is kept the first time it is seen. -/
+def ddStep (seen : List (Nat × Nat)) (x : Nat × Nat) : List (Nat × Nat) :=
+  if x ∈ seen then seen else seen ++ [x]
+
+/-- The pairs of measure and name of the units of the tables, each once, in order. -/
+def sizePairs (ts : List Table) : List (Nat × Nat) := (ts.flatMap tablePairs).foldl ddStep []
+
+/-- The spots of the sizes of some pairs of measure and name. -/
+def sizeSpotsOf (dl : Nat) (S : List (Nat × Nat)) : List Spot :=
+  S.map fun p => Spot.size dl p.1 p.2
+
+/-- The spots of a definition: itself, its members and its sizes. -/
+def defSpots (d : Nat) (D : Definition) : List Spot :=
+  [Spot.definition d] ++ memberSpotsL d D D.members.length ++ sizeSpotsOf d (sizePairs D.tables)
+
+/-- The spots of the definition at an index of a program: none where the program has no
+definition. -/
+def defSpotsAt (P : Program) (d : Nat) : List Spot :=
+  (P.definitions[d]?).elim [] (defSpots d)
+
+/-- The spots of the first `n` definitions of a program. -/
+def defsSpotsL (P : Program) (n : Nat) : List Spot := (List.range n).flatMap (defSpotsAt P)
+
+/-- The spots of a program in the order of the reports: the program, each measure, then per
+definition: the definition, its members by first declaration, its sizes by first table and row. -/
+def Program.spots (P : Program) : List Spot :=
+  [Spot.program] ++ (List.range P.measures.length).map Spot.measure ++
+    defsSpotsL P P.definitions.length
+
+/-! ## The order of the reports
+
+A report has a key of six parts: the index of its spot among the spots of the program, its kind,
+the clause of its reason, the first row of a size spot at which the reason holds, the path of the
+reason, and the rank of the reason among those of one clause and path. The reports are in the
+order of their keys. At a size spot each clause goes through all rows before the next clause, so
+the clause is before the row. -/
+
+/-- The order of the kinds: scope, typing, ranking. -/
+def Rejection.rank : Rejection → Nat
+  | .scope => 0
+  | .typing => 1
+  | .ranking => 2
+
+/-- The clause of a reason, its path, and its rank among the reasons of one clause and path. -/
+def Reason.slot : Reason → Nat × List Nat × Nat
+  | .cycle => (0, [], 0)
+  | .duplicateName => (0, [], 0)
+  | .annotationShape p => (0, p, 0)
+  | .unknownDefinition p => (0, p, 1)
+  | .unresolvedName p => (0, p, 2)
+  | .duplicateArgument p => (0, p, 3)
+  | .argumentNotGiven p => (0, p, 4)
+  | .applicationOpen p => (0, p, 5)
+  | .unitRank => (0, [], 0)
+  | .rank p => (1, p, 0)
+  | .rootOutOfRange => (0, [], 0)
+  | .duplicateMemberLabel => (0, [], 0)
+  | .duplicateTableMeasure => (1, [], 0)
+  | .tableMeasureOutOfRange t => (2, [t], 0)
+  | .duplicateUnitName t => (2, [t], 1)
+  | .duplicateKeyLabel => (3, [], 0)
+  | .keyMemberMissing => (4, [], 0)
+  | .keyNotPart => (5, [], 0)
+  | .ownNotLinked => (0, [], 0)
+  | .factorOutOfRange => (0, [], 1)
+  | .factorExponentZero => (1, [], 0)
+  | .measureCycle => (2, [], 0)
+  | .dimensionEmpty => (3, [], 0)
+  | .dimensionTooLarge => (4, [], 0)
+  | .declaredTypeNotWellFormed => (0, [], 0)
+  | .rowMemberType => (1, [], 0)
+  | .rowFallbackNotEmpty => (2, [], 0)
+  | .rowArguments => (3, [], 0)
+  | .declaredTypeMismatch => (4, [], 0)
+  | .noType p => (4, p, 1)
+  | .givenNotWhole => (5, [], 0)
+  | .givenLabelMismatch => (6, [], 0)
+  | .instanceNotBound => (7, [], 0)
+  | .requestMakesInstance => (8, [], 0)
+  | .aboutMissing => (9, [], 0)
+  | .givenAboutOther => (10, [], 0)
+  | .sizeTypeMismatch => (0, [], 0)
+  | .sizeNoType p => (1, p, 0)
+  | .sizeNotPositive => (2, [], 0)
+  | .sizeReadsGiven => (3, [], 0)
+  | .sizeNotFactorForm => (4, [], 0)
+
+/-- The rows of the size spot of a measure and a unit, table by table. -/
+def Definition.sizeRows (D : Definition) (m u : Nat) : List (Table × UnitRow) :=
+  D.tables.flatMap fun t =>
+    if t.measure = m then (t.rows.filter (fun r => r.name = u)).map (fun r => (t, r)) else []
+
+/-- The clause of a kind fails at one row of a size spot. -/
+def Spot.FailsAtRow (P : Program) (A : Annotations) (k : Rejection) (d m u : Nat)
+    (t : Table) (r : UnitRow) (c : Reason) : Prop :=
+  match k with
+  | .scope => P.ScopeFails A d r.size (A.size d m u) c
+  | .ranking => P.RankFails A d r.size (A.size d m u) c
+  | .typing => P.SizeFails A d t r c
+
+/-- The first row of a size spot at which the reason of a report holds; 0 at other spots. -/
+noncomputable def Report.row (P : Program) (A : Annotations) (x : Report) : Nat :=
+  match x.spot with
+  | .size d m u =>
+    match P.definitions[d]? with
+    | some D => (D.sizeRows m u).findIdx fun p =>
+        decide (Spot.FailsAtRow P A x.kind d m u p.1 p.2 x.reason)
+    | none => 0
+  | _ => 0
+
+/-- The order of the paths of a walk that goes level by level: a shorter path first, and of two
+paths of one length the one that is smaller at the first index that differs. -/
+def PathBefore (a b : List Nat) : Prop :=
+  a.length < b.length ∨ (a.length = b.length ∧ List.Lex (· < ·) a b)
+
+/-- The key of a report: the index of its spot, the rank of its kind, the clause of its reason, its
+row, the path of its reason, and the rank of its reason among those of one clause and path. -/
+structure Report.Key where
+  spot : Nat
+  kind : Nat
+  clause : Nat
+  row : Nat
+  path : List Nat
+  sub : Nat
+
+/-- The order of the keys: the first part that differs decides, the paths by `PathBefore`. -/
+def Report.Key.Before (a b : Report.Key) : Prop :=
+  a.spot < b.spot ∨ (a.spot = b.spot ∧ (a.kind < b.kind ∨ (a.kind = b.kind ∧
+    (a.clause < b.clause ∨ (a.clause = b.clause ∧ (a.row < b.row ∨ (a.row = b.row ∧
+      (PathBefore a.path b.path ∨ (a.path = b.path ∧ a.sub < b.sub)))))))))
+
+/-- The key of a report of a program. -/
+noncomputable def Report.key (P : Program) (A : Annotations) (x : Report) : Report.Key :=
+  ⟨P.spots.findIdx (fun s => decide (s = x.spot)), x.kind.rank, x.reason.slot.1, Report.row P A x,
+    x.reason.slot.2.1, x.reason.slot.2.2⟩
+
+/-- The order of the reports: by spot, then scope, typing, ranking, then by clause, by the first
+row that fails, by path level by level, by reason. -/
+def Report.Before (P : Program) (A : Annotations) (x y : Report) : Prop :=
+  (Report.key P A x).Before (Report.key P A y)
+
+/-- No path is before itself. -/
+theorem PathBefore.irrefl (a : List Nat) : ¬ PathBefore a a := by
+  unfold PathBefore
+  rintro (h | ⟨-, h⟩)
+  · exact Nat.lt_irrefl _ h
+  · exact List.lex_irrefl (fun x => Nat.lt_irrefl x) a h
+
+/-- No key is before itself. -/
+theorem Report.Key.Before.irrefl (a : Report.Key) : ¬ a.Before a := by
+  unfold Report.Key.Before
+  rintro (h | ⟨-, h | ⟨-, h | ⟨-, h | ⟨-, h | ⟨-, h⟩⟩⟩⟩⟩)
+  · exact Nat.lt_irrefl _ h
+  · exact Nat.lt_irrefl _ h
+  · exact Nat.lt_irrefl _ h
+  · exact Nat.lt_irrefl _ h
+  · exact PathBefore.irrefl _ h
+  · exact Nat.lt_irrefl _ h
+
+/-- No report is before itself. -/
+theorem Report.Before.irrefl (P : Program) (A : Annotations) (x : Report) :
+    ¬ Report.Before P A x x :=
+  Report.Key.Before.irrefl _
 
 end Lemma.Ir

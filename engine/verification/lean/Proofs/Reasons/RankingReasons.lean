@@ -198,7 +198,7 @@ theorem rr_size_reasons_of (hTy : Decide.typedAs)
         RkOut (plan.reports.Spot.Size d m u) new U fs ∧
         (U = true ↔ (∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul) ∧
           ¬ (A.size dl ml ul).rank < A.unitRank dl ml ul) ∧
-        Agg fs (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
+        Agg (RankRowBefore P A dl ml ul) fs (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
             tb.measure = ml ∧
             ∃ rw ∈ tb.rows, rw.name = ul ∧ Ranked.FailsAt P A ⟨dl, []⟩ rw.size (A.size dl ml ul) ns)
           (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
@@ -221,7 +221,7 @@ theorem rr_size_reasons_of (hTy : Decide.typedAs)
   obtain ⟨_,run,found,any,fs,rfl,hfs,hAgg,hanyx⟩ :=
     rr_rank_rows hTy hin hAll indexes.members indexes.roots hd hm hu hDl hann0 (paths := pb) hpaths.mp
   simp only [run,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
-  have hAgg' : Agg fs (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
+  have hAgg' : Agg (RankRowBefore P A dl ml ul) fs (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
       tb.measure = ml ∧
       ∃ rw ∈ tb.rows, rw.name = ul ∧ Ranked.FailsAt P A ⟨dl, []⟩ rw.size (A.size dl ml ul) ns)
       (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
@@ -250,7 +250,8 @@ theorem rr_size_reasons_of (hTy : Decide.typedAs)
     by_cases hay : any = true
     · have hsz := annSize_ref_lt (hann' hay)
       have hnd : (fs.map (·.1)).Nodup := by
-        rw [List.Nodup, List.pairwise_map]; exact hAgg'.1
+        refine ordered_nodup (O := RankRowBefore P A dl ml ul) (fun _ => RLt.irrefl _ _) ?_
+        rw [List.pairwise_map]; exact hAgg'.1
       have := SC.paths_le (A.size dl ml ul) (fs.map (·.1)) hnd (fun q hq => by
         obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hq
         obtain ⟨-, tb, -, -, rw, -, -, hf⟩ := (hAgg'.2.1 g hg).1
@@ -277,7 +278,7 @@ theorem rr_size_reasons_of (hTy : Decide.typedAs)
         RkOut (plan.reports.Spot.Size d m u) new U fs ∧
         (U = true ↔ (∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul) ∧
           ¬ (A.size dl ml ul).rank < A.unitRank dl ml ul) ∧
-        Agg fs (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
+        Agg (RankRowBefore P A dl ml ul) fs (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
             tb.measure = ml ∧
             ∃ rw ∈ tb.rows, rw.name = ul ∧ Ranked.FailsAt P A ⟨dl, []⟩ rw.size (A.size dl ml ul) ns)
           (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,

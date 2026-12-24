@@ -1,6 +1,7 @@
 module
 public import Specification.Link.Heap
 public import Specification.Ir.Answering
+public import Specification.Ir.MissingList
 
 /-! The functions of the Rust as the functions of the specification (theorem 0).
 
@@ -179,7 +180,8 @@ def Returns {α : Type} (work : Nat) (r : core.result.Result α eval.storage.Sto
   (64 * work < 2 ^ Usize.numBits → ∃ a, r = .Ok a)
 
 /-- `plan` returns the plan when the program is accepted, and otherwise the reports of the Lean, each
-once and none when the program is accepted (`Reports`); or it stops for the room of the program. -/
+once and none when the program is accepted (`Reports`), in the order of the reports
+(`Report.Before`); or it stops for the room of the program. -/
 def PlanRefines : Prop :=
   ∀ (d : PlanData) (P : Program) (A : Annotations), PlanRep d P A →
     P.Representable → Annotations.Representable P A →
@@ -189,17 +191,22 @@ def PlanRefines : Prop :=
       | .Ok (.Ok ()) => Accepted P A ∧ Reports P A = ∅
       | .Ok (.Err rs) => ¬ Accepted P A ∧ (∃ xs, List.Forall₂ ReportRep rs.val xs) ∧
         ∀ xs, List.Forall₂ ReportRep rs.val xs →
-          xs.Nodup ∧ xs ≠ [] ∧ ∀ x, x ∈ xs ↔ x ∈ Reports P A
+          xs.Nodup ∧ xs ≠ [] ∧ (∀ x, x ∈ xs ↔ x ∈ Reports P A) ∧
+            xs.Pairwise (Report.Before P A)
 
 /-- `missing_list_fallback` finds a list that a request can supply and that has no fallback, for an
-accepted program: it finds none exactly when no list is missing (`ListsNeverMissing`); or it stops for
-the room of the program. -/
+accepted program: it finds none exactly when no list is missing (`ListsNeverMissing`), what it finds
+is a missing list of a definition that a request can supply (`MissingAt`, `Program.InputMember`),
+and it is the first in the order of the search (`Program.firstMissingList`); or it stops for the
+room of the program. -/
 def ListsRefines : Prop :=
   ∀ (d : PlanData) (P : Program) (A : Annotations), PlanRep d P A →
     P.Representable → Annotations.Representable P A → Accepted P A →
     ∃ r, plan.input_lists.missing_list_fallback d.program d.annotations = .ok r ∧
       match r with
-      | .Ok found => found = none ↔ ListsNeverMissing P A
+      | .Ok found => (found = none ↔ ListsNeverMissing P A) ∧
+          (∀ d l, found = some (d, l) → MissingAt P d.val (P.InputMember A d.val) l.val) ∧
+          found.map (fun p => (p.1.val, p.2.val)) = P.firstMissingList A
       | .Err s => RoomStop d.program d.annotations P A s
 
 /-- `intake` accepts exactly the requests that the Lean accepts, for a program that is planned (the

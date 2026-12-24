@@ -414,14 +414,15 @@ def Decisions : Prop :=
 
 /-- `plan.reports` ends and gives the reports of the Lean exactly: every report of the Rust stands
 for a report of `Reports P A`, every report of `Reports P A` is stood for by a report of the Rust,
-and no two reports of the Rust stand for the same report. -/
+and the reports of the Rust are in the order of the reports (`Report.Before`), so no two stand for
+the same report. -/
 def Decide.reports : Prop :=
   ∀ (d : PlanData) (P : Program) (A : Annotations), PlanRep d P A →
     P.Fits → Annotations.Fits P A → DataRoom d.program d.annotations →
     ∃ rs, plan.reports d.program d.annotations = .ok rs ∧
       (∀ r ∈ rs.val, ∃ x ∈ Reports P A, ReportRep r x) ∧
       (∀ x ∈ Reports P A, ∃ r ∈ rs.val, ReportRep r x) ∧
-      rs.val.Pairwise (fun r r' => ∀ x, ReportRep r x → ¬ ReportRep r' x)
+      rs.val.Pairwise (fun r r' => ∀ x x', ReportRep r x → ReportRep r' x' → Report.Before P A x x')
 
 theorem forall₂_choose {α β : Type} {R : α → β → Prop} :
     ∀ l : List α, (∀ a ∈ l, ∃ b, R a b) → ∃ bs, List.Forall₂ R l bs
@@ -464,6 +465,46 @@ theorem forall₂_nodup {rs : List plan.reports.Report} {xs : List Report}
     obtain ⟨r', hr', hrr'⟩ := forall₂_mem_right hrest hx
     exact hp.1 r' hr' x hr hrr'
 
+/-- Reports of the Rust in the order of the reports stand for a list in that order. -/
+theorem forall₂_before {P : Program} {A : Annotations} {rs : List plan.reports.Report}
+    {xs : List Report} (h : List.Forall₂ ReportRep rs xs)
+    (hp : rs.Pairwise (fun r r' => ∀ x x', ReportRep r x → ReportRep r' x' →
+      Report.Before P A x x')) : xs.Pairwise (Report.Before P A) := by
+  induction h with
+  | nil => exact List.Pairwise.nil
+  | cons hr hrest ih =>
+    rename_i r x rs' xs'
+    rw [List.pairwise_cons] at hp
+    refine List.pairwise_cons.mpr ⟨fun x' hx' => ?_, ih hp.2⟩
+    obtain ⟨r', hr', hrr'⟩ := forall₂_mem_right hrest hx'
+    exact hp.1 r' hr' x x' hr hrr'
+
+/-- Reports of the Rust that stand for a list in the order of the reports are in that order. -/
+theorem forall₂_before_rep {P : Program} {A : Annotations} {rs : List plan.reports.Report}
+    {xs : List Report} (h : List.Forall₂ ReportRep rs xs) (hs : xs.Pairwise (Report.Before P A)) :
+    rs.Pairwise (fun r r' => ∀ x x', ReportRep r x → ReportRep r' x' → Report.Before P A x x') := by
+  induction h with
+  | nil => exact List.Pairwise.nil
+  | cons hr hrest ih =>
+    rename_i r x rs' xs'
+    rw [List.pairwise_cons] at hs
+    refine List.pairwise_cons.mpr ⟨fun r' hr' y y' hy hy' => ?_, ih hs.2⟩
+    obtain ⟨x', hx', hrx'⟩ := forall₂_mem_left hrest hr'
+    have e1 := ReportRep.unique hr hy
+    have e2 := ReportRep.unique hrx' hy'
+    subst e1
+    subst e2
+    exact hs.1 x' hx'
+
+/-- A list in the order of the reports has no report twice. -/
+theorem nodup_of_before {P : Program} {A : Annotations} {xs : List Report}
+    (h : xs.Pairwise (Report.Before P A)) : xs.Nodup := by
+  induction xs with
+  | nil => exact List.nodup_nil
+  | cons a t ih =>
+    rw [List.pairwise_cons] at h
+    exact List.nodup_cons.mpr ⟨fun ha => Report.Before.irrefl P A a (h.1 a ha), ih h.2⟩
+
 /-- `plan.verdict` is `Ok` when there are no reports and `Err` of them otherwise. -/
 theorem verdict_of_reports (h : Decide.reports) (hc : ReportsComplete) (d : PlanData) (P : Program)
     (A : Annotations) (hrep : PlanRep d P A) (hP : P.Fits) (hA : Annotations.Fits P A)
@@ -473,14 +514,15 @@ theorem verdict_of_reports (h : Decide.reports) (hc : ReportsComplete) (d : Plan
       | .Ok () => Accepted P A ∧ Reports P A = ∅
       | .Err rs => ¬ Accepted P A ∧ (∃ xs, List.Forall₂ ReportRep rs.val xs) ∧
         ∀ xs, List.Forall₂ ReportRep rs.val xs →
-          xs.Nodup ∧ xs ≠ [] ∧ ∀ x, x ∈ xs ↔ x ∈ Reports P A := by
+          xs.Nodup ∧ xs ≠ [] ∧ (∀ x, x ∈ xs ↔ x ∈ Reports P A) ∧
+            xs.Pairwise (Report.Before P A) := by
   classical
   obtain ⟨v, hv, h1, h2, h3⟩ := h d P A hrep hP hA hR
   obtain ⟨xs0, hxs0⟩ := forall₂_choose v.val (fun r hr => by
     obtain ⟨x, -, hx⟩ := h1 r hr
     exact ⟨x, hx⟩)
   have hnd : ∀ xs, List.Forall₂ ReportRep v.val xs → xs.Nodup :=
-    fun xs hxs => forall₂_nodup hxs h3
+    fun xs hxs => nodup_of_before (forall₂_before hxs h3)
   have hmem : ∀ xs, List.Forall₂ ReportRep v.val xs → ∀ x, x ∈ xs ↔ x ∈ Reports P A := by
     intro xs hxs x
     constructor
@@ -517,7 +559,7 @@ theorem verdict_of_reports (h : Decide.reports) (hc : ReportsComplete) (d : Plan
       simp [alloc.vec.Vec.is_empty, alloc.vec.Vec.length, hne]
     refine ⟨_, hp, ?_⟩
     show ¬ Accepted P A ∧ _
-    refine ⟨?_, ⟨xs0, hxs0⟩, fun xs hxs' => ⟨hnd xs hxs', fun h0 => hne (List.length_eq_zero_iff.mp (by simpa [h0] using hxs'.length_eq)), hmem xs hxs'⟩⟩
+    refine ⟨?_, ⟨xs0, hxs0⟩, fun xs hxs' => ⟨hnd xs hxs', fun h0 => hne (List.length_eq_zero_iff.mp (by simpa [h0] using hxs'.length_eq)), hmem xs hxs', forall₂_before hxs' h3⟩⟩
     intro hpl
     have hR := (hc P A).mp hpl
     obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil xs0 he

@@ -94,7 +94,7 @@ theorem instance_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     (sp : plan.reports.Spot) (out : alloc.vec.Vec plan.reports.Report)
     (hroom : out.val.length + 3 < Usize.max) :
     Spec' (SC.delivered (plan.typing_reasons.instance_reasons SC.directReports rp sh sp d mi ((),out)))
-      (fun out' => Acc sp (TyF P A (.member dl ll)) out out'
+      (fun out' => Acc (MemberLt P A dl ll) sp (TyF P A (.member dl ll)) out out'
         (fun c => P.MemberFails A dl m c ∧ (c = .instanceNotBound ∨ c = .requestMakesInstance)) 2) := by
   have hF : ∀ c : Reason, (∀ ns, c ≠ .noType ns) → c ≠ .declaredTypeMismatch →
       (false = true ↔ TyF P A (.member dl ll) c) := fun c h1 h2 =>
@@ -121,7 +121,7 @@ theorem instance_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
         ¬ ∀ a ∈ P.applications A, a.2.1 = dl → m.label ∈ a.2.2.1.map Prod.fst :=
       ⟨fun h => h.2.2, fun h => ⟨hmx, hinst, h⟩⟩
     rw [← ite_not (b1 = true), SC.report_then, ite_not]
-    refine Spec'.bind (Acc.push_unless (n := 0) (Acc.refl sp (TyF P A (.member dl ll)) out) b1
+    refine Spec'.bind (Acc.push_unless (n := 0) (Acc.refl (R := MemberLt P A dl ll) sp (TyF P A (.member dl ll)) out) b1
       (P.MemberFails A dl m .instanceNotBound) (by
         rw [hpNB, not_not]; exact hb1i.trans hbind)
       plan.reports.Reason.InstanceNotBound .instanceNotBound trivial false
@@ -157,7 +157,7 @@ theorem instance_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
       (hF _ (by simp) (by simp)) ?_ ?_) ?_
     · rintro c (h | ⟨rfl, -⟩)
       · exact h.elim
-      · simp
+      · exact RLt.clause (by simp [Reason.slot])
     · omega
     · intro o ho
       refine (ho.congr (fun c => ?_)).mono (by omega)
@@ -172,7 +172,7 @@ theorem instance_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
   · have hOf : O = false := Bool.eq_false_iff.mpr hOt
     simp only [hOf, Bool.false_eq_true, ↓reduceIte]
     refine Spec'.of_ok ?_
-    refine (Acc.refl sp (TyF P A (.member dl ll)) out).congr (fun c => ?_) |>.mono (by omega)
+    refine (Acc.refl (R := MemberLt P A dl ll) sp (TyF P A (.member dl ll)) out).congr (fun c => ?_) |>.mono (by omega)
     constructor
     · intro h; exact h.elim
     · rintro ⟨h, (rfl | rfl)⟩ <;> exact hOt (hO.mpr ⟨h.1, h.2.1⟩)

@@ -35,7 +35,8 @@ def DirectProgress (ctx : eval.context.Ctx) (memo : outcome.Memo)
       Lemma_irEvalStepsApplicationBuffer scan ctx h memo p () ⦃ r =>
     match r.1 with
     | .Ok _ => Grew ctx.program.exprs.nodes.val h r.2.2.1 1 ∧
-        Ready ctx.program.exprs.nodes.val c es memo bound keys n r.2.1 r.2.2.1
+        Ready ctx.program.exprs.nodes.val c es memo bound keys n r.2.1 r.2.2.1 ∧
+        Stepped c es n scan r.2.1 h r.2.2.1
     | .Err reason => reason = .Index ∧ heapRoom < bound ⦄
 
 theorem MarkOnly.direct (same : MarkOnly ctx memo p scan h c es bound keys n) :
@@ -44,7 +45,7 @@ theorem MarkOnly.direct (same : MarkOnly ctx memo p scan h c es bound keys n) :
     ⟨fun _ _ v => ok ((1#usize,alloc.vec.Vec.len v),v),fun _ v _ => ok (true,(),v)⟩ ()
   unfold DirectProgress
   rw [plain,spec_ok]
-  exact ⟨(Grew.refl next.2.1).mono (by omega),next⟩
+  exact ⟨(Grew.refl next.1.2.1).mono (by omega),next⟩
 
 theorem direct_insert {path : Usize}
     (ready : Ready ctx.program.exprs.nodes.val c es memo bound keys (n+1) scan h)
@@ -77,20 +78,30 @@ theorem direct_insert {path : Usize}
     dsimp only at grew key
     have growth := grew.2.2.1
     have prev := kSet_mono grew.1 front.keys
-    obtain ⟨xs,ids,paths,meaningKeys⟩ := prev
+    obtain ⟨xs,ids,paths,-⟩ := prev
     have count := ids_length_le ids.2.1 paths
-    obtain ⟨⟨added,dst⟩,direct,_⟩ := spec_imp_exists (idSet_insert_spec ids i (by omega))
-    have stores := inspection_id ⟨xs,ids,paths,meaningKeys⟩ key (by omega) direct
+    obtain ⟨⟨added,dst⟩,direct,inserted⟩ := spec_imp_exists (idSet_insert_spec ids i (by omega))
+    have room : out.cells.val.length + 2 ≤ Usize.max := by omega
     simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,push,uncurry,direct_insert_id,
       direct,spec_ok]
-    refine ⟨grew,by omega,grew.2.1,heapExtends_memo grew.1 rep,_,
+    have advance : ∀ t, Front es (n+1) t scan h →
+        Front es n (visit c.prog ⟨⟨Φ,.given l none⟩,result,reads⟩ t)
+          ({scan with keys := dst} : query.inspection.Scan) out := by
+      intro t ft
+      refine ft.advance answer get active rfl ?_ ?_
+      · intro j a _
+        exact (or_iff_left (no_given_edge free c.prog a.place)).symm
+      · convert inspection_id (kSet_mono grew.1 ft.keys) key room direct using 1
+        ext k
+        simp [Leaf,free,Frame.keyOf,or_comm,eq_comm]
+    refine ⟨grew,⟨by omega,grew.2.1,heapExtends_memo grew.1 rep,_,
       (credit.turn get).2 _ (by omega) (fun off => (off onEntry).elim),
-      front.advance answer get active rfl ?_ ?_,fun k => (meaning k).trans (visit_owes _ _).symm⟩
-    · intro j a _
-      exact (or_iff_left (no_given_edge free c.prog a.place)).symm
-    · convert stores using 1
-      ext k
-      simp [Leaf,free,Frame.keyOf,or_comm,eq_comm]
+      advance _ front,fun k => (meaning k).trans (visit_owes _ _).symm⟩,?_⟩
+    intro a ha
+    obtain rfl := Option.some.inj (get.symm.trans ha)
+    refine ⟨advance,.inr ⟨i,Φ.instance.path ++ [.label l],⟨l,rfl,free,rfl⟩,key,?_⟩⟩
+    rw [ids.1]
+    exact inserted.2.1
 
 
 theorem direct_given (ready : Ready ctx.program.exprs.nodes.val c es memo bound keys (n+1) scan h)

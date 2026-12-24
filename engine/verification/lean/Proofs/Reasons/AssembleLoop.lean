@@ -11,7 +11,8 @@ public import Proofs.Plan.ReportsAnnAll
 public import Proofs.Plan.ReportsLean
 
 /-! The loop of `plan::reports`: at each spot of the program the three functions of the kinds append
-the reports of their kind, so that the reports found are those of `Reports` at the spots done. -/
+the reports of their kind, so that the reports found are those of `Reports` at the spots done, in
+the order of the reports (`Report.Before`). -/
 
 @[expose] public section
 
@@ -89,6 +90,46 @@ theorem forall₂_pairwise {l : List plan.reports.Report} {xs : List Report}
     have e2 := ReportRep.unique hrx' hy'
     exact hn.1 (e1.trans e2.symm ▸ hx')
 
+/-- The place of a spot of a list in which it does not occur earlier is its index. -/
+theorem findIdx_at : ∀ (ss : List Spot) (i : Nat) (S : Spot), ss[i]? = some S → S ∉ ss.take i →
+    ss.findIdx (fun s => decide (s = S)) = i
+  | [], i, S, h, _ => by simp at h
+  | a :: t, 0, S, h, _ => by
+    have e : a = S := by simpa using h
+    simp [List.findIdx_cons, e]
+  | a :: t, i + 1, S, h, hn => by
+    have hne : ¬ a = S := fun e => hn (by simp [e])
+    have hn' : S ∉ t.take i := fun m => hn (by simp [m])
+    have ih := findIdx_at t i S (by simpa using h) hn'
+    simp [List.findIdx_cons, hne, ih]
+
+/-- The place of a spot among the first `i` of a list is below `i`. -/
+theorem findIdx_lt_of_mem_take : ∀ (ss : List Spot) (i : Nat) (S : Spot), S ∈ ss.take i →
+    ss.findIdx (fun s => decide (s = S)) < i
+  | [], i, S, h => by simp at h
+  | a :: t, 0, S, h => by simp at h
+  | a :: t, i + 1, S, h => by
+    by_cases e : a = S
+    · simp [List.findIdx_cons, e]
+    · have h1 : S = a ∨ S ∈ t.take i := by simpa using h
+      have h' : S ∈ t.take i := h1.resolve_left (fun e' => e e'.symm)
+      have ih := findIdx_lt_of_mem_take t i S h'
+      simp [List.findIdx_cons, e, ih]
+
+/-- Every report done before a kind at a spot is before every report of that kind at the spot:
+the spots are in the order of `Program.spots`, and the kinds done at the spot are earlier kinds. -/
+theorem doneAt_before {P : Program} {A : Annotations} (i : Nat) (S : Spot)
+    (hS : P.spots[i]? = some S) (hnot : S ∉ P.spots.take i) (ks : List Rejection) (k : Rejection)
+    (hk : ∀ k' ∈ ks, k'.rank < k.rank) (a b : Report) (ha : DoneAt P.spots i S ks a)
+    (hs : b.spot = S) (hb : b.kind = k) : Report.Before P A a b := by
+  rcases ha with h | ⟨h1, h2⟩
+  · refine before_of_spot ?_
+    rw [hs, findIdx_at P.spots i S hS hnot]
+    exact findIdx_lt_of_mem_take P.spots i a.spot h
+  · refine before_of_kind (h1.trans hs.symm) ?_
+    rw [hb]
+    exact hk _ h2
+
 open SC Execution
 
 def ReportsWritten (P : Program) (A : Annotations) (rp : ir.program.Program) (ra : ir.annotations.Annotations)
@@ -104,7 +145,8 @@ def ReportsChecked : Prop :=
     ∃ rs, plan.reports d.program d.annotations = ok rs ∧
       (∀ r ∈ rs.val, ∃ x ∈ Reports P A, ReportRep r x) ∧
       (∀ x ∈ Reports P A, ∃ r ∈ rs.val, ReportRep r x) ∧
-      rs.val.Pairwise (fun r r' => ∀ x, ReportRep r x → ¬ ReportRep r' x) ∧
+      rs.val.Pairwise (fun r r' => ∀ x x', ReportRep r x → ReportRep r' x' →
+        Report.Before P A x x') ∧
       ∃ sh all, plan.Shared.new d.program d.annotations = ok sh ∧
         plan.spots d.program sh.members (alloc.vec.Vec.new plan.reports.Spot) = ok all ∧
         ReportsWritten P A d.program d.annotations sh all rs
@@ -130,18 +172,18 @@ theorem reports_of_steps (hy : Hyps)
   obtain ⟨hb, hnm, hnd⟩ := spots_bounds P A hP hA
   obtain ⟨all, hall, hallr⟩ := Lemma.Proofs.spec_imp_exists
     (spots_spec d.program P hprog sh.members hshr.indexes.members hb hnm hnd)
-  have hlen : all.val.length = (spotsL P).length := hallr.length_eq
+  have hlen : all.val.length = P.spots.length := hallr.length_eq
   have hloop : plan.reports_into_loop plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer
       d.program d.annotations sh all ()
       (alloc.vec.Vec.new plan.reports.Report) 0#usize ⦃ r =>
-        ∃ v, r = (.Ok v,()) ∧ Found P A (fun x => x.spot ∈ (spotsL P).take (spotsL P).length) v ∧
+        ∃ v, r = (.Ok v,()) ∧ Found P A (fun x => x.spot ∈ P.spots.take P.spots.length) v ∧
           ReportsWritten P A d.program d.annotations sh all v ⦄ := by
     unfold plan.reports_into_loop plan.reports_into_loop.body
     apply loop.spec_decr_nat
       (measure := fun (q : Unit × alloc.vec.Vec plan.reports.Report × Usize) =>
-        (spotsL P).length - q.2.2.val)
-      (inv := fun q => q.2.2.val ≤ (spotsL P).length ∧
-        Found P A (fun x => x.spot ∈ (spotsL P).take q.2.2.val) q.2.1 ∧
+        P.spots.length - q.2.2.val)
+      (inv := fun q => q.2.2.val ≤ P.spots.length ∧
+        Found P A (fun x => x.spot ∈ P.spots.take q.2.2.val) q.2.1 ∧
         Writer.Through P A d.program d.annotations sh all q.2.1 q.2.2)
     · rintro ⟨host, out, i⟩ ⟨hi, hF, trace⟩
       cases host
@@ -149,49 +191,61 @@ theorem reports_of_steps (hy : Hyps)
       simp only [alloc.vec.Vec.index_slice_index]
       by_cases hlt : i < alloc.vec.Vec.len all
       · simp only [hlt, ↓reduceIte]
-        have hi' : i.val < (spotsL P).length := by
+        have hi' : i.val < P.spots.length := by
           have := (vec_len_lt all i).mp hlt; omega
-        obtain ⟨S, hS⟩ : ∃ S, (spotsL P)[i.val]? = some S :=
-          ⟨(spotsL P)[i.val], by simp [hi']⟩
+        obtain ⟨S, hS⟩ : ∃ S, P.spots[i.val]? = some S :=
+          ⟨P.spots[i.val], by simp [hi']⟩
         obtain ⟨s, hs, hsr⟩ := forall₂_getElem?' hallr hS
         rw [vec_idx i hs]
         simp only [bind_ok]
         have hSin : InProg P S := (spotsL_mem P S).mp (List.mem_of_getElem? hS)
-        have hSnot := take_not_mem (spotsL P) (spotsL_nodup P) i.val S hS
-        have h0 : Found P A (DoneAt (spotsL P) i.val S []) out :=
+        have hSnot := take_not_mem P.spots (spotsL_nodup P) i.val S hS
+        have h0 : Found P A (DoneAt P.spots i.val S []) out :=
           found_congr (fun x => by simp [DoneAt]) hF
         have hl0 := found_length h0 X.cap
         -- scope
         obtain ⟨written, emit, ordered⟩ := scopeStep hScope X s S hsr hSin out hl0
         obtain ⟨out1, ho1, h1⟩ := found_step h0 ordered
-          (doneAt_new (spotsL P) i.val S [] .scope hSnot (by simp))
+          (doneAt_new P.spots i.val S [] .scope hSnot (by simp))
+          (doneAt_before i.val S hS hSnot [] .scope (fun k' hk' => absurd hk' List.not_mem_nil))
         have equal := Result.ok_injective ho1
         subst written
         rw [emit]
         simp only [bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
-        have h1' := found_congr (fun x => doneAt_cons (spotsL P) i.val S [] .scope x) h1
+        have h1' := found_congr (fun x => doneAt_cons P.spots i.val S [] .scope x) h1
         have hl1 := found_length h1' X.cap
         -- typing
         obtain ⟨typedOut, typed, orderedType⟩ := typingStep hTyping X s S hsr out1 hl1
         obtain ⟨out2, ho2, h2⟩ := found_step h1' orderedType
-          (doneAt_new (spotsL P) i.val S [.scope] .typing hSnot (by simp))
+          (doneAt_new P.spots i.val S [.scope] .typing hSnot (by simp))
+          (doneAt_before i.val S hS hSnot [.scope] .typing (by
+            intro k' hk'
+            rw [List.mem_singleton.mp hk']
+            decide))
         have equalType := Result.ok_injective ho2
         subst typedOut
         rw [typed]
         simp only [bind_ok,uncurry]
-        have h2' := found_congr (fun x => doneAt_cons (spotsL P) i.val S [.scope] .typing x) h2
+        have h2' := found_congr (fun x => doneAt_cons P.spots i.val S [.scope] .typing x) h2
         have hl2 := found_length h2' X.cap
         -- ranking
         obtain ⟨reported, ranked, valid⟩ := rankingStep hRank X s S hsr hSin out2 hl2
         obtain ⟨out3, ho3, h3⟩ := found_step h2' valid
-          (doneAt_new (spotsL P) i.val S [.typing, .scope] .ranking hSnot (by simp))
+          (doneAt_new P.spots i.val S [.typing, .scope] .ranking hSnot (by simp))
+          (doneAt_before i.val S hS hSnot [.typing, .scope] .ranking (by
+            intro k' hk'
+            rcases List.mem_cons.mp hk' with e | hk'
+            · rw [e]
+              decide
+            · rw [List.mem_singleton.mp hk']
+              decide))
         have equalRank := Result.ok_injective ho3
         subst reported
         rw [ranked]
         simp only [bind_ok,uncurry]
         have h3' := found_congr
-          (fun x => (doneAt_cons (spotsL P) i.val S [.typing, .scope] .ranking x).trans
-            (doneAt_all (spotsL P) i.val S hS x)) h3
+          (fun x => (doneAt_cons P.spots i.val S [.typing, .scope] .ranking x).trans
+            (doneAt_all P.spots i.val S hS x)) h3
         step as ⟨i2, hi2⟩
         obtain ⟨b,checked,iff⟩ := holds_spec X.env s S hsr hSin plan.reports.Rejection.Scope
           (fun k' hk' => absurd hk' (not_kindBefore_scope k'))
@@ -203,12 +257,13 @@ theorem reports_of_steps (hy : Hyps)
         rw [hi2]
         exact h3'
       · simp only [hlt, ↓reduceIte, spec_ok]
-        have : i.val = (spotsL P).length := by
+        have : i.val = P.spots.length := by
           have : ¬ i.val < all.val.length := fun h => hlt ((vec_len_lt all i).mpr h)
           omega
         rw [this] at hF
         exact ⟨out,rfl,hF,fun w => trace.finish hlt w⟩
-    · exact ⟨by simp, ⟨[], by simp, List.nodup_nil, by simp⟩,fun _ _ _ _ _ tail => tail⟩
+    · exact ⟨by simp, ⟨[], by simp, List.nodup_nil, by simp, List.Pairwise.nil⟩,
+        fun _ _ _ _ _ tail => tail⟩
   obtain ⟨_, hv, v, rfl, hvF, checked⟩ := Lemma.Proofs.spec_imp_exists hloop
   have hrep'' : plan.reports d.program d.annotations = ok v := by
     unfold plan.reports plan.reports_into
@@ -218,7 +273,7 @@ theorem reports_of_steps (hy : Hyps)
     simp only [bind_ok]
     rw [hv]
     simp only [bind_ok,uncurry]
-  obtain ⟨xs, hxs, hnd', hmem⟩ := hvF
+  obtain ⟨xs, hxs, -, hmem, hsorted⟩ := hvF
   have hall' : ∀ x ∈ Reports P A, x ∈ xs := by
     intro x hx
     refine (hmem x).mpr ⟨hx, ?_⟩
@@ -227,7 +282,7 @@ theorem reports_of_steps (hy : Hyps)
     by_contra hn
     have hh := holds_outside P A x.spot hn x.kind
     exact (failsComplete P A x.kind x.spot).mpr ⟨x.reason, hx.1⟩ hh
-  refine ⟨v, hrep'', ?_, ?_, forall₂_pairwise hxs hnd',sh,all,hsh,hall,checked⟩
+  refine ⟨v, hrep'', ?_, ?_, forall₂_before_rep hxs hsorted,sh,all,hsh,hall,checked⟩
   · intro r hr
     obtain ⟨x, hx, hrx⟩ := forall₂_mem_left hxs hr
     exact ⟨x, ((hmem x).mp hx).1, hrx⟩

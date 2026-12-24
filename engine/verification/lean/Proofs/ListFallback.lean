@@ -1,6 +1,7 @@
 module
 public import Proofs.Sites.U3SiteEdge
 public import Specification.Ir.Answers
+public import Specification.Ir.MissingList
 
 /-! Whether a request can supply a list depends on the last step to
 its instance. Earlier steps only have to reach the parent definition. -/
@@ -10,14 +11,6 @@ its instance. Earlier steps only have to reach the parent definition. -/
 namespace Lemma.Ir
 
 variable {P : Program} {A : Annotations} {d l : Nat}
-
-def Program.InputMember (P : Program) (A : Annotations) (d l : Nat) : Prop :=
-  d = P.root ∨ ∃ parent, Hnf.SiteDef P A parent ∧
-    ((∃ n o args, P.application A parent n = some (o, .apply d n args) ∧
-      l ∉ args.map Prod.fst) ∨
-    ∃ D r m, P.definitions[parent]? = some D ∧ D.member r = some m ∧ m.expr.IsGiven ∧
-      (m.ty = .list (.inst {d}) ∨ m.ty = .list (.row d)) ∧
-      l ∉ (P.rowArguments parent r).map Prod.fst)
 
 theorem Program.inputMember_iff :
     P.InputMember A d l ↔ ∃ p, (Evidence.ofPlan P A).site p = some d ∧

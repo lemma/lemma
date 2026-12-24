@@ -58,9 +58,10 @@ theorem reasonsRanking_proof : Decide.reasonsRanking := by
       obtain ⟨D, hDl⟩ : ∃ D, P.definitions[dl]? = some D := ⟨P.definitions[dl], by simp [hdl]⟩
       obtain ⟨result, hout', out', rfl, new, hq, fs, hRk, hcase⟩ := Lemma.Proofs.spec_imp_exists
         (rr_member_reasons hTy hin hAll sh indexes dd l dl ll hd hl D hDl out hout)
-      have hnd : fs.Pairwise (fun a b => a.1 ≠ b.1) := by
+      have hnd : fs.Pairwise fun a b =>
+          RLt (rowAt P A .ranking (.member dl ll)) (.rank a.1) (.rank b.1) := by
         rcases hcase with ⟨m, -, -, hRO⟩ | ⟨rfl, -⟩
-        · exact hRO.1
+        · exact hRO.1.imp fun before => .inr ⟨rfl, .inr ⟨rfl, .inl before⟩⟩
         · exact List.Pairwise.nil
       have hfin := rk_final (P := P) (A := A) (sp := plan.reports.Spot.Member dd l) (s := Spot.member dl ll) ⟨hd, hl⟩ hRk hnd
         (fun x => (rk_member_char hDl hcase x).trans

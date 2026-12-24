@@ -121,7 +121,7 @@ theorem path_reason_inj {c c' : Reason} (h : IsPathReason c) (h' : IsPathReason 
 
 /-- The reasons that reports stand for, each once. -/
 theorem ScAre.toList {sp : plan.reports.Spot} {new : List plan.reports.Report} {Q : Reason → Prop}
-    (h : ScAre sp new Q) :
+    {R : Reason → Reason → Prop} (irrefl : ∀ c, ¬ R c c) (h : ScAre R sp new Q) :
     ∃ cs : List Reason, cs.Nodup ∧ (∀ c ∈ cs, Q c) ∧ cs.length = new.length := by
   obtain ⟨-, h1, -, h3⟩ := h
   let g : plan.reports.Report → Reason := fun r =>
@@ -136,7 +136,7 @@ theorem ScAre.toList {sp : plan.reports.Spot} {new : List plan.reports.Report} {
   refine ⟨new.map g, ?_, ?_, by simp⟩
   · have hpw : new.Pairwise (fun r r' => g r ≠ g r') :=
       List.Pairwise.imp_of_mem (fun {r r'} hr hr' hrr' heq =>
-        hrr' (g r) (hg r hr).2 (heq ▸ (hg r' hr').2)) h3
+        irrefl (g r) (hrr' (g r) (g r) (hg r hr).2 (heq ▸ (hg r' hr').2))) h3
     exact List.Pairwise.map g (fun a b h => h) hpw
   · intro c hc
     obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hc
@@ -144,9 +144,10 @@ theorem ScAre.toList {sp : plan.reports.Spot} {new : List plan.reports.Report} {
 
 /-- The reports are no more than six at each path of the evidence. -/
 theorem scAre_length_le {sp : plan.reports.Spot} {new : List plan.reports.Report}
-    {Q : Reason → Prop} (h : ScAre sp new Q) (a : Ann)
+    {Q : Reason → Prop} {R : Reason → Reason → Prop} (irrefl : ∀ c, ¬ R c c)
+    (h : ScAre R sp new Q) (a : Ann)
     (hQ : ∀ c, Q c → (follow annKids (pth c) a).isSome) : new.length ≤ 6 * annSize a := by
-  obtain ⟨cs, hnd, hcs, hlen⟩ := h.toList
+  obtain ⟨cs, hnd, hcs, hlen⟩ := h.toList irrefl
   have hpath : ∀ c ∈ cs, IsPathReason c := fun c hc => h.1 c (hcs c hc)
   let ps := (cs.map pth).dedup
   have hps : ps.Nodup := List.nodup_dedup _

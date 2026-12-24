@@ -42,7 +42,7 @@ def NTPost (P : Program) (dl : Nat) (e : Expr) (a : Ann)
     (∀ q ∈ Ls, Typed.NoTypeAt P ⟨dl, []⟩ e q.1 ∧
       (q.2 = true ↔ Typed.SecondaryAt P ⟨dl, []⟩ e q.1)) ∧
     (∀ ns, Typed.NoTypeAt P ⟨dl, []⟩ e ns → ∃ q ∈ Ls, q.1 = ns) ∧
-    (Ls.map Prod.fst).Nodup ∧ Ls.length ≤ a.size ∧
+    (Ls.map Prod.fst).Pairwise PathBefore ∧ Ls.length ≤ a.size ∧
     (∀ q ∈ Ls, (SC.follow SC.annKids q.1 a).isSome)
 
 open SC.DiscoveryWriter Lemma.Ir.Execution
@@ -252,9 +252,9 @@ theorem noTypeDelivery :
         rw [List.take_length, List.map_map]
         have := hinv.paths
         have h2 : ((L.filter fun x => decide (x.1.kids P = [])).map
-            (Prod.fst ∘ fun x => (x.2, x.1.flag P))).Nodup := by
+            (Prod.fst ∘ fun x => (x.2, x.1.flag P))).Pairwise PathBefore := by
           have h3 : (L.filter fun x => decide (x.1.kids P = [])).Pairwise
-              (fun a b => a.2 ≠ b.2) := this.sublist (List.filter_sublist)
+              (fun a b => PathBefore a.2 b.2) := this.sublist (List.filter_sublist)
           exact List.Pairwise.map _ (fun a b h => h) h3
         exact h2
       · unfold leafPaths

@@ -19,25 +19,26 @@ namespace Lemma.Link
 
 open Classical
 
-/-- The reports of `push_no_type` stand for the reasons `noType` of the paths, each once. -/
-theorem noTypeRep_tyAre (sp : plan.reports.Spot) (F : Reason → Prop)
+/-- The reports of `push_no_type` stand for the reasons `noType` of the paths, in the order of
+the paths. -/
+theorem noTypeRep_tyAre {R : Reason → Reason → Prop}
+    (hord : ∀ a b, PathBefore a b → R (.noType a) (.noType b)) (sp : plan.reports.Spot) (F : Reason → Prop)
     (new : List plan.reports.Report) (Ls : List (List Nat × Bool)) (hrep : NoTypeRep sp new Ls)
-    (hnd : (Ls.map Prod.fst).Nodup) (hF : ∀ q ∈ Ls, q.2 = true ↔ F (.noType q.1)) :
-    TyAre sp F new (fun c => ∃ q ∈ Ls, c = .noType q.1) := by
+    (hnd : (Ls.map Prod.fst).Pairwise PathBefore) (hF : ∀ q ∈ Ls, q.2 = true ↔ F (.noType q.1)) :
+    TyAre R sp F new (fun c => ∃ q ∈ Ls, c = .noType q.1) := by
   induction hrep with
   | nil => exact (TyAre.nil sp F).congr (fun c => by simp)
   | @cons r q new' Ls' h hrest ih =>
     obtain ⟨hs, hk, ⟨v, hv, hvr⟩, hsec⟩ := h
-    simp only [List.map_cons, List.nodup_cons] at hnd
+    simp only [List.map_cons, List.pairwise_cons] at hnd
     have hF' : ∀ q' ∈ Ls', q'.2 = true ↔ F (.noType q'.1) := fun q' hq' =>
       hF q' (List.mem_cons_of_mem _ hq')
-    have h1 := TyAre.single sp F r (.noType q.1) hs hk (by rw [hv]; exact hvr)
+    have h1 := TyAre.single (R := R) sp F r (.noType q.1) hs hk (by rw [hv]; exact hvr)
       (hsec.trans (hF q (List.mem_cons_self ..)))
     have h2 := ih hnd.2 hF'
     have h3 := h1.append h2 (by
-      rintro c rfl ⟨q', hq', hc⟩
-      injection hc with h
-      exact hnd.1 (List.mem_map.mpr ⟨q', hq', h.symm⟩))
+      rintro c c' rfl ⟨q', hq', rfl⟩
+      exact hord _ _ (hnd.1 _ (List.mem_map.mpr ⟨q', hq', rfl⟩)))
     refine h3.congr (fun c => ?_)
     simp only [List.mem_cons]
     constructor
@@ -64,7 +65,7 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
     (sp : plan.reports.Spot) (out : alloc.vec.Vec plan.reports.Report)
     (hroom : out.val.length + nodeLimit + 1 < Usize.max) :
     Spec' (SC.delivered (plan.typing_reasons.typed_reasons SC.directReports rp sh ra sp d mi ((),out)))
-      (fun out' => Acc sp (TyF P A (.member dl ll)) out out'
+      (fun out' => Acc (MemberLt P A dl ll) sp (TyF P A (.member dl ll)) out out'
         (fun c => (c = .declaredTypeMismatch ∨ ∃ ns, c = .noType ns) ∧
           TyQ P A (.member dl ll) c) (nodeLimit + 1)) := by
   have hF : ∀ c : Reason, (∀ ns, c ≠ .noType ns) → c ≠ .declaredTypeMismatch →
@@ -132,7 +133,7 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
             rw [E.hD] at h1; cases h1
             rw [E.hmem] at h2; cases h2
             exact h3
-        refine ⟨new, hnew, (noTypeRep_tyAre sp _ new Ls hrep hLs3 hflag).congr (fun c => ?_), ?_⟩
+        refine ⟨new, hnew, (noTypeRep_tyAre (fun a b h => .inr ⟨rfl, .inr ⟨rfl, .inl h⟩⟩) sp _ new Ls hrep hLs3 hflag).congr (fun c => ?_), ?_⟩
         · constructor
           · rintro ⟨q, hq, rfl⟩
             refine ⟨Or.inr ⟨q.1, rfl⟩, (tyq_member E.hD E.hmem _).mpr ⟨(hLs1 q hq).1,

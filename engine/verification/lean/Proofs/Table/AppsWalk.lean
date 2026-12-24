@@ -72,10 +72,11 @@ theorem walk_loop_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option U
         simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, spec_ok]
         have hsx : Stamped seen.val (d + 1) id.val := by simp [Stamped, hx, hst]
         rw [hit, List.map_append] at hW
-        obtain ⟨V0, V, hVs, hV0, hrun⟩ := hO
+        obtain ⟨V, hVs, hV0, hrun, hnames⟩ := hO
         rw [hit, List.map_append, List.reverse_append] at hrun
-        have hO' : WOrd rp.exprs.nodes.val d ρ.val seen.val ((stackItems st1).map (·.val)) :=
-          ⟨V0, V, hVs, hV0, run_seen_inv (by simpa using hrun) ((hVs id.val).mp hsx)⟩
+        have hO' : WOrd rp d ρ.val (visited rp.exprs.nodes.val (R.take k)) kt seen.val
+            ((stackItems st1).map (·.val)) :=
+          ⟨V, hVs, hV0, run_seen_inv (by simpa using hrun) ((hVs id.val).mp hsx), hnames⟩
         refine ⟨⟨⟨hT, hcnt, wseen_skip hW hsx, hok1, by omega, hO'⟩,?_⟩, ?_⟩
         · intro out tail
           apply pre
@@ -122,7 +123,8 @@ theorem walk_loop_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option U
   · exact ⟨hI,fun _ h => h⟩
 
 /-- The search after the walks from the roots of `R` before the position `k`, of the definition
-`d`: the marks of the definition are the nodes those roots reach, and the stack is empty. -/
+`d`: the marks of the definition are the nodes those roots reach, the stack is empty, and the entries
+of the table name the applications in the order of the walks. -/
 def BInv (rp : ir.program.Program) (d : Nat) (R : List (Option Usize × Usize)) (k base : Nat)
     (S : eval.context.ApplicationSearch) : Prop :=
   TabInv rp d R k S.table S.applications.val S.seen.val ∧
@@ -130,7 +132,8 @@ def BInv (rp : ir.program.Program) (d : Nat) (R : List (Option Usize × Usize)) 
   S.seen.val.length = rp.exprs.nodes.val.length ∧
   (∀ (e : Nat) (x : Usize), S.seen.val[e]? = some x → x.val ≤ d + 1) ∧
   (∀ e, Stamped S.seen.val (d + 1) e ↔ Reached rp.exprs.nodes.val (R.take k) e) ∧
-  S.stack.top.val = 0 ∧ StackOk S.stack
+  S.stack.top.val = 0 ∧ StackOk S.stack ∧
+  Named rp d S.table (visited rp.exprs.nodes.val (R.take k))
 
 /-- `TabInv` holds after more walks when no mark changed. -/
 theorem tabInv_succ {rp : ir.program.Program} {d : Nat} {R : List (Option Usize × Usize)}
@@ -170,7 +173,7 @@ theorem walk_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
     eval.context.ApplicationSearch.walk directSearch S s du owner ρ () ⦃ r =>
       r.1 = .Ok () ∧ SearchReplay (WalkFits rp.exprs.nodes.val R base) r.2.1
         (rootCall S s du owner ρ) ∧ BInv rp d R (k + 1) base r.2.1 ⦄ := by
-  obtain ⟨hT, hcnt, hl, hle, hiff, htop, hok⟩ := hB
+  obtain ⟨hT, hcnt, hl, hle, hiff, htop, hok, hnames⟩ := hB
   unfold eval.context.ApplicationSearch.walk
   obtain ⟨stamp, hst, hstv⟩ := usize_add_ok (x := du) (y := 1#usize) (by simp; omega)
   have hstv' : stamp.val = d + 1 := by simp at hstv; omega
@@ -189,30 +192,14 @@ theorem walk_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
     · simp only [List.map_cons, List.map_nil, List.mem_singleton] at hs'
       subst hs'
       exact ⟨hρ, .refl _⟩
-  have hO : WOrd rp.exprs.nodes.val d ρ.val S.seen.val ((stackItems st).map (·.val)) := by
-    classical
-    refine ⟨(List.range S.seen.val.length).filter (fun e => decide (Stamped S.seen.val (d + 1) e)),
-      (List.range S.seen.val.length).filter (fun e => decide (Stamped S.seen.val (d + 1) e)),
-      fun e => ?_, List.prefix_refl _, ?_⟩
-    · simp only [List.mem_filter, List.mem_range, decide_eq_true_eq]
-      constructor
-      · intro he
-        refine ⟨?_, he⟩
-        unfold Stamped at he
-        cases hx : S.seen.val[e]? with
-        | none => rw [hx] at he; simp at he
-        | some x => exact (List.getElem?_eq_some_iff.mp hx).1
-      · exact fun h => h.2
-    · rw [hit]
-      refine run_root hb _ ρ.val fun y hy z hz => ?_
-      simp only [List.mem_filter, List.mem_range, decide_eq_true_eq] at hy ⊢
-      obtain ⟨r, hr, hre⟩ := (hiff y).mp hy.2
-      have hzs : Stamped S.seen.val (d + 1) z := (hiff z).mpr ⟨r, hr, reach_trans hre hz⟩
-      refine ⟨?_, hzs⟩
-      unfold Stamped at hzs
-      cases hx : S.seen.val[z]? with
-      | none => rw [hx] at hzs; simp at hzs
-      | some x => exact (List.getElem?_eq_some_iff.mp hx).1
+  have hO : WOrd rp d ρ.val (visited rp.exprs.nodes.val (R.take k)) S.table S.seen.val
+      ((stackItems st).map (·.val)) := by
+    refine ⟨visited rp.exprs.nodes.val (R.take k),
+      fun e => (hiff e).trans (mem_visited hb).symm, List.prefix_refl _, ?_, hnames⟩
+    rw [hit]
+    refine run_root hb _ ρ.val fun y hy z hz => ?_
+    obtain ⟨r, hr, hre⟩ := (mem_visited hb).mp hy
+    exact (mem_visited hb).mpr ⟨r, hr, reach_trans hre hz⟩
   have hI : WInv rp d R k ρ.val base S.table S.applications.val S.seen.val st :=
     ⟨tabInv_succ hT, hcnt, hW, hok1, by omega, hO⟩
   refine spec_mono (walk_loop_spec rp s hs du stamp hdu hstv' hR base stackRoom tableRoom hnodes
@@ -238,8 +225,10 @@ theorem walk_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from],stop.extend (trail.events g word entry app)⟩⟩
   dsimp only at hI2 htop2
-  obtain ⟨hT2, hcnt2, hW2, hok2, -⟩ := hI2
-  rw [stackItems_zero htop2] at hW2
-  exact ⟨hT2, hcnt2, hW2.1, hW2.2.1, wseen_end (r := (owner, ρ)) hR hW2, htop2, hok2⟩
+  obtain ⟨hT2, hcnt2, hW2, hok2, -, V, -, -, hrun, hnames2⟩ := hI2
+  rw [stackItems_zero htop2] at hW2 hrun
+  obtain rfl := run_empty hrun
+  exact ⟨hT2, hcnt2, hW2.1, hW2.2.1, wseen_end (r := (owner, ρ)) hR hW2, htop2, hok2,
+    by rw [visited_succ hR]; exact hnames2⟩
 
 end Lemma.Link.TableSpec

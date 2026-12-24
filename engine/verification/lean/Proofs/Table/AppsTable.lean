@@ -78,8 +78,9 @@ theorem defRoots_length (D : ir.program.Definition) :
 theorem binv_zero_roots {rp : ir.program.Program} {d base : Nat}
     {R R' : List (Option Usize × Usize)} {S : eval.context.ApplicationSearch}
     (h : BInv rp d R 0 base S) : BInv rp d R' 0 base S := by
-  obtain ⟨⟨hw, hl, hsl, hfin, hgt, hc, hpart⟩, hcnt, hlen, hle, hiff, htop, hok⟩ := h
-  refine ⟨⟨hw, hl, hsl, hfin, hgt, hc, fun n => ?_⟩, hcnt, hlen, hle, fun e => ?_, htop, hok⟩
+  obtain ⟨⟨hw, hl, hsl, hfin, hgt, hc, hpart⟩, hcnt, hlen, hle, hiff, htop, hok, hnames⟩ := h
+  refine ⟨⟨hw, hl, hsl, hfin, hgt, hc, fun n => ?_⟩, hcnt, hlen, hle, fun e => ?_, htop, hok,
+    by simpa using hnames⟩
   · have := hpart n
     unfold KeyPartial at this ⊢
     split
@@ -114,7 +115,7 @@ theorem binv_next {rp : ir.program.Program} {d : Nat} {D : ir.program.Definition
     {S : eval.context.ApplicationSearch} (hD : rp.definitions.val[d]? = some D)
     (h : BInv rp d (defRoots D) (defRoots D).length (prefixCount rp d) S) :
     BInv rp (d + 1) [] 0 (prefixCount rp (d + 1)) S := by
-  obtain ⟨⟨hw, hl, hsl, hfin, hgt, hc, hpart⟩, hcnt, hlen, hle, hiff, htop, hok⟩ := h
+  obtain ⟨⟨hw, hl, hsl, hfin, hgt, hc, hpart⟩, hcnt, hlen, hle, hiff, htop, hok, hnames⟩ := h
   have hC : stampW S.seen.val (d + 1) (fun _ => 1) ≤ reachedCount rp.exprs.nodes.val (defRoots D) :=
     stampW_le_count hlen fun e he => by
       obtain ⟨r, hr, hre⟩ := (hiff e).mp he
@@ -129,7 +130,8 @@ theorem binv_next {rp : ir.program.Program} {d : Nat} {D : ir.program.Definition
     | some x => rw [hx] at he; simp at he; have := hle e x hx; omega
   refine ⟨⟨hw, hl, hsl, fun a n c ha => ?_, fun a n c ha => hgt a n c (by omega),
     fun n c hc0 => hgt _ n c (by omega), fun n => ?_⟩, ?_, hlen,
-    fun e x hx => by have := hle e x hx; omega, fun e => ?_, htop, hok⟩
+    fun e x hx => by have := hle e x hx; omega, fun e => ?_, htop, hok,
+    fun a D' ha hD' => ?_, ?_⟩
   · rcases Nat.lt_succ_iff_lt_or_eq.mp ha with ha | rfl
     · exact hfin a n c ha
     · have hp := hpart n
@@ -160,6 +162,11 @@ theorem binv_next {rp : ir.program.Program} {d : Nat} {D : ir.program.Definition
     omega
   · simp only [List.take_zero, Reached, List.not_mem_nil, false_and, exists_const, iff_false]
     exact hns e
+  · rcases Nat.lt_succ_iff_lt_or_eq.mp ha with ha | rfl
+    · exact hnames.1 a D' ha hD'
+    · obtain rfl : D = D' := Option.some.inj (hD.symm.trans hD')
+      simpa using hnames.2
+  · exact entryNames_nil fun n c => hgt _ n c (Nat.lt_succ_self _)
 
 /-! ## The loops of the search -/
 
@@ -543,7 +550,8 @@ theorem binv_init (rp : ir.program.Program) (kt : eval.table.KeyTable)
     split at he <;> simp at he
   refine ⟨⟨hw, by simp [hkt], by rw [hsl, hkt]; simp, fun a n c ha => absurd ha (Nat.not_lt_zero _),
     fun a n c _ => hnone a n c, fun n c _ => hnone 0 n c, fun n => ?_⟩, by simp [hkt],
-    by simp [hseen], fun e x hx => ?_, fun e => ?_, rfl, by simp [StackOk]⟩
+    by simp [hseen], fun e x hx => ?_, fun e => ?_, rfl, by simp [StackOk],
+    fun a D ha => absurd ha (Nat.not_lt_zero _), entryNames_nil fun n c => hnone 0 n c⟩
   · unfold KeyPartial
     rw [hnone]
     intro e he

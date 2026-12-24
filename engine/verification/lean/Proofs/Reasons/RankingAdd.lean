@@ -17,14 +17,17 @@ def addFound (fs : List (List Nat × Bool)) (more : List (List Nat × Bool)) :
     List (List Nat × Bool) :=
   more.foldl addOne fs
 
-/-- The failures `fs` are those of the paths where `F` holds, with the flag `S`. -/
-def Agg (fs : List (List Nat × Bool)) (F S : List Nat → Prop) : Prop :=
-  fs.Pairwise (fun a b => a.1 ≠ b.1) ∧ (∀ g ∈ fs, F g.1 ∧ (g.2 = true ↔ S g.1)) ∧
+/-- The failures `fs` are those of the paths where `F` holds, with the flag `S`, in the
+order `R` of the paths. -/
+def Agg (R : List Nat → List Nat → Prop) (fs : List (List Nat × Bool)) (F S : List Nat → Prop) : Prop :=
+  fs.Pairwise (fun a b => R a.1 b.1) ∧ (∀ g ∈ fs, F g.1 ∧ (g.2 = true ↔ S g.1)) ∧
     (∀ ns, F ns → ∃ b, (ns, b) ∈ fs) ∧ (∀ ns, S ns → F ns)
 
-theorem addOne_agg {fs : List (List Nat × Bool)} {F S : List Nat → Prop} (h : Agg fs F S)
-    (f : List Nat × Bool) :
-    Agg (addOne fs f) (fun ns => F ns ∨ ns = f.1) (fun ns => S ns ∨ (ns = f.1 ∧ f.2 = true)) := by
+variable {R : List Nat → List Nat → Prop}
+
+theorem addOne_agg {fs : List (List Nat × Bool)} {F S : List Nat → Prop} (h : Agg R fs F S)
+    (f : List Nat × Bool) (hord : ¬ F f.1 → ∀ ns, F ns → R ns f.1) :
+    Agg R (addOne fs f) (fun ns => F ns ∨ ns = f.1) (fun ns => S ns ∨ (ns = f.1 ∧ f.2 = true)) := by
   obtain ⟨hd, hm, hc, hs⟩ := h
   unfold addOne
   by_cases hex : fs.any (fun g => decide (g.1 = f.1)) = true
@@ -72,7 +75,9 @@ theorem addOne_agg {fs : List (List Nat × Bool)} {F S : List Nat → Prop} (h :
       intro a ha b hb
       simp only [List.mem_singleton] at hb
       subst hb
-      exact hnex a ha
+      refine hord (fun present => ?_) _ (hm a ha).1
+      obtain ⟨b', hb'⟩ := hc _ present
+      exact hnex _ hb' rfl
     · intro g hg
       rcases List.mem_append.mp hg with hg | hg
       · obtain ⟨h1, h2⟩ := hm g hg
@@ -103,17 +108,27 @@ theorem addOne_agg {fs : List (List Nat × Bool)} {F S : List Nat → Prop} (h :
       · exact Or.inl (hs ns hns)
       · exact Or.inr hns
 
-theorem addFound_agg {fs : List (List Nat × Bool)} {F S : List Nat → Prop} (h : Agg fs F S)
-    (more : List (List Nat × Bool)) :
-    Agg (addFound fs more) (fun ns => F ns ∨ ∃ g ∈ more, g.1 = ns)
+theorem addFound_agg {fs : List (List Nat × Bool)} {F S : List Nat → Prop} (h : Agg R fs F S)
+    (more : List (List Nat × Bool))
+    (sorted : more.Pairwise fun a b => Lemma.Ir.PathBefore a.1 b.1)
+    (hord : ∀ g ∈ more, ¬ F g.1 → ∀ ns,
+      (F ns ∨ ∃ g' ∈ more, g'.1 = ns ∧ Lemma.Ir.PathBefore ns g.1) → R ns g.1) :
+    Agg R (addFound fs more) (fun ns => F ns ∨ ∃ g ∈ more, g.1 = ns)
       (fun ns => S ns ∨ ∃ g ∈ more, g.1 = ns ∧ g.2 = true) := by
   induction more generalizing fs F S with
   | nil => simpa [addFound] using h
   | cons g more ih =>
     unfold addFound at ih ⊢
     simp only [List.foldl_cons]
-    have hA1 := addOne_agg h g
-    have hA2 := ih hA1
+    have hA1 := addOne_agg h g fun fresh ns present => hord g List.mem_cons_self fresh ns (.inl present)
+    rw [List.pairwise_cons] at sorted
+    have hA2 := ih hA1 sorted.2 (by
+      intro g' mem fresh ns before
+      refine hord g' (List.mem_cons_of_mem _ mem) (fun present => fresh (.inl present)) ns ?_
+      rcases before with (present | rfl) | ⟨g'', mem'', same, lt⟩
+      · exact .inl present
+      · exact .inr ⟨g, List.mem_cons_self, rfl, sorted.1 g' mem⟩
+      · exact .inr ⟨g'', List.mem_cons_of_mem _ mem'', same, lt⟩)
     refine ⟨hA2.1, fun x hx => ?_, fun ns hns => ?_, fun ns hns => ?_⟩
     · obtain ⟨a, b⟩ := hA2.2.1 x hx
       refine ⟨?_, ?_⟩

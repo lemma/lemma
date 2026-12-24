@@ -18,10 +18,10 @@ noncomputable def rkFound (P : Program) (A : Annotations) (q : RPos) : Option (L
   if RkInner P A q then some (q.path, decide (rkSec P A q)) else none
 
 /-- What `rank_paths` gives for the expression `e` of the definition `dl` with the evidence `x`: every
-innermost failure at its path, each once, with the flag of `Ranked.SecondaryAt`. -/
+innermost failure at its path, in the order of the paths, with the flag of `Ranked.SecondaryAt`. -/
 def RankOut (P : Program) (A : Annotations) (dl : Nat) (e : Expr) (x : Ann)
     (fs : List (List Nat × Bool)) : Prop :=
-  fs.Pairwise (fun a b => a.1 ≠ b.1) ∧
+  fs.Pairwise (fun a b => PathBefore a.1 b.1) ∧
     (∀ f ∈ fs, Ranked.FailsAt P A ⟨dl, []⟩ e x f.1 ∧
       (f.2 = true ↔ Ranked.SecondaryAt P A ⟨dl, []⟩ e x f.1)) ∧
     (∀ ns, Ranked.FailsAt P A ⟨dl, []⟩ e x ns → ∃ b, (ns, b) ∈ fs)
@@ -47,10 +47,10 @@ theorem rankOut_of_queue {P : Program} {A : Annotations} {dl : Nat} {e : Expr} {
   have hsound := rbinv_sound h
   have hclosed : ∀ {q : RPos}, RReach P (rkRoot dl e x t) q → q ∈ L := fun hq => rbinv_closed h hq
   refine ⟨?_, ?_, ?_⟩
-  · -- the paths of the failures are distinct
+  · -- the paths of the failures are in order
     have hp := h.paths
-    suffices key : ∀ l : List RPos, l.Pairwise (fun a b => a.path ≠ b.path) →
-        (l.filterMap (rkFound P A)).Pairwise (fun a b => a.1 ≠ b.1) from key L hp
+    suffices key : ∀ l : List RPos, l.Pairwise (fun a b => PathBefore a.path b.path) →
+        (l.filterMap (rkFound P A)).Pairwise (fun a b => PathBefore a.1 b.1) from key L hp
     intro l
     induction l with
     | nil => intro _; simp
@@ -82,7 +82,7 @@ theorem rankOut_of_queue {P : Program} {A : Annotations} {dl : Nat} {e : Expr} {
       have hreach := hsound q hq
       refine ⟨(failsAt_iff hr q.path).mpr ⟨hroot, q, hreach, rfl, hin⟩, ?_⟩
       have hu : ∀ q', RReach P (rkRoot dl e x t) q' → q'.path = q.path → q' = q :=
-        fun q' h' hp => pairwise_path_unique h.paths (hclosed h') hq hp
+        fun q' h' hp => pairwise_path_unique (h.paths.imp fun before => before.ne) (hclosed h') hq hp
       rw [secondaryAt_iff hr hroot hreach hin hu]
       simp
     · simp at hqf

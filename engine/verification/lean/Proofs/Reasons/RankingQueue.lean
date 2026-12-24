@@ -1,5 +1,6 @@
 module
 public import Proofs.Reasons.RankingChildren
+public import Proofs.Reasons.ReportOrder
 
 /-! The queue of the walk of `rank_paths` (`engine/src/core/plan/ranking_reasons.rs`): it starts with the root,
 a step appends the children of the position at `next`, and it is no longer than the tree of the shape
@@ -148,30 +149,28 @@ theorem rkKidList_length_le {P : Program} {p : RPos} (hf : Ann.Fits p.t p.e) :
   omega
 
 theorem rkKidList_paths {P : Program} {p : RPos} (hΓ : Scope.WF P p.Γ) (hf : Ann.Fits p.t p.e) :
-    (rkKidList P p).Pairwise (fun a b => a.path ≠ b.path) := by
+    (rkKidList P p).Pairwise (fun a b => PathBefore a.path b.path) := by
   unfold rkKidList
   rw [List.pairwise_map]
-  refine (rkKids_sorted P p _).imp_of_mem (fun {a b} ha hb hab h' => ?_)
+  refine (rkKids_sorted P p _).imp_of_mem (fun {a b} ha hb hab => ?_)
   obtain ⟨i, x⟩ := a
   obtain ⟨j, y⟩ := b
   have hx := (mem_rkKids.mp ha).2
   have hy := (mem_rkKids.mp hb).2
   have h1 := (rkKid_inv hΓ hf hx).1
   have h2 := (rkKid_inv hΓ hf hy).1
-  simp only at h' hab
-  rw [h1, h2] at h'
-  have := List.append_cancel_left h'
-  simp at this
-  omega
+  simp only at hab ⊢
+  rw [h1, h2]
+  exact .sibling _ hab
 
 /-- What the queue of the walk is after `next` positions are done: the root, and the children of the
-done ones, each at its path, the paths distinct, and the trees of the shape of the positions not done
+done ones, each at its path, the paths in order, and the trees of the shape of the positions not done
 no larger than what the root has left. -/
 structure RBInv (P : Program) (root : RPos) (L : List RPos) (next : Nat) : Prop where
   eq : L = root :: (L.take next).flatMap (rkKidList P)
   le : next ≤ L.length
   size : next + ((L.drop next).map (·.t.size)).sum ≤ root.t.size
-  paths : L.Pairwise (fun a b => a.path ≠ b.path)
+  paths : L.Pairwise (fun a b => PathBefore a.path b.path)
   rootp : root.path = []
   ok : ∀ x ∈ L, RItemOk P x
 
@@ -209,7 +208,7 @@ theorem rbinv_step {P : Program} {root : RPos} {L : List RPos} {next : Nat}
     have h2 := rkKidList_size (P := P) hitok.2
     omega
   · rw [List.pairwise_append]
-    refine ⟨h.paths, rkKidList_paths hitok.1 hitok.2, fun a ha b hb hab => ?_⟩
+    refine ⟨h.paths, rkKidList_paths hitok.1 hitok.2, fun a ha b hb => ?_⟩
     obtain ⟨i, hk⟩ := mem_rkKidList.mp hb
     have hbp := (rkKid_inv hitok.1 hitok.2 hk).1
     have haeq := h.eq
@@ -223,14 +222,12 @@ theorem rbinv_step {P : Program} {root : RPos} {L : List RPos} {next : Nat}
       obtain ⟨j, hj⟩ := mem_rkKidList.mp ha'kid
       have hapk := (rkKid_inv (h.ok a' (List.mem_of_mem_take ha'mem)).1
         (h.ok a' (List.mem_of_mem_take ha'mem)).2 hj).1
-      rw [hapk, hbp] at hab
-      have h1 := List.append_inj' hab (by simp)
-      have hpa : a'.path = it.path := h1.1
-      have hP : (L.take next ++ it :: L.drop (next + 1)).Pairwise (fun a b => a.path ≠ b.path) := by
+      rw [hapk, hbp]
+      have hP : (L.take next ++ it :: L.drop (next + 1)).Pairwise (fun a b => PathBefore a.path b.path) := by
         rw [← hdrop, List.take_append_drop]; exact h.paths
-      exact (List.pairwise_append.mp hP).2.2 a' ha'mem it List.mem_cons_self hpa
-    · rw [hbp, h.rootp] at hab
-      simp at hab
+      exact ((List.pairwise_append.mp hP).2.2 a' ha'mem it List.mem_cons_self).nested _ _
+    · rw [hbp, h.rootp]
+      exact .root _ _
   · intro x hx
     rcases List.mem_append.mp hx with hx | hx
     · exact h.ok x hx

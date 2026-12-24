@@ -44,25 +44,24 @@ theorem rowPairsIn_length_le (D : Definition) (m u : Nat) :
   have := rowPairsTo_length_le D m u D.tables.length
   rwa [List.take_length] at this
 
-/-- The reports `SizeNoType` stand for the reasons of the paths, each once. -/
-theorem snRep_tyAre (sp : plan.reports.Spot) (F : Reason → Prop) (rest : List plan.reports.Report)
-    (Ls : List (List Nat × Bool)) (hrep : SNRep sp rest Ls) (hnd : (Ls.map Prod.fst).Nodup)
+/-- The reports `SizeNoType` stand for the reasons of the paths, in the order of the paths. -/
+theorem snRep_tyAre {R : Reason → Reason → Prop} (sp : plan.reports.Spot) (F : Reason → Prop) (rest : List plan.reports.Report)
+    (Ls : List (List Nat × Bool)) (hrep : SNRep sp rest Ls) (hnd : (Ls.map Prod.fst).Pairwise fun a b => R (.sizeNoType a) (.sizeNoType b))
     (hF : ∀ q ∈ Ls, q.2 = true ↔ F (.sizeNoType q.1)) :
-    TyAre sp F rest (fun c => ∃ q ∈ Ls, c = .sizeNoType q.1) := by
+    TyAre R sp F rest (fun c => ∃ q ∈ Ls, c = .sizeNoType q.1) := by
   induction hrep with
   | nil => exact (TyAre.nil sp F).congr (fun c => by simp)
   | @cons r q new' Ls' h hrest ih =>
     obtain ⟨hs, hk, ⟨v, hv, hvr⟩, hsec⟩ := h
-    simp only [List.map_cons, List.nodup_cons] at hnd
+    simp only [List.map_cons, List.pairwise_cons] at hnd
     have hF' : ∀ q' ∈ Ls', q'.2 = true ↔ F (.sizeNoType q'.1) := fun q' hq' =>
       hF q' (List.mem_cons_of_mem _ hq')
-    have h1 := TyAre.single sp F r (.sizeNoType q.1) hs hk (by rw [hv]; exact hvr)
+    have h1 := TyAre.single (R := R) sp F r (.sizeNoType q.1) hs hk (by rw [hv]; exact hvr)
       (hsec.trans (hF q (List.mem_cons_self ..)))
     have h2 := ih hnd.2 hF'
     have h3 := h1.append h2 (by
-      rintro c rfl ⟨q', hq', hc⟩
-      injection hc with h
-      exact hnd.1 (List.mem_map.mpr ⟨q', hq', h.symm⟩))
+      rintro c c' rfl ⟨q', hq', rfl⟩
+      exact hnd.1 _ (List.mem_map.mpr ⟨q', hq', rfl⟩))
     refine h3.congr (fun c => ?_)
     simp only [List.mem_cons]
     constructor
@@ -126,7 +125,7 @@ theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.anno
           else ok out
         SC.delivered (plan.typing_reasons.size_no_type SC.directReports members rp sp d key start ((),out2)))
       (fun out' => ∃ new, out'.val = out.val ++ new ∧
-        TyAre sp (TyF P A (.size dl ml ul)) new (fun c =>
+        TyAre (RLt (rowAt P A .typing (.size dl ml ul))) sp (TyF P A (.size dl ml ul)) new (fun c =>
           (c = .sizeTypeMismatch ∧ ∃ t ∈ D.tables, t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧
             (Typed.Has P ⟨dl, []⟩ r.size ∧ ¬ Typed P ⟨dl, []⟩ r.size (P.sizeTy ml))) ∨
           (∃ ns, c = .sizeNoType ns ∧ ∃ t ∈ D.tables, t.measure = ml ∧
@@ -148,7 +147,7 @@ theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.anno
         let r ← plan.typing_reasons.report sp plan.reports.Reason.SizeTypeMismatch (¬ wf)
         alloc.vec.Vec.push out r) else ok out)
       (fun out2 => ∃ skip, out2.val = out.val ++ skip ∧
-        TyAre sp (TyF P A (.size dl ml ul)) skip (fun c => c = .sizeTypeMismatch ∧ ∃ t ∈ D.tables,
+        TyAre (RLt (rowAt P A .typing (.size dl ml ul))) sp (TyF P A (.size dl ml ul)) skip (fun c => c = .sizeTypeMismatch ∧ ∃ t ∈ D.tables,
           t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧
             (Typed.Has P ⟨dl, []⟩ r.size ∧ ¬ Typed P ⟨dl, []⟩ r.size (P.sizeTy ml))) ∧
         skip.length ≤ 1 ∧ ∀ r ∈ skip, ∀ p, r.reason ≠ plan.reports.Reason.SizeNoType p) := by
@@ -192,7 +191,7 @@ theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.anno
   rintro out' ⟨rest, Ls, ho', hrep, hnd, hlen, hsem⟩
   refine ⟨skip ++ rest, ho', ?_, ?_⟩
   · refine (hskipA.append (snRep_tyAre sp _ rest Ls hrep hnd (fun q hq => ?_)) (by
-      rintro c ⟨rfl, -⟩ ⟨q, -, h⟩; cases h)).congr (fun c => ?_)
+      rintro c c' ⟨rfl, -⟩ ⟨q, -, rfl⟩; exact RLt.clause (by simp [Reason.slot]))).congr (fun c => ?_)
     · rw [hsem.2.1 q hq]
       constructor
       · rintro ⟨t, ht, hmm, r, hr, hn, h⟩
@@ -437,7 +436,7 @@ theorem sizePiece_proof : SizePiece := by
   have hmax := nodeLimit_room
   suffices hS : Spec' (SC.delivered (plan.typing_reasons.size_spot_reasons SC.directReports sh dd.program dd.annotations
       (plan.reports.Spot.Size d m u) (d, m, u) ((),out))) (fun out' => ∃ new, out'.val = out.val ++ new ∧
-        TyAre (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul)) new
+        TyAre (RLt (rowAt P A .typing (.size dl ml ul))) (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul)) new
           (TyQ P A (.size dl ml ul)) ∧ new.length ≤ tyRoomNew) by
     obtain ⟨o, h1, new, h2, h3, h4⟩ := hS
     exact ⟨o, new, h1, h2, h3, h4⟩
@@ -462,7 +461,7 @@ theorem sizePiece_proof : SizePiece := by
     have hstartv : (alloc.vec.Vec.len out).val = out.val.length := alloc.vec.Vec.len_val out
     refine Spec'.bind (Q := fun out1 : alloc.vec.Vec plan.reports.Report => ∃ new1,
       out1.val = out.val ++ new1 ∧
-      TyAre (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul)) new1
+      TyAre (RLt (rowAt P A .typing (.size dl ml ul))) (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul)) new1
         (fun c => b = true ∧ ((c = .sizeTypeMismatch ∧ ∃ t ∈ D.tables, t.measure = ml ∧
           ∃ r ∈ t.rows, r.name = ul ∧ (Typed.Has P ⟨dl, []⟩ r.size ∧
             ¬ Typed P ⟨dl, []⟩ r.size (P.sizeTy ml))) ∨
@@ -514,13 +513,13 @@ theorem sizePiece_proof : SizePiece := by
       obtain ⟨o4, ho4, hv4, hl4⟩ := cond_push o3 hroom3 (plan.reports.Spot.Size d m u)
         plan.reports.Reason.SizeNotFactorForm bF
       rw [ho4]
-      have hTP := tyAre_cond (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul))
+      have hTP := tyAre_cond (R := RLt (rowAt P A .typing (.size dl ml ul))) (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul))
         plan.reports.Reason.SizeNotPositive .sizeNotPositive trivial
         (size_tyF_not (fun ns h => by cases h) (fun h => by cases h)) bP _ hbPi
-      have hTG := tyAre_cond (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul))
+      have hTG := tyAre_cond (R := RLt (rowAt P A .typing (.size dl ml ul))) (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul))
         plan.reports.Reason.SizeReadsGiven .sizeReadsGiven trivial
         (size_tyF_not (fun ns h => by cases h) (fun h => by cases h)) bG _ hbGi
-      have hTF := tyAre_cond (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul))
+      have hTF := tyAre_cond (R := RLt (rowAt P A .typing (.size dl ml ul))) (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul))
         plan.reports.Reason.SizeNotFactorForm .sizeNotFactorForm trivial
         (size_tyF_not (fun ns h => by cases h) (fun h => by cases h)) bF _ hbFi
       refine Spec'.of_ok ⟨new1 ++ (if bP = true then [tyRep (plan.reports.Spot.Size d m u)
@@ -541,20 +540,15 @@ theorem sizePiece_proof : SizePiece := by
           · exact Or.inl h
           · exact Or.inr ⟨ns, h⟩
         refine (((hare1.append hTP (by
-            intro c h1 h2
-            obtain ⟨h2, -⟩ := h2
-            rcases hd1 c h1 with h | ⟨ns, h⟩ <;> rw [h2] at h <;> cases h)).append hTG (by
-            intro c h1 h2
-            obtain ⟨h2, -⟩ := h2
-            rcases h1 with h1 | ⟨h1, -⟩
-            · rcases hd1 c h1 with h | ⟨ns, h⟩ <;> rw [h2] at h <;> cases h
-            · rw [h2] at h1; cases h1)).append hTF (by
-            intro c h1 h2
-            obtain ⟨h2, -⟩ := h2
-            rcases h1 with (h1 | ⟨h1, -⟩) | ⟨h1, -⟩
-            · rcases hd1 c h1 with h | ⟨ns, h⟩ <;> rw [h2] at h <;> cases h
-            · rw [h2] at h1; cases h1
-            · rw [h2] at h1; cases h1)).congr (fun c => ?_)
+            rintro c c' h1 ⟨rfl, -⟩
+            rcases hd1 c h1 with rfl | ⟨ns, rfl⟩ <;> exact RLt.clause (by simp [Reason.slot]))).append hTG (by
+            rintro c c' (h1 | ⟨rfl, -⟩) ⟨rfl, -⟩
+            · rcases hd1 c h1 with rfl | ⟨ns, rfl⟩ <;> exact RLt.clause (by simp [Reason.slot])
+            · exact RLt.clause (by simp [Reason.slot]))).append hTF (by
+            rintro c c' ((h1 | ⟨rfl, -⟩) | ⟨rfl, -⟩) ⟨rfl, -⟩
+            · rcases hd1 c h1 with rfl | ⟨ns, rfl⟩ <;> exact RLt.clause (by simp [Reason.slot])
+            · exact RLt.clause (by simp [Reason.slot])
+            · exact RLt.clause (by simp [Reason.slot]))).congr (fun c => ?_)
         exact size_q_iff hD b hbi c
       · have e1 : ∀ (x : Bool) (r : plan.reports.Report), (if x = true then [r] else []).length ≤ 1 := by
           intro x r; split <;> simp

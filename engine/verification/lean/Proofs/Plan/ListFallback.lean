@@ -3,7 +3,8 @@ public import Proofs.ListAdmission
 public import Proofs.Sites.U15AppEntries
 public import Proofs.Plan.WidthInputs
 
-/-! The list admission check on the program and annotations of a plan. -/
+/-! The list admission check on the program and annotations of a plan: what it decides, and that
+the list it names is the first missing list in the order of the search. -/
 
 @[expose] public section
 
@@ -26,7 +27,8 @@ theorem site_graph_room {rp : ir.program.Program} {ra : ir.annotations.Annotatio
 theorem needs_sites_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (inputs : PlanInputs rp ra P A)
     (typed : WellTyped P A) :
-    plan.input_lists.needs_sites rp ⦃ r => r = false → ListsNeverMissing P A ⦄ := by
+    plan.input_lists.needs_sites rp ⦃ r => r = false → ListsNeverMissing P A ∧
+      ∀ D ∈ P.definitions, ∀ m ∈ D.members, ¬m.MissingList ⦄ := by
   have prog := inputs.1
   have len := prog.1.length_eq
   unfold plan.input_lists.needs_sites plan.input_lists.needs_sites_loop
@@ -61,6 +63,7 @@ theorem needs_sites_spec {rp : ir.program.Program} {ra : ir.annotations.Annotati
       rw [List.take_of_length_le (by omega : P.definitions.length ≤ i.val)] at prior
       simp only [stop,↓reduceIte,spec_ok]
       intro _
+      refine ⟨?_,prior⟩
       apply (listsNeverMissing_iff_candidates typed).mpr
       intro d D hd m mem missing
       exact (prior D (List.mem_of_getElem? hd) m mem missing).elim
@@ -69,21 +72,24 @@ theorem needs_sites_spec {rp : ir.program.Program} {ra : ir.annotations.Annotati
 theorem find_missing_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (inputs : PlanInputs rp ra P A)
     (shape : Shaped P A) (scopeOk : Scoped P A) (typed : WellTyped P A) :
-    plan.input_lists.find_missing rp ra ⦃ r => ListDecision P A r ⦄ := by
+    plan.input_lists.find_missing rp ra ⦃ r => ListDecision P A r ∧
+      r.map (fun p => (p.1.val, p.2.val)) = P.firstMissingList A ⦄ := by
   unfold plan.input_lists.find_missing
   refine spec_bind (needs_sites_spec inputs typed) ?_
   rintro (_ | _) checked
-  · exact (spec_ok ..).mpr (checked rfl)
+  · exact (spec_ok ..).mpr ⟨(checked rfl).1,
+      (Option.map_none _).trans (firstMissingList_none (A := A) (checked rfl).2).symm⟩
   · obtain ⟨tables,call,repT,count⟩ := counted_tables_plan inputs shape
     simp only [↓reduceIte,call,bind_ok,plan.input_lists.check_tables,eval.request.Request.new]
     exact check_sites_spec (P := P) (A := A)
       ⟨inputs.1,inputs.2.1.1,repT,shape,scopeOk,typed⟩ (site_graph_room inputs shape tables count)
+      (counted_tables_ordered inputs shape call)
 
 theorem find_missing_iff {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (inputs : PlanInputs rp ra P A)
     (shape : Shaped P A) (scopeOk : Scoped P A) (typed : WellTyped P A) :
     plan.input_lists.find_missing rp ra = ok none ↔ ListsNeverMissing P A := by
-  obtain ⟨result,call,post⟩ := spec_imp_exists (find_missing_spec inputs shape scopeOk typed)
+  obtain ⟨result,call,post,-⟩ := spec_imp_exists (find_missing_spec inputs shape scopeOk typed)
   rw [call,ok.injEq]
   cases result with
   | none => exact ⟨fun _ => post,fun _ => rfl⟩

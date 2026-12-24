@@ -10,7 +10,8 @@ depend on the entire sequence of earlier requests.
 ## Admission and runtime boundary
 
 The public theorems quantify over data related to a Lean program and request.
-They do not yet establish those relations from arbitrary serialized artifacts.
+Structural validation is proven for arbitrary programs and annotations. The step from the
+serialized bytes to these Rust values is not proven.
 
 * [Planning](lean/Specification/Link/Static.lean) accepts a table before unit-size
   expressions are interned. [Preparation](lean/Proofs/Encode/New.lean) establishes
@@ -39,12 +40,24 @@ They do not yet establish those relations from arbitrary serialized artifacts.
   connect declarations to the stored expressions and synthetic size nodes.
   [Dimension conversion](lean/Proofs/Admission/Dimensions.lean) proves that a
   successful check yields exponents that fit signed 64-bit integers.
+  [Structural validation returns](lean/Proofs/Admission/Verdict.lean) for every
+  program and every annotations (`validation_returns`). A verdict accepts exactly the artifacts that are `Valid`
+  (`validation_accepts`). [`Artifact.Valid`](lean/Specification/Ir/Artifact.lean)
+  states the data format on the stored tables, without Rust types. A rejection
+  names a defect that the artifact has (`Defect.Holds`). The hash index is no
+  part of the artifact: validation builds it again. A stop is a request that the
+  machine does not pass, and a refusal is a call of `grow` that the host answers
+  with `false` (`validation_refused`). These theorems assume the host contract
+  `ValidationHost`. On 32 bits they also assume that a program with fewer than
+  4,294,967,296 measures has at most `measuresRoom` of them, because `bit_length`
+  multiplies a count of limbs by 32 without a check. On 64 bits that is a theorem
+  (`validation_returns_wide`).
   `validated_verdict` derives the full structural relation from successful
   validation and either planner verdict. It assumes `KeepsCells` and
   `AdmissionHost`, which require storage to preserve contents and each call
   to begin with a valid allocation history under the planner's layout model.
-  Deserialization, the adapter's implementation of this host contract and
-  the mapping of validation errors remain outside this theorem.
+  Deserialization, the adapter's implementation of the host contracts and
+  the mapping of validation errors to messages remain outside these theorems.
 * [Runtime](lean/Proofs/Runtime.lean) proves properties of Core calls given their
   representation, heap and room premises. The host adapters in
   [input.rs](../src/runtime/input.rs), [rows.rs](../src/runtime/rows.rs) and

@@ -1,5 +1,6 @@
 module
 public import Proofs.Machine.TotalRoom
+public import Proofs.Asked.Machine
 
 /-! The allocator of the review of the theorems: it grants every request of at least one byte and
 refuses a request of zero bytes at every history. The review shows that the earlier statement of a
@@ -7,13 +8,16 @@ refusal (`TotalRefused`) holds on it for every history.
 
 What a stop for a refusal says on this allocator now:
 
+- `RefusedCall`, the refusal of the statements of `Proofs/Asked/Answer.lean` for `total`, `query`,
+  `must`, `explain`, intake and evaluation, never holds for a host that refuses only vectors whose
+  elements have a positive size (`phantom_no_refused_call`): a growth above the reported capacity
+  then asks for at least one byte.
 - `TotalRefused` holds exactly when the machine met every event of the history of the caller
-  (`phantom_total_refused_iff`). The only size that this allocator refuses is zero bytes
-  (`phantom_refuses_iff`). The statement names a history and a size of the machine, not a call of
-  the run, so it holds here without a request of the run.
-- The stop condition of `query` and `must` names an event of zero bytes of the list `writes`, after
-  events that the machine all met (`phantom_query_refused`). It holds for every list with such an
-  event (`phantom_query_stop`): the list is not tied to the calls of the run.
+  (`phantom_total_refused_iff`). It names a history and a size of the machine, not a call. The
+  stop condition `GrowthStop` of `query` and `must` holds for every list with an event of zero
+  bytes after events that the machine met (`phantom_query_refused`, `phantom_query_stop`). The
+  proofs between the contracts and the public calls use these two. `RefusedCall` is read from them
+  on the machine `asked` (`Proofs/Asked/Machine.lean`).
 - Where the statement names the call of the host (`Buffer.At`, in `StackStop` and so in `RootStop`
   for `evaluate_reserved`), the host reports elements of zero bytes for that vector and answers
   the call of `grow` at the observed state with a refusal (`phantom_growth_refused`): there a
@@ -97,5 +101,19 @@ theorem phantom_growth_refused {T M : Type} {host : eval.storage.Storage M} {sta
   obtain ⟨next,call⟩ := seen.grant count eq full (by rw [zero]; exact Nat.two_pow_pos _)
   rw [denied] at call
   exact ⟨next,call⟩
+
+/-- On the allocator of the review no call stops for a refusal, for a host that refuses only
+vectors whose elements have a positive size: the only size that the allocator refuses is zero
+bytes, and a growth above the reported capacity asks for at least one element. -/
+theorem phantom_no_refused_call {M : Type} {host : eval.storage.Storage M}
+    {live : M → List Event → Prop} {start : M} {prior : List Event} {reason : eval.storage.Stop}
+    (sized : ∀ (T : Type) (s next : M) (v : alloc.vec.Vec T) (cap stride count : Usize),
+      host.layout false s v = ok ((cap,stride),v) → host.grow s v count = ok (false,next,v) →
+        0 < stride.val) :
+    ¬ RefusedCall host phantom live start prior reason := by
+  rintro ⟨_,s,before,bytes,_,_,_,⟨T,v,cap,stride,count,next,layout,above,size,_,call⟩,deny⟩
+  have zero : count.val * stride.val = 0 := size.trans ((phantom_refuses_iff _ _).mp deny)
+  have positive := Nat.mul_pos (Nat.zero_lt_of_lt above) (sized T s next v cap stride count layout call)
+  omega
 
 end Lemma.Review

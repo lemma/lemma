@@ -700,11 +700,20 @@ unit origins in the answer. Under those hypotheses and the storage
 contracts, `checkedTotal_space` traces a stop to a refusal of the machine
 after the response prefix: a request of a size that a layout holds, at a
 history that extends the prefix and whose events the machine all met
-(`TotalRefused`). The statement names that history and size. It does not
-name the call of the run that asks for it, so it does not exclude a
-refusal that no call of the run asks for; the
-[allocator of the review](lean/Proofs/Review/Refusal.lean) shows this.
-The same holds for the stop of `query` and `must`. With all such requests granted,
+(`TotalRefused`). That statement and the stop condition of `query` and `must` between the contracts
+and the public calls name a history and a size, not a call.
+[`Proofs/Asked/Answer.lean`](lean/Proofs/Asked/Answer.lean) names the call, for intake, evaluation,
+`total`, `must`, `query` and `explain` under the vector contracts of `StrictVectors.checked_answer`:
+a stop is a `RefusedCall`. Calls of the host reach a live state from the state of the caller, each
+after the ones before it were granted, and there the host answers `grow` with `false` for more
+elements than the capacity it reports
+(`StrictVectors.answer_or_refused`, `StrictVectors.answers_or_refused`). When the host refuses no
+such call, all of these return their results (`AnswersOrRefused.completes`). For `total` a refusal
+is named so at every size (`StrictVectors.total_refused_call`). The statement ranges over every
+sequence of calls of the host, as `StackHistory` does. It does not say that the refused call is the
+one that the run made last. On the [allocator of the review](lean/Proofs/Review/Refusal.lean), which
+refuses only requests of zero bytes, no call stops for a refusal (`phantom_no_refused_call`).
+With all requests granted that `TotalRefused` can name,
 `checkedTotal_returns` proves return and root coverage.
 `checkedTotal_returns_passed` asks for the grants only at histories that
 passed and for sizes that the machine can lay out. The memo and

@@ -16,17 +16,30 @@ variable {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List 
     {target : outcome.Place} {mode : eval.query.astep.Mode} {more : alloc.vec.Vec outcome.Place}
 
 /-- A checked step pays for the writes through the actual cursor. Its result,
-including an index stop, agrees with the direct step on that cursor. -/
-def ResumeAt (step : SearchStep M) (m : Machine) (live : M → List Event → Prop)
+including an index stop, agrees with the direct step on that cursor. `Q` holds of the writes. -/
+def ResumeWrites (step : SearchStep M) (m : Machine) (live : M → List Event → Prop)
     (look : Look) (target : outcome.Place) (h : heap.Heap) (memo : outcome.Memo)
-    (cursor : Usize) : Prop :=
+    (cursor : Usize) (Q : List Event → Prop) : Prop :=
   ∀ state prior, live state prior → Passed m prior →
-    ∃ xs, Addressable m.bits xs ∧ ∃ mid,
+    ∃ xs, Q xs ∧ ∃ mid,
       (live mid (prior ++ xs) ∧ Passed m (prior ++ xs) ∧
         ∀ r dst, concrete_step look h memo target cursor = ok (r,dst) →
           step.resume state look h memo target cursor = ok (r,mid,dst)) ∨
       ∃ reason dst, step.resume state look h memo target cursor =
         ok (.Err (.Stop reason),mid,dst) ∧ GrowthStop m (prior ++ xs) reason
+
+theorem ResumeWrites.mono {step : SearchStep M} {h : heap.Heap} {memo : outcome.Memo}
+    {cursor : Usize} {Q R : List Event → Prop}
+    (run : ResumeWrites step m live look target h memo cursor Q) (le : ∀ xs, Q xs → R xs) :
+    ResumeWrites step m live look target h memo cursor R := fun state prior here paid =>
+  let ⟨xs,q,rest⟩ := run state prior here paid
+  ⟨xs,le xs q,rest⟩
+
+/-- The writes of the step have a layout on the machine. -/
+def ResumeAt (step : SearchStep M) (m : Machine) (live : M → List Event → Prop)
+    (look : Look) (target : outcome.Place) (h : heap.Heap) (memo : outcome.Memo)
+    (cursor : Usize) : Prop :=
+  ResumeWrites step m live look target h memo cursor (Addressable m.bits)
 
 structure TurnRoom (bits : Nat) (word place dense witness : Usize) (L : LoopEnv)
     (look : Look) (memo : outcome.Memo) (c : Choices) (g : Gathered)

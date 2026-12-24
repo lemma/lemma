@@ -82,9 +82,9 @@ serialized bytes to these Rust values is not proven.
 The full `cargo run -p xtask -- verified` gate passed on 24 December 2026,
 including graph pruning, the public query output and veto inspection.
 The fresh extraction matched the sources used for the integrated build.
-Lake completed 11,901 jobs. All 3,196 named [axiom reports](lean/Proofs/Axioms.lean)
+Lake completed 12,051 jobs. All 3,712 named [axiom reports](lean/Proofs/Axioms.lean)
 were present. The separate [declaration audit](../../xtask/src/check_axioms.lean)
-checked 83,250 theorem and axiom declarations in the specification and proofs.
+checked 87,984 theorem and axiom declarations in the specification and proofs.
 Only `propext`, `Classical.choice` and `Quot.sound` were used. Lean's kernel
 replayed the full import of Generated, Specification and Proofs with
 `leanchecker --fresh`. These checks apply to the stated theorems under
@@ -295,9 +295,19 @@ it after a root evaluation of an admitted request.
 The direct `query` and `must` return the specified graphs or keys, or a stop for the indices, also
 without a premise on the work of the call: `queryCorrect_holds`
 ([`Proofs/Query/Contracts.lean`](lean/Proofs/Query/Contracts.lean)) and `mustCorrect_holds`
-([`Proofs/Query/MustPublic.lean`](lean/Proofs/Query/MustPublic.lean)). The statements of the checked
-`try_query` and `try_must` have a premise on the size of their buffers. Above that size nothing is
-stated of them.
+([`Proofs/Query/MustPublic.lean`](lean/Proofs/Query/MustPublic.lean)).
+
+The checked `try_query` and `try_must` return at every size as well:
+`Lemma.Unbounded.try_query_ends` and `try_must_ends`
+([`Proofs/Unbounded/Query.lean`](lean/Proofs/Unbounded/Query.lean)). The host contracts are their
+premises (`QueryHost`); there is no premise on the work, the cells or the bytes of a buffer. The
+call gives the specified graphs or keys, or it stops. A stop for the indices leaves the host live and
+occurs only when the machine word does not hold 64 times the cells of the heap with `queryCost` or
+`mustCost`. A stop for a layout is an allocation of the call of at least half of the address space.
+A stop for a refusal is an allocation below that size which the machine denied, and a call of
+`grow` that the host answers with `false` (`try_query_refused_call`, `try_must_refused_call`).
+The proof ([`Proofs/Simulation`](lean/Proofs/Simulation)) relates the checked and the direct run of
+the same generic functions, function by function.
 
 For inputs within each call's contract, the call returns the specified result or stops for lack
 of index space. If the work of the call is `w`, the result is guaranteed when `64 * w < 2^bits`.
@@ -1628,10 +1638,13 @@ stack of pending places whose next index the word does not hold (`rootStop_index
 what the run holds (`Found`: the cells of the heap, the entries of the memo, the rows of an
 operand, or the reads and the supplied value of one place). The direct `eval` states the stop of
 its stack with the entries of the answer, and the stop of `sweep` names no length.
-`checkedEvaluation` of that file, which includes intake, keeps two premises: on the cells of the
-request and on the members of the root. The figures of this section are bounds for the statements
-with a premise (`completes`, `Returns`): below them the proofs guarantee the answer. Above them
-`eval`, `sweep`, `total` and `explain` still return the answer or a stop.
+`checkedEvaluation` of that file, which includes intake and the reservation of the root cells, has
+no premise on a size either. The reservation stops for the indices only when the cells of the
+request with the members of the root have no index left (`root_space_ends`,
+[`Proofs/Unbounded/RootSpace.lean`](lean/Proofs/Unbounded/RootSpace.lean)). The figures of this
+section are bounds for the statements with a premise (`completes`, `Returns`): below them the proofs
+guarantee the answer. Above them `eval`, `sweep`, `total`, `explain`, `query` and `must` still
+return the answer or a stop.
 
 The following figures use the widening allowance. Pending selection reuses
 the widening solution and needs no separate accepting pass. The example uses a 64-bit invoice with every price and quantity supplied (a sum over price

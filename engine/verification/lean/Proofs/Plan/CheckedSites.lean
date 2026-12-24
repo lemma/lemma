@@ -21,7 +21,7 @@ private theorem blanks_equal {r : EdgeTable} (empty : ∀ v ∈ r.val, v.val = [
   apply alloc.vec.Vec.ext
   exact (empty _ (List.getElem_mem hi))
 
-private theorem counted_sites (ctx : eval.context.Ctx) (edges : EdgeTable)
+theorem counted_sites (ctx : eval.context.Ctx) (edges : EdgeTable)
     (run : site_edges ctx = ok edges) (size : edges.val.length = ctx.program.definitions.val.length) :
     let n := alloc.vec.Vec.len ctx.program.definitions
     ∃ zero cs blank,

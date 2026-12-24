@@ -39,7 +39,12 @@ theorem ordinary_dispatch {n : ir.program.Node}
   cases ok_injective eq
   exact run
 
-theorem resume_ordinary (width : m.bits = Usize.numBits)
+/-- The writes of the step of a place that is no `given`. -/
+def OrdinaryWrites (host : storage.Storage M) (m : Machine) (π : Place) (W : Nat)
+    (xs : List Event) : Prop :=
+  xs = [] ∨ ∃ state prior next i reason, i ≤ W ∧ StepAction host m state prior next π i xs reason
+
+theorem resume_ordinary_writes (width : m.bits = Usize.numBits)
     (P : SearchAt w A look initial ps R target π mode fixed F)
     (node : NodeAt P.loop fs h memo) (came : Came P.loop look target h memo cursor)
     {n : ir.program.Node}
@@ -50,14 +55,14 @@ theorem resume_ordinary (width : m.bits = Usize.numBits)
     (cells : h.cells.val.length ≤ W)
     (weighted : ∀ q o, Memo.ofEntries (nodeEntries F fs) q = some o →
       o.listLen * (w.ctx.prog.maxKey + 1) ≤ W)
-    {E : List Entry} (layout : StepLayout m.bits E W) (mem : π ∈ E.map (·.place))
     (physical : ∀ state prior, live state prior → StepSupply host m state prior live) :
-    ResumeAt (SearchStep.Blanket host) m live look target h memo cursor := by
+    ResumeWrites (SearchStep.Blanket host) m live look target h memo cursor
+      (OrdinaryWrites host m π W) := by
   have E' := P.env.mono node.kept.1 node.kept.2.1 node.kept.2.2
   have operand : PlaceRep look.ctx.program.exprs.nodes.val h target π :=
     heapExtends_place node.kept.1 P.rep
   obtain ⟨r,dst,direct,_⟩ := P.hyp.node fs h memo node.reach node.kept node.memo node.nodup
-  apply resume_checked read ((P.hyp.cursor node came).trans direct)
+  apply resume_checked (.inl rfl) read ((P.hyp.cursor node came).trans direct)
   intro check s out plain state prior here paid
   obtain ⟨status,ruleCheck,room⟩ := spec_imp_exists
     (table_rule_room_spec E'.wf.1.1 E'.wf.2.2.1 node.memo node.nodup operand parts)
@@ -79,17 +84,37 @@ theorem resume_ordinary (width : m.bits = Usize.numBits)
   have nonGiven : ¬ ∃ l fb, look.ctx.program.exprs.nodes.val[target.expr.val]? = some (.Given l fb) := by
     rintro ⟨l,fb,eq⟩
     exact ordinary l fb (Option.some.inj (read.symm.trans eq))
-  obtain ⟨e,member,place⟩ := List.mem_map.mp mem
   obtain ⟨next,run,rfl | ⟨i,writes,le,action,alive,grants⟩⟩ |
       ⟨reason,next,part,cache,run,_,_,i,writes,le,action,stop⟩ :=
     checked_operation_live (p := ⟨target,cursor⟩) (physical state prior here) width paid stack env.core
       side ⟨node.memo,node.nodup⟩ operand room.1 node.kept.2.2 weighted parts cells program
       numeric nonGiven step
-  · exact ⟨[],by simp [Addressable],next,.inl ⟨by simpa using here,by simpa using paid,
+  · exact ⟨[],.inl rfl,next,.inl ⟨by simpa using here,by simpa using paid,
       ordinary_dispatch read ordinary run⟩⟩
-  · exact ⟨writes,StepAction.layout (e := e) (by rw [place]; exact action) layout member le,
+  · exact ⟨writes,.inr ⟨_,_,_,_,_,le,action⟩,
       next,.inl ⟨alive,grants,ordinary_dispatch read ordinary run⟩⟩
-  · exact ⟨writes,StepAction.layout (e := e) (by rw [place]; exact action) layout member le,
+  · exact ⟨writes,.inr ⟨_,_,_,_,_,le,action⟩,
       next,.inr ⟨reason,part,ordinary_dispatch read ordinary run,stop⟩⟩
+
+theorem resume_ordinary (width : m.bits = Usize.numBits)
+    (P : SearchAt w A look initial ps R target π mode fixed F)
+    (node : NodeAt P.loop fs h memo) (came : Came P.loop look target h memo cursor)
+    {n : ir.program.Node}
+    (read : look.ctx.program.exprs.nodes.val[target.expr.val]? = some n)
+    (ordinary : ∀ l fb, n ≠ .Given l fb)
+    (parts : π.expr.parts.length ≤ stepRoom)
+    {W : Nat} (program : planWork w.ctx.prog w.ctx.ann ≤ W)
+    (cells : h.cells.val.length ≤ W)
+    (weighted : ∀ q o, Memo.ofEntries (nodeEntries F fs) q = some o →
+      o.listLen * (w.ctx.prog.maxKey + 1) ≤ W)
+    {E : List Entry} (layout : StepLayout m.bits E W) (mem : π ∈ E.map (·.place))
+    (physical : ∀ state prior, live state prior → StepSupply host m state prior live) :
+    ResumeAt (SearchStep.Blanket host) m live look target h memo cursor := by
+  refine (resume_ordinary_writes width P node came read ordinary parts program cells weighted
+    physical).mono fun xs charge => ?_
+  obtain ⟨e,member,place⟩ := List.mem_map.mp mem
+  rcases charge with rfl | ⟨_,_,_,_,_,le,action⟩
+  · simp [Addressable]
+  · exact StepAction.layout (e := e) (by rw [place]; exact action) layout member le
 
 end Lemma.Ir.Execution

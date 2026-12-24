@@ -19,7 +19,7 @@ variable {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List 
 /-- Search reuses the known paths. A failed shape check reports the
 violation before any element is read. A successful check hands the
 same host history to the delivery used by the evaluator. -/
-theorem StrictHost.resume_given (b : StrictHost host m live)
+theorem StrictHost.resume_given_writes (b : StrictHost host m live)
     (width : m.bits = Usize.numBits)
     (P : SearchAt w A look initial ps R target π mode fixed F)
     (node : NodeAt P.loop fs h memo) (came : Came P.loop look target h memo cursor)
@@ -28,10 +28,9 @@ theorem StrictHost.resume_given (b : StrictHost host m live)
     (parts : π.expr.parts.length ≤ stepRoom)
     {limit : Nat} (program : planWork w.ctx.prog w.ctx.ann ≤ limit)
     (requestIndex : w.ctx.requestIndex ≤ limit)
-    (capacity : h.cells.val.length + suppliedCost w.ctx π ≤ limit)
-    (cells : (limit + 4) * 96 < 2 ^ (m.bits - 1))
-    (items : max 65536 (limit + 1) * 16 < 2 ^ (m.bits - 1)) :
-    ResumeAt (SearchStep.Blanket host) m live look target h memo cursor := by
+    (capacity : h.cells.val.length + suppliedCost w.ctx π ≤ limit) :
+    ResumeWrites (SearchStep.Blanket host) m live look target h memo cursor
+      (InputWrites h.cells.val.length limit m.bits) := by
   have E := P.env.mono node.kept.1 node.kept.2.1 node.kept.2.2
   have operand : PlaceRep look.ctx.program.exprs.nodes.val h target π :=
     heapExtends_place node.kept.1 P.rep
@@ -40,8 +39,8 @@ theorem StrictHost.resume_given (b : StrictHost host m live)
   have le : h.cells.val.length ≤ limit := by omega
   cases selected with
   | none =>
-    exact b.resume_local width P.hyp node came E.ctxRep E.wf operand hl read parts meaning
-      (by omega) (by omega)
+    exact b.resume_local_writes width P.hyp node came E.ctxRep E.wf operand hl read parts meaning
+      limit
   | some rv =>
   obtain ⟨free,value,key,lookup,rep,path,readIndex⟩ := meaning
   have heapBound : h.cells.val.length + value.cost +
@@ -53,7 +52,7 @@ theorem StrictHost.resume_given (b : StrictHost host m live)
   obtain ⟨fit,known⟩ := (P.known.mono node.kept.1 (SearchAt.nodeLe fs)) l fallback value form free lookup
   obtain ⟨pathsOk,budget⟩ := known D decl hD hm
   obtain ⟨r,dst,direct,_⟩ := P.hyp.node fs h memo node.reach node.kept node.memo node.nodup
-  apply resume_checked read ((P.hyp.cursor node came).trans direct)
+  apply resume_checked (.localInput .empty) read ((P.hyp.cursor node came).trans direct)
   intro check s out plain state prior here paid
   obtain ⟨status,ruleCheck,room⟩ := spec_imp_exists
     (table_rule_room_spec E.wf.1.1 E.wf.2.2.1 node.memo node.nodup operand parts)
@@ -75,7 +74,8 @@ theorem StrictHost.resume_given (b : StrictHost host m live)
     core.result.Result.Insts.CoreOpsTry.branch,getMember,vec_index_ok atIndex]
   rcases inspection with ⟨test,active,kept⟩ | ⟨reason,test,stop⟩
   case inr =>
-    refine ⟨xs,checks,next,.inr ⟨reason,h,by simp [test,uncurry,WorldId.from_err],?_⟩⟩
+    refine ⟨xs,by simpa using InputWrites.shape (.localInput .empty) checks,next,
+      .inr ⟨reason,h,by simp [test,uncurry,WorldId.from_err],?_⟩⟩
     rcases stop with ⟨bytes,⟨rfl,failed⟩ | ⟨rfl,failed⟩⟩ <;> exact ⟨bytes,failed⟩
   simp only [test,uncurry,bind_ok]
   have first : InputWrites h.cells.val.length limit m.bits xs := by
@@ -94,7 +94,7 @@ theorem StrictHost.resume_given (b : StrictHost host m live)
     have slack := (show HeapStepRoom h from room.1).slack
     obtain ⟨_,charge,t,report⟩ := b.raise_single width active kept model.1 model.2.1
       operand.1 (by omega) (.shape setup program typed wellformed) raise
-    refine ⟨_,(first.wrong charge).layout le le_rfl cells items,t,?_⟩
+    refine ⟨_,first.wrong charge,t,?_⟩
     rw [← List.append_assoc]
     rcases report with ⟨made,ready,grants⟩ | ⟨why,part,denied,_,_,stop⟩
     · exact .inl ⟨ready,grants,by simp [given.try_wrong,frame,made,uncurry,
@@ -105,10 +105,26 @@ theorem StrictHost.resume_given (b : StrictHost host m live)
     obtain ⟨_,charge,t,report⟩ := b.deliver width active kept model (side.pending l fallback form)
       node.nodup program requestIndex room.1 node.kept.2.2 hD hm lookup atIndex rep fit heapBound
       source (shape.mp rfl) pathsOk budget plain
-    refine ⟨_,(charge _ _ first).layout le le_rfl cells items,t,?_⟩
+    refine ⟨_,charge _ _ first,t,?_⟩
     rw [← List.append_assoc]
     rcases report with ⟨made,ready,grants⟩ | ⟨why,part,denied,_,_,stop⟩
     · exact .inl ⟨ready,grants,by simpa using made⟩
     · exact .inr ⟨why,part,by simpa using denied,stop⟩
+
+theorem StrictHost.resume_given (b : StrictHost host m live)
+    (width : m.bits = Usize.numBits)
+    (P : SearchAt w A look initial ps R target π mode fixed F)
+    (node : NodeAt P.loop fs h memo) (came : Came P.loop look target h memo cursor)
+    {lu : Usize} {fb : Option Usize}
+    (read : look.ctx.program.exprs.nodes.val[target.expr.val]? = some (.Given lu fb))
+    (parts : π.expr.parts.length ≤ stepRoom)
+    {limit : Nat} (program : planWork w.ctx.prog w.ctx.ann ≤ limit)
+    (requestIndex : w.ctx.requestIndex ≤ limit)
+    (capacity : h.cells.val.length + suppliedCost w.ctx π ≤ limit)
+    (cells : (limit + 4) * 96 < 2 ^ (m.bits - 1))
+    (items : max 65536 (limit + 1) * 16 < 2 ^ (m.bits - 1)) :
+    ResumeAt (SearchStep.Blanket host) m live look target h memo cursor :=
+  (b.resume_given_writes width P node came read parts program requestIndex capacity).mono
+    fun _ charge => charge.layout (by omega) (le_refl _) cells items
 
 end Lemma.Ir.Execution

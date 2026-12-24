@@ -55,19 +55,19 @@ theorem resume_operation (host : storage.Storage M) (state : M)
     funext answer
     cases answer <;> simp only [bind_ok,from_halt]
 
-theorem resume_checked
+theorem resume_checked {Q : List Event → Prop} (empty : Q [])
     (atNode : look.ctx.program.exprs.nodes.val[target.expr.val]? = some node)
     {r : core.result.Result outcome.Stepped Halt} {out : heap.Heap}
     (direct : concrete_step look h memo target cursor = ok (r,out))
     (operation : eval.query.table.rule_room look.ctx h memo target = ok (.Ok ()) →
       ∀ s dst, nodeRunFrom look h memo target cursor = ok (s,dst) →
       ∀ state prior, live state prior → Passed m prior →
-      ∃ xs, Addressable m.bits xs ∧ ∃ mid,
+      ∃ xs, Q xs ∧ ∃ mid,
         (live mid (prior ++ xs) ∧ Passed m (prior ++ xs) ∧
           searchOperation host state look h memo target cursor node = ok (.Ok s,dst,mid)) ∨
         ∃ reason partialHeap, searchOperation host state look h memo target cursor node =
           ok (.Err reason,partialHeap,mid) ∧ GrowthStop m (prior ++ xs) reason) :
-    ResumeAt (SearchStep.Blanket host) m live look target h memo cursor := by
+    ResumeWrites (SearchStep.Blanket host) m live look target h memo cursor Q := by
   intro state prior here paid
   have original := direct
   rw [concrete_step_from atNode] at direct
@@ -75,7 +75,7 @@ theorem resume_checked
   cases status with
   | Err reason =>
     cases ok_injective after
-    refine ⟨[],by simp [Addressable],state,.inl ⟨by simpa using here,by simpa using paid,?_⟩⟩
+    refine ⟨[],empty,state,.inl ⟨by simpa using here,by simpa using paid,?_⟩⟩
     intro answer dst run
     cases ok_injective (original.symm.trans run)
     simp only [SearchStep.Blanket.resume,check,core.result.Result.Insts.CoreOpsTry.branch,

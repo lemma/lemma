@@ -1,6 +1,7 @@
 module
 public import Proofs.Runtime
 public import Proofs.Unbounded.EvalRoots
+public import Proofs.Unbounded.RootSpace
 import Proofs.PlacedLaw
 
 /-! The calls that evaluate the roots, stated without a premise on a size: `eval` and `sweep`, the
@@ -502,8 +503,11 @@ section Runtime
 open Lemma.Proofs Lemma.Link Lemma.Ir
 
 open Aeneas Aeneas.Std Result WP Execution PathsSpec Lemma.Machine in
-/-- The response of the runtime, as `Lemma.Proofs.CheckedResponse` has it, with the root run of
-`RootFound`: a stop of the root evaluator for the indices is said of what the run holds. -/
+/-- The response of the runtime, as `Lemma.Proofs.CheckedResponse` has it, at every size. The root
+run is that of `RootFound`: a stop of the root evaluator for the indices is said of what the run
+holds. `writes` are the events of the reservation of the root cells. Where four times the cells
+with the root members is an index, they are the events of `RootBuffers` and the space is backed.
+The reservation stops for the indices only when the cells with the members have no index left. -/
 def FoundResponse {M : Type} {host : eval.storage.Storage M}
     {m : Execution.Machine} {live : M → List Event → Prop}
     (b : IntakeHost host m live) (state : M) (prior : List Event)
@@ -514,33 +518,35 @@ def FoundResponse {M : Type} {host : eval.storage.Storage M}
           IntakeHistory b state prior r.2 history ∧ (accepted = true →
           ∃ E n, EvalLaw c E ∧ ctx.root_count = ok n ∧ n.val = rootMembers c ∧
           ∃ slots : RootBuffers, slots.At host m live r.2 history heap (rootMembers c) ∧
-            let events := history ++ slots.events heap (rootMembers c)
-            heap.try_root_space host n r.2 ⦃ t => t.2.1 = heap ∧ match t.1 with
-              | .Err reason => PlanRoom.GrowthStop m events reason ∧
+            heap.try_root_space host n r.2 ⦃ t => t.2.1 = heap ∧ ∃ writes,
+              (4 * (heap.cells.val.length + rootMembers c + 1) ≤ Usize.max →
+                writes = slots.events heap (rootMembers c)) ∧
+              match t.1 with
+              | .Err reason => ((reason = .Index ∧
+                    Usize.max ≤ heap.cells.val.length + rootMembers c) ∨
+                  PlanRoom.GrowthStop m (history ++ writes) reason) ∧
                   eval.try_eval_with_roots host ctx heap r.2 = ok (.Err reason,heap)
               | .Ok _ => eval.try_eval_with_roots host ctx heap r.2 =
                   eval.evaluate_reserved host ctx heap t.2.2 ∧
-                live t.2.2 events ∧ Passed m events ∧
-                RootBacking host r.2 t.2.2 heap (heap.cells.val.length + rootMembers c + 1)
-                  slots.available slots.headers slots.capacity ∧
-                RootFound host m t.2.2 events ctx heap c E ∧
-                ExplainsRoots host m t.2.2 events ctx heap c ∧
-                SelectsFamily host m t.2.2 events ctx heap c ⦄) ⦄
+                live t.2.2 (history ++ writes) ∧ Passed m (history ++ writes) ∧
+                (4 * (heap.cells.val.length + rootMembers c + 1) ≤ Usize.max →
+                  RootBacking host r.2 t.2.2 heap (heap.cells.val.length + rootMembers c + 1)
+                    slots.available slots.headers slots.capacity) ∧
+                RootFound host m t.2.2 (history ++ writes) ctx heap c E ∧
+                ExplainsRoots host m t.2.2 (history ++ writes) ctx heap c ∧
+                SelectsFamily host m t.2.2 (history ++ writes) ctx heap c ⦄) ⦄
 
 open Aeneas Aeneas.Std Result WP Execution PathsSpec Lemma.Machine in
-/-- `Lemma.Proofs.checkedEvaluation` with the root run of `RootFound`. Intake and the root
-evaluator have no premise on a size here. The two premises `input` and `members` are those of the
-reservation of the root cells (`try_root_space`): four bytes for each cell that the heap holds, and
-for each member of the root definition, against half of the address space. -/
+/-- `Lemma.Proofs.checkedEvaluation` with no premise on a size: intake, the reservation of the root
+cells and the root evaluator return for every request. `vectors` says that the host answers for the
+three vectors of the reservation. -/
 theorem checkedEvaluation {M : Type} {host : eval.storage.Storage M}
     {m : Execution.Machine} {live : M → List Event → Prop} {state : M} {prior : List Event}
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (b : IntakeHost host m live) (here : live state prior) (passed : Passed m prior)
     (rep : CtxRep ctx heap c) (wf : WfCtx ctx heap)
     (hc : c.Fits) (hd : c.δ = δRust) (plan : Planned c.prog c.ann)
-    (paths : RequestPaths heap)
-    (input : 4 * heap.cells.val.length < 2 ^ (m.bits - 1))
-    (members : 4 * rootMembers c < 2 ^ (m.bits - 1))
+    (paths : RequestPaths heap) (vectors : RootVectors host m live)
     (buffers : ∀ {s events}, IntakeHistory b state prior s events →
       ∃ slots : RootBuffers, slots.At host m live s events heap (rootMembers c))
     (physical : ∀ {s events}, live s events → Passed m events → EvalHost host (m.after events) s) :
@@ -556,14 +562,43 @@ theorem checkedEvaluation {M : Type} {host : eval.storage.Storage M}
     have setup : Setup c c.ann := ⟨plan,rfl,valid.mp yes⟩
     obtain ⟨E,law⟩ := setup.structural.evaluate
     obtain ⟨slots,backing⟩ := buffers steps
-    obtain ⟨n,get,eq,_,reserve⟩ :=
-      paths.reserve_roots rep setup b.width steps.current.1 steps.current.2 input members backing
-    obtain ⟨⟨choice,h,next⟩,reserveCall,same,post⟩ := spec_imp_exists reserve
-    change h = heap at same
-    subst h
+    obtain ⟨n,get,eq⟩ := root_count_spec rep setup.planned.htyped.1
+    have index := paths.valid.inv.index
+    obtain ⟨choice,next,writes,reserveCall,exact',post⟩ : ∃ out next writes,
+        heap.try_root_space host n s = ok (out,heap,next) ∧
+        (4 * (heap.cells.val.length + rootMembers c + 1) ≤ Usize.max →
+          writes = slots.events heap (rootMembers c)) ∧ match out with
+        | .Ok _ => live next (history ++ writes) ∧ Passed m (history ++ writes) ∧
+            (4 * (heap.cells.val.length + rootMembers c + 1) ≤ Usize.max →
+              RootBacking host s next heap (heap.cells.val.length + rootMembers c + 1)
+                slots.available slots.headers slots.capacity)
+        | .Err reason => (reason = .Index ∧
+              Usize.max ≤ heap.cells.val.length + rootMembers c) ∨
+            PlanRoom.GrowthStop m (history ++ writes) reason := by
+      by_cases room : 4 * (heap.cells.val.length + rootMembers c + 1) ≤ Usize.max
+      · have step := root_space_checked (host := host) (n := n) (cell := slots.cell)
+          (word := slots.word) (chunk := slots.chunk) (available := slots.available)
+          (headers := slots.headers) (capacity := slots.capacity) b.width steps.current.1
+          steps.current.2 index
+        rw [eq] at step
+        obtain ⟨⟨out,h,next⟩,call,same,post⟩ :=
+          spec_imp_exists (step room backing.cells backing.args backing.index)
+        change h = heap at same
+        subst h
+        refine ⟨out,next,slots.events heap (rootMembers c),call,fun _ => rfl,?_⟩
+        cases out with
+        | Err reason => exact .inr post
+        | Ok => exact ⟨post.1,post.2.1,fun _ => post.2.2⟩
+      · obtain ⟨out,next,writes,call,post⟩ := root_space_ends vectors b.width steps.current.1
+          steps.current.2 (h := heap) (Nat.zero_lt_of_lt index.1) n
+        rw [eq] at post
+        refine ⟨out,next,writes,call,fun h => absurd h room,?_⟩
+        cases out with
+        | Err reason => exact post
+        | Ok => exact ⟨post.1,post.2,fun h => absurd h room⟩
     refine ⟨E,n,law,get,eq,slots,backing,?_⟩
     rw [reserveCall,spec_ok]
-    refine ⟨rfl,?_⟩
+    refine ⟨rfl,writes,exact',?_⟩
     cases choice with
     | Err reason =>
       refine ⟨post,?_⟩
@@ -583,8 +618,7 @@ theorem checkedEvaluation {M : Type} {host : eval.storage.Storage M}
         run.select b.width stepRefines stepCursor_proof determinism⟩
 
 open Aeneas Aeneas.Std Result WP Execution PathsSpec Lemma.Machine in
-/-- `Lemma.Proofs.checkedInput` with the root run of `RootFound`. The premise `members` is that of
-the reservation of the root cells, as in `checkedEvaluation`. -/
+/-- `Lemma.Proofs.checkedInput` with no premise on a size after the delivery of the request. -/
 theorem checkedInput {M : Type} {host : eval.storage.Storage M}
     {m : Execution.Machine} {live : M → List Event → Prop} {state : M} {prior : List Event}
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {cell word entry : Usize}
@@ -599,14 +633,14 @@ theorem checkedInput {M : Type} {host : eval.storage.Storage M}
     (code : WfProgram ctx.program) (anns : WfAnnotations ctx.annotations)
     (tables : TablesRep ctx.program ctx.annotations ctx.tables)
     (hc : c.Fits) (hd : c.δ = δRust) (plan : Planned c.prog c.ann)
-    (members : 4 * rootMembers c < 2 ^ (m.bits - 1))
+    (vectors : RootVectors host m live)
     (buffers : ∀ {s events}, IntakeHistory b next history s events →
       ∃ slots : RootBuffers, slots.At host m live s events heap (rootMembers c))
     (physical : ∀ {s events}, live s events → Passed m events → EvalHost host (m.after events) s) :
     prior <+: history ∧ FoundResponse b next history ctx heap c := by
   obtain ⟨sub,here,paid,data,rep,wf⟩ := receipt.valid meaning prog sizes ann code anns tables
-  exact ⟨sub,checkedEvaluation b here paid rep wf hc hd plan data.toRequestPaths data.size
-    members buffers physical⟩
+  exact ⟨sub,checkedEvaluation b here paid rep wf hc hd plan data.toRequestPaths
+    vectors buffers physical⟩
 
 /-- A run that meets the contract of an amount of work is not broken. It returns a value of the
 law, or it stops for the index of that work, which the machine does not have. The work is not a

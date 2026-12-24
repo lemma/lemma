@@ -23,7 +23,8 @@ theorem dependencies_direct (hin : QueryInputs ctx h c memo es pi π)
     (hc : W.ctx = mustCtx ctx) (hk : W.kind = .Accepting)
     (world : WorldRep ctx.program.exprs.nodes.val c (worldOf c .Accepting) W h [])
     (ways : W.ways.ways.val.length = 1) (glob : W.global_sets.val = []) (prev : W.prev.val = []) :
-    query.dependencies ctx W h memo i ⦃ r => DependencyAnswer h.cells.val.length c π r.2.2 r.1 ⦄ := by
+    query.dependencies ctx W h memo i ⦃ r =>
+      DependencyAnswer ctx.program.exprs.nodes.val h c π r.2.2 r.1 ⦄ := by
   obtain ⟨entry,atRoot,input⟩ := hin.at_memo get same
   obtain ⟨⟨r,A,g,⟨⟩⟩,call,answer⟩ := spec_imp_exists (accepting_call input hc hk world ways glob prev)
   cases r with
@@ -35,15 +36,17 @@ theorem dependencies_direct (hin : QueryInputs ctx h c memo es pi π)
   | Ok pair =>
     obtain ⟨ms,id⟩ := pair
     obtain ⟨sol,made,paid⟩ := answer
+    have solved := sol
+    obtain ⟨_,_,_,_,last,_,_⟩ := solved
+    have current := input.after_solve sol
     obtain ⟨split,check,_⟩ := spec_imp_exists
       (sol.can_split_deref (ctx := ctx) input.setup input.total input.entry)
     cases split
     case false =>
       obtain ⟨keys,out,good⟩ := direct_straight sol input.setup input.total input.entry check atRoot call
       rw [out,spec_ok]
-      exact good
+      exact ⟨good,last.rnd.extendsWorld.heap,last.rnd.st.world.wf,last.rnd.st.world.small⟩
     obtain ⟨d,within,ps,_,rows⟩ := solution_region sol
-    have current := input.after_solve sol
     obtain ⟨sets,places⟩ := solution_small sol
     obtain ⟨⟨result,out,⟨⟩⟩,bindCall,built⟩ := spec_imp_exists
       (rows.direct_columns_fallible current sets)
@@ -75,6 +78,7 @@ theorem dependencies_direct (hin : QueryInputs ctx h c memo es pi π)
       simp only [uncurry,bind_ok]
       erw [collect]
       simp only [uncurry,bind_ok,spec_ok]
-      exact good
+      exact ⟨good,heapExtends_trans last.rnd.extendsWorld.heap built.ext,built.wf,
+        built.small current.small⟩
 
 end Lemma.Ir.Execution.Conditions

@@ -63,8 +63,8 @@ theorem intake_bounded (b : IntakeHost host m live) (sizes : PathSizes b)
   | Err reason =>
     have stopped : PathStop h.cells.val.length b state prior next reason := result
     obtain ⟨writes,tracked,stop⟩ := stopped.writes sizes
-    obtain ⟨eq,before,n,after,_,deny⟩ := stop.denied paid (tracked.layout le_rfl space)
-    refine ⟨?_,eq,_,n,List.prefix_append prior before,deny⟩
+    obtain ⟨eq,before,n,after,_,met,size,deny⟩ := stop.first paid (tracked.layout le_rfl space)
+    refine ⟨?_,eq,_,n,List.prefix_append prior before,met,size,deny⟩
     obtain ⟨s,xs,events,hist,action,failed⟩ := stopped
     exact ⟨s,xs,events,intake_history hist h.cells.property,intake_action action h.cells.property,failed⟩
 

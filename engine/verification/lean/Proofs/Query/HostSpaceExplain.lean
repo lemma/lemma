@@ -69,12 +69,11 @@ theorem StrictVectors.explain (v : StrictVectors host m live a) (tables : TableV
         (heap.cells.val.length + machineWork c es) :=
       native.visitRoom (Nat.le_add_left _ _) bytes
     rcases result with stop | stop
-    · obtain ⟨kind,before,n,deny⟩ := stop.refused v.width room
-      exact ⟨kind,_,n,List.prefix_append prior before,deny⟩
+    · exact stop.total_refused (passes here) v.width room
     obtain ⟨_,_,_,_,_,hist,count,_,failure⟩ := stop
     have work := (Nat.mul_le_mul_left 64 room.bound).trans_lt room.fits
-    obtain ⟨kind,before,n,after,split,denied⟩ := failure.denied hist.passed
+    obtain ⟨kind,before,n,after,split,met,held,denied⟩ := failure.first hist.passed
       (explanationOutput_layout m.positive work count checkedHost.wordSize checkedHost.entrySize)
-    exact ⟨kind,_,n,List.prefix_append prior _,denied⟩
+    exact ⟨kind,_,n,List.prefix_append prior _,(passes here).after_iff.mp met,held,denied⟩
 
 end Lemma.Ir.Execution

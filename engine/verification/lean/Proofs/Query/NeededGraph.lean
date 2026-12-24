@@ -4,8 +4,9 @@ public import Proofs.Machine.PlaceRoom
 
 /-! `needed_graph` of `engine/src/core/eval/query/graph.rs`: with room for its heap and its closure,
 the graph it returns spells exactly the keys that the key of some `given` of the closure matches,
-of each `given` with no fallback that the request does not supply (`needed_graph_trie`); without
-room it stops with `Stop::Index`. -/
+of each `given` with no fallback that the request does not supply (`needed_graph_trie`); its edges
+and its ends are between its nodes, and it has no end exactly when it spells no key
+(`needed_graph_shape`); without room it stops with `Stop::Index`. -/
 
 @[expose] public section
 
@@ -76,25 +77,52 @@ theorem direct_unit_result
   subst b
   exact run
 
+/-- Every key of the world matches a key of a request. -/
+theorem matches_exists (κ : Key) : ∃ k, Key.Matches κ k := by
+  induction κ with
+  | nil => exact ⟨[], .nil⟩
+  | cons s κ ih =>
+    obtain ⟨k, hk⟩ := ih
+    have : ∃ s', Segment.Matches s s' := by
+      cases s with
+      | label l => exact ⟨_, rfl⟩
+      | application n => exact ⟨_, rfl⟩
+      | position j =>
+        cases j with
+        | zero => exact ⟨.position 1, 1, rfl, le_rfl⟩
+        | succ j => exact ⟨_, rfl⟩
+    obtain ⟨s', hs'⟩ := this
+    exact ⟨s' :: k, .cons hs' hk⟩
+
+/-- A graph that spells a key from a node has an end. -/
+theorem ends_ne_nil_of_from {g : KeyGraph} {n : Nat} {k : Key} (h : g.From n k) :
+    g.ends ≠ [] := by
+  induction h with
+  | stop h => exact List.ne_nil_of_mem h
+  | edge _ _ _ ih => exact ih
+
 /-- **The loop of `needed_graph`**: the chain of the key of each `given` with no fallback that the
-request does not supply. -/
+request does not supply. A builder that starts with no end has an end afterwards only when some
+`given` is chained. -/
 theorem needed_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hw : WfHeap nodes heap) (cl : eval.query.machine.Closed)
     (hg : ∀ g ∈ cl.givens.val, ∃ κ, PathRep heap g.instance.val κ)
     (hroom : heap.cells.val.length + cl.givens.val.length + 4 ≤ Usize.max)
     {b : eval.query.graph.GraphBuilder} (h : TrieRep heap b [] 0)
-    (hlang : ∀ k, ¬ EndLang heap b [] k) :
+    (hlang : ∀ k, ¬ EndLang heap b [] k) (hlast : b.last = none) :
     eval.query.graph.try_needed_keys directEdges
         plan.occurrences.Direct.Insts.Lemma_irEvalPathsPathBuffer heap cl b () ⦃ r =>
         ∃ dst m, r = (.Ok (),dst,()) ∧ TrieRep heap dst m cl.givens.val.length ∧
-          ∀ k, EndLang heap dst m k ↔ NeededBefore heap cl.givens.val cl.givens.val.length k ⦄ := by
+          (∀ k, EndLang heap dst m k ↔ NeededBefore heap cl.givens.val cl.givens.val.length k) ∧
+          (dst.last = none ∨ ∃ k, NeededBefore heap cl.givens.val cl.givens.val.length k) ⦄ := by
   unfold eval.query.graph.try_needed_keys eval.query.graph.try_needed_keys_loop
   apply loop.spec_decr_nat
     (measure := fun (s : eval.query.graph.GraphBuilder × Unit × Usize) => cl.givens.val.length - s.2.2.val)
     (inv := fun s => s.2.2.val ≤ cl.givens.val.length ∧ ∃ m, TrieRep heap s.1 m s.2.2.val ∧
-      ∀ k, EndLang heap s.1 m k ↔ NeededBefore heap cl.givens.val s.2.2.val k)
-  · rintro ⟨b1, ⟨⟩, i⟩ ⟨hi, m, h1, hl1⟩
-    simp only at hi h1 hl1 ⊢
+      (∀ k, EndLang heap s.1 m k ↔ NeededBefore heap cl.givens.val s.2.2.val k) ∧
+      (s.1.last = none ∨ ∃ k, NeededBefore heap cl.givens.val s.2.2.val k))
+  · rintro ⟨b1, ⟨⟩, i⟩ ⟨hi, m, h1, hl1, hne1⟩
+    simp only at hi h1 hl1 hne1 ⊢
     unfold eval.query.graph.try_needed_keys_loop.body
     by_cases hc : i < alloc.vec.Vec.len cl.givens
     · have hil : i.val < cl.givens.val.length := by simpa using hc
@@ -105,12 +133,14 @@ theorem needed_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       have e2 : i2.val = i.val + 1 := by rw [hi2v]; simp
       have hstep : ∀ b2 m2, TrieRep heap b2 m2 (i.val + 1) →
           (∀ k, EndLang heap b2 m2 k ↔ NeededBefore heap cl.givens.val (i.val + 1) k) →
+          (b2.last = none ∨ ∃ k, NeededBefore heap cl.givens.val (i.val + 1) k) →
           (i2.val ≤ cl.givens.val.length ∧ ∃ m, TrieRep heap b2 m i2.val ∧
-            ∀ k, EndLang heap b2 m k ↔ NeededBefore heap cl.givens.val i2.val k) ∧
+            (∀ k, EndLang heap b2 m k ↔ NeededBefore heap cl.givens.val i2.val k) ∧
+            (b2.last = none ∨ ∃ k, NeededBefore heap cl.givens.val i2.val k)) ∧
           cl.givens.val.length - i2.val < cl.givens.val.length - i.val := by
-        intro b2 m2 h2 hl2
+        intro b2 m2 h2 hl2 hne2
         rw [e2]
-        exact ⟨⟨by omega, m2, h2, hl2⟩, by omega⟩
+        exact ⟨⟨by omega, m2, h2, hl2, hne2⟩, by omega⟩
       rw [hi2]
       -- the keys before `i + 1` are those before `i` and the key of the `given` `i`
       have hsucc : ∀ k, NeededBefore heap cl.givens.val (i.val + 1) k ↔ NeededBefore heap cl.givens.val i.val k ∨
@@ -127,6 +157,8 @@ theorem needed_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         · rintro (⟨j, hj, g', hg', hf, hs, hk⟩ | ⟨hf, hs, hk⟩)
           · exact ⟨j, by omega, g', hg', hf, hs, hk⟩
           · exact ⟨i.val, by omega, g, hgi, hf, hs, hk⟩
+      have hne' : b1.last = none ∨ ∃ k, NeededBefore heap cl.givens.val (i.val + 1) k :=
+        hne1.imp id (fun ⟨k, hk⟩ => ⟨k, (hsucc k).mpr (Or.inl hk)⟩)
       cases hf : g.fallback
       · simp only [Bool.false_eq_true, ↓reduceIte]
         cases hs : g.supplied with
@@ -139,7 +171,10 @@ theorem needed_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
               plan.occurrences.Direct.Insts.Lemma_irEvalPathsPathBuffer b1 heap g.instance
               (.Label g.label) ()) step
           simp only [run,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,spec_ok]
-          refine hstep b2 m2 h2 fun k => ?_
+          have hne2 : b2.last = none ∨ ∃ k, NeededBefore heap cl.givens.val (i.val + 1) k := by
+            obtain ⟨k, hk⟩ := matches_exists (κ ++ [Segment.label g.label.val])
+            exact Or.inr ⟨k, (hsucc k).mpr (Or.inr ⟨hf, hs, κ, hκ, hk⟩)⟩
+          refine hstep b2 m2 h2 (fun k => ?_) hne2
           rw [hl2 k, hl1 k, hsucc k]
           apply or_congr_right
           constructor
@@ -150,34 +185,36 @@ theorem needed_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         | some v =>
           simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true,
             ↓reduceIte, bind_ok, spec_ok]
-          refine hstep b1 m (h1.mono (by omega)) fun k => ?_
+          refine hstep b1 m (h1.mono (by omega)) (fun k => ?_) hne'
           rw [hl1 k, hsucc k]
           simp [hs]
       · simp only [↓reduceIte, bind_ok, spec_ok]
-        refine hstep b1 m (h1.mono (by omega)) fun k => ?_
+        refine hstep b1 m (h1.mono (by omega)) (fun k => ?_) hne'
         rw [hl1 k, hsucc k]
         simp [hf]
     · simp only [hc, ↓reduceIte, spec_ok]
       have : i.val = cl.givens.val.length := by
         have : ¬ i.val < cl.givens.val.length := by simpa using hc
         omega
-      rw [this] at h1 hl1
-      exact ⟨b1,m,rfl,h1,hl1⟩
-  · refine ⟨by simp, [], h, fun k => ⟨fun hk => absurd hk (hlang k), ?_⟩⟩
+      rw [this] at h1 hl1 hne1
+      exact ⟨b1,m,rfl,h1,hl1,hne1⟩
+  · refine ⟨by simp, [], h, fun k => ⟨fun hk => absurd hk (hlang k), ?_⟩, Or.inl hlast⟩
     rintro ⟨j, hj, -⟩
     simp at hj
 
 /-- **`needed_graph`**: with room for the heap and the closure, the graph spells exactly the keys
 that the key of a `given` of the closure with no fallback that the request does not supply
-matches; without room, `Stop::Index`. -/
-theorem needed_graph_trie {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+matches, its edges and its ends are between its nodes, and it has no end exactly when it spells no
+key; without room, `Stop::Index`. -/
+theorem needed_graph_shape {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hw : WfHeap nodes heap) (cl : eval.query.machine.Closed)
     (hcl : cl.closure = .Pending)
     (hg : ∀ g ∈ cl.givens.val, ∃ κ, PathRep heap g.instance.val κ) :
     eval.query.graph.needed_graph heap cl ⦃ r => match r with
-      | .Ok kg => ∀ k, (decodeGraph kg).Spells k ↔ ∃ g ∈ cl.givens.val, g.fallback = false ∧
+      | .Ok kg => (∀ k, (decodeGraph kg).Spells k ↔ ∃ g ∈ cl.givens.val, g.fallback = false ∧
           g.supplied = none ∧ ∃ κ, PathRep heap g.instance.val κ ∧
-            Key.Matches (κ ++ [Segment.label g.label.val]) k
+            Key.Matches (κ ++ [Segment.label g.label.val]) k) ∧ GraphWf kg ∧
+          (kg.ends.val = [] ↔ ∀ k, ¬ (decodeGraph kg).Spells k)
       | .Err s => s = .Index ∧
           heapRoom < max heap.cells.val.length cl.givens.val.length ⦄ := by
   unfold eval.query.graph.needed_graph eval.query.graph.try_needed_graph
@@ -207,14 +244,27 @@ theorem needed_graph_trie {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         rintro k ⟨n, hl', -⟩
         rw [hl] at hl'
         cases hl'
-      obtain ⟨_,keys,b2,m2,rfl,h2,hl2⟩ := spec_imp_exists (needed_loop_spec hw cl hg (by
+      obtain ⟨_,keys,b2,m2,rfl,h2,hl2,hne2⟩ := spec_imp_exists (needed_loop_spec hw cl hg (by
         have : 8 ≤ Usize.max := by scalar_tac
-        omega) h0 hlang0)
-      obtain ⟨kg,finish,-,-,hsp⟩ := spec_imp_exists (finish_spec h2.tables h2.start h2.ends_lt)
+        omega) h0 hlang0 hl)
+      obtain ⟨kg,finish,-,-,hlen,-,wf,hsp⟩ := spec_imp_exists (finish_counts h2.tables h2.start h2.ends_lt)
       have done := direct_copy_result (call := eval.query.graph.GraphBuilder.try_finish
         plan.occurrences.Direct.Insts.Lemma_irEvalQueryGraphPruneBuffer b2 ()) finish
       simp only [directEdges] at keys
       simp only [keys, done, uncurry, bind_ok, spec_ok]
+      refine ⟨?_, wf, fun hnil k hk => ends_ne_nil_of_from hk (by simp [decodeGraph, hnil]),
+        fun none => ?_⟩
+      rotate_left
+      · by_contra hne
+        have hpos : 0 < b2.ends.items.val.length :=
+          lt_of_lt_of_le (List.length_pos_of_ne_nil hne) hlen
+        have hlast := h2.last
+        rcases hne2 with hn | ⟨k, hk⟩
+        · rw [hn] at hlast
+          have := congrArg List.length hlast.1.1
+          rw [List.length_map, List.length_nil] at this
+          omega
+        · exact none k ((hsp k).mpr ((h2.spells_iff hw k).mpr ((hl2 k).mpr hk)))
       intro k
       rw [hsp k, h2.spells_iff hw k, hl2 k]
       constructor
@@ -231,5 +281,23 @@ theorem needed_graph_trie {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from]
     exact ⟨hr.1, by have := hr.2; simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length] at this; omega⟩
+
+/-- **`needed_graph`**: with room for the heap and the closure, the graph spells exactly the keys
+that the key of a `given` of the closure with no fallback that the request does not supply
+matches; without room, `Stop::Index`. -/
+theorem needed_graph_trie {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hw : WfHeap nodes heap) (cl : eval.query.machine.Closed)
+    (hcl : cl.closure = .Pending)
+    (hg : ∀ g ∈ cl.givens.val, ∃ κ, PathRep heap g.instance.val κ) :
+    eval.query.graph.needed_graph heap cl ⦃ r => match r with
+      | .Ok kg => ∀ k, (decodeGraph kg).Spells k ↔ ∃ g ∈ cl.givens.val, g.fallback = false ∧
+          g.supplied = none ∧ ∃ κ, PathRep heap g.instance.val κ ∧
+            Key.Matches (κ ++ [Segment.label g.label.val]) k
+      | .Err s => s = .Index ∧
+          heapRoom < max heap.cells.val.length cl.givens.val.length ⦄ := by
+  refine spec_mono (needed_graph_shape hw cl hcl hg) ?_
+  rintro (kg | s) h
+  · exact h.1
+  · exact h
 
 end Lemma.Link.QueryGraph

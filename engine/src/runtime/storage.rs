@@ -71,7 +71,8 @@ mod tests {
             assert_eq!(host.calls, remaining + 1);
             assert_eq!(heap.cells.len(), 8);
             assert_eq!(heap.index.slots, slots);
-            host.remaining = 2 - remaining;
+            // The host reports the length, so the retry asks for the cell again.
+            host.remaining = 2;
             assert_eq!(
                 heap.try_path_push(7, Seg::Label(8), &mut host).ok(),
                 Some(8)
@@ -85,7 +86,7 @@ mod tests {
                     Some(parent + 1)
                 );
             }
-            assert_eq!(host.calls, 3);
+            assert_eq!(host.calls, remaining + 3);
         }
     }
 
@@ -126,8 +127,10 @@ mod tests {
                 assert_eq!(heap.index.slots, slots);
                 let final_slots = 16.max((2 * count).next_power_of_two());
                 assert!(heap.index.slots.capacity() >= final_slots);
+                // The host reports the length, so a second reservation asks for each buffer again.
+                host.remaining = requests;
                 heap.try_root_space(members, &mut host).unwrap();
-                assert_eq!(host.calls, requests);
+                assert_eq!(host.calls, 2 * requests);
                 let backing = heap.index.slots.as_ptr();
                 let capacities = (
                     heap.cells.capacity(),
@@ -151,7 +154,7 @@ mod tests {
                     )
                 );
                 assert_eq!(heap.try_path_push(0, path, &mut host).unwrap(), 1);
-                assert_eq!(host.calls, requests);
+                assert_eq!(host.calls, 2 * requests);
             }
         }
     }
@@ -182,14 +185,15 @@ mod tests {
             assert!(heap.args.is_empty());
             assert_eq!(heap.cells.len(), 8);
             assert_eq!(heap.index.slots, slots);
-            host.remaining = 3 - remaining;
+            // The host reports the length, so the retry asks for all three buffers again.
+            host.remaining = 3;
             let root = heap.try_root(7, &mut host).unwrap();
             assert_eq!(root, 8);
             assert_eq!(heap.args.len(), 1);
             assert_eq!(heap.index.slots.len(), 32);
             assert_eq!(host.remaining, 0);
             assert_eq!(heap.try_root(7, &mut host).unwrap(), root);
-            assert_eq!(host.calls, 4);
+            assert_eq!(host.calls, remaining + 4);
             heap.cells = heap.cells.into_boxed_slice().into_vec();
             assert!(matches!(
                 heap.try_frame(root, Some(1), &mut host),
@@ -202,7 +206,7 @@ mod tests {
             assert_eq!(cells::make_frame(&mut heap, root, Some(1)), frame);
             assert_eq!(heap.try_frame(root, Some(1), &mut host).unwrap(), frame);
             assert_eq!(cells::make_instance(&mut heap, 7, 0, vec![]), root);
-            assert_eq!(host.calls, 6);
+            assert_eq!(host.calls, remaining + 6);
         }
     }
 
@@ -412,7 +416,8 @@ mod tests {
         }
 
         fn grow<T>(&mut self, values: &mut Vec<T>, count: usize) -> bool {
-            assert!(count > values.capacity());
+            // The reported count is the length, also where an earlier grant left spare room.
+            assert!(count > values.len());
             self.requests.push((size_of::<T>(), values.len(), count));
             if self.requests.len() == self.refuse {
                 return false;
@@ -1311,7 +1316,12 @@ rule due: fee.tax",
     #[test]
     fn refused_root_places_leave_the_input_heap_untouched() {
         use super::super::tests::{earned, taxes};
-        use crate::verified::eval::{self, context::Ctx, outcome::Place};
+        use crate::verified::eval::{
+            self,
+            context::Ctx,
+            heap::{Arg, Cell},
+            outcome::Place,
+        };
 
         let plan = taxes().load().unwrap();
         let (mut heap, request) = earned(100).finish().unwrap();
@@ -1321,15 +1331,24 @@ rule due: fee.tax",
             .unwrap();
         let cells = heap.cells.len();
         let slots = heap.index.slots.clone();
+        // The host reports the length, so the evaluation asks for the root cells and the
+        // argument header again before it asks for the root places.
         let mut host = Varying {
             requests: Vec::new(),
-            refuse: 1,
+            refuse: 3,
         };
         assert!(matches!(
             eval::try_eval_with_roots(ctx, &mut heap, &mut host),
             Err(Stop::Refused)
         ));
-        assert_eq!(host.requests, [(size_of::<Place>(), 0, 2)]);
+        assert_eq!(
+            host.requests,
+            [
+                (size_of::<Cell>(), cells, cells + members + 1),
+                (size_of::<Vec<Arg>>(), 0, 1),
+                (size_of::<Place>(), 0, 2),
+            ]
+        );
         assert_eq!(heap.cells.len(), cells);
         assert_eq!(heap.index.slots, slots);
         assert!(heap.args.is_empty());
@@ -1341,8 +1360,9 @@ rule due: fee.tax",
         use crate::verified::eval::{self, context::Ctx, outcome::same_place, outcome::Outcome};
 
         let plan = taxes().load().expect("admitted tax program");
-        // Root places, memo entries and slots, then the root and nested frames.
-        for remaining in 0..=4 {
+        // The root cells and the argument header again, since the host reports the length, then
+        // the root places, memo entries and slots, the root frame and the request after it.
+        for remaining in 0..=6 {
             let (mut heap, request) = earned(100).finish().unwrap();
             let ctx = Ctx::new(&plan.prepared, &request);
             assert!(eval::intake(ctx, &heap));
@@ -1537,18 +1557,22 @@ rule due: fee.tax",
 
     #[test]
     fn spare_and_zero_sized_slots_need_no_allocation() {
+        // The host reports the length, so it is asked for each slot. The spare slot is granted
+        // in the buffer the vector has.
         let mut host = RefuseAfter {
-            remaining: 0,
+            remaining: 2,
             calls: 0,
         };
         let mut values = Vec::with_capacity(2);
         values.push(6u32);
+        let buffer = (values.as_ptr(), values.capacity());
         assert!(matches!(storage::append(&mut host, &mut values, 8), Ok(1)));
         assert_eq!(values, [6, 8]);
+        assert_eq!((values.as_ptr(), values.capacity()), buffer);
         let mut empty = Vec::new();
         assert!(matches!(storage::append(&mut host, &mut empty, ()), Ok(0)));
         assert_eq!(empty.len(), 1);
-        assert_eq!(host.calls, 0);
+        assert_eq!(host.calls, 2);
     }
 
     #[test]

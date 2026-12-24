@@ -74,7 +74,7 @@ theorem total_with_host_spec (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c,
     · obtain ⟨before,events,pre,_,failed,_⟩ := post
       exact .inr ((ExplainFailure.growth failed).earlier ((List.prefix_append _ _).trans pre))
     · intro room _
-      exact TotalRefused.earlier (post.denied
+      exact TotalRefused.earlier (post.first
         (lt_of_le_of_lt (Nat.mul_le_mul_right _ (by omega)) (fitsCell room))) (List.prefix_append _ _)
   | Ok =>
   obtain ⟨events,pre,alive2,pass2,ext2,len2,wf2,valid2,ps,order,count,cover⟩ := post

@@ -27,19 +27,37 @@ structure TotalRoom (host : eval.storage.Storage M) (m : Execution.Machine)
     StackHistory host (m.after prior) s true state stack events →
     b.At host state stack.items stack.top (m.after prior) events → b.stride.val ≤ 24
 
+/-- A stop for a refusal. The machine met every event of a history that extends `prior`, and at
+that history it refuses a request of a size that a layout holds: the first event that the machine
+does not meet (`GrowthStop.first`). The statement names a history and a size of the machine. It
+does not name the call of the run that makes the request: `RootStop` does that for
+`evaluate_reserved`, with `StackHistory` and the call that returns the stop. -/
 def TotalRefused (m : Execution.Machine) (prior : List Event) (reason : eval.storage.Stop) : Prop :=
-  reason = .Refused ∧ ∃ before bytes, prior <+: before ∧ m.grants before bytes = false
+  reason = .Refused ∧ ∃ before bytes, prior <+: before ∧ Execution.Passed m before ∧
+    bytes < 2 ^ (m.bits - 1) ∧ m.grants before bytes = false
 
 theorem TotalRefused.earlier {before : List Event} (failed : TotalRefused m before reason)
     (pre : prior <+: before) : TotalRefused m prior reason := by
-  obtain ⟨rfl,xs,n,h,deny⟩ := failed
-  exact ⟨rfl,xs,n,pre.trans h,deny⟩
+  obtain ⟨rfl,xs,n,h,met,size,deny⟩ := failed
+  exact ⟨rfl,xs,n,pre.trans h,met,size,deny⟩
 
 theorem TotalRefused.growth {writes : List Event}
     (failure : GrowthStop m (prior ++ writes) reason) (paid : Passed m prior)
     (fits : Addressable m.bits writes) : TotalRefused m prior reason := by
-  obtain ⟨rfl,before,n,after,split,denied⟩ := failure.denied paid fits
-  exact ⟨rfl,_,n,List.prefix_append _ _,denied⟩
+  obtain ⟨rfl,before,n,after,split,met,size,denied⟩ := failure.first paid fits
+  exact ⟨rfl,_,n,List.prefix_append _ _,met,size,denied⟩
+
+/-- A visit with room for its work stops only for a request that the machine refuses after a
+history that extends the history of its caller and whose events the machine all met. -/
+theorem VisitStop.total_refused {tracing : Bool}
+    (stopped : VisitStop host (m.after prior) initial E W reason tracing)
+    (paid : Passed m prior) (width : m.bits = Usize.numBits)
+    (room : VisitRoom host (m.after prior) initial c E W tracing) :
+    TotalRefused m prior reason := by
+  obtain ⟨rfl,_⟩ := stopped.refused width room
+  rcases stopped.from_prefix paid with limit | failure
+  · exact absurd limit.1 (by intro eq; cases eq)
+  · exact ⟨rfl,failure.first_refused paid⟩
 
 theorem total_chunk_room (width : m.bits = Usize.numBits) :
     65536 * 16 < 2 ^ (m.bits - 1) := by
@@ -75,7 +93,6 @@ theorem TotalStop.refused (stop : TotalStop host m initial prior E W reason)
     obtain ⟨tail,rfl⟩ := history.extends_prefix
     have enough : VisitRoom host (m.after (prior ++ tail)) s c E W :=
       ⟨room.bound,room.fits,room.steps,room.frame⟩
-    obtain ⟨rfl,before,n,denied⟩ := fail.refused width enough
-    exact ⟨rfl,_,n,(List.prefix_append prior tail).trans (List.prefix_append _ before),denied⟩
+    exact (fail.total_refused paid width enough).earlier (List.prefix_append prior tail)
 
 end Lemma.Machine

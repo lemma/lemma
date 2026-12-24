@@ -102,8 +102,8 @@ noncomputable def rustFunctions (W : Works) : Functions where
 /-! ## The refinements -/
 
 /-- `query`, run on a place of the answer of `total` (on the memo and in the heap that `total`
-returns), returns two key graphs that spell exactly the keys that the answer for the place may still
-need (`GuardedDemand`) and those it knows (`Known`), or it stops for its work. -/
+returns), returns two key graphs that spell exactly `GuardedDemand` and `Known`, or it stops for
+its work. -/
 def QueryRefines (W : Works) : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry)
@@ -118,9 +118,9 @@ def QueryRefines (W : Works) : Prop :=
         (∀ k, GuardedDemand c c.ann π Set.univ k ↔ (decodeGraph g.1).Spells k) ∧
         (∀ k, Known c c.ann π k ↔ (decodeGraph g.2).Spells k)
 
-/-- `must`, run as `query`, returns every key, and then every key is one without which the place
-never has a value (`Must`), or path ids that stand for keys in the heap it returns, and exactly the
-keys of `Must`; or it stops for its work. -/
+/-- `must`, run as `query`, returns every key, and then every key is in `RequiredKey`, or path ids
+that stand for keys in the heap it returns, and exactly the keys of `RequiredKey`; or it stops for
+its work. -/
 def MustRefines (W : Works) : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry)

@@ -120,4 +120,19 @@ theorem DeliveryStop.denied {reason : storage.Stop}
   · exact path.denied cells
   · exact bind.denied bindings (by omega)
 
+/-- The request that the stop names is the first event that the machine does not meet: the
+machine met every event of the history before it, and a layout holds its size. -/
+theorem DeliveryStop.first {reason : storage.Stop}
+    (failure : DeliveryStop m prior parts rows reason)
+    (ids : parts.val.length * 8 < 2 ^ (m.bits - 1))
+    (cells : inputCells parts * 96 < 2 ^ (m.bits - 1))
+    (bindings : rows.val.length * 16 < 2 ^ (m.bits - 1)) :
+    reason = .Refused ∧ ∃ before bytes, prior <+: before ∧ Passed m before ∧
+      bytes < 2 ^ (m.bits - 1) ∧ m.grants before bytes = false := by
+  rcases failure with ⟨start,writes,sub,paid,fail,space⟩ | path | bind
+  · obtain ⟨eq,a,n,-,-,met,size,deny⟩ := fail.first paid (space ids bindings)
+    exact ⟨eq,_,n,sub.trans (List.prefix_append _ _),met,size,deny⟩
+  · exact path.first cells
+  · exact bind.first bindings (by omega)
+
 end Lemma.Ir.Execution

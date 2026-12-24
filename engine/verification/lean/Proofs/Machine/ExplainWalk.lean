@@ -91,7 +91,8 @@ theorem walk_spec {named : NamedModel} {ctx : eval.context.Ctx} {c : Ctx}
         List.pairwise_map.mpr hsorted
       have hsortlt : (order.map (keyOf indices.val)).Pairwise (· < ·) :=
         (hsortle.and (hisP.nodup_iff.mpr hDnd)).imp fun h => Nat.lt_of_le_of_ne h.1 h.2
-      refine explainLaw_of_indices hA (fun k hk => hDlt k ((hmem k).mp hk)) hsortlt ?_ ?_ ?_
+      refine ⟨explainLaw_of_indices hA (fun k hk => hDlt k ((hmem k).mp hk)) hsortlt ?_ ?_ ?_,
+        entriesAt_sublist hsortlt⟩
       · obtain ⟨k, hk, hke⟩ := hrt
         exact ⟨k, (hmem k).mpr hk, hke⟩
       · intro k hk e he r hr

@@ -79,7 +79,7 @@ theorem explain_answer (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Deter
     {place : eval.outcome.Place} {π : Place}
     (hpl : PlaceRep ctx.program.exprs.nodes.val heap place π) (hentry : HasEntry es π) :
     eval.explain ctx heap memo place ⦃ r =>
-      WalkOut ctx c heap π (heap.cells.val.length + machineWork c es) r ∧
+      WalkOut ctx c es heap π (heap.cells.val.length + machineWork c es) r ∧
       outputCount r.1 ≤ es.length ∧ CheckedExplanation ctx heap c memo es place π
         (heap.cells.val.length + machineWork c es) ⦄ := by
   have hset : Setup c c.ann := env.2.2.2.2.1
@@ -112,7 +112,7 @@ theorem explain_eval (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determi
     {place : eval.outcome.Place} {π : Place}
     (hpl : PlaceRep ctx.program.exprs.nodes.val heap place π) (hentry : HasEntry es π) :
     eval.explain ctx heap memo place ⦃ r =>
-      WalkOut ctx c heap π (heap.cells.val.length + machineWork c es) r ∧
+      WalkOut ctx c es heap π (heap.cells.val.length + machineWork c es) r ∧
       outputCount r.1 ≤ es.length ∧ CheckedExplanation ctx heap c memo es place π
         (heap.cells.val.length + machineWork c es) ⦄ :=
   explain_answer hS hC hdet env

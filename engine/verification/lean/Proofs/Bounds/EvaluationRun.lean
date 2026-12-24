@@ -87,8 +87,7 @@ theorem StrictVectors.reserved_bounded (v : StrictVectors host m live a) (tables
       · exact .inr (.inl failure)
       · exact .inr (.inl (.inr (.inl (MemoStop.mono (rootMembers_le_entries setup law) start))))
       · exact .inl stop
-    obtain ⟨reason,before,n,deny⟩ := failed.refused v.width room
-    exact ⟨reason,_,n,List.prefix_append prior before,deny⟩
+    exact failed.total_refused paid v.width room
   | Ok pair =>
     obtain ⟨memo,roots⟩ := pair
     obtain ⟨answer,ps,used,⟨events,hist,active⟩,ext,places,order,all,env,good⟩ := result

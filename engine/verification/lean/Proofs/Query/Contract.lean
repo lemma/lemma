@@ -2,6 +2,7 @@ module
 public import Specification.Ir.LabelFree
 
 public import Specification.Link.Query
+public import Specification.Link.QueryReps
 
 /-! The contract of `query` and `must` of the Rust, split in two.
 
@@ -38,11 +39,14 @@ structure QueryInputs (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
   place : PlaceRep ctx.program.exprs.nodes.val heap place π
   entry : HasEntry es π
 
-/-- What `query` returns stands for `GuardedDemand` and `Known`. -/
+/-- What `query` returns stands for `GuardedDemand` and `Known`; the edges and the ends of both
+graphs are between their nodes; and the needed graph has no end exactly when it spells no key. -/
 def QueryGood (c : Ctx) (π : Place) (g : eval.query.graph.KeyGraph × eval.query.graph.KeyGraph) :
     Prop :=
   (∀ k, GuardedDemand c c.ann π Set.univ k ↔ (decodeGraph g.1).Spells k) ∧
-    (∀ k, Known c c.ann π k ↔ (decodeGraph g.2).Spells k)
+    (∀ k, Known c c.ann π k ↔ (decodeGraph g.2).Spells k) ∧
+    GraphWf g.1 ∧ GraphWf g.2 ∧
+    (g.1.ends.val = [] ↔ ∀ k, ¬ (decodeGraph g.1).Spells k)
 
 /-- The ordered path identifiers represent precisely the selected predicate. -/
 def KeyAnswer (required : Key → Prop) (heap2 : eval.heap.Heap) :

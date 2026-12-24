@@ -393,7 +393,7 @@ theorem answering_of_refines {W : Works} (hn : NewRefines) (hp : PlanRefines) (h
       rw [dite_eq_left hpl, ← hdec]
       refine runStop_meets hexp hret fun xs hg => ?_
       have hlawX := hg.2.2 _ (decodeExplained_spec hg.2.1)
-      exact ⟨hlawX, fun e he e' he' h => hdet c _ _ hlawX.1 hlawT.1 e he e' he' h⟩
+      exact ⟨hlawX.1, fun e he e' he' h => hdet c _ _ hlawX.1.1 hlawT.1 e he e' he' h, hlawX.2⟩
     · obtain ⟨r, heap2, hqe, hret⟩ := hq ctx d.heap heap1 c memo ts hpl.choose.place π hrep hwf
         hinit hfits hδ hS hev hwfh hmem hpr hπ
       change (rustQuery W c c.ann π).Meets _ _ _

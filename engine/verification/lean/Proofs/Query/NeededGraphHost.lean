@@ -126,7 +126,7 @@ theorem GraphHost.needed_graph (b : GraphHost host m live word entry pat edge bo
     cases last
   have room := b.room
   obtain ⟨_,keys,dst,ks,rfl,rep,_⟩ :=
-    spec_imp_exists (needed_loop_spec hw cl hg (by omega) start empty)
+    spec_imp_exists (needed_loop_spec hw cl hg (by omega) start empty hl)
   have init' := direct_copy_result (call := GraphBuilder.try_new QueryTable.directIds ()) init
   simp only [QueryTable.directIds] at init'
   simp only [directEdges] at keys

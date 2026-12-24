@@ -313,8 +313,9 @@ def WalkInv (named : NamedModel) (ctx : eval.context.Ctx) (c : Ctx) (memo : eval
     q.2.1.key.val = c.prog.maxKey ∧ named.Inv ctx c q.1 (Memo.ofEntries es) q.2.1.named
 
 /-- What the walk leaves: a stop for the work, or the entries reached from the root, each with its
-reads, as an explanation (`ExplainLaw`). -/
-def WalkOut (ctx : eval.context.Ctx) (c : Ctx) (h0 : eval.heap.Heap) (π : Place) (W : Nat)
+reads, as an explanation (`ExplainLaw`), in the order of the answer `es`. -/
+def WalkOut (ctx : eval.context.Ctx) (c : Ctx) (es : List Entry) (h0 : eval.heap.Heap) (π : Place)
+    (W : Nat)
     (r : core.result.Result (alloc.vec.Vec eval.outcome.Explained) eval.storage.Stop ×
       eval.heap.Heap) : Prop :=
   HeapExtends h0 r.2 ∧ WfHeap ctx.program.exprs.nodes.val r.2 ∧
@@ -322,7 +323,7 @@ def WalkOut (ctx : eval.context.Ctx) (c : Ctx) (h0 : eval.heap.Heap) (π : Place
     | .Err s => Stopped W s
     | .Ok xs => CellsSmall r.2 ∧
         ∃ es', List.Forall₂ (ExplainedRep ctx.program.exprs.nodes.val r.2) xs.val es' ∧
-        ExplainLaw c π es'
+        ExplainLaw c π es' ∧ es'.Sublist es
 
 /-- The entries at the indices of a list and one more. -/
 theorem entriesAt_snoc {es : List Entry} {is : List Nat} {k : Nat} {e : Entry} (hk : es[k]? = some e) :
@@ -335,8 +336,8 @@ theorem keyOf_of {keys : List Usize} {a : Usize} {u : Usize} (h : keys[a.val]? =
   simp [keyOf, h]
 
 /-- The traversal discovers one permutation of the reachable memo indices.
-Any sorting permutation of those indices yields precisely the explanation.
-The read lists are still in discovery order at this point. -/
+Any sorting permutation of those indices yields precisely the explanation, in the order of the
+answer. The read lists are still in discovery order at this point. -/
 structure TraceValid (ctx : eval.context.Ctx) (c : Ctx) (es : List Entry) (π : Place)
     (heap : eval.heap.Heap) (t : eval.machine.Trace) : Prop where
   bound : t.indices.val.length ≤ es.length
@@ -346,6 +347,7 @@ structure TraceValid (ctx : eval.context.Ctx) (c : Ctx) (es : List Entry) (π : 
   law : ∀ order : List Usize,
     (order.map (·.val)).Perm (List.range t.indices.val.length) →
     order.Pairwise (KeyLe t.indices.val) →
-    ExplainLaw c π (entriesAt es (order.map (keyOf t.indices.val)))
+    ExplainLaw c π (entriesAt es (order.map (keyOf t.indices.val))) ∧
+      (entriesAt es (order.map (keyOf t.indices.val))).Sublist es
 
 end Lemma.Machine

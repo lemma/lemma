@@ -89,7 +89,8 @@ theorem close_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
     obtain ⟨ps', hst, hc⟩ := hr
     exact ⟨hst.heap, hst.wf, hst.ctx, hst.kind, ps', hst.places, hst.rep, hc⟩
 
-/-- **`known_graph`** of the closure `Reaches` from the place of an entry spells `Known`. -/
+/-- **`known_graph`** of the closure `Reaches` from the place of an entry spells `Known`, and its
+edges and its ends are between its nodes. -/
 theorem known_graph_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {π : Place}
     (hin : QueryInputs ctx heap1 c memo es place π) {W : eval.query.world.World}
@@ -98,7 +99,7 @@ theorem known_graph_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : 
     (hkind : W.kind = .Widening) (hwf : WfHeap ctx.program.exprs.nodes.val heap)
     {cl : eval.query.machine.Closed} (hcl : ClosedRep c ctx.request.values.val heap ps .Reaches π cl) :
     eval.query.graph.known_graph W heap cl ⦃ r => match r.1 with
-      | .Ok g => ∀ k, Known c c.ann π k ↔ (decodeGraph g).Spells k
+      | .Ok g => GraphWf g ∧ ∀ k, Known c c.ann π k ↔ (decodeGraph g).Spells k
       | .Err s => QueryGraph.GraphStop c W.ctx heap.cells.val.length cl.givens.val.length s ⦄ := by
   obtain ⟨hk, xs, -, -, hcl, hgs, hall⟩ := hcl
   have hT := hin.total
@@ -112,7 +113,8 @@ theorem known_graph_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : 
   cases r with
   | Err s => exact hr
   | Ok kg =>
-  intro k
+  obtain ⟨wf, hr⟩ := hr
+  refine ⟨wf, fun k => ?_⟩
   rw [hr k, Closure.known_iff hS hT he k, Closure.reach_iff hS hT he k]
   -- a `given` reached from the place of the entry is a `given` of the closure, and back
   have hfwd : ∀ (P : Frame → Nat → Prop), (∃ Φ l fb, Reaches (c.widening c.ann) e.place

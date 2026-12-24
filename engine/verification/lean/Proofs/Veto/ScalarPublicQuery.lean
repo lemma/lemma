@@ -15,7 +15,9 @@ structure ExactQuery (c : Ctx) (π : Place) : Prop where
   needed : GuardedDemand c c.ann π Set.univ = SemanticNeeded c c.ann π
   rust : ∀ out, QueryGood c π out ↔
     (∀ k, SemanticNeeded c c.ann π k ↔ (decodeGraph out.1).Spells k) ∧
-    (∀ k, Known c c.ann π k ↔ (decodeGraph out.2).Spells k)
+    (∀ k, Known c c.ann π k ↔ (decodeGraph out.2).Spells k) ∧
+    GraphWf out.1 ∧ GraphWf out.2 ∧
+    (out.1.ends.val = [] ↔ ∀ k, ¬ (decodeGraph out.1).Spells k)
   call : ∀ {F : Functions} {W : Works} {es : List Entry} {reply : KeyGraph × KeyGraph},
     Answering F W → c.δ = F.precision → c.Representable →
     F.total c c.ann = .returned es → F.query c c.ann π = .returned reply →

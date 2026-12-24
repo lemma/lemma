@@ -132,6 +132,29 @@ theorem delivery_calls (access : DeliveryHost host m live cell word entry)
         rw [spec_ok]
         exact ⟨h,ids,raw,v,events,out,done,delivery,values,hist,bound,okW,passW⟩
 
+/-- The delivery returns when the machine grants every request at a history that extends the
+prefix and that it met, for a size that a layout holds. The premise ranges over the passed
+continuations and the sizes that a layout holds, not over the requests of the run:
+`DeliveryStop` names a history and a list of writes that only `Addressable` constrains. -/
+theorem delivery_granted_passed (access : DeliveryHost host m live cell word entry)
+    (here : live state prior) (paid : Passed m prior)
+    {slots : Slice Usize} (count : slots.val.length = parts.val.length)
+    (ids : parts.val.length * 8 < 2 ^ (m.bits - 1))
+    (cells : inputCells parts * 96 < 2 ^ (m.bits - 1))
+    (bindings : rows.val.length * 16 < 2 ^ (m.bits - 1))
+    (grants : ∀ history bytes, prior <+: history → Passed m history →
+      bytes < 2 ^ (m.bits - 1) → m.grants history bytes = true) :
+    ∃ answer next, inputCalls host parts prefixes slots rows resolve state = ok (.Ok answer,next) ∧
+      DeliveryResult host m live cell word entry parts prefixes rows resolve state prior next answer := by
+  obtain ⟨⟨decision,next⟩,call,post⟩ := spec_imp_exists
+    (delivery_calls (prefixes := prefixes) (rows := rows) (resolve := resolve) access here paid count)
+  cases decision with
+  | Ok answer => exact ⟨answer,next,call,post⟩
+  | Err reason =>
+    obtain ⟨_,before,n,sub,met,size,denied⟩ := DeliveryStop.first post ids cells bindings
+    rw [grants before n sub met size] at denied
+    contradiction
+
 theorem delivery_granted (access : DeliveryHost host m live cell word entry)
     (here : live state prior) (paid : Passed m prior)
     {slots : Slice Usize} (count : slots.val.length = parts.val.length)
@@ -140,15 +163,9 @@ theorem delivery_granted (access : DeliveryHost host m live cell word entry)
     (bindings : rows.val.length * 16 < 2 ^ (m.bits - 1))
     (grants : ∀ history bytes, prior <+: history → m.grants history bytes = true) :
     ∃ answer next, inputCalls host parts prefixes slots rows resolve state = ok (.Ok answer,next) ∧
-      DeliveryResult host m live cell word entry parts prefixes rows resolve state prior next answer := by
-  obtain ⟨⟨decision,next⟩,call,post⟩ := spec_imp_exists
-    (delivery_calls (prefixes := prefixes) (rows := rows) (resolve := resolve) access here paid count)
-  cases decision with
-  | Ok answer => exact ⟨answer,next,call,post⟩
-  | Err reason =>
-    obtain ⟨_,before,n,sub,denied⟩ := DeliveryStop.denied post ids cells bindings
-    rw [grants before n sub] at denied
-    contradiction
+      DeliveryResult host m live cell word entry parts prefixes rows resolve state prior next answer :=
+  delivery_granted_passed (prefixes := prefixes) (rows := rows) (resolve := resolve)
+    access here paid count ids cells bindings (fun history bytes pre _ _ => grants history bytes pre)
 
 /-- The runtime's data model must agree with the resolved values and
 the input pairs. Neither the final entry order nor the first-entry index

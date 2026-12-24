@@ -48,11 +48,23 @@ They do not yet establish those relations from arbitrary serialized artifacts.
 * [Runtime](lean/Proofs/Runtime.lean) proves properties of Core calls given their
   representation, heap and room premises. The host adapters in
   [input.rs](../src/runtime/input.rs), [rows.rs](../src/runtime/rows.rs) and
-  [storage.rs](../src/runtime/storage.rs) are outside extraction. The runtime
+  [storage.rs](../src/runtime/storage.rs) are outside extraction. The shipped host
+  ([allocation.rs](../src/allocation.rs)) reports the length of a vector as its capacity,
+  so that its answers are the ones the host contracts describe. That the Lean model of
+  the host is `allocation.rs` is read, not proven. The runtime
   must supply `CtxRep`, `WfCtx`, `InitialHeap` and request representability.
   The eager `evaluate_reserved` theorem does not prove the Engine's deferred
   sequence of root creation, individual reads, memo hits and repeated
   `run_roots` calls. The orchestration of that sequence is trusted.
+  [Session](lean/Proofs/Session.lean) proves that every finite sequence of
+  returned calls of `try_frame`, `run_roots`, `try_family_places`, `try_total`,
+  `try_explain`, `try_query` and `try_must`, each on the heap and the memo that
+  the call before leaves, keeps the invariant `ResponseInv`, which gives the
+  next call the heap and memo premises of its theorem (`Session.holds`, and
+  `admitted_session` from an admitted evaluation of the roots); the adapter
+  that makes these calls and builds their inputs stays trusted, with the host
+  and its history at each call, the places and instances that it passes, and
+  the state that it keeps after a call that stops.
 
 The full `cargo run -p xtask -- verified` gate passed on 24 December 2026,
 including graph pruning, the public query output and veto inspection.
@@ -127,7 +139,11 @@ use the input heap. [The grant theorem](lean/Proofs/Bounds/CheckedGrants.lean)
 proves that when the host grants requests extending this prefix and the
 per-operation layouts fit, total evaluation, query, must and explanation
 return their specified results. It makes no assumption about decisions
-on unrelated histories. The general runtime wrappers for a caller-supplied
+on unrelated histories. `CheckedFrom.granted_passed` asks for these grants
+only at histories that passed and for sizes that the machine can lay out;
+`CheckedFrom.granted` follows from it. Neither premise names the requests
+of the run: the stops of `CheckedFrom` name a history and a size, not the
+call that asks for it. The general runtime wrappers for a caller-supplied
 stack history use `StackTotalStorage`. Its constructor accepts the original
 visit and resumption laws. Evaluation from intake derives the live state
 directly.
@@ -225,7 +241,7 @@ It is composed by `answering_of_refines` (proven) from these parts:
 | `Encode.intakeRefines` | `intake` takes exactly the requests of the plan, or stops for the work of the request; it takes the empty request when preparation fits (`intake_empty`), always on 64 bits (`intake_empty64`) | proven |
 | `machineOfStep` | `eval`, `sweep`, `total` and `explain` return the answers of their laws, or stop for the work of the answer | proven (step 4) |
 | `stepRefines`, `stepCursor_proof` | the rule of every place | proven |
-| `queryCorrect`, `mustCorrect` | the graphs spell `GuardedDemand` and `Known`, and the mandatory keys spell `RequiredKey`, or the call stops for lack of index space | integrated checks pending |
+| `queryCorrect`, `mustCorrect` | the graphs spell `GuardedDemand` and `Known`, the edges and the ends of both graphs are between their nodes, the needed graph has no end exactly when it spells no key, and the mandatory keys spell `RequiredKey`, or the call stops for lack of index space | integrated checks pending |
 | `queryWork`, `mustWork` | `query` and `must` do not stop when the machine has the indices of their work, `queryCost` and `mustCost` | proven (2026-12-20, `Proofs/Query/QueryWork.lean`, `Proofs/Query/MustWork.lean`) |
 | `Encode.encodeExists` | every representable request has Rust data | proven |
 | `faithful_δRust` | the working precision is faithful | proven |
@@ -288,7 +304,16 @@ stack and memo operations. It assumes an input heap of paths and the physical
 layout and capacity observations of those buffers.
 `checkedEvaluation_returns` proves that all three calls return for admitted
 requests when intake has space, the root layout and evaluation work fit and
-the host grants the requests. The extracted Core function
+the host grants the requests. `checkedEvaluation_returns_requests` proves
+the same from the grants of the requests that this run makes: the writes of
+each action of intake, the reservation of the root cells, and the requests
+of the root evaluation (`RunGranted`: stack growth, the writes of each memo
+action and of each step). Each request is named by the call of the host that
+makes it, at a history that granted calls reach (`IntakeHistory`,
+`StackHistory`). These hold for every sequence of such calls, so the premises
+cover the requests of each of them, of which this run is one; no decision on
+a history that no such sequence reaches, or on a size that no such call asks,
+is a premise. `checkedEvaluation_returns` follows from it. The extracted Core function
 `try_eval_with_roots` reserves the heap before writing a root. Its
 successful return includes the final host, stack and history of granted
 requests through the last evaluated root. [The work charge](lean/Proofs/Machine/Work.lean)
@@ -331,7 +356,10 @@ slot per reached entry. The [permutation proof](lean/Proofs/Machine/ExplainOutpu
 allows moving each read list exactly once. Given the layout and work
 bounds in [VisitRoom](lean/Proofs/Machine/VisitRoom.lean), words of at
 most 8 bytes and entries of at most 56 bytes, granting these requests
-returns the entries and ordered reads specified by `ExplainLaw`.
+returns the entries and ordered reads specified by `ExplainLaw`. The
+entries are in the order in which the memo of the call holds them
+(`entriesAt_sublist`). The order of the memo itself is not specified
+beyond a place coming after its reads.
 
 [Scalar literals](lean/Proofs/Machine/Literals.lean) use the same checked
 dispatch. [Payload writes](lean/Proofs/ExecutionWords.lean) reserve a
@@ -645,9 +673,17 @@ For a total answer with work W given by `workFromCells`, `TotalRoom`
 requires the index, step and buffer layouts to fit, including
 `(3 * W + 2) * 96 < 2^(bits - 1)`. The sweep counts distinct member and
 unit origins in the answer. Under those hypotheses and the storage
-contracts, `checkedTotal_space` traces a stop to an actual refusal
-after the response prefix. With all such requests granted,
-`checkedTotal_returns` proves return and root coverage. The memo and
+contracts, `checkedTotal_space` traces a stop to a refusal of the machine
+after the response prefix: a request of a size that a layout holds, at a
+history that extends the prefix and whose events the machine all met
+(`TotalRefused`). The statement names that history and size. It does not
+name the call of the run that asks for it, so it does not exclude a
+refusal that no call of the run asks for; the
+[allocator of the review](lean/Proofs/Review/Refusal.lean) shows this.
+The same holds for the stop of `query` and `must`. With all such requests granted,
+`checkedTotal_returns` proves return and root coverage.
+`checkedTotal_returns_passed` asks for the grants only at histories that
+passed and for sizes that the machine can lay out. The memo and
 terminal host come from the same call to `total_with_host`. Any entry
 can be explained from that state. If the replay layouts fit and the
 host grants extensions of the prefix, the result satisfies `ExplainLaw`
@@ -1404,8 +1440,10 @@ For pending queries, the solver checks viability against the receivers
 possible under the current request. It keeps existing place IDs and
 finished records. For a single choice, a source must be reachable through
 a viable immediate read. The separate mandatory-input pass uses the
-accepting world. Both distinguish an empty set of keys from an impossible
-value. The six strict cases and the indirect reference case expect only
+accepting world. Both distinguish an empty set of keys from a value that is
+impossible by the form of the expression (`CanValueFor`). A value that is
+impossible for another reason is not recognised: `query` keeps the guard of
+`1 / i` with `i = 0` supplied (`Answering.supplied_zero_query`). The six strict cases and the indirect reference case expect only
 the guard. Both algorithms now split on repeated concrete guards one at a time.
 
 `queryCost_le_widening` bounds selection and both traversals by the

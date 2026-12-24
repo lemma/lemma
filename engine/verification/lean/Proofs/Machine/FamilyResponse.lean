@@ -31,6 +31,26 @@ def FamilyRun (host : eval.storage.Storage M) (m : Execution.Machine) (initial :
         | .Ok _ => FamilyResult host m initial prior ctx heap c base E j D places
             r.2.1 r.2.2.1 r.2.2.2 ⦄
 
+/-- The resumed evaluation of a selected family returns when the host grants the requests that
+this evaluation makes after the history of the root call (`RunGranted`). -/
+theorem FamilyRun.granted_requests {places : alloc.vec.Vec eval.outcome.Place}
+    (run : FamilyRun host m initial prior ctx heap c memo base E j D places)
+    (physical : EvalHost host (m.after prior) initial)
+    (width : m.bits = Usize.numBits)
+    (room : VisitRoom host (m.after prior) initial c E
+      (heap.cells.val.length + machineWork c E) false)
+    (grants : RunGranted host (m.after prior) initial E E.length E.length
+      (heap.cells.val.length + machineWork c E) false) :
+    ∃ stack h table final, eval.stacks.PlaceStack.new = ok stack ∧
+      eval.machine.run_roots (eval.stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack host)
+        ctx heap memo places.deref ⟨stack,initial⟩ = ok (.Ok (),h,table,final) ∧
+      FamilyResult host m initial prior ctx heap c base E j D places h table final := by
+  obtain ⟨stack,fresh,run⟩ := run physical
+  obtain ⟨⟨decision,h,table,final⟩,call,post⟩ := spec_imp_exists run
+  cases decision with
+  | Ok => exact ⟨stack,h,table,final,fresh,call,post⟩
+  | Err reason => exact (VisitStop.granted post.1 width room grants).elim
+
 theorem FamilyRun.granted {places : alloc.vec.Vec eval.outcome.Place}
     (run : FamilyRun host m initial prior ctx heap c memo base E j D places)
     (physical : EvalHost host (m.after prior) initial)
@@ -41,16 +61,9 @@ theorem FamilyRun.granted {places : alloc.vec.Vec eval.outcome.Place}
     ∃ stack h table final, eval.stacks.PlaceStack.new = ok stack ∧
       eval.machine.run_roots (eval.stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack host)
         ctx heap memo places.deref ⟨stack,initial⟩ = ok (.Ok (),h,table,final) ∧
-      FamilyResult host m initial prior ctx heap c base E j D places h table final := by
-  obtain ⟨stack,fresh,run⟩ := run physical
-  obtain ⟨⟨decision,h,table,final⟩,call,post⟩ := spec_imp_exists run
-  cases decision with
-  | Ok => exact ⟨stack,h,table,final,fresh,call,post⟩
-  | Err reason =>
-    obtain ⟨-,events,n,deny⟩ := VisitStop.refused post.1 width room
-    change m.grants (prior ++ events) n = false at deny
-    rw [grants] at deny
-    contradiction
+      FamilyResult host m initial prior ctx heap c base E j D places h table final :=
+  FamilyRun.granted_requests run physical width room
+    (RunGranted.of_all (m := m.after prior) (fun history bytes => grants (prior ++ history) bytes))
 
 def FamilyFrom (host : eval.storage.Storage M) (m : Execution.Machine) (initial : M)
     (prior : List Event) (ctx : eval.context.Ctx) (heap : eval.heap.Heap)

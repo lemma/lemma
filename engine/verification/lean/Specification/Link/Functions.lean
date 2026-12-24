@@ -237,7 +237,8 @@ def TotalRefines (W : Works) : Prop := AnswerRefines W eval.total TotalLaw
 
 /-- `explain`, run on a place of the answer of `total` (on the memo and in the heap that `total`
 returns), returns the entries of the explanation of that place, each with its reads
-(`ExplainLaw`), or it stops for the work of the answer. -/
+(`ExplainLaw`), in the order in which that answer holds them, or it stops for the work of the
+answer. -/
 def ExplainRefines (W : Works) : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
@@ -253,7 +254,7 @@ def ExplainRefines (W : Works) : Prop :=
         WfHeap ctx.program.exprs.nodes.val heap2 ∧
         (∃ es', List.Forall₂ (ExplainedRep ctx.program.exprs.nodes.val heap2) xs.val es') ∧
         ∀ es', List.Forall₂ (ExplainedRep ctx.program.exprs.nodes.val heap2) xs.val es' →
-          ExplainLaw c π es'
+          ExplainLaw c π es' ∧ es'.Sublist es
 
 /-! ## The functions of the Rust -/
 

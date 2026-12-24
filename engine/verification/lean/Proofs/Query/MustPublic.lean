@@ -14,7 +14,8 @@ open Lemma.Link.QueryTop Lemma.Link.HeapSpec Execution.Conditions
 theorem must_call {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {π : Place}
     (hin : QueryInputs ctx heap1 c memo es place π) :
-    eval.must ctx heap1 memo place ⦃ r => DependencyAnswer heap1.cells.val.length c π r.2 r.1 ⦄ := by
+    eval.must ctx heap1 memo place ⦃ r =>
+      DependencyAnswer ctx.program.exprs.nodes.val heap1 c π r.2 r.1 ⦄ := by
   obtain ⟨hrep1, hwf1c, hsm1, -⟩ := _root_.id hin
   obtain ⟨i,e,found,get,eq⟩ := located hin
   rw [select_must hin.place found]
@@ -40,8 +41,8 @@ theorem must_call {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
       unfold Full at no
       omega
     | Ok output =>
-      obtain ⟨ids,rfl,keys⟩ := res
-      change MustGood c π h (.Keys ids.items)
+      obtain ⟨ids,rfl,keys,ext,wf,small⟩ := res
+      refine ⟨?_,ext,wf,small hsm1⟩
       unfold MustGood
       rw [RequiredKey.probe hin.setup inspects,report_probe inspects,← eq]
       exact MustLoop.mustGood_keys keys rfl
@@ -67,7 +68,7 @@ theorem mustCorrect_holds : MustCorrect := by
   refine ⟨r,out,call,?_⟩
   cases r with
   | Err => exact answer.1
-  | Ok => exact answer
+  | Ok => exact answer.1
 
 end Lemma.Link.QueryContract
 

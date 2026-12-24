@@ -50,6 +50,16 @@ theorem CellStop.denied {count : Nat} {reason : storage.Stop} (failure : CellSto
   obtain ⟨eq,a,n,-,-,deny⟩ := fail.denied pass (layout fits)
   exact ⟨eq,_,n,pre.trans (List.prefix_append _ _),deny⟩
 
+/-- The request that the stop names is the first event that the machine does not meet: the
+machine met every event of the history before it, and a layout holds its size. -/
+theorem CellStop.first {count : Nat} {reason : storage.Stop} (failure : CellStop m prior count reason)
+    (fits : count * 96 < 2 ^ (m.bits - 1)) :
+    reason = .Refused ∧ ∃ before bytes, prior <+: before ∧ Passed m before ∧
+      bytes < 2 ^ (m.bits - 1) ∧ m.grants before bytes = false := by
+  obtain ⟨p,events,pre,pass,fail,layout⟩ := failure
+  obtain ⟨eq,a,n,-,-,met,size,deny⟩ := fail.first pass (layout fits)
+  exact ⟨eq,_,n,pre.trans (List.prefix_append _ _),met,size,deny⟩
+
 theorem CellStop.earlier {count count' : Nat} {start : List Event} {reason : storage.Stop}
     (failure : CellStop m prior count reason) (pre : start <+: prior) (le : count ≤ count') :
     CellStop m start count' reason := by

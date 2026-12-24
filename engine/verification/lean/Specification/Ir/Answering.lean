@@ -51,7 +51,7 @@ structure Functions where
   /-- `query`: the keys that the answer for a place may still need and those it knows, as key
   graphs (`KeyGraph.Spells`). -/
   query : Ctx → Annotations → Place → Run (KeyGraph × KeyGraph)
-  /-- `must`: every key, or the keys without which the place never has a value. -/
+  /-- `must`: every key, or keys without which the place never has a value (`RequiredKey`). -/
   must : Ctx → Annotations → Place → Run MustKeys
 
 /-- The work of the calls, as numbers of the call alone: of `plan` and the list check, by the program and
@@ -84,12 +84,17 @@ working precision that the functions decide (`Faithful`), every run meets its co
   does not; `sweep` gives every place that `eval` gives, and `total`
   every place that `sweep` gives, the same outcome and the same reads;
 - `explain` returns the explanation of a place that has an entry in the answer of `total`, with the
-  outcome that `eval`, `sweep` and `total` give each of its places, when the machine has the indices that the work of that answer asks;
+  outcome that `eval`, `sweep` and `total` give each of its places, and with its entries in the
+  order in which the answer of `total` holds them, when the machine has the indices that the work
+  of that answer asks;
 - `query`, for a place that has an entry in the answer of `total`, returns two key graphs that spell
-  exactly the keys that the answer for the place may still need (`GuardedDemand`) and those it knows
-  (`Known`); and `must` returns every key, and then every key is one without which the place never
-  has a value (`Must`), or exactly the keys that are; both when the machine has the indices that their work asks, and
-  they stop only when it does not.
+  exactly `GuardedDemand` and `Known`. `GuardedDemand` holds every missing key that can enable a
+  value (`SemanticNeeded`) and only keys of missing sources (`SourceDemand`); it can hold a key that
+  cannot enable a value (`Answering.supplied_zero_query`). `must` returns every key, and then every
+  key is in `RequiredKey`, or exactly the keys of `RequiredKey`. `RequiredKey` holds every key of
+  `Must` and only keys without which the place never has a value (`SemanticMust`). The two sets
+  equal `SemanticNeeded` and `SemanticMust` on the fragments of `ExactInputsAt` only. Both return
+  when the machine has the indices that their work asks, and they stop only when it does not.
 
 The reports are given in one order, which the statement leaves open. -/
 def Answering (F : Functions) (W : Works) : Prop :=
@@ -111,7 +116,7 @@ def Answering (F : Functions) (W : Works) : Prop :=
   (∀ c A ts π, c.δ = F.precision → c.Representable → Setup c A →
     F.total c A = .returned ts → HasEntry ts π →
     (F.explain c A π).Meets F.machine (demand (W.answer c ts))
-      (fun xs => ExplainLaw c π xs ∧ Entries.Agree xs ts) ∧
+      (fun xs => ExplainLaw c π xs ∧ Entries.Agree xs ts ∧ xs.Sublist ts) ∧
     (F.query c A π).Meets F.machine (demand (W.query c A π)) (fun g =>
       (∀ k, GuardedDemand c A π Set.univ k ↔ g.1.Spells k) ∧ (∀ k, Known c A π k ↔ g.2.Spells k)) ∧
     (F.must c A π).Meets F.machine (demand (W.must c A π)) (fun mk =>

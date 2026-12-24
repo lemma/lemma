@@ -75,6 +75,24 @@ theorem BindingStop.denied {n k : Nat} {reason : storage.Stop}
   obtain ⟨eq,a,n,-,-,deny⟩ := fail.denied pass room
   exact ⟨eq,_,n,pre.trans (List.prefix_append _ _),deny⟩
 
+/-- The request that the stop names is the first event that the machine does not meet: the
+machine met every event of the history before it, and a layout holds its size. -/
+theorem BindingStop.first {n k : Nat} {reason : storage.Stop}
+    (failure : BindingStop m start n k reason) (entries : n * 16 < 2 ^ (m.bits - 1))
+    (slots : k * 8 < 2 ^ (m.bits - 1)) :
+    reason = .Refused ∧ ∃ before bytes, start <+: before ∧ Passed m before ∧
+      bytes < 2 ^ (m.bits - 1) ∧ m.grants before bytes = false := by
+  obtain ⟨events,available,stride,index,pre,pass,size,fail⟩ := failure
+  have bound : (index + 1) * stride < 2 ^ (m.bits - 1) := by
+    rcases size with ⟨count,le⟩ | ⟨count,le⟩
+    · exact lt_of_le_of_lt (Nat.mul_le_mul count le) entries
+    · exact lt_of_le_of_lt (Nat.mul_le_mul count le) slots
+  have room : Addressable m.bits (appendEvents available stride index) := by
+    unfold appendEvents
+    split <;> simp [Addressable,bound]
+  obtain ⟨eq,a,n,-,-,met,size,deny⟩ := fail.first pass room
+  exact ⟨eq,_,n,pre.trans (List.prefix_append _ _),met,size,deny⟩
+
 theorem BindingTrail.supply (access : BindingHost host m live entry word)
     (trail : BindingTrail host m live entry word initial start base state prior req)
     (alive : live state prior) (paid : Passed m prior)

@@ -1,4 +1,4 @@
-//! Physical vector layout and allocation for Core's checked growth operations.
+//! The vector layout reported to Core's checked growth operations, and their allocation.
 use crate::verified::eval::storage::Storage;
 
 /// A storage host for checked Core operations. A request fails only if the
@@ -37,12 +37,17 @@ pub(crate) enum Allocation {
 }
 
 impl Storage for Allocation {
+    // The length, not the physical capacity. The answer depends on the contents of the vector
+    // alone and is zero for an empty vector, as the host contracts of the proofs require. Core
+    // therefore calls `grow` at every reservation above the length.
     fn layout<T, const STACK: bool>(&self, values: &mut Vec<T>) -> (usize, usize) {
-        (values.capacity(), size_of::<T>())
+        (values.len(), size_of::<T>())
     }
 
     fn grow<T>(&mut self, values: &mut Vec<T>, count: usize) -> bool {
+        // Core calls this only with a count above the reported length.
         let additional = count - values.len();
+        // A reservation that the physical capacity already covers allocates nothing.
         // An allocator may refuse spare capacity while the required size still fits.
         if matches!(self, Self::Growing) && values.try_reserve(additional).is_ok() {
             return true;

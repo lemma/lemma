@@ -349,7 +349,7 @@ theorem known_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
     (hgs : ∀ g ∈ cl.givens.val,
       GivenRep c W.ctx.request.values.val heap ps (c.widening c.ann) g) :
     eval.query.graph.known_graph W heap cl ⦃ r => (match r.1 with
-      | .Ok kg => ∀ k, (decodeGraph kg).Spells k ↔
+      | .Ok kg => GraphWf kg ∧ ∀ k, (decodeGraph kg).Spells k ↔
           KnownOf c c.ann ps cl.givens.val k ∨
             (c.req k ≠ none ∧ ReachOf c c.ann ps cl.givens.val k)
       | .Err s => GraphStop c W.ctx heap.cells.val.length cl.givens.val.length s) ∧
@@ -428,11 +428,11 @@ theorem known_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
       simp only at hsw
       obtain ⟨-, hgt, hn2, -, hends2, hsp2⟩ := hsw
       simp only [bind_ok]
-      obtain ⟨kg',finish,-, -, hsp⟩ := spec_imp_exists (finish_spec hgt hn2 hends2)
+      obtain ⟨kg',finish,-, wf, hsp⟩ := spec_imp_exists (finish_spec hgt hn2 hends2)
       have done := direct_copy_result (call := eval.query.graph.GraphBuilder.try_finish
         Lemma_irEvalQueryGraphPruneBuffer b3 ()) finish
       simp only [done,uncurry,bind_ok,spec_ok]
-      refine ⟨fun k => ?_, p2, rfl, hW2⟩
+      refine ⟨⟨wf, fun k => ?_⟩, p2, rfl, hW2⟩
       rw [hsp k, hsp2 k, hlang2 k, hlang k, hreach k, knownOf_split, knownRows_iff]
       simp only [endsSel, or_false]
       constructor

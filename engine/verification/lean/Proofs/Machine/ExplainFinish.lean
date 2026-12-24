@@ -25,7 +25,7 @@ theorem TraceValid.finish (F : WalkFix named ctx c memo es h0 W)
     ∃ (xs : alloc.vec.Vec eval.outcome.Explained) (answer : List Entry),
       xs.val.length = t.indices.val.length ∧
       List.Forall₂ (ExplainedRep ctx.program.exprs.nodes.val heap) xs.val answer ∧
-      ExplainLaw c π answer ∧
+      ExplainLaw c π answer ∧ answer.Sublist es ∧
       ∀ {M : Type} {log : CopyTrace M} {state : M} {prior : List Event} {word entry : Nat}
         {words : TableBuffer M Usize} {entries : TableBuffer M eval.outcome.Explained},
         log.Fresh words word → log.Fresh entries entry → log.live state prior →
@@ -41,7 +41,7 @@ theorem TraceValid.finish (F : WalkFix named ctx c memo es h0 W)
       (alloc.vec.Vec.deref order) (by rwa [deref_val, List.length_map]))
   rw [deref_val, deref_val] at result
   rw [List.length_map] at count
-  refine ⟨xs,_,count,result,law,?_⟩
+  refine ⟨xs,_,count,result,law.1,law.2,?_⟩
   intro M log state prior word entry words entries indices output here
   let n := alloc.vec.Vec.len t.indices
   have hn : n.val = t.indices.val.length := by simp [n]
@@ -89,7 +89,7 @@ def outputCount : ExplanationResult → Nat
 theorem explain_place_spec (named : NamedModel)
     (F : WalkFix named ctx c memo es h0 W) (root : eval.outcome.Place)
     (hroot : PlaceRep ctx.program.exprs.nodes.val h0 root π) (hπ : HasEntry es π) :
-    eval.explain ctx h0 memo root ⦃ r => WalkOut ctx c h0 π W r ∧ outputCount r.1 ≤ es.length ⦄ := by
+    eval.explain ctx h0 memo root ⦃ r => WalkOut ctx c es h0 π W r ∧ outputCount r.1 ≤ es.length ⦄ := by
   obtain ⟨stack,fresh,_⟩ := spec_imp_exists stack_new
   obtain ⟨⟨out,h,final⟩,run,ext,wf,result⟩ := spec_imp_exists
     (trace_spec named F (directVisit F.work.len) stack trivial fresh root hroot hπ)
@@ -103,12 +103,12 @@ theorem explain_place_spec (named : NamedModel)
       core.convert.FromSame.from] using And.intro ext (And.intro wf result)
   | Ok tr =>
     obtain ⟨_,small,valid⟩ := result
-    obtain ⟨xs,answer,count,rep,law,finish⟩ := valid.finish F ext
+    obtain ⟨xs,answer,count,rep,law,sub,finish⟩ := valid.finish F ext
     have direct := finish (state := ()) (prior := [])
       (CopyTrace.direct_fresh _ 8) (CopyTrace.direct_fresh _ 56)
       trivial
     simp only [run, bind_ok, core.result.Result.Insts.CoreOpsTry.branch,
       CopyTrace.direct_ok direct, uncurry, spec_ok]
-    exact ⟨⟨ext,wf,small,answer,rep,law⟩,count.le.trans valid.bound⟩
+    exact ⟨⟨ext,wf,small,answer,rep,law,sub⟩,count.le.trans valid.bound⟩
 
 end Lemma.Machine

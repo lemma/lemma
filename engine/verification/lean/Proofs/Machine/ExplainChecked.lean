@@ -53,7 +53,7 @@ def ExplanationOk (host : eval.storage.Storage M) (m : Execution.Machine) (initi
     (replay : eval.heap.Heap) (xs : alloc.vec.Vec eval.outcome.Explained) : Prop :=
   CellsSmall replay ∧ xs.val.length ≤ es.length ∧
   (∃ entries, List.Forall₂ (ExplainedRep ctx.program.exprs.nodes.val replay) xs.val entries ∧
-    ExplainLaw c π entries) ∧
+    ExplainLaw c π entries ∧ entries.Sublist es) ∧
   ∃ trace state stack events next,
     TraceValid ctx c es π replay trace ∧ StackHistory host m initial true state stack events ∧
     trace.finish (TableBuffer.Blanket Usize host) (TableBuffer.Blanket eval.outcome.Explained host)
@@ -96,11 +96,11 @@ theorem checked_explanation (F : WalkFix named ctx c memo es heap W)
   | Ok tr =>
     obtain ⟨⟨events,ready⟩,small,valid⟩ := result
     have hist := (supply.active.mp ready).1
-    obtain ⟨xs,answer,length,rep,law,finish⟩ := valid.finish F ext
+    obtain ⟨xs,answer,length,rep,law,sub,finish⟩ := valid.finish F ext
     obtain ⟨next,⟨okCall,alive⟩ | ⟨reason,denied,failure⟩⟩ := finish
       (CopyTrace.checked_fresh physical.indices width)
       (CopyTrace.checked_fresh physical.entries width) ⟨back ready,hist.passed⟩
-    · refine ⟨.Ok xs,h,?_,ext,wf,small,length.le.trans valid.bound,⟨answer,rep,law⟩,
+    · refine ⟨.Ok xs,h,?_,ext,wf,small,length.le.trans valid.bound,⟨answer,rep,law,sub⟩,
         tr,_,_,events,next,valid,hist,okCall,?_⟩
       · simp [core.result.Result.Insts.CoreOpsTry.branch,okCall]
       · rw [length]
@@ -111,12 +111,22 @@ theorem checked_explanation (F : WalkFix named ctx c memo es heap W)
         · exact ⟨bytes,fail⟩
         · exact ⟨bytes,fail⟩
 
-theorem CheckedExplanation.granted
+/-- An explanation with room returns when the host grants the requests that the explanation
+makes: those of its visit (`RunGranted`) and the output of its trace, at the history at which the
+visit ends. -/
+theorem CheckedExplanation.granted_requests
     (checked : CheckedExplanation ctx heap c memo es root π W)
     {live : M → List Event → Prop} {word entry : Usize}
     (physical : ExplanationHost host m initial live word entry) (width : m.bits = Usize.numBits)
     (room : VisitRoom host m initial c es W)
-    (grants : ∀ before bytes, m.grants before bytes = true) :
+    (visit : RunGranted host m initial es es.length es.length W)
+    (output : ∀ {trace : eval.machine.Trace} {state stack events next result},
+      StackHistory host m initial true state stack events →
+      trace.indices.val.length ≤ es.length →
+      trace.finish (TableBuffer.Blanket Usize host) (TableBuffer.Blanket eval.outcome.Explained host)
+        memo state = ok (result,next) →
+      Execution.Granted (m.after events)
+        (explanationOutput trace.indices.val.length word.val entry.val)) :
     ∃ xs replay, eval.try_explain host ctx heap memo root initial = ok (.Ok xs,replay) ∧
       HeapExtends heap replay ∧ WfHeap ctx.program.exprs.nodes.val replay ∧
       ExplanationOk host m initial live word.val entry.val ctx c memo es π replay xs := by
@@ -125,12 +135,24 @@ theorem CheckedExplanation.granted
   | Ok xs => exact ⟨xs,replay,call,ext,wf,result⟩
   | Err reason =>
     rcases result with stop | stop
-    · obtain ⟨_,before,bytes,denied⟩ := stop.refused width room
-      simp [grants] at denied
-    obtain ⟨_,_,_,_,_,hist,count,_,failure⟩ := stop
+    · exact (stop.granted width room visit).elim
+    obtain ⟨_,_,_,_,_,hist,count,finish,failure⟩ := stop
     have work := (Nat.mul_le_mul_left 64 room.bound).trans_lt room.fits
-    obtain ⟨_,_,_,_,_,denied⟩ := failure.denied hist.passed
+    obtain ⟨_,before,bytes,after,split,denied⟩ := failure.denied hist.passed
       (explanationOutput_layout m.positive work count physical.wordSize physical.entrySize)
-    simp [grants] at denied
+    exact absurd ((output hist count finish before bytes after split).symm.trans denied)
+      (by decide)
+
+theorem CheckedExplanation.granted
+    (checked : CheckedExplanation ctx heap c memo es root π W)
+    {live : M → List Event → Prop} {word entry : Usize}
+    (physical : ExplanationHost host m initial live word entry) (width : m.bits = Usize.numBits)
+    (room : VisitRoom host m initial c es W)
+    (grants : ∀ before bytes, m.grants before bytes = true) :
+    ∃ xs replay, eval.try_explain host ctx heap memo root initial = ok (.Ok xs,replay) ∧
+      HeapExtends heap replay ∧ WfHeap ctx.program.exprs.nodes.val replay ∧
+      ExplanationOk host m initial live word.val entry.val ctx c memo es π replay xs :=
+  checked.granted_requests physical width room (RunGranted.of_all grants)
+    (fun _ _ _ => granted_of_all grants _ _)
 
 end Lemma.Machine

@@ -13,9 +13,13 @@ open QueryGraph QueryTable
 variable {ctx : eval.context.Ctx} {memo : outcome.Memo} {scan : Scan} {h : heap.Heap}
     {n : Usize} {es : List Entry} {c : Ctx} {keys : Set Key} {bound : Nat}
 
-def Returned (bound : Nat) (keys : Set Key) (r : Output Unit) : Prop :=
+/-- A returned inspection gives the indexed keys in an extension of the input heap that is well
+formed and keeps its cells small. -/
+def Returned (nodes : List ir.program.Node) (h : heap.Heap) (bound : Nat) (keys : Set Key)
+    (r : Output Unit) : Prop :=
   match r.1 with
-  | .Ok output => ∃ ids : query.table.IdSet, output = .Keys ids.items ∧ KSet r.2.1 (.Keys ids) keys
+  | .Ok output => ∃ ids : query.table.IdSet, output = .Keys ids.items ∧ KSet r.2.1 (.Keys ids) keys ∧
+      HeapExtends h r.2.1 ∧ WfHeap nodes r.2.1 ∧ (CellsSmall h → CellsSmall r.2.1)
   | .Err reason => reason = .Index ∧ heapRoom < bound
 
 /-- A successful scan returns the indexed keys in an extension of the input heap.
@@ -122,7 +126,7 @@ theorem direct {root : Usize} {e : Entry} (answer : IsAnswer c es) (get : es[roo
     ∀ {amount : Nat}, Credit c.prog es (root.val+1) ⟨{e.place},∅⟩ h.cells.val.length amount →
     try_inspection Lemma_irEvalTableIndexBuffer Lemma_irEvalCellsFrameBuffer
       Lemma_irEvalStepsApplicationBuffer (Lemma_irPlanPremisesTableBuffer _)
-      ctx h memo root () ⦃ Returned amount
+      ctx h memo root () ⦃ Returned ctx.program.exprs.nodes.val h amount
         {k | InspectionMust c.prog e.place k} ⦄ := by
   intro amount credit
   unfold try_inspection
@@ -134,6 +138,6 @@ theorem direct {root : Usize} {e : Entry} (answer : IsAnswer c es) (get : es[roo
     exact result
   | Ok ids =>
     simp only [uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,spec_ok]
-    exact ⟨ids,rfl,result.1⟩
+    exact ⟨ids,rfl,result.1,result.2.1,result.2.2.1,result.2.2.2.1⟩
 
 end Lemma.Ir.Execution.Inspection

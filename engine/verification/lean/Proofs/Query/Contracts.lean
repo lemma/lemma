@@ -16,7 +16,8 @@ theorem query_with_solution :
       ∃ r heap2, eval.query ctx heap memo place = .ok (r, heap2) ∧
         match r with
         | .Ok g => QueryGood c π g ∧
-            (MayBePresent (c.widening c.ann) π → CloseLoop.Solved ctx.program.exprs.nodes.val c π)
+            (MayBePresent (c.widening c.ann) π → CloseLoop.Solved ctx.program.exprs.nodes.val c π) ∧
+            HeapExtends heap heap2 ∧ WfHeap ctx.program.exprs.nodes.val heap2 ∧ CellsSmall heap2
         | .Err s => s = .Index := by
   intro ctx heap1 c memo es place π hin
   obtain ⟨hrep1, hwf1c, hsm1, -⟩ := _root_.id hin
@@ -41,6 +42,13 @@ theorem query_with_solution :
     obtain ⟨after,call,selection⟩ := grown.refine_pending atTarget (step2.ctx.trans hWctx) cl retained
     obtain ⟨hext2, hwf2, hctx2, hkind2, -, -, hW2⟩ := step2
     obtain ⟨r1', hg1, hgood1⟩ := spec_imp_exists (refined_graph_spec hin hwf2 closed selection)
+    obtain ⟨r1s, hg1s, shape1⟩ := spec_imp_exists (QueryGraph.needed_graph_shape hwf2 after
+      (selection.closure.trans closed.1) (fun g hg => by
+        obtain ⟨_, _, -, -, _, hgs, _⟩ := closed
+        obtain ⟨-, Φ, l, fb, -, -, hp, -⟩ := hgs g (selection.subset g hg)
+        exact ⟨_, hp⟩))
+    rw [hg1] at hg1s
+    obtain rfl := Result.ok_injective hg1s
     simp only [call,hg1,bind_ok,uncurry]
     cases r1' with
     | Err s =>
@@ -56,7 +64,7 @@ theorem query_with_solution :
       exact ⟨.Err s, heap3, by simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from], hres3⟩
     | Ok cl' =>
-      obtain ⟨-, hwf3, hctx3, hkind3, ps3, -, hW3, hres3⟩ := hres3
+      obtain ⟨hext3, hwf3, hctx3, hkind3, ps3, -, hW3, hres3⟩ := hres3
       obtain ⟨⟨r5, W3⟩, hg2, hgood2⟩ := spec_imp_exists
         (known_graph_spec (W := W2) (heap := heap3) hin hW3 ((hctx3.trans hctx2).trans hWctx)
           ((hkind3.trans hkind2).trans hWk) hwf3 hres3)
@@ -66,7 +74,9 @@ theorem query_with_solution :
         exact ⟨.Err s, heap3, by simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from], hgood2.1⟩
       | Ok g2 =>
-        exact ⟨.Ok (g1, g2), heap3, by simp, ⟨hgood1, hgood2⟩, solved⟩
+        exact ⟨.Ok (g1, g2), heap3, by simp,
+          ⟨hgood1, hgood2.2, shape1.2.1, hgood2.1, shape1.2.2⟩, solved,
+          heapExtends_trans hext2 hext3, hwf3, hW3.small⟩
 
 /-- **`query` is correct** (`QueryCorrect`), from the contracts of the functions it calls. -/
 theorem queryCorrect_holds : QueryCorrect := by
@@ -95,7 +105,7 @@ theorem queryRefines_of {W : Works} {q : Ctx → Annotations → Place → Nat}
   refine ⟨r, heap2, hr, ?_, hlt⟩
   cases r with
   | Err s => exact ⟨hg, fun h => by obtain ⟨_, h'⟩ := hlt h; cases h'⟩
-  | Ok g => exact hg
+  | Ok g => exact ⟨hg.1, hg.2.1⟩
 
 /-- `must` meets its contract for every work that covers the cells `total` leaves and those of
 `m`. -/

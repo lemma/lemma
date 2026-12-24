@@ -53,11 +53,11 @@ pub fn keys_room(rows: usize, key: usize) -> Result<(), Stop> {
 /// Both calls preserve the length and elements. A successful growth provides
 /// at least the requested capacity. A refusal concerns the minimum required size.
 pub trait Storage {
-    /// Current capacity in elements and the size of one element in bytes.
-    /// STACK distinguishes a temporary stack from a simultaneous output of the
-    /// same type. Their contents can coincide while their capacities differ.
+    /// A count of elements that the vector has room for, at least its length, and the size of one
+    /// element in bytes. The shipped host reports the length. STACK distinguishes a temporary stack
+    /// from a simultaneous output of the same type: a host can report more room for one of them.
     fn layout<T, const STACK: bool>(&self, values: &mut Vec<T>) -> (usize, usize);
-    /// Called only when count exceeds capacity and the byte size fits isize.
+    /// Called only when count exceeds the reported count and the byte size fits isize.
     fn grow<T>(&mut self, values: &mut Vec<T>, count: usize) -> bool;
 }
 

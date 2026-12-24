@@ -404,35 +404,38 @@ theorem Answering.total_entries (h : Answering F W) (hδ : c.δ = F.precision)
   (Answering.total_law h hδ hc hS hr).unique hl
 
 /-- The explanation of every place of the request, also of one that evaluation does not reach: it
-meets its contract for the work of the answer of `total`. -/
+meets its contract for the work of the answer of `total`, and its entries are in the order in
+which that answer holds them. -/
 theorem Answering.explain_placed (h : Answering F W) (hδ : c.δ = F.precision)
     (hc : c.Representable) (hS : Setup c A) {ts : List Entry}
     (ht : F.total c A = .returned ts) (hπ : Placed c (Memo.ofEntries ts) π) :
     (F.explain c A π).Meets F.machine (Execution.demand (W.answer c ts))
-      (fun xs => ExplainLaw c π xs ∧ Entries.Agree xs ts) :=
+      (fun xs => ExplainLaw c π xs ∧ Entries.Agree xs ts ∧ xs.Sublist ts) :=
   (h.2.2.2.2.2 c A ts π hδ hc hS ht ((Answering.total_law h hδ hc hS ht).2.1 π hπ)).1
 
 /-- The explanation of every swept place: it meets its contract for the work of the answer of
-`total`, and gives each of its places the outcome and the reads that `total`, `sweep` and `eval`
-give it. -/
+`total`, holds its entries in the order in which that answer holds them, and gives each of its
+places the outcome and the reads that `total`, `sweep` and `eval` give it. -/
 theorem Answering.explain_swept (h : Answering F W) (hδ : c.δ = F.precision)
     (hc : c.Representable) (hS : Setup c A) {ss ts : List Entry}
     (hs : F.sweep c A = .returned ss) (ht : F.total c A = .returned ts)
     (hπ : Swept c (Memo.ofEntries ss) π) :
     (F.explain c A π).Meets F.machine (Execution.demand (W.answer c ts))
-      (fun xs => ExplainLaw c π xs ∧ Entries.Agree xs ts ∧ Entries.Agree xs ss ∧
+      (fun xs => ExplainLaw c π xs ∧ Entries.Agree xs ts ∧ xs.Sublist ts ∧ Entries.Agree xs ss ∧
         ∀ es, F.eval c A = .returned es → Entries.Agree xs es) := by
   have ls := Answering.sweep_law h hδ hc hS hs
   have lt := Answering.total_law h hδ hc hS ht
   have st := ls.in_total lt
   obtain ⟨e, he, rfl⟩ := ls.2.1 π hπ
   have ex := (h.2.2.2.2.2 c A ts e.place hδ hc hS ht ⟨e, st he, rfl⟩).1
-  refine meets_mono ex fun xs hxa => ⟨hxa.1, hxa.2, fun x hx s hs => hxa.2 x hx s (st hs),
-    fun es hes x hx r hr => hxa.2 x hx r (st ((Answering.eval_law h hδ hc hS hes).in_sweep ls hr))⟩
+  refine meets_mono ex fun xs hxa => ⟨hxa.1, hxa.2.1, hxa.2.2,
+    fun x hx s hs => hxa.2.1 x hx s (st hs),
+    fun es hes x hx r hr =>
+      hxa.2.1 x hx r (st ((Answering.eval_law h hδ hc hS hes).in_sweep ls hr))⟩
 
 /-- `query`, for a place that has an entry in the answer of `total`, meets its contract: two key
-graphs that spell exactly the keys that the answer for the place may still need and those it
-knows. -/
+graphs that spell exactly `GuardedDemand` and `Known`. Against the semantic set the bounds are
+`SemanticNeeded ⊆ GuardedDemand ⊆ SourceDemand` (`Answering.dependency_bounds`). -/
 theorem Answering.query_exact (h : Answering F W) (hδ : c.δ = F.precision)
     (hc : c.Representable) (hS : Setup c A) {ts : List Entry}
     (ht : F.total c A = .returned ts) (hπ : HasEntry ts π) :

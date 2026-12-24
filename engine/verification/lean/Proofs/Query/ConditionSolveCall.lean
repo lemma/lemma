@@ -43,9 +43,12 @@ theorem accepting_call (hin : QueryInputs ctx h c memo es pi π)
   | Err => exact ⟨answer,paid.1⟩
   | Ok u => exact paid.2 u rfl
 
-def DependencyAnswer (initial : Nat) (c : Ctx) (π : Place) (out : heap.Heap) :
-    core.result.Result query.machine.MustKeys storage.Stop → Prop
-  | .Ok keys => MustGood c π out keys
-  | .Err reason => reason = .Index ∧ ¬ 64 * (initial + mustCost c π) < 2 ^ Usize.numBits
+/-- What `must` returns from the heap `start`: the keys of `RequiredKey` in an extension of
+`start` that is well formed and has small cells, or a stop for the indices. -/
+def DependencyAnswer (nodes : List ir.program.Node) (start : heap.Heap) (c : Ctx) (π : Place)
+    (out : heap.Heap) : core.result.Result query.machine.MustKeys storage.Stop → Prop
+  | .Ok keys => MustGood c π out keys ∧
+      HeapExtends start out ∧ WfHeap nodes out ∧ CellsSmall out
+  | .Err reason => reason = .Index ∧ ¬ 64 * (start.cells.val.length + mustCost c π) < 2 ^ Usize.numBits
 
 end Lemma.Ir.Execution.Conditions

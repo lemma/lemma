@@ -184,4 +184,30 @@ theorem explainLaw_of_indices {c : Ctx} {es : List Entry} {π : Place} (hA : IsA
     obtain ⟨k, hk, hke⟩ := mem_entriesAt.mp he
     exact reached_sub hn hroot hclosed (hreach k hk e hke)
 
+/-- The entries at increasing indices that are all from `a` on are in the order of the answer
+from `a` on. -/
+theorem entriesAt_sublist_drop {es : List Entry} :
+    ∀ {is : List Nat} (a : Nat), is.Pairwise (· < ·) → (∀ k ∈ is, a ≤ k) →
+      (entriesAt es is).Sublist (es.drop a)
+  | [], _, _, _ => by simp [entriesAt]
+  | k :: rest, a, hs, ha => by
+    rw [List.pairwise_cons] at hs
+    have ih := entriesAt_sublist_drop (es := es) (is := rest) (k + 1) hs.2
+      (fun j hj => hs.1 j hj)
+    have hak : a ≤ k := ha k List.mem_cons_self
+    unfold entriesAt at ih ⊢
+    rw [List.filterMap_cons]
+    cases hk : es[k]? with
+    | none => exact ih.trans (List.drop_sublist_drop_left es (by omega))
+    | some e =>
+      obtain ⟨hkl, hke⟩ := List.getElem?_eq_some_iff.mp hk
+      refine List.Sublist.trans ?_ (List.drop_sublist_drop_left es hak)
+      rw [List.drop_eq_getElem_cons hkl, hke]
+      exact ih.cons_cons _
+
+/-- The entries at increasing indices are in the order of the answer. -/
+theorem entriesAt_sublist {es : List Entry} {is : List Nat} (hs : is.Pairwise (· < ·)) :
+    (entriesAt es is).Sublist es := by
+  simpa using entriesAt_sublist_drop (es := es) 0 hs (fun _ _ => Nat.zero_le _)
+
 end Lemma.Machine

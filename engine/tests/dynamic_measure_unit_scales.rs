@@ -9,9 +9,26 @@ pub mod document;
 use lemma_engine::{
     data, Engine, InputValue,
     InputValue::{Amount, List},
-    Requirement, Value,
+    Rational, Requirement, Value,
 };
 use rust_decimal::Decimal;
+
+fn run(engine: &Engine, spec: &str, input: lemma_engine::Data) -> lemma_engine::Answer {
+    engine
+        .evaluate(spec, "2026", "2026", input)
+        .expect("evaluate")
+}
+
+/// The magnitude of a result in one of its units.
+fn magnitude(outcome: &lemma_engine::Outcome, unit: &str) -> Rational {
+    outcome
+        .amount_in(unit)
+        .unwrap_or_else(|| panic!("expected {unit}, got {outcome:?}"))
+}
+
+fn decimal(text: &str) -> Rational {
+    text.parse().expect("decimal")
+}
 
 fn assert_missing_scale(response: &lemma_engine::Answer, name: &str, path: &str) {
     let result = &response[name];
@@ -153,6 +170,180 @@ data money: measure
         msg.contains("gbp") && msg.contains("Unknown unit 'no_such_thing'"),
         "error must name gbp and the unknown factor no_such_thing, got: {msg}"
     );
+}
+
+/// The load errors of `running`, whose `lap` has size `scale`, with `declarations` added
+/// and the measure `speed` built on `lap` and `hour`, or `compound` instead of it.
+fn lap_errors(scale: &str, declarations: &str, compound: &str) -> Vec<String> {
+    let code = format!(
+        r#"
+spec course
+data stages: number
+
+spec running
+uses course
+data distance: measure
+    -> unit meter: 1
+    -> unit lap: {scale}
+data elapsed: measure
+    -> unit hour: 1
+{declarations}
+{compound}
+"#
+    );
+    match document::plan_all(&mut Engine::new(), code.as_str()) {
+        Ok(()) => panic!("spec must fail to load"),
+        Err(lemma_engine::Error::Multiple(errors)) => {
+            errors.iter().map(ToString::to_string).collect()
+        }
+        Err(error) => vec![error.to_string()],
+    }
+}
+
+const LAP_PER_HOUR: &str = "data speed: measure\n    -> unit lap_per_hour: lap/hour";
+
+/// The error of an unresolvable unit size is the one error: a compound unit built on that
+/// unit adds none.
+fn assert_one_error(errors: &[String], expected: &str) {
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains(expected), "{errors:?}");
+}
+
+#[test]
+fn unknown_scale_under_a_compound_unit_keeps_single_unit_diagnostic() {
+    assert_one_error(
+        &lap_errors("track_length", "", LAP_PER_HOUR),
+        "Unknown unit 'track_length' or number in the definition of 'lap'",
+    );
+}
+
+#[test]
+fn unknown_scale_under_a_power_unit_keeps_single_unit_diagnostic() {
+    assert_one_error(
+        &lap_errors(
+            "track_length",
+            "",
+            "data area: measure\n    -> unit square_lap: lap^2",
+        ),
+        "Unknown unit 'track_length' or number in the definition of 'lap'",
+    );
+}
+
+#[test]
+fn ambiguous_scale_under_a_compound_unit_keeps_single_diagnostic() {
+    assert_one_error(
+        &lap_errors(
+            "track_length",
+            "data track_length: number\nrule track_length: 400",
+            LAP_PER_HOUR,
+        ),
+        "duplicate member track_length",
+    );
+}
+
+#[test]
+fn unknown_member_scale_under_a_compound_unit_keeps_single_diagnostic() {
+    let errors = lap_errors("course.track_length", "", LAP_PER_HOUR);
+    assert_one_error(&errors, "track_length");
+}
+
+#[test]
+fn spec_instance_scale_under_a_compound_unit_keeps_single_diagnostic() {
+    assert_one_error(
+        &lap_errors("course", "", LAP_PER_HOUR),
+        "The size of unit 'lap' must be a number or an amount of its measure",
+    );
+}
+
+#[test]
+fn unknown_scale_under_an_extension_keeps_single_unit_diagnostic() {
+    for extension in [
+        "data pace: distance\n    -> unit double_lap: 800",
+        "data pace: distance\n    -> minimum 1 meter",
+        "data pace: distance\n    -> suggest 1 meter",
+        "data pace: distance",
+    ] {
+        assert_one_error(
+            &lap_errors("track_length", "", extension),
+            "Unknown unit 'track_length' or number in the definition of 'lap'",
+        );
+    }
+}
+
+/// The compound unit in another spec: that spec reports the error of its import too.
+#[test]
+fn unknown_scale_under_a_compound_unit_of_another_spec_is_an_error() {
+    let msg = document::load_err(
+        r#"
+spec course
+data distance: measure
+    -> unit meter: 1
+    -> unit lap: track_length
+data elapsed: measure
+    -> unit hour: 1
+
+spec running
+uses course
+data speed: measure
+    -> unit lap_per_hour: lap/hour
+"#,
+    );
+    assert!(
+        msg.contains("Unknown unit 'track_length' or number in the definition of 'lap'"),
+        "got: {msg}"
+    );
+}
+
+/// A bound of 0 is 0 in every unit of the family, so it needs no scale: a value bound in
+/// another unit loads while the scale of the bound's unit is unknown.
+#[test]
+fn zero_minimum_in_a_dynamic_unit_needs_no_scale() {
+    let engine = document::load_ok(
+        r#"
+spec b
+data gewicht: number
+  -> minimum 0
+data snelheid: measure
+  -> unit kg_per_uur: 1
+  -> unit ce_per_uur: ce_factor
+  -> minimum 0 ce_per_uur
+rule ce_factor: gewicht
+rule r: snelheid
+
+spec t
+uses x: b
+  -> with snelheid: 5 kg_per_uur
+rule rr: x.r
+"#,
+    );
+    let response = run(&engine, "t", data! {});
+    assert_eq!(magnitude(&response["rr"], "kg_per_uur"), decimal("5"));
+}
+
+#[test]
+fn bound_value_below_a_zero_minimum_in_a_dynamic_unit_is_a_violation() {
+    let engine = document::load_ok(
+        r#"
+spec b
+data gewicht: number
+data snelheid: measure
+  -> unit kg_per_uur: 1
+  -> unit ce_per_uur: gewicht
+  -> minimum 0 ce_per_uur
+
+spec t
+uses x: b
+  -> with snelheid: -5 kg_per_uur
+rule r: x.snelheid
+"#,
+    );
+    let response = run(&engine, "t", data! {});
+    let violations = response["r"].violations();
+    let [violation] = violations.as_slice() else {
+        panic!("expected one violation, got {:?}", response["r"]);
+    };
+    assert_eq!(violation.requirement, Requirement::Minimum);
+    assert_eq!(violation.path, "x.snelheid");
 }
 
 #[test]
@@ -2412,18 +2603,26 @@ rule doubled: amount * 2
 spec fx
 uses p: priced
     -> with amount: 5 gbp, rate: 0.86
+uses line: priced
+data lines: line list
+    -> with amount: 5 gbp, rate: 0.86
 rule total: p.amount
 rule twice: p.doubled
 rule big: p.amount > p.doubled
+rule first_amount: (lines -> first).amount
+rule line_count: lines -> count
 "#,
         )
         .unwrap();
     let response = engine
         .evaluate(("r", "fx"), "2026", "2026", data! {})
         .unwrap();
-    document::assert_amount(&response["total"], "gbp", 5, 1);
-    assert!(Value::Number(response["total"].amount_in("usd").unwrap()) == Decimal::from(5));
-    assert_eq!(response["total"].format(), Some("5 gbp"));
+    for name in ["total", "first_amount"] {
+        document::assert_amount(&response[name], "gbp", 5, 1);
+        assert!(Value::Number(response[name].amount_in("usd").unwrap()) == Decimal::from(5));
+        assert_eq!(response[name].format(), Some("5 gbp"), "{name}");
+    }
+    assert_eq!(response["line_count"], 1);
     let m = &response["twice"];
     assert!(Value::Number(m.amount_in("gbp").expect("gbp")) == Decimal::new(10, 0));
     assert!(Value::Number(m.amount_in("usd").expect("usd")) == Decimal::new(10, 0));
@@ -3188,8 +3387,8 @@ rule total: l.out + r.out
 }
 
 #[test]
-fn qualified_parent_on_instance_list_alias_inherits_measure_type() {
-    let engine = document::load_ok(
+fn data_cannot_take_a_type_that_each_row_sizes() {
+    let message = document::load_planning_err(
         r#"
 repo r
 
@@ -3206,10 +3405,9 @@ data lines: line list
 data y: lines.money
 "#,
     );
-    let plan = engine.plan(("r", "order")).unwrap();
-    assert_eq!(
-        plan.primitive("2026", "y"),
-        Some(lemma_engine::parsing::PrimitiveKind::Measure)
+    assert!(
+        message.ends_with("each row of `lines` sizes unit `gbp`, and data has no row: name the type through the `uses` of the rows"),
+        "{message}"
     );
 }
 
@@ -3432,5 +3630,674 @@ rule component_price_per_piece:
                 .amount_in("eur_per_piece")
                 .expect("eur_per_piece")
         ) == Decimal::new(2, 0)
+    );
+}
+
+/// A compound unit built on a dynamic compound unit keeps its scale when that unit is
+/// added by a type extending an imported measure: 2 week at 1 eur per pallet per week
+/// on a 100 kilogram pallet is 2 eur per pallet, which is 0.02 eur per kilogram.
+#[test]
+fn compound_unit_on_dynamic_unit_of_extended_imported_measure_keeps_scale() {
+    let engine = document::load_ok(
+        r#"
+spec currencies
+
+uses lemma std
+
+data money: measure
+    -> unit eur: 1
+
+data weight_price: measure
+    -> unit eur_per_kg: eur/std.kilogram
+
+spec storage
+
+uses lemma std
+
+uses currencies
+
+data pallet_weight: std.mass
+
+data weight: std.mass
+    -> unit pallet: pallet_in_kilogram
+
+data price: currencies.weight_price
+    -> unit eur_per_pallet: eur/pallet
+
+data weekly_price: measure
+    -> unit eur_per_pallet_per_week: eur_per_pallet/std.week
+
+data term: std.duration
+
+data weekly: weekly_price
+
+rule pallet_in_kilogram:
+    pallet_weight as std.kilogram as number
+
+rule storage_cost:
+    term * weekly
+"#,
+    );
+    let response = run(
+        &engine,
+        "storage",
+        data! {"pallet_weight": "100 kilogram",
+        "term": "2 week",
+        "weekly": "1 eur_per_pallet_per_week"},
+    );
+    assert_eq!(
+        magnitude(&response["storage_cost"], "eur_per_kg"),
+        decimal("0.02")
+    );
+}
+
+fn one_delivery_row(list: &str) -> lemma_engine::Data {
+    let mut input = data! {};
+    input.insert(
+        list,
+        vec![data! {"pallet_weight": 500, "amount": "2 delivery"}],
+    );
+    input
+}
+
+/// A row spec sizes its own unit with its own rule. A spec that uses the spec holding
+/// the list of those rows must plan: 2 deliveries of 500 kilogram are 1000 kilogram.
+#[test]
+fn row_unit_scaled_by_row_rule_through_used_spec_with_list() {
+    let engine = document::load_ok(
+        r#"
+spec step
+
+data pallet_weight: number
+
+data weight: measure
+    -> unit kg: 1
+    -> unit delivery: delivery_in_kg
+
+data amount: weight
+
+rule delivery_in_kg:
+    pallet_weight
+
+rule load:
+    amount
+
+
+spec order
+
+uses step
+
+data steps: step list
+
+rule total:
+    steps -> sum steps.load
+
+
+spec invoice
+
+uses order
+
+rule grand_total:
+    order.total
+"#,
+    );
+    let response = run(&engine, "invoice", one_delivery_row("order.steps"));
+    assert_eq!(magnitude(&response["grand_total"], "kg"), decimal("1000"));
+}
+
+/// The same with the unit sized by row data instead of a row rule.
+#[test]
+fn row_unit_scaled_by_row_data_through_used_spec_with_list() {
+    let engine = document::load_ok(
+        r#"
+spec step
+
+data pallet_weight: number
+
+data weight: measure
+    -> unit kg: 1
+    -> unit delivery: pallet_weight
+
+data amount: weight
+
+
+spec order
+
+uses step
+
+data steps: step list
+
+rule total:
+    steps -> sum steps.amount
+
+
+spec invoice
+
+uses order
+
+rule grand_total:
+    order.total
+"#,
+    );
+    let response = run(&engine, "invoice", one_delivery_row("order.steps"));
+    assert_eq!(magnitude(&response["grand_total"], "kg"), decimal("1000"));
+}
+
+/// A price per mass per week is no price per mass: the unit does not fit its measure, also
+/// when the measure extends an imported one.
+#[test]
+fn compound_unit_on_own_compound_unit_of_extended_imported_measure_is_an_error() {
+    let msg = document::load_err(
+        r#"
+spec currencies
+
+uses lemma std
+
+data money: measure
+    -> unit eur: 1
+
+data weight_price: measure
+    -> unit eur_per_kg: eur/std.kilogram
+
+spec storage
+
+uses lemma std
+
+uses currencies
+
+data pallet_weight: std.mass
+
+data weight: std.mass
+    -> unit pallet: pallet_in_kilogram
+
+data price: currencies.weight_price
+    -> unit eur_per_pallet: eur/pallet
+    -> unit eur_per_pallet_per_week: eur_per_pallet/std.week
+
+rule pallet_in_kilogram:
+    pallet_weight as std.kilogram as number
+"#,
+    );
+    assert_eq!(
+        msg,
+        "source-1.lemma:361..417: inconsistent unit dimensions with the row at source-1.lemma:105..141"
+    );
+}
+
+const STEP: &str = r#"
+spec step
+
+data pallet_weight: number
+
+data weight: measure
+    -> unit kg: 1
+    -> unit delivery: pallet_weight
+
+data amount: weight
+"#;
+
+/// `order` has its own `pallet_weight`. The rows' unit stays sized by the rows: 2
+/// deliveries of 500 kilogram, whatever `order.pallet_weight` says.
+#[test]
+fn row_unit_through_used_spec_is_not_sized_by_a_field_of_the_same_name() {
+    let engine = document::load_ok(format!(
+        "{STEP}
+spec order
+
+uses step
+
+data pallet_weight: number
+
+data steps: step list
+
+rule total:
+    steps -> sum steps.amount
+
+
+spec invoice
+
+uses order
+
+rule grand_total:
+    order.total
+"
+    ));
+    for own in [None, Some(7)] {
+        let mut direct = one_delivery_row("steps");
+        let mut used = one_delivery_row("order.steps");
+        if let Some(own) = own {
+            direct.insert("pallet_weight", own);
+            used.insert("order.pallet_weight", own);
+        }
+        let direct = run(&engine, "order", direct);
+        let used = run(&engine, "invoice", used);
+        assert_eq!(
+            magnitude(&used["grand_total"], "kg"),
+            magnitude(&direct["total"], "kg"),
+            "own pallet_weight: {own:?}"
+        );
+        assert_eq!(magnitude(&used["grand_total"], "kg"), decimal("1000"));
+        assert_eq!(magnitude(&direct["total"], "delivery"), decimal("2"));
+        // A sum over rows names no single row, so no size of `order` applies.
+        assert!(used["grand_total"].amount_in("delivery").is_none());
+    }
+}
+
+/// The same through two lists: `batch` lists orders, each listing steps.
+#[test]
+fn row_unit_through_a_nested_list_of_a_used_spec() {
+    let engine = document::load_ok(format!(
+        "{STEP}
+spec order
+
+uses step
+
+data steps: step list
+
+rule total:
+    steps -> sum steps.amount
+
+
+spec batch
+
+uses order
+
+data orders: order list
+
+rule total:
+    orders -> sum orders.total
+
+
+spec invoice
+
+uses batch
+
+rule grand_total:
+    batch.total
+"
+    ));
+    let nested = |name: &str| {
+        let mut input = data! {};
+        input.insert(name, vec![one_delivery_row("steps")]);
+        input
+    };
+    let direct = run(&engine, "batch", nested("orders"));
+    let used = run(&engine, "invoice", nested("batch.orders"));
+    assert_eq!(
+        magnitude(&used["grand_total"], "kg"),
+        magnitude(&direct["total"], "kg")
+    );
+    assert_eq!(magnitude(&used["grand_total"], "kg"), decimal("1000"));
+}
+
+/// A unit of the rows written in an argument over the rows is sized by each row, also
+/// when the spec holding the list has a field of the same name.
+#[test]
+fn row_unit_in_a_list_argument_is_not_sized_by_a_field_of_the_same_name() {
+    let engine = document::load_ok(format!(
+        "{STEP}
+spec order
+
+uses step
+
+data pallet_weight: number
+
+data steps: step list
+
+rule deliveries:
+    steps -> sum(amount as steps.weight.delivery as number)
+
+rule one_delivery_each:
+    steps -> sum(1 steps.weight.delivery as kg)
+"
+    ));
+    let mut input = one_delivery_row("steps");
+    input.insert("pallet_weight", 7);
+    let response = run(&engine, "order", input);
+    assert_eq!(response["deliveries"].format(), Some("2"));
+    assert_eq!(
+        magnitude(&response["one_delivery_each"], "kg"),
+        decimal("500")
+    );
+}
+
+/// `load` is typed with the unit its own value sizes: `u.pallet` is `u.pallet_weight`
+/// kilogram, and `u.pallet_weight` is bound to `load`. That cycle can only be written by
+/// binding a value that can hold `pallet` into `pallet_weight`, which has no such unit.
+const SELF_SIZING_INPUT: &str = r#"
+spec sizes
+
+uses lemma std
+
+data pallet_weight: std.mass
+
+data weight: std.mass
+    -> unit pallet: pallet_in_kg
+
+rule pallet_in_kg:
+    pallet_weight as std.kilogram as number
+
+
+spec step
+
+uses u: sizes
+    -> with pallet_weight: load
+
+data load: u.weight
+
+rule carried:
+    load
+"#;
+
+#[test]
+fn input_that_sizes_its_own_unit_cannot_bind_to_a_field_without_that_unit() {
+    let msg = document::load_err(SELF_SIZING_INPUT);
+    assert!(
+        msg.contains("`pallet`") && msg.contains("not a unit of"),
+        "got: {msg}"
+    );
+}
+
+/// A pallet is 500 kilogram. `reader.mass` is a plain mass and has no pallet unit.
+const SIZED_AND_PLAIN_MASS: &str = r#"
+spec sizes
+
+uses lemma std
+
+data size: number
+
+data weight: std.mass
+    -> unit pallet: size
+
+
+spec reader
+
+uses lemma std
+
+data mass: std.mass
+
+rule kilograms:
+    mass as std.kilogram as number
+
+
+spec step
+
+uses a: sizes
+    -> with size: 500
+
+data load: a.weight
+
+uses b: reader
+    -> with mass: load
+
+rule kilograms:
+    b.kilograms
+"#;
+
+/// A value is taken as written, number and unit. `load` can hold `pallet`, which is no
+/// unit of `b.mass`, so the binding is a planning error, whatever value `load` gets.
+#[test]
+fn binding_a_field_with_a_unit_the_target_lacks_is_a_planning_error() {
+    let message = document::load_err(SIZED_AND_PLAIN_MASS);
+    assert!(
+        message.contains("`pallet`") && message.contains("not a unit of"),
+        "got: {message}"
+    );
+}
+
+/// A value is taken as written and sized by the type of the field that holds it:
+/// `b.mass` is a `c.weight`, so 2 pallet are 2 of `c`'s pallets of 100 kilogram,
+/// 200 kilogram. Binding the data and binding a rule that reads it agree.
+#[test]
+fn bound_value_is_sized_by_the_type_of_the_field_that_holds_it() {
+    for bound in ["load", "wired"] {
+        let engine = document::load_ok(format!(
+            "
+spec sizes
+
+uses lemma std
+
+data size: number
+
+data weight: std.mass
+    -> unit pallet: size
+
+
+spec taker
+
+uses lemma std
+
+uses c: sizes
+    -> with size: 100
+
+data mass: c.weight
+
+rule kilograms:
+    mass as std.kilogram as number
+
+rule pallets:
+    mass as c.weight.pallet as number
+
+
+spec step
+
+uses a: sizes
+    -> with size: 500
+
+data load: a.weight
+
+uses b: taker
+    -> with mass: {bound}
+
+rule wired:
+    load
+
+rule kilograms:
+    b.kilograms
+
+rule pallets:
+    b.pallets
+"
+        ));
+        let response = run(&engine, "step", data! {"load": "2 pallet"});
+        for (name, expected) in [("kilograms", "200"), ("pallets", "2")] {
+            assert_eq!(
+                response[name].format(),
+                Some(expected),
+                "{name} bound to {bound}"
+            );
+        }
+    }
+}
+
+/// `load` is a weight of `a`, whose size comes from `step.size`, which nothing supplies.
+#[test]
+fn value_in_a_unit_without_a_size_is_missing_data() {
+    let engine = document::load_ok(
+        r#"
+spec sizes
+
+uses lemma std
+
+data size: number
+
+data weight: std.mass
+    -> unit pallet: size
+
+
+spec step
+
+uses lemma std
+
+data size: number
+
+uses a: sizes
+    -> with size: size
+
+data load: a.weight
+
+rule kilograms:
+    load as std.kilogram as number
+"#,
+    );
+    let response = run(&engine, "step", data! {"load": "2 pallet"});
+    assert_missing_scale(&response, "kilograms", "size");
+}
+
+/// `lading` is written in a unit its own spec sizes with `gewicht`.
+const SIZED_STEP: &str = r#"
+spec bewerking
+data gewicht: number
+data lading: measure
+  -> unit gram: 1
+  -> unit stuk: gewicht
+rule in_gram: lading as gram as number
+"#;
+
+/// Missing data of rule `uitkomst` of spec `probe`, which `source` writes over
+/// [`SIZED_STEP`], for evaluation data `supplied`. Every key is an input Show lists
+/// or a field of a list row.
+fn sized_step_missing(source: &str, supplied: lemma_engine::Data) -> Vec<String> {
+    let engine = document::load_ok(format!("{SIZED_STEP}\n{source}"));
+    let response = run(&engine, "probe", supplied);
+    response["uitkomst"].open().paths()
+}
+
+#[test]
+fn supplied_value_on_a_uses_asks_only_the_size_of_that_uses() {
+    let source = r#"
+spec probe
+uses a: bewerking
+rule uitkomst: a.in_gram
+"#;
+    let missing = sized_step_missing(source, data! {"a.lading": "2 stuk"});
+    assert_eq!(missing, ["a.gewicht"]);
+}
+
+#[test]
+fn supplied_value_read_by_the_invoked_spec_asks_only_the_size_of_its_uses() {
+    let source = r#"
+spec probe
+uses a: bewerking
+rule uitkomst: a.lading as gram as number
+"#;
+    let missing = sized_step_missing(source, data! {"a.lading": "2 stuk"});
+    assert_eq!(missing, ["a.gewicht"]);
+}
+
+#[test]
+fn bound_value_on_a_uses_asks_only_the_size_of_that_uses() {
+    let source = r#"
+spec probe
+uses a: bewerking
+  -> with lading: 2 stuk
+rule uitkomst: a.in_gram
+"#;
+    let missing = sized_step_missing(source, data! {});
+    assert_eq!(missing, ["a.gewicht"]);
+}
+
+#[test]
+fn supplied_value_below_two_uses_asks_only_the_size_there() {
+    let source = r#"
+spec midden
+uses b: bewerking
+
+spec probe
+uses a: midden
+rule uitkomst: a.b.in_gram
+"#;
+    let missing = sized_step_missing(source, data! {"a.b.lading": "2 stuk"});
+    assert_eq!(missing, ["a.b.gewicht"]);
+}
+
+/// A row filled from an instance asks the instance for what nothing gives it.
+#[test]
+fn supplied_value_on_a_row_filled_from_a_uses_asks_only_the_size_of_that_uses() {
+    let source = r#"
+spec probe
+uses bewerking
+uses a: bewerking
+data stappen: bewerking list
+  -> with a
+rule uitkomst: stappen -> sum stappen.in_gram
+"#;
+    let missing = sized_step_missing(source, data! {"stappen.1.lading": "2 stuk"});
+    assert_eq!(missing, ["a.gewicht"]);
+}
+
+#[test]
+fn supplied_row_asks_only_the_size_of_that_row() {
+    let source = r#"
+spec probe
+uses bewerking
+data stappen: bewerking list
+rule uitkomst: stappen -> sum stappen.in_gram
+"#;
+    let supplied = data! {"stappen": [{"lading": "2 stuk"}]};
+    let missing = sized_step_missing(source, supplied);
+    assert_eq!(missing, ["stappen.1.gewicht"]);
+}
+
+#[test]
+fn supplying_the_asked_size_of_a_uses_gives_the_value() {
+    let engine = document::load_ok(format!(
+        "{SIZED_STEP}\nspec probe\nuses a: bewerking\nrule uitkomst: a.in_gram\n"
+    ));
+    let supplied = data! {"a.lading": "2 stuk", "a.gewicht": 10};
+    let response = run(&engine, "probe", supplied);
+    assert_eq!(response["uitkomst"].format(), Some("20"));
+}
+
+/// `sizes` sizes a pallet at 500 kilogram for the writer and at 100 for the reader.
+/// A literal bound to a field is an amount in the unit of that field.
+const PALLETS: &str = r#"
+spec sizes
+uses lemma std
+data size: number
+data weight: std.mass
+  -> unit pallet: size
+
+spec taker
+uses lemma std
+uses c: sizes
+  -> with size: 100
+data mass: c.weight
+rule kilograms: mass as std.kilogram as number
+
+spec wrap
+uses b: taker
+rule kilograms: b.kilograms
+
+spec probe
+uses a: sizes
+  -> with size: 500
+"#;
+
+#[test]
+fn a_bound_literal_takes_the_size_of_the_receiving_field() {
+    for tail in [
+        "uses w: taker\n  -> with mass: 2 pallet\nrule r: w.kilograms",
+        "uses w: taker\n  -> with mass: 2 a.weight.pallet\nrule r: w.kilograms",
+        "uses w: wrap\n  -> with b.mass: 2 pallet\nrule r: w.kilograms",
+        "uses w: wrap\n  -> with b.mass: 2 a.weight.pallet\nrule r: w.kilograms",
+        "data rows: wrap list\n  -> with b.mass: 2 pallet\nrule r: rows -> sum kilograms",
+        "uses w: wrap\ndata rows: w list\n  -> with b.mass: 2 pallet\nrule r: rows -> sum kilograms",
+        "uses w: taker\ndata rows: w list\n  -> with mass: 2 pallet\nrule r: rows -> sum kilograms",
+    ] {
+        let engine = document::load_ok(format!("{PALLETS}{tail}\n"));
+        let response = run(&engine, "probe", data! {});
+        assert_eq!(response["r"].format(), Some("200"), "{tail}");
+    }
+}
+
+#[test]
+fn a_row_cannot_refill_a_path_its_uses_fills() {
+    let message = document::load_err(format!(
+        "{PALLETS}uses w: wrap\n  -> with b.mass: 2 pallet\ndata rows: w list\n  -> with b.mass: 1 kilogram\nrule r: rows -> sum kilograms\n"
+    ));
+    assert!(
+        message.contains("a value is filled once: b.mass is bound by the list template"),
+        "{message}"
     );
 }

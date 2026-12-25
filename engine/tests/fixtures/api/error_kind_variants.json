@@ -39,6 +39,12 @@
     "message": "invalid input at amount: expected number"
   },
   {
+    "path": "staff.2",
+    "request_kind": "missing_row",
+    "kind": "request",
+    "message": "the request has no row staff.2: supply the list with all of its rows"
+  },
+  {
     "suggestion": "amount",
     "path": "amont",
     "request_kind": "invalid_path",

@@ -555,30 +555,24 @@ rule winners:
 
 #[test]
 fn dotted_sealed_field_is_error() {
-    let code = format!(
-        "{ITEM}
+    let source = |row: &str| {
+        format!(
+            "{ITEM}
 spec cart
 uses item
   -> with ath: 1200
 data items: item list
-  -> with name: \"Ben\", score: 1500, bonus: 50, ath: 1200
+  -> with {row}
 rule winners:
   items -> where beat_ath -> count
 "
-    );
-    let mut engine = Engine::new();
-    engine.load(&code).unwrap();
-    let err = engine
-        .evaluate(
-            "cart",
-            "2026-10-05",
-            "2026-10-05",
-            lemma_engine::data! {"items.1.ath": 1},
         )
-        .err()
-        .expect("sealed assignment in written row");
+    };
+    let engine = load_ok(source("name: \"Ben\", score: 1500, bonus: 50"));
+    let err = evaluate_err(&engine, "cart", data([("items.1.ath", 1.into())]));
+    assert_eq!(err.to_string(), "unknown input path items.1.ath");
     assert_eq!(
-        err.to_string(),
+        load_planning_err(&source("name: \"Ben\", score: 1500, bonus: 50, ath: 1200")),
         "source-1.lemma:258..267: expected an open row field ath"
     );
 }

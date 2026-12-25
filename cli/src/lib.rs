@@ -18,6 +18,7 @@ pub mod install;
 pub mod lsp;
 pub mod mcp;
 pub mod openapi;
+pub mod output;
 pub mod workspace;
 
 /// The default of `--max-request-bytes` for `lemma server` and `lemma mcp`: 10 MB.

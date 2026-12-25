@@ -3,10 +3,11 @@
 //! depend on the precise member of the selected instance.
 use super::{
     error,
-    resolve::{scalar_fallback, span, Scope},
+    resolve::{inherited_fallback, span, Scope},
     Error,
 };
 use crate::compiler::parsing::{
+    arena::{ExprId, ExprTable},
     ArithmeticComputation, DataValue, ExpressionKind, ParentType, ParsedValue, PrimitiveKind,
     Reference, UsesBindingRhs,
 };
@@ -20,6 +21,7 @@ use crate::runtime::{
 use crate::runtime::{Artifact, Span};
 use std::collections::BTreeMap;
 
+pub(crate) mod branch_units;
 mod calendar;
 mod cells;
 mod checks;
@@ -34,12 +36,15 @@ mod globals;
 pub(super) mod history;
 mod keys;
 mod rounding;
+mod row_units;
 pub(crate) mod string_distance;
 mod units;
+mod vetoes;
 pub(super) use evidence::build as emit;
 pub(crate) use units::builtin_ratio_factor;
 type MemberId = (usize, usize);
-type UntypedRule = (Span, Vec<(usize, usize)>);
+/// An application of a row, its labels and its arguments.
+type RowApplication = (usize, Vec<usize>, Vec<usize>);
 pub(super) type Bounds = BTreeMap<MemberId, Option<Vec<crate::compiler::Bound>>>;
 
 enum Form {
@@ -144,6 +149,10 @@ pub(super) struct Graph {
     row_supplied: BTreeMap<MemberId, usize>,
     written_units: BTreeMap<(usize, usize, usize), usize>,
     amount_bindings: std::collections::BTreeSet<MemberId>,
+    /// Bindings of an amount to a field without its unit.
+    unit_errors: Vec<Error>,
+    amount_checks: Vec<(MemberId, MemberId, Span)>,
+    amount_copies: Vec<units::AmountCopy>,
     amount_sources: BTreeMap<(usize, usize, usize, usize), (usize, usize)>,
     local_amounts: BTreeMap<MemberId, units::LocalAmount>,
     parents: BTreeMap<MemberId, Vec<checks::ParentCheck>>,
@@ -161,6 +170,10 @@ pub(super) struct Graph {
     choices: BTreeMap<MemberId, display::Choices>,
     written: BTreeMap<(usize, String), usize>,
     sealed_rows: Vec<(usize, String)>,
+    row_casts: Vec<row_units::RowCast>,
+    row_types: Vec<row_units::RowType>,
+    /// Members that a recursive spec gives to the rows of its own list, with that list.
+    dictating: Vec<(MemberId, usize, Span)>,
     numbered: numbered::Writes,
     row_names: BTreeMap<usize, BTreeMap<usize, String>>,
     selected_row_names: BTreeMap<String, String>,
@@ -168,18 +181,30 @@ pub(super) struct Graph {
     bindings: BTreeMap<MemberId, usize>,
     forwards: BTreeMap<MemberId, Vec<(usize, usize)>>,
     row_assignments: BTreeMap<MemberId, (MemberId, usize)>,
+    /// Marker that an application passes when it fills a path of its row.
+    row_seals: BTreeMap<(usize, String), usize>,
     row_inherited: BTreeMap<MemberId, usize>,
     row_amount_labels: BTreeMap<MemberId, usize>,
     row_overrides: BTreeMap<MemberId, (usize, usize)>,
     repository_assignments: BTreeMap<(usize, usize, usize), (usize, usize)>,
     repository_overrides: BTreeMap<MemberId, (usize, usize)>,
-    polymorphic: BTreeMap<MemberId, UntypedRule>,
+    /// Members that are always a veto, with their declaration.
+    polymorphic: BTreeMap<MemberId, Span>,
+    /// A node with the type that the first reader of such a member gives it.
+    veto_types: BTreeMap<MemberId, usize>,
     repository_declarations: BTreeMap<(usize, String), MemberId>,
+    /// The list of a global that each shared list input fills.
+    repository_rows: BTreeMap<MemberId, MemberId>,
+    /// The label of a shared input in the storage of a calculated scope.
+    storage_inputs: BTreeMap<MemberId, usize>,
     // List member -> (child input, immediate owner member) in source order.
     row_wiring: BTreeMap<MemberId, Vec<(usize, usize)>>,
     repository_defaults: BTreeMap<MemberId, usize>,
     repository_bindings: BTreeMap<(usize, usize, usize), usize>,
     clock_offsets: BTreeMap<usize, usize>,
+    unit_choices: BTreeMap<MemberId, branch_units::Choice>,
+    /// The members that hold the rows which rules select in place.
+    selected: BTreeMap<usize, String>,
     selection_keys: BTreeMap<usize, usize>,
     selection_window: Option<(u64, u64)>,
     inherited_reads: BTreeMap<usize, (usize, String, Vec<usize>)>,
@@ -234,6 +259,43 @@ struct ListBinder<'a> {
     operand: usize,
     row: Option<(usize, &'a str)>,
     qualifier: &'a [String],
+}
+
+/// Where a named row is written.
+struct Placement<'a> {
+    /// The instance that receives the row and its import, if another spec writes it.
+    caller: Option<(usize, MemberId)>,
+    /// The lists that the row holds, by label.
+    lists: &'a BTreeMap<usize, usize>,
+    /// The fields that the list or the spec around the row fills.
+    dictated: &'a [Reference],
+}
+
+/// The list that receives named rows.
+struct NamedRows {
+    /// The spec that writes the names.
+    parent: usize,
+    /// Its import, if the list belongs to another instance.
+    site: Option<MemberId>,
+    list: MemberId,
+    row: usize,
+    /// The number of rows before them.
+    first: usize,
+}
+
+/// What a recursive spec gives a row of its own list.
+#[derive(Default)]
+struct Dictated {
+    paths: Vec<Reference>,
+    /// The arguments, by label.
+    values: Vec<(usize, usize)>,
+}
+
+/// A written row that holds lists, for the values it gives to their rows.
+struct Around {
+    instance: usize,
+    /// What the template of its own list gives it. The row cannot read this itself.
+    template: Option<BTreeMap<usize, usize>>,
 }
 
 struct FieldRead {
@@ -425,7 +487,7 @@ fn inherited_inputs(
                     let Some(&child) = scope.children.get(&field) else {
                         continue;
                     };
-                    if scopes[child].spec.global {
+                    if scopes[child].global {
                         continue;
                     }
                     let mut nested = path.segments;
@@ -464,10 +526,77 @@ fn row_declaration(
     at: &Span,
 ) -> Result<Option<(usize, bool)>, Error> {
     let field = row_field(scopes, d, binders, context, reference, at)?;
-    let (mut owner, path) = match field.as_ref() {
+    let (owner, path) = match field.as_ref() {
         Some(field) => (field.row, &field.path),
         None => (d, reference),
     };
+    declared_rows(scopes, owner, path, at)
+}
+
+/// Finds the declared rows behind the list expressions of one expression.
+struct ListOrigins<'a, C> {
+    scopes: &'a [Scope<'a>],
+    d: usize,
+    table: &'a ExprTable<ExpressionKind>,
+    /// The list that a chain of list commands starts from.
+    lists: &'a BTreeMap<ExprId, ExprId>,
+    catalog: C,
+}
+
+impl<C: Fn(ExprId) -> Option<usize>> ListOrigins<'_, C> {
+    /// The rows of a list by name, of a list type, or of a list read from a selected row,
+    /// and whether the declaration of a named list has a key.
+    fn rows(
+        &self,
+        binders: &[ListBinder],
+        context: Option<usize>,
+        mut origin: ExprId,
+        at: &Span,
+    ) -> Result<Option<(usize, bool)>, Error> {
+        let mut paths = Vec::new();
+        while let ExpressionKind::Member { base, path } = self.table.kind(origin) {
+            let Some(&list) = self.lists.get(base) else {
+                return Err(error(at, "expected a selected row"));
+            };
+            paths.push(path);
+            origin = list;
+        }
+        let mut rows = match self.table.kind(origin) {
+            ExpressionKind::Reference(r) => {
+                row_declaration(self.scopes, self.d, binders, context, r, at)?
+            }
+            ExpressionKind::ListType { .. } => (self.catalog)(origin).map(|row| (row, false)),
+            _ => None,
+        };
+        for path in paths.into_iter().rev() {
+            let Some((row, _)) = rows else {
+                return Err(error(at, "member access requires a list of instances"));
+            };
+            rows = declared_rows(self.scopes, row, path, at)?;
+        }
+        Ok(rows)
+    }
+}
+
+/// Whether a recursive spec fills its own rows with values of the row around them.
+fn reads_own_fields(scope: &Scope) -> bool {
+    scope.recursive_template.is_some_and(|template| {
+        let DataValue::Import { bindings, .. } = &scope.spec.data[template].value else {
+            unreachable!("BUG: a recursive template is an import")
+        };
+        bindings
+            .iter()
+            .any(|binding| matches!(binding.rhs, UsesBindingRhs::References { .. }))
+    })
+}
+
+/// The rows of a list that a path from `owner` names, and whether its declaration has a key.
+fn declared_rows(
+    scopes: &[Scope],
+    mut owner: usize,
+    path: &Reference,
+    at: &Span,
+) -> Result<Option<(usize, bool)>, Error> {
     for part in &path.segments {
         let scope = &scopes[owner];
         owner = *scope
@@ -898,7 +1027,7 @@ impl Graph {
         ) {
             return Err(error(at, format!("{name} is not a scalar input")));
         }
-        if target.spec.global
+        if target.global
             && entry != child
             && scopes[entry].repo != scopes[application.0].repo
             && route
@@ -928,11 +1057,40 @@ impl Graph {
         if target.storage.is_some() {
             self.local_bindings.insert((child, label));
         }
-        if self.measures.tables.contains_key(&child) {
+        if self.amount_table(scopes, (child, label), at)?.is_some() {
             self.amount_bindings.insert((child, label));
         }
         self.forwards.entry(site).or_default().push((label, arg));
         Ok((child, label))
+    }
+
+    /// Reject caller data at a path that this application fills. A row that
+    /// inherits the path passes the same value and leaves it open.
+    fn seal_row_path(
+        &mut self,
+        scopes: &[Scope],
+        row: usize,
+        path: &Reference,
+        at: &Span,
+    ) -> (usize, usize) {
+        let id = (row, path.to_string());
+        let marker = if let Some(&marker) = self.row_seals.get(&id) {
+            marker
+        } else {
+            let marker = self.change_label(scopes, &[row]);
+            let no = self.push(at, Form::Boolean(false), vec![]);
+            let root = self.push(
+                at,
+                Form::Given((row, marker), Some(Elem::Boolean)),
+                vec![no],
+            );
+            self.member(row, marker, format!("#bound{marker}/{path}"), root);
+            self.row_seals.insert(id, marker);
+            marker
+        };
+        let yes = self.push(at, Form::Boolean(true), vec![]);
+        self.arguments.push(((row, marker), yes));
+        (marker, yes)
     }
 
     // A dotted row assignment may be absent on the next row. Pass the
@@ -979,7 +1137,7 @@ impl Graph {
         let root = self.push(at, Form::Given((row, flag), Some(Elem::Boolean)), vec![no]);
         self.member(row, flag, format!("#bound{flag}"), root);
         self.row_assignments.insert(key, ((row, value), flag));
-        if scopes[owner].spec.global && route.len() == 1 {
+        if scopes[owner].global && route.len() == 1 {
             self.repository_assignments
                 .insert((row, route[0].0 .1, member), (value, flag));
         } else {
@@ -1096,10 +1254,10 @@ impl Graph {
         (parent, row, application): (usize, usize, usize),
         alias: usize,
         inherit_inputs: bool,
-        placement: Option<(usize, MemberId, &BTreeMap<usize, usize>)>,
+        placement: Option<Placement>,
         at: &Span,
     ) -> Result<(Vec<usize>, Vec<usize>), Error> {
-        let caller = placement.map(|(child, site, _)| (child, site));
+        let caller = placement.as_ref().and_then(|p| p.caller);
         let parent_scope = &scopes[parent];
         let versions = parent_scope
             .alternatives
@@ -1123,10 +1281,35 @@ impl Graph {
         let DataValue::Import { bindings, .. } = &parent_scope.spec.data[alias].value else {
             unreachable!("BUG: a named use is an import")
         };
+        // A consumer's binding on the instance also fills the row. Read it from
+        // the instance. A numbered path names a row of a list the instance holds.
+        let consumer = parent_scope
+            .bound_below(alias)
+            .map(|(path, _)| path)
+            .filter(|path| {
+                !path
+                    .segments
+                    .iter()
+                    .any(|s| s.bytes().all(|b| b.is_ascii_digit()))
+                    && !bindings.iter().any(|binding| binding.path == *path)
+                    && path
+                        .segments
+                        .iter()
+                        .try_fold(definition, |owner, part| {
+                            let owner = &scopes[owner];
+                            let &child = owner.children.get(owner.labels.get(part.as_str())?)?;
+                            (!scopes[child].global).then_some(child)
+                        })
+                        .is_some()
+            })
+            .collect::<Vec<_>>();
         let mut labels = Vec::new();
         let mut args = Vec::new();
-        for binding in bindings {
-            let path = &binding.path;
+        for (path, rhs) in bindings
+            .iter()
+            .map(|binding| (&binding.path, Some(&binding.rhs)))
+            .chain(consumer.iter().map(|path| (path, None)))
+        {
             let (label, marker) = if path.segments.is_empty() {
                 (
                     *scopes[row]
@@ -1136,6 +1319,16 @@ impl Graph {
                     None,
                 )
             } else {
+                if let Some(UsesBindingRhs::Literal(v)) = rhs {
+                    if let Some(amount) = self.written_row_amount(scopes, row, path, v, at)? {
+                        for (port, arg) in amount {
+                            labels.push(port);
+                            args.push(arg);
+                            self.arguments.push(((row, port), arg));
+                        }
+                        continue;
+                    }
+                }
                 let (value, flag) = self.row_assignment(scopes, row, path, at)?;
                 (value, Some(flag))
             };
@@ -1152,6 +1345,19 @@ impl Graph {
                         path.name
                     ),
                 ));
+            }
+            if let Some(UsesBindingRhs::Literal(v)) = rhs {
+                let alias = &parent_scope.spec.data[alias].reference.name;
+                if marker.is_none() && self.local_amount(row, alias, v).is_none() {
+                    if let Some(amount) = self.written_row_amount(scopes, row, path, v, at)? {
+                        for (port, arg) in amount {
+                            labels.push(port);
+                            args.push(arg);
+                            self.arguments.push(((row, port), arg));
+                        }
+                        continue;
+                    }
+                }
             }
             // A named use bound to a list inside an import is a list of one.
             // Its source already holds that list, so read it there.
@@ -1176,17 +1382,20 @@ impl Graph {
                 labels.push(flag);
                 args.push(yes);
                 self.arguments.push(((row, flag), yes));
+                let (seal, yes) = self.seal_row_path(scopes, row, path, at);
+                labels.push(seal);
+                args.push(yes);
             }
             // The assignment is written in the caller. A reference back to
             // the list owner is local to that owner, so no argument needs
             // to read the application which would receive it.
             let (source, local) = if let Some(&list) =
-                placement.and_then(|(_, _, lists)| lists.get(&label))
+                placement.as_ref().and_then(|p| p.lists.get(&label))
             {
                 (list, true)
             } else {
-                match &binding.rhs {
-                    UsesBindingRhs::Literal(v) => {
+                match rhs {
+                    Some(UsesBindingRhs::Literal(v)) => {
                         if marker.is_none() {
                             if let Some(local) = self.local_amount(
                                 row,
@@ -1228,7 +1437,7 @@ impl Graph {
                             (source, portable)
                         }
                     }
-                    UsesBindingRhs::References { targets }
+                    Some(UsesBindingRhs::References { targets })
                         if targets.len() == 1
                             && nested_list.is_none()
                             && !scopes[definition].rows.contains_key(&label) =>
@@ -1269,18 +1478,16 @@ impl Graph {
                 }
                 None => source,
             };
-            if marker.is_none() {
-                for (port, value) in self.rebound_amount(scopes, (row, label), source, at)? {
-                    let value = match caller {
-                        Some((child, site)) if !local => {
-                            self.port(&scopes[child], child, site, value, at)
-                        }
-                        _ => value,
-                    };
-                    self.arguments.push(((row, port), value));
-                    labels.push(port);
-                    args.push(value);
-                }
+            for (port, value) in self.row_rebound_amount(scopes, row, path, source, at)? {
+                let value = match caller {
+                    Some((child, site)) if !local => {
+                        self.port(&scopes[child], child, site, value, at)
+                    }
+                    _ => value,
+                };
+                self.arguments.push(((row, port), value));
+                labels.push(port);
+                args.push(value);
             }
             let arg = match caller {
                 Some((child, site)) if !local => self.port(&scopes[child], child, site, source, at),
@@ -1296,17 +1503,6 @@ impl Graph {
 
         // A named source supplies defaults for its open fields. The presence
         // marker distinguishes a row override from a declaration fallback.
-        let template_bindings = caller.and_then(|(child, _)| {
-            let owner = &scopes[child];
-            let (_, alias) = owner
-                .fixed_templates
-                .iter()
-                .find(|(list, _)| owner.rows[list] == row)?;
-            let DataValue::Import { bindings, .. } = &owner.spec.data[*alias].value else {
-                unreachable!("BUG: a template is an import");
-            };
-            Some(bindings)
-        });
         if inherit_inputs
             && scopes[row].storage.is_none()
             && !scopes[parent]
@@ -1317,8 +1513,9 @@ impl Graph {
         {
             let sealed = bindings
                 .iter()
-                .chain(template_bindings.into_iter().flatten())
-                .map(|binding| binding.path.clone());
+                .map(|binding| binding.path.clone())
+                .chain(placement.iter().flat_map(|p| p.dictated).cloned())
+                .chain(consumer.iter().cloned());
             for (target, path) in inherited_inputs(scopes, row, sealed) {
                 let (port, flag) = self.row_assignment(scopes, row, &path, at)?;
                 let receiver = self.push(at, Form::Name((parent, alias)), vec![]);
@@ -1328,8 +1525,7 @@ impl Graph {
                 } else {
                     self.path(scopes, definition, &path, at, Some(receiver))?
                 };
-                for (port, coefficient) in self.rebound_amount(scopes, target, value, at)? {
-                    let port = self.row_amount_label(scopes, row, (target.0, port), at)?;
+                for (port, coefficient) in self.row_rebound_amount(scopes, row, &path, value, at)? {
                     let coefficient = if let Some((child, site)) = caller {
                         self.port(&scopes[child], child, site, coefficient, at)
                     } else {
@@ -1361,6 +1557,93 @@ impl Graph {
         Ok((labels, args))
     }
 
+    /// What a recursive spec gives the rows of its own list, for rows that a parent
+    /// writes. `around` is the written row that holds the list.
+    fn dictated_values(
+        &mut self,
+        scopes: &[Scope],
+        child: usize,
+        (owner, list): MemberId,
+        row: usize,
+        around: Option<&Around>,
+    ) -> Result<Dictated, Error> {
+        let scope = &scopes[owner];
+        let Some(template) = scope
+            .recursive_template
+            .filter(|_| std::ptr::eq(scope.spec, scopes[row].spec))
+        else {
+            return Ok(Dictated::default());
+        };
+        let DataValue::Import { bindings, .. } = &scope.spec.data[template].value else {
+            unreachable!("BUG: a recursive template is an import")
+        };
+        let mut values = Vec::new();
+        for binding in bindings {
+            let at = span(&binding.source_location);
+            let Some(label) = scope.row_input(&binding.path) else {
+                return Err(error(
+                    &at,
+                    format!("expected a direct data binding for {}", binding.path.name),
+                ));
+            };
+            let value = match (&binding.rhs, around) {
+                (UsesBindingRhs::Literal(v), _) => {
+                    if let Some(amount) =
+                        self.written_row_amount(scopes, row, &binding.path, v, &at)?
+                    {
+                        for (port, arg) in amount {
+                            self.arguments.push(((row, port), arg));
+                            values.push((port, arg));
+                        }
+                        continue;
+                    }
+                    // The list owner and the row have the same spec, so a constant
+                    // unit is the same in both.
+                    self.literal(scopes, child, v, &at)?
+                }
+                (UsesBindingRhs::References { targets }, None) if targets.len() == 1 => {
+                    self.reference(scopes, owner, &targets[0], &at)?
+                }
+                (UsesBindingRhs::References { targets }, Some(around)) if targets.len() == 1 => {
+                    let target = &targets[0];
+                    let first = target.segments.first().unwrap_or(&target.name);
+                    let member = scope.labels.get(first.as_str()).copied();
+                    let given = member
+                        .filter(|_| target.segments.is_empty())
+                        .and_then(|member| around.template.as_ref()?.get(&member).copied());
+                    if let Some(value) = given {
+                        value
+                    } else if around.template.is_some()
+                        && member.is_some_and(|member| {
+                            member >= scope.spec.data.len()
+                                || scope
+                                    .open_fields
+                                    .as_ref()
+                                    .is_some_and(|open| !open.contains(&member))
+                        })
+                    {
+                        return Err(error(
+                            &at,
+                            format!("{target} can depend on a list template and cannot fill the rows of a written row"),
+                        ));
+                    } else {
+                        if let Some(member) = member {
+                            self.dictating.push(((owner, member), list, at.clone()));
+                        }
+                        self.path(scopes, owner, target, &at, Some(around.instance))?
+                    }
+                }
+                _ => return Err(error(&at, "a scalar binding requires one value")),
+            };
+            self.arguments.push(((row, label), value));
+            values.push((label, value));
+        }
+        Ok(Dictated {
+            paths: bindings.iter().map(|b| b.path.clone()).collect(),
+            values,
+        })
+    }
+
     fn copied_rows(
         &mut self,
         scopes: &[Scope],
@@ -1374,6 +1657,46 @@ impl Graph {
         let Some(&row) = scopes[child].rows.get(&field) else {
             return Ok(false);
         };
+        let target = NamedRows {
+            parent,
+            site: Some(site),
+            list: destination,
+            row,
+            first: 0,
+        };
+        let Some((items, keys)) = self.named_rows(scopes, target, targets, at)? else {
+            return Ok(false);
+        };
+        let items = items
+            .into_iter()
+            .map(|(app, labels, args)| self.push(at, Form::Application(row, app, labels), args))
+            .collect();
+        self.literal_keys.push(keys);
+        let list = self.push(at, Form::Items(Elem::Inst(vec![row])), items);
+        if self.numbered.fixed(destination) || self.copied_lists.insert(destination, list).is_some()
+        {
+            return Err(error(at, "duplicate list binding"));
+        }
+        Ok(true)
+    }
+
+    /// The applications of named rows: the application, its labels and its arguments.
+    /// `None` if a target is not a use of the spec that writes it.
+    fn named_rows(
+        &mut self,
+        scopes: &[Scope],
+        target: NamedRows,
+        targets: &[Reference],
+        at: &Span,
+    ) -> Result<Option<(Vec<RowApplication>, keys::LiteralKeys)>, Error> {
+        let NamedRows {
+            parent,
+            site,
+            list: (child, field),
+            row,
+            first,
+        } = target;
+        let caller = site.map(|site| (child, site));
         let parent_scope = &scopes[parent];
         // A named source's own written lists have fresh positions as
         // well. Assemble the applications bottom up without recursion.
@@ -1381,8 +1704,11 @@ impl Graph {
             row,
             targets,
             scopes[child].spec.data[field].reference.name.clone(),
+            first,
+            None,
         )];
         let mut prepared = Vec::new();
+        let mut owners = Vec::new();
         let local_alias = |r: &Reference| {
             parent_scope
                 .labels
@@ -1390,12 +1716,12 @@ impl Graph {
                 .filter(|l| r.segments.is_empty() && parent_scope.children.contains_key(l))
                 .copied()
         };
-        while let Some((definition, sources, prefix)) = pending.pop() {
+        while let Some((definition, sources, prefix, first, owner)) = pending.pop() {
             let mut aliases = Vec::new();
             let mut children = Vec::new();
             for (position, reference) in sources.iter().enumerate() {
                 let Some(alias) = local_alias(reference) else {
-                    return Ok(false);
+                    return Ok(None);
                 };
                 aliases.push(alias);
                 let DataValue::Import { bindings, .. } = &parent_scope.spec.data[alias].value
@@ -1417,42 +1743,134 @@ impl Graph {
                     let Some(&nested) = scopes[definition].rows.get(&label) else {
                         continue;
                     };
+                    // The row that receives the list applies its template.
+                    let nested = scopes[definition].written_row(scopes, label, nested);
                     if !targets.is_empty() && targets.iter().all(|r| local_alias(r).is_some()) {
                         children.push((position, label));
                         pending.push((
                             nested,
                             targets,
-                            format!("{prefix}.{}.{}", position + 1, path.name),
+                            format!("{prefix}.{}.{}", first + position + 1, path.name),
+                            0,
+                            Some((prepared.len(), position, label)),
                         ));
                     }
                 }
             }
             prepared.push((definition, prefix, aliases, children));
+            owners.push(owner);
+        }
+        // What a recursive spec gives its own rows also fills these rows. A nested
+        // row reads it from the row around it, so start at the outer rows.
+        let mut dictated = Vec::<Dictated>::new();
+        let mut enclosing = BTreeMap::new();
+        for (index, (row, prefix, aliases, children)) in prepared.iter().enumerate() {
+            let (owner, list, around) = match owners[index] {
+                None => (child, field, None),
+                Some((entry, position, label)) => {
+                    (prepared[entry].0, label, enclosing.get(&(entry, position)))
+                }
+            };
+            let mut values = self.dictated_values(scopes, child, (owner, list), *row, around)?;
+            if let Some(&template) = scopes[child].row_template(field).filter(|_| index == 0) {
+                let DataValue::Import { bindings, .. } = &scopes[child].spec.data[template].value
+                else {
+                    unreachable!("BUG: a template is an import");
+                };
+                values.paths.extend(bindings.iter().map(|b| b.path.clone()));
+            }
+            for (position, &alias) in aliases.iter().enumerate() {
+                let empty = children
+                    .iter()
+                    .filter(|&&(p, _)| p == position)
+                    .map(|&(_, label)| {
+                        let scope = &scopes[*row];
+                        let written = scope.written_row(scopes, label, scope.rows[&label]);
+                        let rows = Elem::Inst(vec![written]);
+                        (label, self.push(at, Form::Items(rows), vec![]))
+                    })
+                    .collect::<BTreeMap<_, _>>();
+                if empty.is_empty() || !reads_own_fields(&scopes[*row]) {
+                    continue;
+                }
+                let names = self.row_names.entry(child).or_default();
+                let app = 2 * scopes[child].labels.len() + names.len();
+                let first = if index == 0 { first } else { 0 };
+                let name = format!("{prefix}.{}", first + position + 1);
+                let internal = format!("{name}#around");
+                names.insert(app, internal.clone());
+                self.selected_row_names.insert(internal, name);
+                let (mut labels, mut args) = self.row_arguments(
+                    scopes,
+                    (parent, *row, app),
+                    alias,
+                    true,
+                    Some(Placement {
+                        caller,
+                        lists: &empty,
+                        dictated: &values.paths,
+                    }),
+                    at,
+                )?;
+                for &(label, arg) in &values.values {
+                    labels.push(label);
+                    args.push(arg);
+                }
+                let mut template = None;
+                if index == 0 {
+                    if let Some(&alias) = scopes[child].row_template(field) {
+                        let (fixed, values) =
+                            self.row_arguments(scopes, (child, *row, app), alias, false, None, at)?;
+                        labels.extend(fixed);
+                        args.extend(values);
+                    } else if let Some(&alias) = scopes[child].templates.get(&field) {
+                        let row = scopes[child].rows[&field];
+                        let (fixed, values) =
+                            self.row_arguments(scopes, (child, row, app), alias, false, None, at)?;
+                        template = Some(fixed.into_iter().zip(values).collect());
+                    }
+                }
+                // Several nested rows can read this row, so it is a member of its own.
+                let instance = self.push(at, Form::Application(*row, app, labels), args);
+                let port = self.change_label(scopes, &[child]);
+                self.member(child, port, format!("#around{port}"), instance);
+                let instance = self.push(at, Form::Name((child, port)), vec![]);
+                enclosing.insert((index, position), Around { instance, template });
+            }
+            dictated.push(values);
         }
         let mut complete = Vec::new();
-        for (row, prefix, aliases, children) in prepared.into_iter().rev() {
+        let mut result = None;
+        for (index, (row, prefix, aliases, children)) in prepared.into_iter().enumerate().rev() {
             let mut nested = vec![BTreeMap::new(); aliases.len()];
             for (position, label) in children.into_iter().rev() {
                 nested[position].insert(label, complete.pop().expect("BUG: completed nested list"));
             }
             let mut keys = keys::LiteralKeys::default();
             let mut items = Vec::new();
+            let first = if index == 0 { first } else { 0 };
             for (alias, lists) in aliases.into_iter().zip(&nested) {
                 let names = self.row_names.entry(child).or_default();
                 let app = 2 * scopes[child].labels.len() + names.len();
-                names.insert(app, format!("{prefix}.{}", items.len() + 1));
+                names.insert(app, format!("{prefix}.{}", first + items.len() + 1));
 
                 let (mut labels, mut args) = self.row_arguments(
                     scopes,
                     (parent, row, app),
                     alias,
                     true,
-                    Some((child, site, lists)),
+                    Some(Placement {
+                        caller,
+                        lists,
+                        dictated: &dictated[index].paths,
+                    }),
                     at,
                 )?;
-                if row == scopes[child].rows[&field] {
-                    if let Some(&template) = scopes[child].fixed_templates.get(&field) {
-                        let (fixed, values) = self.row_arguments(
+                let (mut fixed, mut values): (Vec<_>, Vec<_>) =
+                    dictated[index].values.iter().copied().unzip();
+                if index == 0 {
+                    if let Some(&template) = scopes[child].row_template(field) {
+                        let (template, arguments) = self.row_arguments(
                             scopes,
                             (child, row, app),
                             template,
@@ -1460,30 +1878,35 @@ impl Graph {
                             None,
                             at,
                         )?;
-                        if fixed.iter().any(|label| labels.contains(label)) {
-                            return Err(error(
-                                at,
-                                "a value is filled once: duplicate row and template binding",
-                            ));
-                        }
-                        labels.extend(fixed);
-                        args.extend(values);
+                        fixed.extend(template);
+                        values.extend(arguments);
                     }
                 }
+                if fixed.iter().any(|label| labels.contains(label)) {
+                    return Err(error(
+                        at,
+                        "a value is filled once: duplicate row and template binding",
+                    ));
+                }
+                labels.extend(fixed);
+                args.extend(values);
                 if !scopes[row].fields.is_empty() {
                     keys.record(row, &scopes[row].fields, &labels, &args, at);
                 }
-                items.push(self.push(at, Form::Application(row, app, labels), args));
+                items.push((app, labels, args));
             }
+            if index == 0 {
+                result = Some((items, keys));
+                break;
+            }
+            let items = items
+                .into_iter()
+                .map(|(app, labels, args)| self.push(at, Form::Application(row, app, labels), args))
+                .collect();
             self.literal_keys.push(keys);
             complete.push(self.push(at, Form::Items(Elem::Inst(vec![row])), items));
         }
-        let list = complete.pop().expect("BUG: completed named rows");
-        if self.numbered.fixed(destination) || self.copied_lists.insert(destination, list).is_some()
-        {
-            return Err(error(at, "duplicate list binding"));
-        }
-        Ok(true)
+        Ok(result)
     }
 
     fn data(&mut self, scopes: &[Scope], d: usize, l: usize) -> Result<usize, Error> {
@@ -1499,12 +1922,12 @@ impl Graph {
         let data = &scopes[source].spec.data[field];
         let at = span(&data.source_location);
         let shared = match data.value {
-            DataValue::Definition { .. } => scope.spec.global,
+            DataValue::Definition { .. } => scope.global,
             DataValue::ImportList { .. } => false,
             DataValue::Import { .. } => scope
                 .children
                 .get(&l)
-                .is_some_and(|&child| scopes[child].spec.global),
+                .is_some_and(|&child| scopes[child].global),
         };
         if scope.storage.is_some()
             && !shared
@@ -1519,7 +1942,7 @@ impl Graph {
                 let empty = self.push(&at, Form::Items(Elem::Row(d)), vec![]);
                 return Ok(self.push(&at, Form::Rows((d, l)), vec![empty]));
             }
-            let row = scopes[row].storage.unwrap_or(row);
+            let row = scope.written_row(scopes, l, row);
             let mut items = Vec::new();
             let DataValue::Definition { list, .. } = &data.value else {
                 unreachable!("BUG: list declaration")
@@ -1528,19 +1951,29 @@ impl Graph {
             let mut keys = keys::LiteralKeys::default();
             let fixed = self.numbered.fixed((d, l));
             for (j, (site, index, alias)) in scope.fallback[&l].iter().enumerate() {
-                let names = self.row_names.entry(d).or_default();
-                let id = 2 * scope.labels.len() + names.len();
-                names.insert(id, format!("{}.{}", data.reference.name, j + 1));
                 if let Some(alias) = alias {
-                    let (mut labels, mut args) =
-                        self.row_arguments(scopes, (d, row, id), *alias, true, None, site)?;
-                    self.add_writes((d, l), j, row, &mut labels, &mut args)?;
+                    let target = NamedRows {
+                        parent: d,
+                        site: None,
+                        list: (d, l),
+                        row,
+                        first: j,
+                    };
+                    let source = scope.spec.data[*alias].reference.clone();
+                    let (mut rows, _) = self
+                        .named_rows(scopes, target, &[source], site)?
+                        .expect("BUG: a named row is a local use");
+                    let (id, mut labels, mut args) = rows.pop().expect("BUG: one named row");
+                    self.add_writes(scopes, (d, l), j, row, &mut labels, &mut args)?;
                     if scope.keyed_rows.contains(&l) {
                         keys.record(row, &scopes[row].fields, &labels, &args, site);
                     }
                     items.push(self.push(site, Form::Application(row, id, labels), args));
                     continue;
                 }
+                let names = self.row_names.entry(d).or_default();
+                let id = 2 * scope.labels.len() + names.len();
+                names.insert(id, format!("{}.{}", data.reference.name, j + 1));
                 let mut labels = Vec::new();
                 let mut args = Vec::new();
                 if let crate::compiler::parsing::InstanceListRow::Fields { bindings, .. } = &list
@@ -1552,11 +1985,47 @@ impl Graph {
                     let mut assigned = std::collections::BTreeSet::new();
                     for b in bindings {
                         let at = span(&b.source_location);
+                        if !assigned.insert(b.path.to_string()) {
+                            return Err(error(&at, "duplicate row assignment"));
+                        }
+                        let template = [
+                            &scope.templates,
+                            &scope.fixed_templates,
+                            &scope.direct_templates,
+                        ]
+                        .into_iter()
+                        .find_map(|templates| templates.get(&l))
+                        .filter(|&&alias| alias != l);
+                        if !b.path.segments.is_empty()
+                            && template.is_some_and(|&alias| {
+                                scope
+                                    .bound_on(alias)
+                                    .iter()
+                                    .any(|(path, _)| *path == b.path)
+                            })
+                        {
+                            return Err(error(
+                                &at,
+                                format!(
+                                    "a value is filled once: {} is bound by the list template",
+                                    b.path
+                                ),
+                            ));
+                        }
                         if !b.path.segments.is_empty() {
-                            let (value, flag) = self.row_assignment(scopes, row, &b.path, &at)?;
-                            if !assigned.insert(value) {
-                                return Err(error(&at, "duplicate row assignment"));
+                            if let crate::compiler::parsing::WithRhs::Literal(v) = &b.rhs {
+                                if let Some(amount) =
+                                    self.written_row_amount(scopes, row, &b.path, v, &at)?
+                                {
+                                    for (port, arg) in amount {
+                                        labels.push(port);
+                                        args.push(arg);
+                                        self.arguments.push(((row, port), arg));
+                                    }
+                                    continue;
+                                }
                             }
+                            let (value, flag) = self.row_assignment(scopes, row, &b.path, &at)?;
                             let arg = match &b.rhs {
                                 crate::compiler::parsing::WithRhs::Literal(v) => {
                                     self.binding_literal(scopes, (d, l), &b.path, v, &at)?
@@ -1565,10 +2034,18 @@ impl Graph {
                                     self.reference(scopes, d, target, &at)?
                                 }
                             };
+                            for (port, amount) in
+                                self.row_rebound_amount(scopes, row, &b.path, arg, &at)?
+                            {
+                                self.arguments.push(((row, port), amount));
+                                labels.push(port);
+                                args.push(amount);
+                            }
                             let yes = self.push(&at, Form::Boolean(true), vec![]);
                             self.bindings.entry((row, value)).or_insert(arg);
-                            labels.extend([value, flag]);
-                            args.extend([arg, yes]);
+                            let (seal, sealed) = self.seal_row_path(scopes, row, &b.path, &at);
+                            labels.extend([value, flag, seal]);
+                            args.extend([arg, yes, sealed]);
                             self.arguments
                                 .extend([((row, value), arg), ((row, flag), yes)]);
                             continue;
@@ -1590,14 +2067,21 @@ impl Graph {
                             ));
                             continue;
                         };
-                        if !assigned.insert(l) {
-                            return Err(error(&at, "duplicate row assignment"));
-                        }
                         if let crate::compiler::parsing::WithRhs::Literal(v) = &b.rhs {
                             if let Some(local) = self.local_amount(row, &data.reference.name, v) {
                                 for (port, arg) in
                                     self.row_amount(scopes, (row, l), id, &local, &at)?
                                 {
+                                    labels.push(port);
+                                    args.push(arg);
+                                    self.arguments.push(((row, port), arg));
+                                }
+                                continue;
+                            }
+                            if let Some(amount) =
+                                self.written_row_amount(scopes, row, &b.path, v, &at)?
+                            {
+                                for (port, arg) in amount {
                                     labels.push(port);
                                     args.push(arg);
                                     self.arguments.push(((row, port), arg));
@@ -1622,7 +2106,19 @@ impl Graph {
                         args.push(arg);
                         self.arguments.push(((row, l), arg));
                     }
-                    self.add_writes((d, l), j, row, &mut labels, &mut args)?;
+                    if let Some(&template) = scope.direct_templates.get(&l) {
+                        let (fixed, values) =
+                            self.row_arguments(scopes, (d, row, id), template, false, None, site)?;
+                        if fixed.iter().any(|label| labels.contains(label)) {
+                            return Err(error(
+                                site,
+                                "a value is filled once: duplicate row and template binding",
+                            ));
+                        }
+                        labels.extend(fixed);
+                        args.extend(values);
+                    }
+                    self.add_writes(scopes, (d, l), j, row, &mut labels, &mut args)?;
                     let fields = &scopes[scope.rows[&l]].fields;
                     if scope.keyed_rows.contains(&l) {
                         keys.record(row, fields, &labels, &args, site);
@@ -1752,9 +2248,18 @@ impl Graph {
                 let fallback = if scope.selection_storage && ty.is_some() {
                     None
                 } else {
-                    scalar_fallback(data)?
-                        .map(|(v, site)| self.literal(scopes, d, v, &site))
-                        .transpose()?
+                    match inherited_fallback(scopes, source, data)? {
+                        Some((owner, v, site)) => {
+                            let imported = if owner == source {
+                                None
+                            } else {
+                                self.import_receiver(scopes, source, owner, None, &site)?
+                                    .map(|id| (owner, id))
+                            };
+                            Some(self.literal_in(scopes, d, imported, v, &site)?)
+                        }
+                        None => None,
+                    }
                 };
                 if self.durations.contains(&(source, field)) {
                     self.durations.insert((d, l));
@@ -1892,7 +2397,7 @@ impl Graph {
                         }
                     }
                     let app = if let Some(copy) = g.nested_copies.remove(&(d, l)) {
-                        g.copy_fields(scopes, (d, l), child, copy, &at);
+                        g.copy_fields(scopes, (d, l), child, copy, &at)?;
                         let names = g.row_names.entry(d).or_default();
                         let name = 2 * scope.labels.len() + names.len();
                         names.insert(name, data.reference.name.clone());
@@ -2029,6 +2534,7 @@ impl Graph {
                 None,
                 &at,
                 |g, target, app| {
+                    g.copy_repository_rows(scopes, (d, alias), raw, item, target, &at);
                     let (labels, args) = g
                         .selected_arguments(scopes, (d, alias), target, &inputs, &at)?
                         .into_iter()
@@ -2064,6 +2570,10 @@ impl Graph {
                 let name = scopes[source].spec.data[label].reference.name.clone();
                 let arg = self.push(at, Form::Projection((owner, field)), vec![receiver]);
                 if let Some(&child) = storage.children.get(&field) {
+                    // The inputs of a global are inputs of the request.
+                    if scopes[child].global {
+                        continue;
+                    }
                     let mut nested = path.clone();
                     nested.push(name);
                     pending.push((child, arg, nested));
@@ -2116,7 +2626,7 @@ impl Graph {
             };
             let arg = *raw_arg;
             if let Some(marker) = supplied {
-                if super::resolve::selected_fallback(&candidate.spec.data[label])? {
+                if super::resolve::selected_fallback(scopes, owner, &candidate.spec.data[label])? {
                     let mut marker = *marker;
                     let mut site = (d, alias);
                     let mut receiver = target;
@@ -2240,6 +2750,7 @@ impl Graph {
                 }
                 labels.clear();
             }
+            self.copy_repository_rows(scopes, (d, alias), raw, item, target, at);
             for (label, arg) in self.selected_arguments(scopes, (d, alias), target, &inputs, at)? {
                 labels.push(label);
                 args.push(arg);
@@ -2262,7 +2773,13 @@ impl Graph {
 
     // A configured list is a map over open storage. Read the bound field
     // through the original use. Each open field comes from the current row.
-    fn configured(&mut self, scopes: &[Scope], d: usize, l: usize, alias: Option<usize>) {
+    fn configured(
+        &mut self,
+        scopes: &[Scope],
+        d: usize,
+        l: usize,
+        alias: Option<usize>,
+    ) -> Result<(), Error> {
         let scope = &scopes[d];
         let at = span(&scope.spec.data[l].source_location);
         let row = scope.rows[&l];
@@ -2287,10 +2804,47 @@ impl Graph {
             instance: item,
             source,
         };
-        self.copy_fields(scopes, (d, l), row, copy, &at);
+        self.copy_fields(scopes, (d, l), row, copy, &at)?;
         let body = self.apply_import(&at, (d, l), row, derived);
         let map = self.push(&at, Form::Map, vec![operand, body]);
         self.roots.insert((d, derived), map);
+        Ok(())
+    }
+
+    /// Carry what a written row fills on a global to the calculated row. The
+    /// selected version of the row can order its fields differently.
+    fn copy_repository_rows(
+        &mut self,
+        scopes: &[Scope],
+        site: MemberId,
+        raw: usize,
+        instance: usize,
+        target: usize,
+        at: &Span,
+    ) {
+        let scope = &scopes[target];
+        let assignments = self
+            .repository_assignments
+            .range((raw, 0, 0)..=(raw, usize::MAX, usize::MAX))
+            .filter_map(|(&(_, field, member), &ports)| {
+                let from = &scopes[raw];
+                let input = &scopes[from.children[&field]].spec.data[member];
+                let label = scope
+                    .labels
+                    .get(from.spec.data[field].reference.name.as_str())?;
+                let &global = scope.children.get(label)?;
+                let &member = scopes[global].labels.get(input.reference.name.as_str())?;
+                Some(((global, member), ports))
+            })
+            .collect::<Vec<_>>();
+        for (destination, (value, flag)) in assignments {
+            let [source, present] = [value, flag].map(|port| {
+                let read = self.push(at, Form::Projection((raw, port)), vec![instance]);
+                self.port(scope, target, site, read, at)
+            });
+            self.repository_overrides
+                .insert(destination, (source, present));
+        }
     }
 
     // Child applications run in their calculated parent. Carry both the
@@ -2303,37 +2857,31 @@ impl Graph {
         target: usize,
         copy: RowCopy,
         at: &Span,
-    ) {
+    ) -> Result<(), Error> {
         let scope = &scopes[target];
         let raw = scope.storage.expect("BUG: configured rows have storage");
         let open = scopes[raw]
             .open_fields
             .as_ref()
             .expect("BUG: storage fields");
-        let assignments = self
-            .repository_assignments
-            .range((raw, 0, 0)..=(raw, usize::MAX, usize::MAX))
-            .map(|(&(_, field, member), &ports)| ((scope.children[&field], member), ports))
-            .collect::<Vec<_>>();
-        for (destination, (value, flag)) in assignments {
-            let [source, present] = [value, flag].map(|port| {
-                let read = self.push(at, Form::Projection((raw, port)), vec![copy.instance]);
-                self.port(scope, target, site, read, at)
-            });
-            self.repository_overrides
-                .insert(destination, (source, present));
-        }
+        self.copy_repository_rows(scopes, site, raw, copy.instance, target, at);
         for field in 0..scope.spec.data.len() {
             if scope.recursive_template == Some(field) {
                 continue;
             }
-            if scope.spec.global && !open.contains(&field) && !scope.children.contains_key(&field) {
+            // A shared input reaches its global at the request, unless the
+            // template binds it.
+            if scope.global
+                && !open.contains(&field)
+                && !scope.children.contains_key(&field)
+                && !self.bindings.contains_key(&(copy.template, field))
+            {
                 continue;
             }
             if let Some(&child) = scope
                 .children
                 .get(&field)
-                .filter(|&&c| scopes[c].spec.global && scopes[c].storage.is_none())
+                .filter(|&&c| scopes[c].global && scopes[c].storage.is_none())
             {
                 if copy.template != raw {
                     let original = scopes[copy.template].children[&field];
@@ -2399,12 +2947,13 @@ impl Graph {
             } else {
                 field
             };
-            if open.contains(&field) && self.measures.tables.contains_key(&target) {
+            if open.contains(&field) && self.amount_table(scopes, (target, label), at)?.is_some() {
                 self.amount_bindings.insert((target, label));
             }
             self.bindings.insert((target, label), arg);
             self.forwards.entry(site).or_default().push((label, arg));
         }
+        Ok(())
     }
 
     fn check_unique(&mut self, at: &Span, fields: &[usize], row: usize, raw: usize) -> usize {
@@ -2432,6 +2981,28 @@ impl Graph {
         self.push(at, Form::Choose, vec![value, duplicate, failure])
     }
 
+    /// A row cannot take a value from a member that reads the rows of the list it is in.
+    fn check_dictating(&self, scopes: &[Scope]) -> Result<(), Error> {
+        if self.dictating.is_empty() {
+            return Ok(());
+        }
+        let dependencies = evidence::dependencies(self, scopes);
+        for ((d, member), list, at) in &self.dictating {
+            let rows = self.roots[&(*d, *list)];
+            let mut seen = vec![false; self.nodes.len()];
+            let mut pending = vec![self.roots[&(*d, *member)]];
+            while let Some(id) = pending.pop() {
+                if id == rows {
+                    return Err(Error::cycle(vec![at.clone(), self.nodes[rows].at.clone()]));
+                }
+                if !std::mem::replace(&mut seen[id], true) {
+                    pending.extend(&dependencies[id]);
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn check_sealed(&self, scopes: &[Scope]) -> Result<(), Error> {
         if self.sealed_rows.is_empty() {
             return Ok(());
@@ -2445,7 +3016,18 @@ impl Graph {
             .collect::<Vec<_>>();
         while let Some(id) = pending.pop() {
             if !std::mem::replace(&mut demanded[id], true) {
-                pending.extend(&dependencies[id]);
+                match &self.nodes[id].form {
+                    // A unit reads its size, not the whole instance.
+                    Form::NamedUnit(unit) => {
+                        pending.extend(self.measures.size_ids(self.nodes[id].parts[0], unit));
+                    }
+                    Form::Compound(_, factors) => {
+                        for ((unit, _), &receiver) in factors.iter().zip(&self.nodes[id].parts) {
+                            pending.extend(self.measures.size_ids(receiver, unit));
+                        }
+                    }
+                    _ => pending.extend(&dependencies[id]),
+                }
             }
         }
         for (root, name) in &self.sealed_rows {
@@ -2478,11 +3060,22 @@ impl Graph {
                             continue;
                         }
                         let item = &self.nodes[n];
-                        match &item.form {
+                        let open = match &item.form {
                             // Repository inputs are shared across rows. Lists always
                             // have a fallback, whose rows we still visit via parts.
-                            Form::Given((owner, input), _)
-                                if item.parts.is_empty() && !scopes[*owner].spec.global =>
+                            Form::Given((owner, _), _) => {
+                                item.parts.is_empty() && !scopes[*owner].global
+                            }
+                            // A list that another spec declares fills these fields only
+                            // in its own rows.
+                            Form::Argument((owner, input)) => {
+                                owner == d && *input == label && *input < scopes[*d].spec.data.len()
+                            }
+                            _ => false,
+                        };
+                        match &item.form {
+                            Form::Given((owner, input), _) | Form::Argument((owner, input))
+                                if open =>
                             {
                                 let field = scopes[*owner]
                                     .spec
@@ -2657,7 +3250,13 @@ impl Graph {
             });
         }
         let mut ids = Vec::new();
-        let mut projected_lists = BTreeMap::new();
+        let origins = ListOrigins {
+            scopes,
+            d,
+            table: &e.table,
+            lists: &row_lists,
+            catalog: &catalog,
+        };
         for i in e.table.ids() {
             let location = e.table.source(i).map(span);
             let at = location.as_ref().unwrap_or(at);
@@ -2710,6 +3309,21 @@ impl Graph {
                                 depth += 1;
                                 context = binding.parent;
                             }
+                            // Another list of the same spec names the rows of the
+                            // nearest list command.
+                            if selected.is_none() {
+                                let mut context = contexts[i.index()];
+                                let mut depth = 0;
+                                while let Some(index) = context.filter(|_| selected.is_none()) {
+                                    let binding = &binders[index];
+                                    selected = binding.row.and_then(|(row, _)| {
+                                        let path = Self::row_unit(scopes, d, row, unit_name)?;
+                                        Some((row, binding.operand, depth, path))
+                                    });
+                                    depth += 1;
+                                    context = binding.parent;
+                                }
+                            }
                             let factor = match selected {
                                 Some((row, _, _, path)) => {
                                     self.ratio_factor(scopes, row, path, at)?
@@ -2730,12 +3344,27 @@ impl Graph {
                                     };
                                     let binder = self.push(at, form, vec![]);
                                     self.literal_unit(scopes, row, Some(binder), path, at)?
+                                } else if Self::names_rows(scopes, d, unit_name) {
+                                    // Resolved in `row_casts`.
+                                    self.push(
+                                        at,
+                                        Form::Number(crate::runtime::math::rationals::from_i64(0)),
+                                        vec![],
+                                    )
                                 } else {
                                     self.conversion_unit(scopes, d, value, unit_name, at)?
                                 };
                                 let id = self.push(at, Form::Cast(d), vec![value, unit]);
                                 self.cast_sources.insert(id, (source(), i));
-                                self.amount_format(scopes, d, id, unit_name, unit);
+                                if selected.is_none() && Self::names_rows(scopes, d, unit_name) {
+                                    self.row_casts.push(row_units::RowCast {
+                                        d,
+                                        cast: id,
+                                        path: unit_name.clone(),
+                                    });
+                                } else {
+                                    self.amount_format(scopes, d, id, unit_name, unit);
+                                }
                                 id
                             }
                         }
@@ -2804,6 +3433,19 @@ impl Graph {
                                     receiver = Some((row, binding.operand, depth, local));
                                 }
                             }
+                            depth += 1;
+                            context = binding.parent;
+                        }
+                    }
+                    if receiver.is_none() {
+                        let mut context = contexts[i.index()];
+                        let mut depth = 0;
+                        while let Some(index) = context.filter(|_| receiver.is_none()) {
+                            let binding = &binders[index];
+                            receiver = binding.row.and_then(|(row, _)| {
+                                let local = self.row_literal(scopes, d, row, v, at)?;
+                                Some((row, binding.operand, depth, local))
+                            });
                             depth += 1;
                             context = binding.parent;
                         }
@@ -2942,13 +3584,9 @@ impl Graph {
                         List::With {
                             rows: crate::compiler::parsing::ListWithRows::Values(values),
                         } => {
-                            let row = match e.table.kind(row_lists[&i]) {
-                                ExpressionKind::Reference(r) => {
-                                    row_type(scopes, d, &binders, contexts[i.index()], r, at)?
-                                }
-                                ExpressionKind::ListType { .. } => catalog(row_lists[&i]),
-                                _ => None,
-                            };
+                            let row = origins
+                                .rows(&binders, contexts[i.index()], row_lists[&i], at)?
+                                .map(|(row, _)| row);
                             if let [value] = values.as_slice() {
                                 if let ExpressionKind::Reference(r) = e.table.kind(*value) {
                                     if row.is_some()
@@ -3049,30 +3687,16 @@ impl Graph {
                         List::With {
                             rows: crate::compiler::parsing::ListWithRows::FieldPairs(pairs),
                         } => {
-                            let row = match e.table.kind(row_lists[&i]) {
-                                ExpressionKind::Reference(r) => {
-                                    row_type(scopes, d, &binders, contexts[i.index()], r, at)?
-                                }
-                                ExpressionKind::ListType { .. } => catalog(row_lists[&i]),
-                                _ => None,
-                            }
-                            .ok_or_else(|| error(at, "expected a list of instances"))?;
+                            let (row, declared_key) = origins
+                                .rows(&binders, contexts[i.index()], row_lists[&i], at)?
+                                .ok_or_else(|| error(at, "expected a list of instances"))?;
                             let target = &scopes[row];
                             written += 1;
                             let keyed = match e.table.kind(row_lists[&i]) {
-                                ExpressionKind::Reference(r) => {
-                                    is_view
-                                        || row_declaration(
-                                            scopes,
-                                            d,
-                                            &binders,
-                                            contexts[i.index()],
-                                            r,
-                                            at,
-                                        )?
-                                        .is_some_and(|(_, keyed)| keyed)
+                                ExpressionKind::ListType { .. } => {
+                                    scopes[d].keyed_rows.contains(&scopes[d].labels[rule])
                                 }
-                                _ => scopes[d].keyed_rows.contains(&scopes[d].labels[rule]),
+                                _ => is_view || declared_key,
                             };
                             let fields = if keyed { target.fields.as_slice() } else { &[] };
                             let representative = row;
@@ -3248,6 +3872,12 @@ impl Graph {
                                     r.name.as_str(),
                                 ),
                                 ExpressionKind::ListType { .. } => (catalog(row_lists[&i]), rule),
+                                ExpressionKind::Member { path, .. } => (
+                                    origins
+                                        .rows(&binders, contexts[i.index()], row_lists[&i], at)?
+                                        .and_then(|(row, keyed)| (keyed || is_view).then_some(row)),
+                                    path.name.as_str(),
+                                ),
                                 _ => (None, rule),
                             };
                             let Some(row) =
@@ -3334,26 +3964,10 @@ impl Graph {
                     let Some(&origin) = row_lists.get(base) else {
                         return Err(error(at, "expected a selected row"));
                     };
-                    let row = match e.table.kind(origin) {
-                        ExpressionKind::Reference(r) => {
-                            row_type(scopes, d, &binders, contexts[i.index()], r, at)?
-                        }
-                        ExpressionKind::ListType { .. } => catalog(origin),
-                        ExpressionKind::Member { .. } => projected_lists.get(&origin).copied(),
-                        _ => None,
-                    }
-                    .ok_or_else(|| error(at, "member access requires a list of instances"))?;
-                    let id = self.path(scopes, row, path, at, Some(ids[base.index()]))?;
-                    if let Form::Projection((owner, field)) = self.nodes[id].form {
-                        if let Some(&next) = scopes[owner]
-                            .rows
-                            .get(&field)
-                            .or_else(|| scopes[owner].catalogs.get(&field))
-                        {
-                            projected_lists.insert(i, next);
-                        }
-                    }
-                    id
+                    let (row, _) = origins
+                        .rows(&binders, contexts[i.index()], origin, at)?
+                        .ok_or_else(|| error(at, "member access requires a list of instances"))?;
+                    self.path(scopes, row, path, at, Some(ids[base.index()]))?
                 }
                 ExpressionKind::DateCalendar(kind, unit, x) => {
                     let now = self.clock(scopes, d, at);
@@ -3627,7 +4241,7 @@ fn declarations(scopes: &[Scope]) -> Result<Graph, Error> {
             graph.mapped_child_list(scopes, d, list, raw)?;
         }
         for &list in &s.repository_rows {
-            graph.configured(scopes, d, list, None);
+            graph.configured(scopes, d, list, None)?;
         }
         for (&list, &alias) in &s.templates {
             if s.mapped_children.contains_key(&list) {
@@ -3636,7 +4250,7 @@ fn declarations(scopes: &[Scope]) -> Result<Graph, Error> {
             if s.alternatives.contains_key(&alias) {
                 graph.selectable_rows(scopes, d, list, alias)?;
             } else {
-                graph.configured(scopes, d, list, Some(alias));
+                graph.configured(scopes, d, list, Some(alias))?;
             }
         }
         // Each mapped list needs the original selection before we attach the
@@ -3694,14 +4308,25 @@ fn declarations(scopes: &[Scope]) -> Result<Graph, Error> {
         }
         rules(&mut graph, scopes, d, s.spec)?;
     }
+    graph.row_types(scopes)?;
+    graph.row_casts(scopes)?;
     graph.rebind_amounts(scopes)?;
+    // A list that a parent fills has no request rows to give arguments to.
+    graph.row_wiring.retain(|key, _| {
+        matches!(
+            graph.nodes[graph.roots[key]].form,
+            Form::Rows(_) | Form::Given(..)
+        )
+    });
     graph.check_sealed(scopes)?;
+    graph.check_dictating(scopes)?;
     graph.prepare_repository_defaults(scopes);
     graph.check_inputs(scopes)?;
     graph.value_cells(scopes);
     graph.selected_unit_sizes(scopes)?;
+    let inputs = graph.arguments.iter().map(|&(member, _)| member).collect();
     for keys in &graph.literal_keys {
-        keys.check(&graph)?;
+        keys.check(&graph, &inputs)?;
     }
     Ok(graph)
 }
@@ -3803,8 +4428,6 @@ fn rules(
     d: usize,
     spec: &crate::compiler::parsing::LemmaSpec,
 ) -> Result<(), Error> {
-    let mut untyped = BTreeMap::new();
-    let start = graph.nodes.len();
     for r in &spec.rules {
         let at = span(&r.source_location);
         let result =
@@ -3835,7 +4458,6 @@ fn rules(
                 values.push(Ok(value));
             }
         }
-        let mut violations = Vec::new();
         let mut parts = Vec::new();
         for (i, value) in values.into_iter().enumerate() {
             if i > 0 {
@@ -3851,119 +4473,20 @@ fn rules(
             parts.push(value.unwrap_or_else(|(goal, site)| {
                 let form = match witness {
                     Some(raw) => Form::Violation(goal, raw),
-                    None => {
-                        violations.push((graph.nodes.len(), goal));
-                        Form::BooleanViolation(goal)
-                    }
+                    None => Form::BooleanViolation(goal),
                 };
                 graph.push(&site, form, vec![])
             }));
         }
         if witness.is_none() {
-            untyped.insert(
-                (d, scopes[d].labels[r.name.as_str()]),
-                (at.clone(), violations),
-            );
+            graph
+                .polymorphic
+                .insert((d, scopes[d].labels[r.name.as_str()]), at.clone());
         }
         let id = graph.rule_choice(r, &at, &parts);
         graph
             .roots
             .insert((d, scopes[d].labels[r.name.as_str()]), id);
-    }
-    // A literal or a consumer with a specific operand type can determine
-    // a violation's type even when no branch returns a value.
-    if !untyped.is_empty() {
-        let mut typed = Vec::new();
-        let mut dates = Vec::new();
-        // A sum or difference of plain numbers provides the same type evidence
-        // as either operand. Parts precede their consumer in this local graph.
-        let mut numeric = vec![false; graph.nodes.len() - start];
-        let number = |id: usize, known: &[bool]| match graph.nodes[id].form {
-            Form::Number(_) => true,
-            Form::Name(m) | Form::Projection(m) => matches!(
-                graph.nodes[graph.roots[&m]].form,
-                Form::Given(_, Some(Elem::Number))
-            ),
-            _ => id >= start && known[id - start],
-        };
-        for (index, node) in graph.nodes[start..].iter().enumerate() {
-            if matches!(node.form, Form::Additive(..)) {
-                numeric[index] = node.parts.iter().all(|&part| number(part, &numeric));
-            }
-            // Calendar predicates require dates. The comparisons generated
-            // for past/future compare against the calculation clock. The
-            // clock supplies a type here, never a dependency of the violation.
-            let date_operands = match node.form {
-                Form::Calendar(..) => true,
-                Form::Primitive(Op::Ge | Op::Le | Op::Gt | Op::Lt) => node
-                    .parts
-                    .iter()
-                    .any(|&p| matches!(graph.nodes[p].form, Form::Name((owner,label)) if graph.clocks.get(&owner)==Some(&label))),
-                _ => false,
-            };
-            if date_operands {
-                for &id in &node.parts {
-                    if let Form::Name(member) | Form::Projection(member) = graph.nodes[id].form {
-                        if let Some((_, violations)) = untyped.remove(&member) {
-                            dates.extend(violations);
-                        }
-                    }
-                }
-                continue;
-            }
-            let inputs = match node.form {
-                Form::Compare(..) | Form::Additive(..) | Form::Primitive(Op::Mul | Op::Div) => {
-                    let [left, right] = node.parts[..] else {
-                        unreachable!("BUG: a binary operation needs two operands")
-                    };
-                    for (reference, literal) in [(left, right), (right, left)] {
-                        if !(number(literal, &numeric)
-                            || matches!(node.form, Form::Compare(..))
-                                && matches!(
-                                    graph.nodes[literal].form,
-                                    Form::Text(_) | Form::Boolean(_)
-                                ))
-                        {
-                            continue;
-                        }
-                        if let Form::Name(member) | Form::Projection(member) =
-                            graph.nodes[reference].form
-                        {
-                            if let Some((_, violations)) = untyped.remove(&member) {
-                                typed.push((violations, literal));
-                            }
-                        }
-                    }
-                    continue;
-                }
-                Form::Junction(_) | Form::Primitive(Op::Not) => &node.parts[..],
-                Form::Choose | Form::Filter | Form::Any | Form::All | Form::Find => {
-                    &node.parts[1..]
-                }
-                _ => continue,
-            };
-            let stride = if matches!(node.form, Form::Choose) {
-                2
-            } else {
-                1
-            };
-            for &id in inputs.iter().step_by(stride) {
-                if let Form::Name(member) | Form::Projection(member) = graph.nodes[id].form {
-                    untyped.remove(&member);
-                }
-            }
-        }
-        for (id, goal) in dates {
-            graph.nodes[id].form = Form::DateViolation(goal);
-        }
-        for (violations, literal) in typed {
-            for (id, goal) in violations {
-                graph.nodes[id].form = Form::Violation(goal, literal);
-            }
-        }
-        // A standalone violation has no observable value type. Its Core
-        // witness is private and cannot supply a type to another expression.
-        graph.polymorphic.extend(untyped);
     }
     Ok(())
 }

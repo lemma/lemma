@@ -38,7 +38,8 @@ rule discount:
 
 rule shipping_cost:
   10
-  unless monthly_spend >= membership.free_shipping_threshold
+  unless monthly_spend
+    >= membership.free_shipping_threshold
     then 0
 
 rule base_points:

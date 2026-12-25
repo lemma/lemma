@@ -413,7 +413,18 @@ impl Graph {
             // field using this version's fallback in its own instance, so unit
             // rates, dependencies and the checks below see the selected value.
             let raw = if let Some(&present) = self.row_supplied.get(&(d, l)) {
-                let fallback = self.nodes[self.roots[&(d, l)]].parts[0];
+                let root = self.roots[&(d, l)];
+                let fallback = self.nodes[root].parts[0];
+                // The written rows of a global have one owner: the choice.
+                if self.repository_defaults.contains_key(&(d, l)) && scopes[d].rows.contains_key(&l)
+                {
+                    let Form::Items(ty) = &self.nodes[fallback].form else {
+                        unreachable!("BUG: written rows are a list")
+                    };
+                    let empty = Form::Items(crate::runtime::plan::types::clone_elem(ty));
+                    let empty = self.push(at, empty, vec![]);
+                    self.nodes[root].parts[0] = empty;
+                }
                 self.push(at, Form::Choose, vec![fallback, present, raw])
             } else {
                 raw
@@ -644,6 +655,19 @@ impl Graph {
                         }
                         let imported = receiver.map(|id| (owner, id));
                         let arg = self.literal_in(scopes, source, imported, v, &site)?;
+                        let arg = if matches!(
+                            command,
+                            Command::Minimum
+                                | Command::Maximum
+                                | Command::Above
+                                | Command::Below
+                                | Command::Lower
+                                | Command::Upper
+                        ) {
+                            self.constant_zero(scopes, owner, arg, &site).unwrap_or(arg)
+                        } else {
+                            arg
+                        };
                         args.push(match selection {
                             Some(case)
                                 if !matches!(
@@ -758,19 +782,17 @@ impl Graph {
                         }
                         _ => return Err(error(&site, "unsupported constraint or argument count")),
                     }
-                    if d == scopes[d].request_root
-                        && matches!(
-                            command,
-                            Command::Lower
-                                | Command::Upper
-                                | Command::Minimum
-                                | Command::Maximum
-                                | Command::Above
-                                | Command::Below
-                                | Command::Precision
-                                | Command::Length
-                        )
-                    {
+                    if matches!(
+                        command,
+                        Command::Lower
+                            | Command::Upper
+                            | Command::Minimum
+                            | Command::Maximum
+                            | Command::Above
+                            | Command::Below
+                            | Command::Precision
+                            | Command::Length
+                    ) {
                         let bounds = self
                             .bounds
                             .entry((d, l))

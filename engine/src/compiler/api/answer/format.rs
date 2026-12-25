@@ -2,7 +2,10 @@ use super::{on_demand, CoreOutcome, Explanation, Outcome, Target, Value};
 use crate::compiler::{
     api::decimal::render,
     literals::{DateGranularity, DateTimeValue, TimeValue, TimezoneValue},
-    lower::display::{Format, Size},
+    lower::{
+        branch_units::UnitSource,
+        display::{Format, Size},
+    },
 };
 use crate::runtime::{
     eval::cells,
@@ -15,6 +18,170 @@ use crate::runtime::{
 use chrono::{Datelike, Timelike};
 
 impl super::AnswerFormats {
+    /// The source of the unit of a value that an instance received, and the caller path of
+    /// the instance that passed it.
+    pub(super) fn passed_unit(
+        &self,
+        answer: &SharedAnswer,
+        instance: usize,
+        field: &str,
+    ) -> Option<(usize, &UnitSource)> {
+        use crate::runtime::eval::heap::Seg;
+        let heap = answer.heap();
+        let d = cells::instance_definition(heap, instance);
+        let label = answer.sources().definitions[d].label(field)?;
+        let (above, step) = cells::path_step(heap, cells::instance_path(heap, instance))?;
+        match step {
+            Seg::Application(application) => {
+                Some((above, self.passed.values.get(&(d, application, label))?))
+            }
+            Seg::Position(_) => {
+                let source = self.passed.dictated.get(&(d, label))?;
+                Some((cells::path_step(heap, above)?.0, source))
+            }
+            Seg::Label(_) => None,
+        }
+    }
+
+    fn caller_path(&self, answer: &SharedAnswer, mut path: usize) -> Option<Vec<Segment>> {
+        let mut steps = Vec::new();
+        while let Some((above, step)) = cells::path_step(answer.heap(), path) {
+            steps.push(step);
+            path = above;
+        }
+        steps.reverse();
+        self.execution.caller_path(&steps)
+    }
+
+    /// The unit that a value asks for, and the instance that sizes it. It follows the
+    /// applicable branch of a rule, the rules that this branch reads, and values passed from
+    /// one instance to another.
+    pub(super) fn preferred<'a>(
+        &'a self,
+        answer: &mut SharedAnswer,
+        path: &[Segment],
+        rule: Option<(usize, usize)>,
+        input: Option<&'a [Segment]>,
+        style: Option<&'a std::sync::Arc<Format>>,
+    ) -> Option<(Vec<Segment>, &'a std::sync::Arc<Format>)> {
+        let mut key = rule;
+        let mut path = path.to_vec();
+        let (mut input, mut style) = (input, style);
+        let mut receiver = None;
+        let found = loop {
+            if let Some(rule) = key.and_then(|key| self.branches.get(&key)) {
+                let index = match &rule.selector {
+                    None => 0,
+                    Some(name) => {
+                        let selector = [&path[..], &[Segment::Member(name.clone())]].concat();
+                        let CoreOutcome::Val(id) = on_demand(answer.outcome_at(&selector))? else {
+                            return None;
+                        };
+                        let index =
+                            cells::num_of(answer.heap(), id).expect("BUG: a branch has a number");
+                        let index = q::small_integer(&index).expect("BUG: a branch is an integer");
+                        usize::try_from(index).expect("BUG: a branch is an index")
+                    }
+                };
+                let source = &rule.branches[index];
+                (input, style) = (source.input.as_deref(), source.format.as_ref());
+                key = self.source_rule(answer, &mut path, source);
+                if key.is_some() {
+                    continue;
+                }
+            }
+            let Some(field) = input else {
+                break style.map(|style| (path, style));
+            };
+            if let Some(supplied) = self.supplied(&path, Some(field)) {
+                break Some((supplied.owner_path(&path, field), &supplied.style));
+            }
+            let (last, above) = field.split_last()?;
+            let (Segment::Member(name), owner) = (last, [&path[..], above].concat()) else {
+                break style.map(|style| (path, style));
+            };
+            let instance = if owner.is_empty() {
+                None
+            } else {
+                match on_demand(answer.outcome_at(&owner)) {
+                    Some(CoreOutcome::Val(id)) => cells::instance_of_value(answer.heap(), id),
+                    _ => None,
+                }
+            };
+            let Some(instance) = instance else {
+                break style.map(|style| (path, style));
+            };
+            // A command such as `last` returns a row that the request numbers in its list.
+            let row = cells::instance_path(answer.heap(), instance);
+            if let Some(row) = self.caller_path(answer, row) {
+                let field = std::slice::from_ref(last);
+                if let Some(supplied) = self.supplied(&row, Some(field)) {
+                    break Some((supplied.owner_path(&row, field), &supplied.style));
+                }
+            }
+            let own = self.row_style(answer, instance, name);
+            if let Some((style, true)) = own {
+                break Some((owner, style));
+            }
+            if let Some((above, source)) = self.passed_unit(answer, instance, name) {
+                let definition = cells::instance_definition(answer.heap(), instance);
+                receiver.get_or_insert((owner, definition));
+                path = self.caller_path(answer, above)?;
+                (input, style) = (source.input.as_deref(), source.format.as_ref());
+                key = self.source_rule(answer, &mut path, source);
+                continue;
+            }
+            break match own {
+                Some((style, _)) if matches!(owner.last(), Some(Segment::Position(_))) => {
+                    Some((owner, style))
+                }
+                _ => style.map(|style| (path, style)),
+            };
+        }?;
+        // The instance that receives an amount sizes its unit.
+        if let (Some((owner, definition)), Format::Amount { measure, name, .. }) =
+            (receiver, found.1.as_ref())
+        {
+            let bare = name.rsplit('.').next().expect("BUG: a unit has a name");
+            let units = self.passed.units.get(&(definition, *measure));
+            if let Some(unit) = units.and_then(|units| units.get(bare)) {
+                return Some((owner, unit));
+            }
+        }
+        Some(found)
+    }
+
+    /// The rule that a value comes from, when its branches prefer different units.
+    fn source_rule(
+        &self,
+        answer: &mut SharedAnswer,
+        path: &mut Vec<Segment>,
+        source: &UnitSource,
+    ) -> Option<(usize, usize)> {
+        let (instance, name) = source.rule.as_ref()?;
+        let below = [&path[..], instance].concat();
+        let definition = self.definition_at(answer, &below)?;
+        let key = (
+            definition,
+            answer.sources().definitions[definition].label(name)?,
+        );
+        self.branches.contains_key(&key).then(|| {
+            *path = below;
+            key
+        })
+    }
+
+    fn definition_at(&self, answer: &mut SharedAnswer, owner: &[Segment]) -> Option<usize> {
+        if owner.is_empty() {
+            return Some(self.public);
+        }
+        let CoreOutcome::Val(id) = on_demand(answer.outcome_at(owner))? else {
+            return None;
+        };
+        let instance = cells::instance_of_value(answer.heap(), id)?;
+        Some(cells::instance_definition(answer.heap(), instance))
+    }
+
     pub(super) fn row_unit(
         &self,
         answer: &mut SharedAnswer,
@@ -145,30 +312,111 @@ impl Outcome {
             }
             self.0.formats.inputs.get(&key)
         });
-        let input = input.map(AsRef::as_ref);
-        if let Some(supplied) = self.0.formats.supplied(path, input) {
-            return read(
-                &mut answer,
-                &supplied.owner_path(path, input.expect("BUG: a supplied style has an input")),
-                Some(&supplied.style),
-                temporal,
-                value,
-            );
-        }
-        if let Some((owner, style, _)) =
-            input.and_then(|input| self.0.formats.row_unit(&mut answer, path, input))
-        {
+        let input = input.map(AsRef::as_ref).or(match &self.0.target {
+            Target::Nested(parts) => parts
+                .last()
+                .filter(|part| matches!(part, Segment::Member(_)))
+                .map(std::slice::from_ref),
+            Target::Root(_) => None,
+        });
+        let formats = &self.0.formats;
+        let key = label.map(|label| (definition, label));
+        let style = key.and_then(|key| formats.styles.get(&key));
+        let found = if key.is_some_and(|key| formats.sum_inputs.contains_key(&key)) {
+            // The sum of one row has the unit that the row was supplied in or that it sizes.
+            if let Some(supplied) = formats.supplied(path, input) {
+                let input = input.expect("BUG: a supplied style has an input");
+                Some((supplied.owner_path(path, input), &supplied.style))
+            } else {
+                input
+                    .and_then(|input| formats.row_unit(&mut answer, path, input))
+                    .map(|(owner, style, _)| (owner, style))
+            }
+        } else {
+            formats.preferred(&mut answer, path, key, input, style)
+        };
+        if let Some((owner, style)) = found {
             return read(&mut answer, &owner, Some(style), temporal, value);
         }
-        let style = label
-            .and_then(|l| self.0.formats.styles.get(&(definition, l)))
-            .map(AsRef::as_ref);
+        let style = style.map(AsRef::as_ref);
 
         read(&mut answer, path, style, temporal, value)
     }
 
+    /// The unit that the spec asks for: `usd` for `rule fee: price as usd`. The result has
+    /// another unit when this one has no size.
+    pub fn preferred_unit(&self) -> Option<&str> {
+        fn name(style: &Format) -> Option<&str> {
+            match style {
+                Format::Amount { name, .. } => name.rsplit('.').next(),
+                Format::Ratio(name, _) => Some(name),
+                Format::Range(Some(low), Some(high)) => match (low.as_ref(), high.as_ref()) {
+                    (Format::Range(..), _) | (_, Format::Range(..)) => None,
+                    (low, high) => name(low).filter(|unit| name(high) == Some(unit)),
+                },
+                _ => None,
+            }
+        }
+        self.present(|_, _, style, temporal, value| {
+            if temporal != Temporal::Plain
+                || matches!(value, Value::List { .. } | Value::Keyed { .. })
+            {
+                return None;
+            }
+            style.and_then(name)
+        })
+    }
+
+    /// The units that the instance of this value has for it. `amount_in` and `ratio_in` read the
+    /// value in them; a unit without a size has no value there. Empty for other result types.
+    pub fn units(&self) -> Vec<&str> {
+        enum Names {
+            Measure(usize, usize),
+            Ratio(usize),
+        }
+        let formats = &self.0.formats;
+        let found = self.present(|answer, path, style, temporal, value| {
+            if temporal != Temporal::Plain {
+                return None;
+            }
+            match (style, value) {
+                (
+                    Some(Format::Amount {
+                        measure, receiver, ..
+                    }),
+                    Value::Amount(..),
+                ) => {
+                    let owner = [path, receiver].concat();
+                    let definition = formats.definition_at(answer, &owner)?;
+                    Some(Names::Measure(definition, *measure))
+                }
+                (_, Value::Ratio(_)) => Some(Names::Ratio(formats.definition_at(answer, path)?)),
+                _ => None,
+            }
+        });
+        let mut units: Vec<&str> = match found {
+            None => return Vec::new(),
+            Some(Names::Measure(definition, measure)) => formats
+                .units
+                .get(&(definition, measure))
+                .map(|table| table.keys().map(String::as_str).collect())
+                .unwrap_or_default(),
+            Some(Names::Ratio(definition)) => {
+                let mut names = vec!["percent", "permille"];
+                names.extend(formats.ratio_names(definition));
+                names
+            }
+        };
+        if let Some(preferred) = self.preferred_unit() {
+            if !units.contains(&preferred) {
+                units.push(preferred);
+            }
+        }
+        units
+    }
+
     /// The displayed unit and exact magnitude, before decimal formatting.
-    /// Returns None for other result types or an unavailable unit size.
+    /// Returns None for other result types.
     pub fn amount(&self) -> Option<(&str, q::Rational)> {
         self.present(|answer, path, style, temporal, value| {
             let Value::Amount(x, _) = value else {
@@ -177,7 +425,8 @@ impl Outcome {
             if temporal != Temporal::Plain {
                 return None;
             }
-            let (name, above, below) = magnitude(answer, path, style, &q::parts(&x))?;
+            let (name, above, below) =
+                sized_magnitude(&self.0.formats, answer, path, style, &q::parts(&x))?;
             Some((name, q::ratio(x.is_negative(), above, below)))
         })
     }
@@ -293,26 +542,30 @@ impl Outcome {
         }
         let mut owner = path.to_vec();
         owner.extend_from_slice(receiver);
-        let definition = if owner.is_empty() {
-            self.0.formats.public
-        } else {
-            let CoreOutcome::Val(id) = on_demand(answer.outcome_at(&owner))? else {
-                return None;
-            };
-            let instance = cells::instance_of_value(answer.heap(), id)?;
-            cells::instance_definition(answer.heap(), instance)
-        };
-        let size = self.0.formats.unit_size(definition, *measure, unit)?;
+        let definition = self.0.formats.definition_at(answer, &owner)?;
+        // A unit of an extension that only the result's spec reads has one size.
+        let formats = &self.0.formats;
+        let size = formats.unit_size(definition, *measure, unit).or_else(|| {
+            formats
+                .unit_size(formats.public, *measure, unit)
+                .filter(|size| !matches!(size.as_ref(), Size::Instance(..)))
+        })?;
         let (above, below) = scaled_parts(answer, &owner, &size, x)?;
         Some(q::ratio(x.is_negative(), above, below))
     }
 
-    /// Exact magnitude in a built-in ratio unit or an unambiguous local unit.
+    /// Exact magnitude in a built-in ratio unit, an unambiguous local unit, a unit by its full
+    /// name, or the preferred unit.
     pub fn ratio_in(&self, unit: &str) -> Option<q::Rational> {
         let Value::Ratio(value) = self.value()? else {
             return None;
         };
-        let factor = self.present(|answer, path, _, _, _| {
+        let factor = self.present(|answer, path, style, _, _| {
+            if let Some(Format::Ratio(name, factor)) = style {
+                if name == unit {
+                    return Some(factor.clone());
+                }
+            }
             let d = if path.is_empty() {
                 self.0.formats.public
             } else {
@@ -382,10 +635,17 @@ impl Outcome {
                         && matches!(value, Value::Amount(..) | Value::Range(_))
                     {
                         if let Some(selected) = self.selected_style(answer, temporal, style) {
-                            return step_text(answer, path, Some(&selected), temporal, value);
+                            return step_text(
+                                &self.0.formats,
+                                answer,
+                                path,
+                                Some(&selected),
+                                temporal,
+                                value,
+                            );
                         }
                     }
-                    step_text(answer, path, style, temporal, value)
+                    step_text(&self.0.formats, answer, path, style, temporal, value)
                 })
             })
             .as_deref()
@@ -483,6 +743,40 @@ fn magnitude<'a>(
     ))
 }
 
+/// The magnitude in the unit of the style, or in the first unit of its measure that has a
+/// size in this instance.
+fn sized_magnitude<'a>(
+    formats: &'a super::AnswerFormats,
+    answer: &mut SharedAnswer,
+    path: &[Segment],
+    style: Option<&'a Format>,
+    x: &Parts,
+) -> Option<(&'a str, n::Natural, n::Natural)> {
+    if let Some(found) = magnitude(answer, path, style, x) {
+        return Some(found);
+    }
+    let Format::Amount {
+        measure,
+        receiver,
+        name,
+        ..
+    } = style?
+    else {
+        return None;
+    };
+    let owner = [path, receiver].concat();
+    let definition = formats.definition_at(answer, &owner)?;
+    let units = formats.units.get(&(definition, *measure))?;
+    let sized = units.iter().find_map(|(name, size)| {
+        let (above, below) = scaled_parts(answer, &owner, size, x)?;
+        Some((name.as_str(), above, below))
+    });
+    // Zero is zero in every unit, whatever its size.
+    sized.or_else(|| {
+        n::is_zero(x.numerator()).then(|| (name.as_str(), x.numerator().clone(), n::from_u128(1)))
+    })
+}
+
 /// Express one target unit in the source unit. Both magnitudes are for a
 /// single canonical unit, so this also works when the converted value is zero.
 pub(super) fn conversion_rule(source: &Explanation, target: &Explanation) -> Option<String> {
@@ -546,6 +840,7 @@ fn scaled_parts(
 }
 
 pub(super) fn step_text(
+    formats: &super::AnswerFormats,
     answer: &mut SharedAnswer,
     path: &[Segment],
     style: Option<&Format>,
@@ -559,15 +854,16 @@ pub(super) fn step_text(
                 Some(Format::Range(a, b)) => (a.as_deref(), b.as_deref()),
                 _ => (style, style),
             };
-            let first = format_endpoint(answer, path, a, temporal, lo)?;
-            let last = format_endpoint(answer, path, b, temporal, hi)?;
+            let first = format_endpoint(formats, answer, path, a, temporal, lo)?;
+            let last = format_endpoint(formats, answer, path, b, temporal, hi)?;
             Some(format!("{first}...{last}"))
         }
-        other => format_endpoint(answer, path, style, temporal, other),
+        other => format_endpoint(formats, answer, path, style, temporal, other),
     }
 }
 
 fn format_endpoint(
+    formats: &super::AnswerFormats,
     answer: &mut SharedAnswer,
     path: &[Segment],
     style: Option<&Format>,
@@ -604,7 +900,8 @@ fn format_endpoint(
             clock(x, temporal, style)
         }
         Value::Amount(x, _) => {
-            let (name, above, below) = magnitude(answer, path, style, &q::parts(&x))?;
+            let (name, above, below) =
+                sized_magnitude(formats, answer, path, style, &q::parts(&x))?;
             Some(format!(
                 "{} {name}",
                 render(x.is_negative(), &above, &below)

@@ -551,8 +551,11 @@ fn input_kinds_follow_writable_members_through_rows_and_applications() {
     let plan = engine().plan("order").unwrap();
     assert_eq!(plan.input_kind("2026", "discounts").unwrap(), List(Number));
     assert_eq!(plan.input_kind("2026", "lines").unwrap(), Rows);
+    // The written row holds a price. A supplied row does not.
+    assert!(plan.input_kind("2026", "lines.1.article.price").is_err());
     assert_eq!(
-        plan.input_kind("2026", "lines.1.article.price").unwrap(),
+        plan.input_kind_in_rows("2026", "lines.1.article.price", &[1])
+            .unwrap(),
         Scalar(Number)
     );
     assert_eq!(
@@ -827,5 +830,50 @@ rule total: tickets -> sum price",
     assert!(
         !schema_errors(&schema, &json!({"tickets":[{"price":"8"}]})).is_empty(),
         "{schema}"
+    );
+}
+
+#[test]
+fn every_input_tells_its_help_and_limits() {
+    let mut engine = Engine::new();
+    engine
+        .load((
+            "help.lemma",
+            r#"
+spec person
+"""
+Someone who works here
+"""
+data age: number -> minimum 18 -> help "Age in years"
+rule adult: age >= 21
+
+spec team
+uses lead: person
+data staff: person list
+data money: measure -> unit eur: 1
+data budget: money -> above 5 eur -> maximum 10 eur
+rule ok: lead.adult and (staff -> all adult) and budget > 6 eur
+"#,
+        ))
+        .expect("load");
+    let show = document(&engine, "team");
+    let row = &show["$defs"]["LemmaRow_person"];
+    assert_eq!(row["description"], "Someone who works here", "{show}");
+    assert_eq!(show.get("description"), None);
+    let minimum = json!([{"command": "minimum", "value": "18", "exclusive": false}]);
+    for age in [&show["properties"]["lead.age"], &row["properties"]["age"]] {
+        assert_eq!(age["description"], "Age in years", "{show}");
+        assert_eq!(age["x-lemma-bounds"], minimum, "{show}");
+    }
+    assert_eq!(
+        show["properties"]["budget"]["x-lemma-bounds"],
+        json!([
+            {"command": "above", "value": "5 eur", "exclusive": true},
+            {"command": "maximum", "value": "10 eur", "exclusive": false}
+        ])
+    );
+    assert_eq!(
+        document(&engine, "person")["description"],
+        "Someone who works here"
     );
 }

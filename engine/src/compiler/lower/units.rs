@@ -31,6 +31,8 @@ struct TypePath<'a> {
     range: bool,
     parents: Vec<(MemberId, bool)>,
     selection: Option<(MemberId, usize)>,
+    /// The list that the path names, instead of the import of its rows.
+    rows: Option<&'a str>,
 }
 
 impl TypePath<'_> {
@@ -92,6 +94,15 @@ pub(super) struct RowAmount {
     coefficient: usize,
     active: usize,
     value: usize,
+}
+
+/// A member whose value can be a copy of an amount in this unit. The two nodes
+/// tell whether it is and give its number.
+pub(super) struct AmountCopy {
+    member: MemberId,
+    unit: (String, Unit),
+    flag: usize,
+    number: usize,
 }
 
 #[derive(Default)]
@@ -424,6 +435,28 @@ impl Graph {
             }
         }
         Ok(identities)
+    }
+
+    /// Whether a size reads a member that open storage does not hold.
+    fn sealed_scale(scopes: &[Scope], mut d: usize, r: &Reference) -> bool {
+        for part in r.segments.iter().chain([&r.name]) {
+            let scope = &scopes[d];
+            let Some(label) = scope.labels.get(part.as_str()) else {
+                return false;
+            };
+            if scope
+                .open_fields
+                .as_ref()
+                .is_some_and(|open| !open.contains(label))
+            {
+                return true;
+            }
+            let Some(&child) = scope.children.get(label) else {
+                return false;
+            };
+            d = child;
+        }
+        false
     }
 
     pub(super) fn declare_measures(&mut self, scopes: &[Scope]) -> Result<(), Error> {
@@ -774,13 +807,7 @@ impl Graph {
                     let binding = scales
                         .get(&(d, r.name.as_str()))
                         .filter(|_| r.segments.is_empty());
-                    let computed = r.segments.is_empty()
-                        && scopes[d].open_fields.is_some()
-                        && scopes[d]
-                            .labels
-                            .get(r.name.as_str())
-                            .is_some_and(|&label| label >= scopes[d].spec.data.len());
-                    let size = if computed || binding.is_some() {
+                    let size = if Self::sealed_scale(scopes, d, r) || binding.is_some() {
                         let label = self.change_label(scopes, &[d]);
                         let factor = match binding {
                             Some(UsesBindingRhs::Literal(v)) => {
@@ -830,10 +857,15 @@ impl Graph {
         }
         self.measures.next_basis = labels.len() + 2;
         // A table with only computed rates still has a dimension. Its private
-        // basis never reads a rate or links it to another declaration.
+        // basis never reads a rate or links it to another declaration. The
+        // instances of one spec share the declaration, so they share its basis.
+        let mut declared_bases = BTreeMap::new();
         for (d, measure) in bases {
             if own.contains(&measure) && !anchors.contains_key(&(d, measure)) {
-                let basis = self.private_basis(d, measure);
+                let label = *declared_bases
+                    .entry((std::ptr::from_ref(scopes[d].spec), measure))
+                    .or_insert_with(|| self.basis_label());
+                let basis = self.private_basis(d, measure, label);
                 constants.insert(basis.size, one());
                 anchors.insert((d, measure), basis);
             }
@@ -1550,7 +1582,13 @@ impl Graph {
         unreachable!("BUG: every base dimension comes from a resolved factor")
     }
 
-    fn private_basis(&mut self, owner: usize, measure: usize) -> Unit {
+    fn basis_label(&mut self) -> usize {
+        let label = self.measures.next_basis;
+        self.measures.next_basis += 1;
+        label
+    }
+
+    fn private_basis(&mut self, owner: usize, measure: usize, label: usize) -> Unit {
         let name = self
             .measures
             .names
@@ -1560,8 +1598,6 @@ impl Graph {
             })
             .expect("BUG: a base unit has a declaring measure");
         let name = format!("{}{name}", crate::runtime::BASIS_PREFIX);
-        let label = self.measures.next_basis;
-        self.measures.next_basis += 1;
         let at = self.measures.span(measure).clone();
         let size = self.push(&at, Form::Number(one()), vec![]);
         let unit = Unit {
@@ -1594,7 +1630,8 @@ impl Graph {
             }) {
                 *u
             } else {
-                self.private_basis(owner, measure)
+                let label = self.basis_label();
+                self.private_basis(owner, measure, label)
             };
             terms.push(Term {
                 unit,
@@ -1780,6 +1817,17 @@ impl Graph {
         let path = Self::type_path(scopes, d, field, base, at, 0)?;
         let elem = self.path_element(scopes, &path, at)?;
         let time = path.is_time();
+        if let (Some(list), Some(_), Some(member)) = (path.rows, field, path.member) {
+            let name = &scopes[path.owner].spec.data[member].reference.name;
+            if let Some(&measure) = self.measures.names.get(&(path.owner, name.clone())) {
+                self.row_types.push(super::row_units::RowType {
+                    owner: path.owner,
+                    measure,
+                    list: list.to_owned(),
+                    at: at.clone(),
+                });
+            }
+        }
         let mut parents = Vec::new();
         let prefix = path.selection.map_or(path.parents.len(), |(_, n)| n);
         parents.extend(
@@ -2009,6 +2057,7 @@ impl Graph {
         let mut visited = std::collections::BTreeSet::new();
         let mut member = field;
         let mut range = false;
+        let mut rows = None;
         loop {
             match ty {
                 ParentType::Ranged { inner } => {
@@ -2034,6 +2083,7 @@ impl Graph {
                             let ParentType::Custom { name } = inner.as_ref() else {
                                 unreachable!("BUG: a row list has an instance type")
                             };
+                            rows = Some(spec_alias.as_str());
                             scope.labels.get(name.as_str()).copied().unwrap_or(label)
                         }
                         _ => label,
@@ -2127,6 +2177,7 @@ impl Graph {
                         range,
                         parents,
                         selection,
+                        rows,
                     })
                 }
             }
@@ -2307,6 +2358,29 @@ impl Graph {
         })
     }
 
+    /// The full name of a ratio unit in the spec that reads it.
+    pub(super) fn ratio_unit_path(
+        scopes: &[Scope],
+        d: usize,
+        owner: usize,
+        ty: &str,
+        unit: &str,
+        at: &Span,
+    ) -> Result<String, Error> {
+        let mut parts = Self::import_path(scopes, d, owner, at)?
+            .into_iter()
+            .map(|(scope, label)| {
+                scopes[scope]
+                    .labels
+                    .iter()
+                    .find_map(|(&alias, &id)| (id == label).then_some(alias))
+                    .expect("BUG: a resolved ratio unit has an import path")
+            })
+            .collect::<Vec<_>>();
+        parts.extend([ty, unit]);
+        Ok(parts.join("."))
+    }
+
     pub(super) fn ratio_factor(
         &self,
         scopes: &[Scope],
@@ -2368,18 +2442,7 @@ impl Graph {
                         && export.is_none_or(|(_, wanted)| t == wanted)
                         && ty.is_none_or(|wanted| t == wanted)
                     {
-                        let mut parts = Self::import_path(scopes, d, scope, at)?
-                            .into_iter()
-                            .map(|(scope, label)| {
-                                scopes[scope]
-                                    .labels
-                                    .iter()
-                                    .find_map(|(&alias, &id)| (id == label).then_some(alias))
-                                    .expect("BUG: a resolved ratio unit has an import path")
-                            })
-                            .collect::<Vec<_>>();
-                        parts.extend([t.as_str(), unit.as_str()]);
-                        candidates.insert(parts.join("."));
+                        candidates.insert(Self::ratio_unit_path(scopes, d, scope, t, unit, at)?);
                         if candidates.len() == 1 && factor.as_ref().is_some_and(|q| !same(q, value))
                         {
                             return Err(error(
@@ -2509,6 +2572,13 @@ impl Graph {
             let value = self.literal(scopes, child, &local, at)?;
             return self.bind_local_input(scopes, child, path, value, at);
         }
+        if let Some(&field) = scopes[child].labels.get(path.name.as_str()) {
+            if self.sizes_unit(scopes, (child, field), spelling, at)? {
+                let number = self.literal(scopes, child, &ParsedValue::Number(n.clone()), at)?;
+                let value = self.sized_amount(scopes, (child, field), spelling, number, at)?;
+                return self.bind_local_input(scopes, child, path, value, at);
+            }
+        }
         if self.ratio_factor(scopes, d, spelling, at)?.is_some() {
             return Ok(false);
         }
@@ -2553,6 +2623,93 @@ impl Graph {
         }
         self.local_amounts.insert(key, LocalAmount::Fixed(value));
         Ok(true)
+    }
+
+    /// Whether the type of a field sizes this unit with data of its instance.
+    /// A value bound to the field is taken in that unit as it is written.
+    fn sizes_unit(
+        &self,
+        scopes: &[Scope],
+        key: MemberId,
+        name: &str,
+        at: &Span,
+    ) -> Result<bool, Error> {
+        let table = self.amount_table(scopes, key, at)?;
+        Ok(table.is_some_and(|(owner, measure)| {
+            self.dynamic_units(owner, measure)
+                .iter()
+                .any(|(unit, _)| unit == name)
+        }))
+    }
+
+    /// An amount in a unit of the type of a field, sized in its instance.
+    fn sized_amount(
+        &mut self,
+        scopes: &[Scope],
+        key: MemberId,
+        name: &str,
+        number: usize,
+        at: &Span,
+    ) -> Result<usize, Error> {
+        let row = key.0;
+        let unit = match self.amount_table(scopes, key, at)? {
+            Some((owner, measure)) if owner != row => {
+                let receiver = self.import_receiver(scopes, row, owner, None, at)?;
+                let unit = self.resolve_unit(scopes, owner, receiver, Some(measure), name, at)?;
+                // The author did not write this qualifier.
+                self.measures.qualified_uses.remove(&unit);
+                unit
+            }
+            _ => self.literal_unit(scopes, row, None, name, at)?,
+        };
+        let value = self.push(at, Form::Primitive(Op::Mul), vec![number, unit]);
+        self.amount_format(scopes, row, value, name, unit);
+        Ok(value)
+    }
+
+    /// The arguments for an amount that a row writes in a unit of the field's
+    /// type, with a bare name.
+    pub(super) fn written_row_amount(
+        &mut self,
+        scopes: &[Scope],
+        row: usize,
+        path: &Reference,
+        value: &ParsedValue,
+        at: &Span,
+    ) -> Result<Option<Vec<(usize, usize)>>, Error> {
+        let ParsedValue::NumberWithUnit(n, name) = value else {
+            return Ok(None);
+        };
+        let Some(key) = Self::row_field_key(scopes, row, path) else {
+            return Ok(None);
+        };
+        if !self.sizes_unit(scopes, key, name, at)? {
+            return Ok(None);
+        }
+        let number = self.literal(scopes, row, &ParsedValue::Number(n.clone()), at)?;
+        let ports = self.amount_ports(scopes, key, name, at)?;
+        let yes = self.push(at, Form::Boolean(true), vec![]);
+        let mut args = Vec::new();
+        for (port, value) in [(ports.marker, yes), (ports.coefficient, number)] {
+            args.push((
+                self.row_amount_label(scopes, row, (key.0, port), at)?,
+                value,
+            ));
+        }
+        if !path.segments.is_empty() {
+            args.push(self.seal_row_path(scopes, row, path, at));
+        }
+        Ok(Some(args))
+    }
+
+    /// The field that a path of a row leads to, through its imports.
+    fn row_field_key(scopes: &[Scope], row: usize, path: &Reference) -> Option<MemberId> {
+        let mut owner = row;
+        for part in &path.segments {
+            let scope = &scopes[owner];
+            owner = *scope.children.get(scope.labels.get(part.as_str())?)?;
+        }
+        Some((owner, *scopes[owner].labels.get(path.name.as_str())?))
     }
 
     // One pair of ports per field and unit, independent of the number of rows.
@@ -2616,6 +2773,28 @@ impl Graph {
         Ok(port)
     }
 
+    /// The amount that a row application passes to a field of the row or of one
+    /// of its imports, by the labels of the row.
+    pub(super) fn row_rebound_amount(
+        &mut self,
+        scopes: &[Scope],
+        row: usize,
+        path: &Reference,
+        source: usize,
+        at: &Span,
+    ) -> Result<Vec<(usize, usize)>, Error> {
+        let Some((owner, field)) = Self::row_field_key(scopes, row, path) else {
+            return Ok(vec![]);
+        };
+        self.rebound_amount(scopes, (owner, field), source, at)?
+            .into_iter()
+            .map(|(port, value)| {
+                let port = self.row_amount_label(scopes, row, (owner, port), at)?;
+                Ok((port, value))
+            })
+            .collect()
+    }
+
     fn amount_ports(
         &mut self,
         scopes: &[Scope],
@@ -2651,9 +2830,8 @@ impl Graph {
             );
             self.member(row, coefficient, format!("#override{coefficient}"), input);
             let number = self.push(at, Form::Name((row, coefficient)), vec![]);
-            let unit = self.literal_unit(scopes, row, None, name, at)?;
-            let value = self.push(at, Form::Primitive(Op::Mul), vec![number, unit]);
-            self.amount_format(scopes, row, value, name, unit);
+            // The type of the field sizes the unit, also in an import.
+            let value = self.sized_amount(scopes, key, name, number, at)?;
             let ports = RowAmount {
                 marker,
                 coefficient,
@@ -2673,25 +2851,27 @@ impl Graph {
         Ok(ports)
     }
 
-    // Rule bodies become available after all applications have been
-    // lowered. Send selected literal coefficients and unit flags through
-    // the original application. Explicit conversions keep their own value.
+    // Bindings of a used spec pass the number and the unit as written beside
+    // the value. Build the ports of a binding that supplies another one first.
     pub(super) fn rebind_amounts(&mut self, scopes: &[Scope]) -> Result<(), Error> {
-        if self.amount_bindings.is_empty() {
-            return Ok(());
-        }
-        // An intermediate binding can itself supply a later application.
-        // Build its unit ports first, independent of declaration order.
-        let mut applications = self.application_arguments();
+        let applications = self.application_arguments();
         let keys = self.amount_bindings.iter().copied().collect::<Vec<_>>();
+        let mut routes = BTreeMap::<_, Vec<_>>::new();
+        for key in &keys {
+            for &(app, arg) in applications.get(key).into_iter().flatten() {
+                let bound = self.bindings.get(key) == Some(&arg);
+                let (imports, arg) = self.imported_argument(scopes, &applications, app, arg);
+                routes.entry(*key).or_default().push((imports, arg, bound));
+            }
+        }
         let dependencies = keys
             .iter()
             .map(|key| {
-                applications
+                routes
                     .get(key)
                     .into_iter()
                     .flatten()
-                    .filter_map(|&(_, arg)| match self.nodes[arg].form {
+                    .filter_map(|&(_, arg, _)| match self.nodes[arg].form {
                         Form::Name(m) | Form::Projection(m) => keys.binary_search(&m).ok(),
                         _ => None,
                     })
@@ -2703,149 +2883,301 @@ impl Graph {
         })?;
         for i in ordered {
             let key = keys[i];
-            let Some(bindings) = applications.remove(&key) else {
-                continue;
-            };
-            let Some(table) = self.measures.tables.get(&key.0) else {
-                continue;
-            };
-            if !table
-                .iter()
-                .any(|(_, unit)| !self.measures.constants.contains_key(&unit.size))
-            {
-                continue;
-            }
-            let Some(DataValue::Definition {
-                base: Some(base),
-                list: None,
-                ..
-            }) = scopes[key.0].spec.data.get(key.1).map(|d| &d.value)
-            else {
-                continue;
-            };
-            if matches!(base, ParentType::List { .. }) {
-                continue;
-            }
-            for (app, arg) in bindings {
-                let (d, l) = match self.nodes[arg].form {
-                    Form::Name(m) | Form::Projection(m) => m,
-                    _ => continue,
-                };
-                let data = l < scopes[d].spec.data.len();
-                if l >= scopes[d].labels.len() || (data && self.bindings.get(&key) != Some(&arg)) {
-                    continue;
-                }
-                let at = self.nodes[arg].at.clone();
-                let path = Self::type_path(scopes, key.0, Some(key.1), base, &at, 0)?;
-                if path.owner != key.0 || path.range || path.selection.is_some() {
-                    continue;
-                }
-                let Some(&root) = self.roots.get(&(d, l)) else {
-                    continue;
-                };
-                let rule = match self.local_amounts.get(&(d, l)) {
-                    Some(LocalAmount::Fixed(value)) => *value,
-                    _ => root,
-                };
-                let mut values = Vec::new();
-                let mut guards = Vec::new();
-                let mut current = rule;
-                while matches!(self.nodes[current].form, Form::Choose) {
-                    let parts = &self.nodes[current].parts;
-                    for pair in parts[1..].rchunks_exact(2) {
-                        guards.push(pair[0]);
-                        values.push(pair[1]);
-                    }
-                    current = parts[0];
-                }
-                values.push(current);
-                values.reverse();
-                guards.reverse();
-                let mut ports = Vec::new();
-                let direct = data && rule == root;
-                if direct {
-                    ports = self.rebound_amount(scopes, key, arg, &at)?;
-                } else if values.len() == 1
-                    && matches!(
-                        self.nodes[current].form,
-                        Form::Name(_) | Form::Projection(_)
-                    )
-                {
-                    ports = self.rebound_amount(scopes, key, current, &at)?;
-                } else {
-                    let mut literals = Vec::new();
-                    for &value in &values {
-                        let node = &self.nodes[value];
-                        if !matches!(node.form, Form::Primitive(Op::Mul))
-                            || !self.formats.contains_key(&value)
-                        {
-                            break;
-                        }
-                        let Form::NamedUnit(unit) = self.nodes[node.parts[1]].form else {
-                            break;
-                        };
-                        literals.push((node.parts[0], unit.measure, unit.label));
-                    }
-                    if literals.len() != values.len() {
+            for (imports, arg, bound) in routes.remove(&key).into_iter().flatten() {
+                if let Form::Name((d, l)) | Form::Projection((d, l)) = self.nodes[arg].form {
+                    if !bound && l < scopes[d].spec.data.len() {
                         continue;
                     }
-                    let units = self.measures.tables[&key.0]
-                        .iter()
-                        .filter(|(_, u)| {
-                            !self.measures.constants.contains_key(&u.size)
-                                && literals
-                                    .iter()
-                                    .any(|&(_, m, l)| m == u.measure && l == u.label)
-                        })
-                        .cloned()
-                        .collect::<Vec<_>>();
-                    for (name, unit) in units {
-                        let dest = self.amount_ports(scopes, key, &name, &at)?;
-                        let mut flags = Vec::new();
-                        let mut numbers = Vec::new();
-                        for (i, &(n, m, label)) in literals.iter().enumerate() {
-                            if i > 0 {
-                                flags.push(guards[i - 1]);
-                                numbers.push(guards[i - 1]);
-                            }
-                            flags.push(self.push(
-                                &at,
-                                Form::Boolean(m == unit.measure && label == unit.label),
-                                vec![],
-                            ));
-                            numbers.push(n);
-                        }
-                        for (port, parts) in [(dest.marker, flags), (dest.coefficient, numbers)] {
-                            let value = if parts.len() == 1 {
-                                parts[0]
-                            } else {
-                                self.push(&at, Form::Choose, parts)
-                            };
-                            ports.push((port, value));
-                        }
-                    }
                 }
-                for (port, mut value) in ports {
-                    if !direct && matches!(self.nodes[arg].form, Form::Projection(_)) {
-                        let label = self.change_label(scopes, &[d]);
-                        self.member(d, label, format!("#quantity{label}"), value);
-                        value = self.push(
-                            &at,
-                            Form::Projection((d, label)),
-                            self.nodes[arg].parts.clone(),
-                        );
-                    }
-                    self.arguments.push(((key.0, port), value));
-                    let node = &mut self.nodes[app];
-                    let Form::Application(_, _, labels) = &mut node.form else {
-                        unreachable!("BUG: rule binding requires an application");
-                    };
-                    labels.push(port);
-                    node.parts.push(value);
+                let at = self.nodes[arg].at.clone();
+                for (port, value) in self.rebound_amount(scopes, key, arg, &at)? {
+                    self.pass_amount(scopes, &imports, port, value, &at);
                 }
             }
         }
+        self.copied_amounts(scopes)
+    }
+
+    // Pass a port through each import on its way to the receiver.
+    fn pass_amount(
+        &mut self,
+        scopes: &[Scope],
+        imports: &[usize],
+        port: usize,
+        mut value: usize,
+        at: &Span,
+    ) {
+        for (i, &app) in imports.iter().enumerate() {
+            let Form::Application(owner, ..) = self.nodes[app].form else {
+                unreachable!("BUG: a binding requires an application")
+            };
+            let last = i + 1 == imports.len();
+            let port = if last {
+                port
+            } else {
+                let label = self.change_label(scopes, &[owner]);
+                let root = self.push(at, Form::Argument((owner, label)), vec![]);
+                self.member(owner, label, format!("#argument{label}"), root);
+                self.bindings.insert((owner, label), value);
+                label
+            };
+            self.arguments.push(((owner, port), value));
+            let node = &mut self.nodes[app];
+            let Form::Application(_, _, labels) = &mut node.form else {
+                unreachable!("BUG: a binding requires an application")
+            };
+            labels.push(port);
+            node.parts.push(value);
+            if !last {
+                value = self.push(at, Form::Name((owner, port)), vec![]);
+            }
+        }
+    }
+
+    // Rule bodies become available after all applications have been lowered.
+    // A rule that copies a value, also in a branch, copies the number and the
+    // unit as written. A calculated value is a quantity.
+    fn copied_amounts(&mut self, scopes: &[Scope]) -> Result<(), Error> {
+        while let Some(copy) = self.amount_copies.pop() {
+            let key = copy.member;
+            let at = self.nodes[self.roots[&key]].at.clone();
+            let mut flags = Vec::new();
+            let mut numbers = Vec::new();
+            let mut written = false;
+            // The number of a branch in another unit is not read.
+            let other = (
+                self.push(&at, Form::Boolean(false), vec![]),
+                self.push(&at, Form::Number(from_i64(0)), vec![]),
+            );
+            let (guards, values) = self.copied_values(scopes, key);
+            for (i, &value) in values.iter().enumerate() {
+                if i > 0 {
+                    flags.push(guards[i - 1]);
+                    numbers.push(guards[i - 1]);
+                }
+                let amount = match self.nodes[value].form {
+                    Form::Name(member) | Form::Projection(member)
+                        if member.1 < scopes[member.0].labels.len() =>
+                    {
+                        let ports = self.amount_source(scopes, member, &copy.unit, &at)?;
+                        Some(self.read_amount(scopes, value, member, ports, &at))
+                    }
+                    _ => self
+                        .written_amount(value)
+                        .filter(|(_, unit)| {
+                            unit.measure == copy.unit.1.measure && unit.label == copy.unit.1.label
+                        })
+                        .map(|(number, _)| (self.push(&at, Form::Boolean(true), vec![]), number)),
+                };
+                written |= amount.is_some();
+                let (flag, number) = amount.unwrap_or(other);
+                flags.push(flag);
+                numbers.push(number);
+            }
+            if !written {
+                continue;
+            }
+            self.nodes[copy.flag].form = Form::Choose;
+            self.nodes[copy.flag].parts = flags;
+            self.nodes[copy.number].form = Form::Choose;
+            self.nodes[copy.number].parts = numbers;
+        }
+        for (source, key, at) in std::mem::take(&mut self.amount_checks) {
+            self.check_copied_units(scopes, source, key, &at)?;
+        }
         Ok(())
+    }
+
+    /// The values that a member can copy, with the conditions between them.
+    fn copied_values(&self, scopes: &[Scope], (d, l): MemberId) -> (Vec<usize>, Vec<usize>) {
+        let mut current = match self.local_amounts.get(&(d, l)) {
+            Some(LocalAmount::Fixed(value)) => *value,
+            _ if l < scopes[d].spec.data.len() => return (vec![], vec![]),
+            _ => self.roots[&(d, l)],
+        };
+        let mut guards = Vec::new();
+        let mut values = Vec::new();
+        while matches!(self.nodes[current].form, Form::Choose) {
+            let parts = &self.nodes[current].parts;
+            for pair in parts[1..].rchunks_exact(2) {
+                guards.push(pair[0]);
+                values.push(pair[1]);
+            }
+            current = parts[0];
+        }
+        values.push(current);
+        values.reverse();
+        guards.reverse();
+        (guards, values)
+    }
+
+    /// The number and the unit of a literal amount.
+    fn written_amount(&self, value: usize) -> Option<(usize, Unit)> {
+        let node = &self.nodes[value];
+        if !matches!(node.form, Form::Primitive(Op::Mul)) || !self.formats.contains_key(&value) {
+            return None;
+        }
+        let Form::NamedUnit(unit) = self.nodes[node.parts[1]].form else {
+            return None;
+        };
+        Some((node.parts[0], unit))
+    }
+
+    /// A bound of 0 is 0 in every unit of its measure. Written in a unit that
+    /// data sizes, it takes a constant unit and does not read that data.
+    pub(super) fn constant_zero(
+        &mut self,
+        scopes: &[Scope],
+        owner: usize,
+        value: usize,
+        at: &Span,
+    ) -> Option<usize> {
+        let (number, unit) = self.written_amount(value)?;
+        if !matches!(&self.nodes[number].form, Form::Number(n) if same(n, &from_i64(0)))
+            || !matches!(self.display_size(unit), display::Size::Instance(..))
+        {
+            return None;
+        }
+        let (name, constant) = self.measures.tables.get(&owner)?.iter().find(|(name, u)| {
+            u.measure == unit.measure
+                && !name.starts_with(crate::runtime::BASIS_PREFIX)
+                && matches!(self.display_size(*u), display::Size::Fixed(_))
+        })?;
+        let (name, constant) = (name.clone(), *constant);
+        let receiver = self.nodes[self.nodes[value].parts[1]].parts[0];
+        let named = self.push(at, Form::NamedUnit(constant), vec![receiver]);
+        let zero = self.push(at, Form::Primitive(Op::Mul), vec![number, named]);
+        self.amount_format(scopes, owner, zero, &name, named);
+        Some(zero)
+    }
+
+    /// Report a unit that a copied value can have and the receiver lacks.
+    fn check_copied_units(
+        &mut self,
+        scopes: &[Scope],
+        source: MemberId,
+        key: MemberId,
+        at: &Span,
+    ) -> Result<(), Error> {
+        let Some((receiver, measure)) = self.amount_table(scopes, key, at)? else {
+            return Ok(());
+        };
+        let mut pending = vec![source];
+        let mut seen = BTreeSet::new();
+        while let Some(member) = pending.pop() {
+            if !seen.insert(member) {
+                continue;
+            }
+            let mut units = Vec::new();
+            if let Some((holder, m)) = self.amount_table(scopes, member, at)? {
+                if m == measure {
+                    units = self.dynamic_units(holder, measure);
+                }
+            } else {
+                for value in self.copied_values(scopes, member).1 {
+                    match self.nodes[value].form {
+                        Form::Name(m) | Form::Projection(m) if m.1 < scopes[m.0].labels.len() => {
+                            pending.push(m)
+                        }
+                        _ => {
+                            let Some((_, unit)) = self.written_amount(value) else {
+                                continue;
+                            };
+                            let own = self.measures.tables.values().flatten();
+                            let name = own
+                                .filter(|(_, u)| u.size == unit.size)
+                                .map(|(name, _)| name.clone())
+                                .next();
+                            if matches!(self.display_size(unit), display::Size::Instance(..)) {
+                                units.extend(name.map(|name| (name, unit)));
+                            }
+                        }
+                    }
+                }
+            }
+            let names = &self.measures.tables[&receiver];
+            let missing = units.iter().find(|(_, unit)| {
+                unit.measure == measure
+                    && !names
+                        .iter()
+                        .any(|(_, u)| u.measure == measure && u.label == unit.label)
+            });
+            if let Some((unit, _)) = missing {
+                let (d, l) = source;
+                let scope = &scopes[d];
+                let name = scope
+                    .labels
+                    .iter()
+                    .find_map(|(&name, &label)| (label == l).then_some(name))
+                    .expect("BUG: a bound member has a name");
+                // A cycle through this binding is the first thing to report.
+                self.unit_errors.push(error(
+                    at,
+                    format!(
+                        "unit `{unit}` of {name} is not a unit of {}: a value is taken in the unit it is written in",
+                        scopes[key.0].spec.data[key.1].reference.name
+                    ),
+                ));
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+
+    /// The value that a binding passes through imports, and the applications on
+    /// its way from the outermost import to the receiver.
+    fn imported_argument(
+        &self,
+        scopes: &[Scope],
+        applications: &BTreeMap<MemberId, Vec<(usize, usize)>>,
+        app: usize,
+        mut arg: usize,
+    ) -> (Vec<usize>, usize) {
+        let mut imports = vec![app];
+        while let Form::Name(port) = self.nodes[arg].form {
+            if port.1 < 2 * scopes[port.0].labels.len()
+                || !matches!(self.nodes[self.roots[&port]].form, Form::Argument(_))
+            {
+                break;
+            }
+            let Some(&[(app, source)]) = applications.get(&port).map(Vec::as_slice) else {
+                break;
+            };
+            imports.push(app);
+            arg = source;
+        }
+        imports.reverse();
+        (imports, arg)
+    }
+
+    /// The scope and the measure of the unit table that a field's type uses.
+    pub(super) fn amount_table(
+        &self,
+        scopes: &[Scope],
+        (d, l): MemberId,
+        at: &Span,
+    ) -> Result<Option<(usize, usize)>, Error> {
+        let Some(data) = scopes[d].spec.data.get(l) else {
+            return Ok(None);
+        };
+        if !matches!(
+            &data.value,
+            DataValue::Definition { base: Some(base), list: None, .. }
+                if !matches!(base, ParentType::List { .. })
+        ) {
+            return Ok(None);
+        }
+        self.measure_qualifier(scopes, d, &data.reference.name, at)
+    }
+
+    pub(super) fn dynamic_units(&self, owner: usize, measure: usize) -> Vec<(String, Unit)> {
+        self.measures.tables[&owner]
+            .iter()
+            .filter(|(_, u)| {
+                u.measure == measure && matches!(self.display_size(*u), display::Size::Instance(..))
+            })
+            .cloned()
+            .collect()
     }
 
     // Carry the coefficient before unit normalization through the same
@@ -2858,166 +3190,165 @@ impl Graph {
         arg: usize,
         at: &Span,
     ) -> Result<Vec<(usize, usize)>, Error> {
-        let (source, field) = match self.nodes[arg].form {
-            Form::Name(m) | Form::Projection(m) => m,
-            _ => return Ok(vec![]),
-        };
-        let Some(data) = scopes[source].spec.data.get(field) else {
+        let Some((receiver, measure)) = self.amount_table(scopes, key, at)? else {
             return Ok(vec![]);
         };
-        let DataValue::Definition {
-            base: Some(base),
-            constraints,
-            list: None,
-            ..
-        } = &data.value
-        else {
-            return Ok(vec![]);
+        let source = match self.nodes[arg].form {
+            Form::Name(m) | Form::Projection(m) if m.1 < scopes[m.0].labels.len() => m,
+            _ => {
+                let Some((number, unit)) = self.written_amount(arg).filter(|(_, unit)| {
+                    unit.measure == measure
+                        && matches!(self.display_size(*unit), display::Size::Instance(..))
+                }) else {
+                    return Ok(vec![]);
+                };
+                let own = self.dynamic_units(receiver, measure);
+                let Some((name, _)) = own.iter().find(|(_, u)| u.label == unit.label) else {
+                    return Ok(vec![]);
+                };
+                let ports = self.amount_ports(scopes, key, name, at)?;
+                let yes = self.push(at, Form::Boolean(true), vec![]);
+                return Ok(vec![(ports.marker, yes), (ports.coefficient, number)]);
+            }
         };
-        let forwarded = matches!(
-            self.local_amounts.get(&(source, field)),
-            Some(LocalAmount::Rows(_))
-        );
-        if (!forwarded
-            && (self.bindings.contains_key(&(source, field))
-                || self.local_amounts.contains_key(&(source, field))))
-            || scopes[source].storage.is_some()
-            || matches!(base, ParentType::List { .. })
+        if source.1 < scopes[source.0].spec.data.len()
+            && self
+                .amount_table(scopes, source, at)?
+                .is_none_or(|(_, m)| m != measure)
         {
             return Ok(vec![]);
         }
-        let check_source = constraints.iter().flatten().any(|c| {
-            !matches!(
+        self.amount_checks.push((source, key, at.clone()));
+        let mut args = Vec::new();
+        for unit in self.dynamic_units(receiver, measure) {
+            let source_ports = self.amount_source(scopes, source, &unit, at)?;
+            let (flag, number) = self.read_amount(scopes, arg, source, source_ports, at);
+            let ports = self.amount_ports(scopes, key, &unit.0, at)?;
+            args.extend([(ports.marker, flag), (ports.coefficient, number)]);
+        }
+        Ok(args)
+    }
+
+    /// Read the amount of a member through the same receiver as its value.
+    fn read_amount(
+        &mut self,
+        scopes: &[Scope],
+        value: usize,
+        (d, l): MemberId,
+        (flag, number): (usize, usize),
+        at: &Span,
+    ) -> (usize, usize) {
+        let [mut flag, number] = [flag, number].map(|label| {
+            if matches!(self.nodes[value].form, Form::Name(_)) {
+                self.push(at, Form::Name((d, label)), vec![])
+            } else {
+                let parts = self.nodes[value].parts.clone();
+                self.push(at, Form::Projection((d, label)), parts)
+            }
+        });
+        let constrained = scopes[d].spec.data.get(l).is_some_and(|data| {
+            matches!(&data.value, DataValue::Definition { constraints, .. }
+            if constraints.iter().flatten().any(|c| !matches!(
                 c.command,
                 TypeConstraintCommand::Help
                     | TypeConstraintCommand::Unit
                     | TypeConstraintCommand::With
                     | TypeConstraintCommand::Suggest
                     | TypeConstraintCommand::Trait
-            )
+            )))
         });
-        let Some(table) = self.measures.tables.get(&key.0) else {
-            return Ok(vec![]);
-        };
-        let Some(DataValue::Definition {
-            base: Some(target),
-            list: None,
-            ..
-        }) = scopes[key.0].spec.data.get(key.1).map(|d| &d.value)
-        else {
-            return Ok(vec![]);
-        };
-        let receiver = Self::type_path(scopes, key.0, Some(key.1), target, at, 0)?;
-        if receiver.owner != key.0 || receiver.range || receiver.selection.is_some() {
-            return Ok(vec![]);
+        // A constraint on the source must succeed in that instance, even
+        // though its unit is sized again at the receiver.
+        if constrained && scopes[d].open_fields.is_none() {
+            let checked = self.push(at, Form::Required, vec![value]);
+            let no = self.push(at, Form::Boolean(false), vec![]);
+            flag = self.push(at, Form::Choose, vec![no, flag, checked]);
         }
-        let path = Self::type_path(scopes, source, Some(field), base, at, 0)?;
-        if path.range
-            || path.selection.is_some()
-            || !matches!(
-                path.base,
-                ParentType::Primitive {
-                    primitive: PrimitiveKind::Measure
-                }
-            )
-        {
-            return Ok(vec![]);
+        (flag, number)
+    }
+
+    /// The members that tell whether a value is written in a unit, and its number.
+    fn amount_source(
+        &mut self,
+        scopes: &[Scope],
+        source: MemberId,
+        (name, unit): &(String, Unit),
+        at: &Span,
+    ) -> Result<(usize, usize), Error> {
+        let (d, field) = source;
+        let inherited = match self.local_amounts.get(&source) {
+            Some(LocalAmount::Rows(existing)) => existing.get(name).copied(),
+            _ => None,
+        };
+        let storage = scopes[d].open_fields.is_some();
+        if let Some(ports) = inherited.filter(|_| !storage) {
+            return Ok((ports.marker, ports.coefficient));
         }
-        let Some(member) = path.member else {
-            return Ok(vec![]);
-        };
-        let name = &scopes[path.owner].spec.data[member].reference.name;
-        let Some(&measure) = self.measures.names.get(&(path.owner, name.clone())) else {
-            return Ok(vec![]);
-        };
-        let units = table
-            .iter()
-            .filter(|(_, u)| u.measure == measure && !self.measures.constants.contains_key(&u.size))
-            .cloned()
-            .collect::<Vec<_>>();
-        let mut args = Vec::new();
-        for (name, unit) in units {
-            let id = (source, field, measure, unit.label);
-            let inherited = match self.local_amounts.get(&(source, field)) {
-                Some(LocalAmount::Rows(existing)) => existing.get(&name).copied(),
-                _ => None,
-            };
-            let storage = scopes[source].open_fields.is_some();
-            let (flag, coefficient) = if let Some(ports) = inherited.filter(|_| !storage) {
-                (ports.marker, ports.coefficient)
-            } else if let Some(&ports) = self.amount_sources.get(&id) {
-                ports
-            } else {
-                let mut fallback = vec![];
-                if let Some((ParsedValue::NumberWithUnit(n, spelling), site)) =
-                    scalar_fallback(data)?
+        let id = (d, field, unit.measure, unit.label);
+        if let Some(&ports) = self.amount_sources.get(&id) {
+            return Ok(ports);
+        }
+        let number = self.change_label(scopes, &[d]);
+        let data = scopes[d].spec.data.get(field);
+        let input = data.filter(|_| {
+            inherited.is_some()
+                || (!self.bindings.contains_key(&source)
+                    && !self.local_amounts.contains_key(&source))
+        });
+        let ports = if let Some(data) = input {
+            let mut fallback = vec![];
+            if let Some((owner, ParsedValue::NumberWithUnit(n, spelling), site)) =
+                inherited_fallback(scopes, d, data)?
+            {
+                if spelling == name
+                    || (owner != d && spelling.rsplit('.').next() == name.rsplit('.').next())
                 {
-                    if spelling == &name {
-                        fallback.push(self.literal(
-                            scopes,
-                            source,
-                            &ParsedValue::Number(n.clone()),
-                            &site,
-                        )?);
-                    }
+                    fallback.push(self.literal(
+                        scopes,
+                        d,
+                        &ParsedValue::Number(n.clone()),
+                        &site,
+                    )?);
                 }
-                let active = if let Some(ports) = inherited {
-                    fallback = vec![self.push(at, Form::Name((source, ports.coefficient)), vec![])];
-                    ports.active
-                } else {
-                    self.push(at, Form::Boolean(!fallback.is_empty()), vec![])
-                };
-                let coefficient = self.change_label(scopes, &[source]);
-                let value = self.push(
-                    at,
-                    Form::Given((source, coefficient), Some(Elem::Number)),
-                    fallback,
-                );
-                self.member(
-                    source,
-                    coefficient,
-                    format!("#override{coefficient}"),
-                    value,
-                );
-                let flag = self.change_label(scopes, &[source]);
-                let value = self.push(
-                    at,
-                    Form::Given((source, flag), Some(Elem::Boolean)),
-                    vec![active],
-                );
-                self.member(
-                    source,
-                    flag,
-                    format!("#amount.{field}.{measure}.{}.{coefficient}", unit.label),
-                    value,
-                );
-                self.amount_sources.insert(id, (flag, coefficient));
-                (flag, coefficient)
-            };
-            let ports = self.amount_ports(scopes, key, &name, at)?;
-            for (dest, label) in [(ports.marker, flag), (ports.coefficient, coefficient)] {
-                let value = if matches!(self.nodes[arg].form, Form::Name(_)) {
-                    self.push(at, Form::Name((source, label)), vec![])
-                } else {
-                    self.push(
-                        at,
-                        Form::Projection((source, label)),
-                        self.nodes[arg].parts.clone(),
-                    )
-                };
-                // A constraint on the source must succeed in that
-                // instance, even though its unit is sized again at the receiver.
-                let value = if dest == ports.marker && check_source && !storage {
-                    let checked = self.push(at, Form::Required, vec![arg]);
-                    let no = self.push(at, Form::Boolean(false), vec![]);
-                    self.push(at, Form::Choose, vec![no, value, checked])
-                } else {
-                    value
-                };
-                args.push((dest, value));
             }
-        }
-        Ok(args)
+            let active = if let Some(ports) = inherited {
+                fallback = vec![self.push(at, Form::Name((d, ports.coefficient)), vec![])];
+                ports.active
+            } else {
+                self.push(at, Form::Boolean(!fallback.is_empty()), vec![])
+            };
+            let value = self.push(at, Form::Given((d, number), Some(Elem::Number)), fallback);
+            self.member(d, number, format!("#override{number}"), value);
+            let flag = self.change_label(scopes, &[d]);
+            let value = self.push(
+                at,
+                Form::Given((d, flag), Some(Elem::Boolean)),
+                vec![active],
+            );
+            self.member(
+                d,
+                flag,
+                format!("#amount.{field}.{}.{}.{number}", unit.measure, unit.label),
+                value,
+            );
+            (flag, number)
+        } else {
+            // Its rule or its binding is not lowered yet.
+            let value = self.push(at, Form::Number(from_i64(0)), vec![]);
+            self.member(d, number, format!("#quantity{number}"), value);
+            let flag = self.change_label(scopes, &[d]);
+            let written = self.push(at, Form::Boolean(false), vec![]);
+            self.member(d, flag, format!("#quantity{flag}"), written);
+            self.amount_copies.push(AmountCopy {
+                member: source,
+                unit: (name.clone(), *unit),
+                flag: written,
+                number: value,
+            });
+            (flag, number)
+        };
+        self.amount_sources.insert(id, ports);
+        Ok(ports)
     }
 
     pub(super) fn amount_input(&mut self, key: MemberId, raw: usize, at: &Span) -> usize {
@@ -3069,6 +3400,10 @@ impl Graph {
             }
         }
         Ok(target)
+    }
+
+    pub(super) fn names_unit(&self, scopes: &[Scope], d: usize, path: &str, at: &Span) -> bool {
+        matches!(self.literal_path(scopes, d, path, at), Ok(Some(_)))
     }
 
     fn literal_path<'a>(
@@ -3311,7 +3646,7 @@ impl Graph {
         // A global declaration reached through multiple aliases still
         // names one unit when all occurrences have the same static size.
         // Independent instances keep their qualifiers even at equal sizes.
-        let global = scopes[owner].spec.global;
+        let global = scopes[owner].global;
         let candidate = if global {
             self.bare_unit(scopes, d, bare, at)
         } else {
@@ -3449,27 +3784,6 @@ impl Graph {
     ) -> Result<usize, Error> {
         let mut segments = path.split('.').collect::<Vec<_>>();
         let name = segments.pop().expect("BUG: split has a final segment");
-        // A list qualifier can select a unit only through the actual row
-        // projected by this operand. Keep the row as the receiver of the path.
-        if let (Some((&list, rest)), Form::Projection((row, _))) =
-            (segments.split_first(), &self.nodes[value].form)
-        {
-            let selected = self.nodes[value].parts[0];
-            let base = &self.nodes[selected];
-            let operand = match base.form {
-                Form::First | Form::Last => Some(base.parts[0]),
-                Form::Binder(operand) | Form::OuterBinder(operand, _) => Some(operand),
-                _ => None,
-            };
-            if operand.is_some_and(|id| {
-                matches!(self.nodes[id].form, Form::Name((owner, label))
-                    if owner == d && scopes[d].labels.get(list) == Some(&label))
-            }) {
-                let target = self.scoped_unit_path(scopes, *row, rest, path, at)?;
-                let receiver = self.unit_receiver(target.members, Some(selected), at);
-                return self.resolve_unit(scopes, target.owner, receiver, target.measure, name, at);
-            }
-        }
         if !segments.is_empty() {
             return self.literal_unit(scopes, d, None, path, at);
         }

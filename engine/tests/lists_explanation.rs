@@ -117,3 +117,59 @@ fn catalog_key_json_is_list_command_key() {
         r#"row list -> key name -> with name: "Ada", score: 10"#
     );
 }
+
+const RULE_CATALOG: &str = include_str!("fixtures/explain/lists_rule_catalog.lemma");
+const RULE_CATALOG_SINGLE: &str = include_str!("fixtures/explain/lists_rule_catalog_single.lemma");
+const RULE_VALUE_LIST: &str = include_str!("fixtures/explain/lists_rule_value_list.lemma");
+
+#[test]
+fn rule_catalog_find_ascii() {
+    assert_eq!(
+        explain_spec(RULE_CATALOG, "catalog", "chosen_score")
+            .explain()
+            .to_string(),
+        include_str!("fixtures/explain/lists_rule_catalog.ascii.txt")
+    );
+}
+
+#[test]
+fn rule_catalog_with_one_row_ascii() {
+    assert_eq!(
+        explain_spec(RULE_CATALOG_SINGLE, "catalog", "chosen_score")
+            .explain()
+            .to_string(),
+        include_str!("fixtures/explain/lists_rule_catalog_single.ascii.txt")
+    );
+}
+
+#[test]
+fn rule_value_list_keeps_its_values_ascii() {
+    assert_eq!(
+        explain_spec(RULE_VALUE_LIST, "fares_spec", "total")
+            .explain()
+            .to_string(),
+        include_str!("fixtures/explain/lists_rule_value_list.ascii.txt")
+    );
+}
+
+#[test]
+fn rule_catalog_json_keeps_the_full_definition() {
+    let explanation = explain_spec(RULE_CATALOG, "catalog", "chosen_score");
+    let json = serde_json::to_value(explanation.explain()).expect("serialize");
+    let steps = json["steps"].as_array().expect("steps");
+    let items = steps
+        .iter()
+        .find(|step| step["member"] == "items" && !step["body"].is_null())
+        .expect("the items rule");
+    assert_eq!(items["value"]["type"], "list");
+    assert_eq!(items["value"]["value"]["len"], 4);
+    let body = items["body"].as_str().expect("body");
+    assert!(
+        body.contains(r#"with name: "Ada", score: 10, note: "first""#),
+        "{body}"
+    );
+    assert!(
+        body.contains(r#"with name: "Di", score: 40, note: "fourth""#),
+        "{body}"
+    );
+}

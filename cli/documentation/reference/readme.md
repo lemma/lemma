@@ -134,7 +134,7 @@ See [Veto](../learn/types_and_units.md#veto) to learn more about `veto` with for
 | `not`    | Logical NOT | `not is_suspended`, `not(score >= 70)` |
 
 
-`or` binds looser than `and`: `a or b and c` is `a or (b and c)`. `not` before `and` or `or` takes the call form: `not(a) or b`.
+`or` binds looser than `and`: `a or b and c` is `a or (b and c)`. `not` binds tighter than both: `not a or b` is `(not a) or b`, and `not a and b` is `(not a) and b`. `not(a or b)` negates the whole disjunction.
 
 `and` and `or` are order-independent for their absorbing operand. A `false` operand decides `and`, and a `true` operand decides `or`, whatever the other operands are, so a missing or vetoed sibling does not matter. Without an absorbing operand, the result includes every distinct cause from the missing or vetoed operands, in first-read order. A repeated cause appears only once.
 
@@ -357,7 +357,7 @@ data currency: text
 spec pricing
 
 data rate: ratio
-  -> maximum 100 percent
+  -> maximum 100%
 ```
 
 ```lemma
@@ -369,7 +369,7 @@ uses rates: pricing
 
 data currency: base.currency
 data discount_rate: rates.rate
-  -> maximum 50 percent
+  -> maximum 50%
 ```
 
 Pin which temporal version of a dependency applies for that edge:
@@ -719,15 +719,15 @@ A list is an ordered sequence of rows of one type. See [Lists](../learn/lists.md
 
 | Form | Rows | Overridable |
 |------|------|-------------|
-| `data x: V list` | values of data type `V` (`money list`, `date range list`) | yes (whole list and/or dotted cells) |
-| `data x: spec list` | instances of `spec` | yes (whole list and/or dotted cells) |
+| `data x: V list` | values of data type `V` (`money list`, `date range list`) | yes (whole list and/or dotted rows) |
+| `data x: spec list` | instances of `spec` | yes (whole list; dotted keys only for fields a row does not write) |
 | `rule x: V list -> with ...` | fixed values | no |
 | `rule x: <list expression>` | computed / sealed catalog | no |
 
 - Import one Spec with `uses`, own a list with `data x: spec list`, or seal a catalog as a list-valued rule.
 - Pin and `@repo` stay on `uses`: `uses tax_bracket 2024` then `data brackets: tax_bracket list`; `uses @carrier/tariffs rate 2025-06-01` then `data rates: rate list`.
 - A list without rows is empty. A list is never missing data.
-- In a type position, a **`uses` Spec alias** or a **`data` instance list** names row fields: `data ordered: menu_item.drink` and `data ordered: menu.drink`. A list-valued rule is not a type path. In an expression, a dot on a list alias is allowed only inside a command argument, where it names the current row.
+- In a type position, a **`uses` Spec alias** or a **`data` instance list** names row fields: `data ordered: menu_item.drink` and `data ordered: menu.drink`. A list-valued rule is not a type path. A type with a unit that row data sizes is named through the `uses` alias in `data` (see [Qualifying units](#qualifying-units)). In an expression, a dot on a list alias is allowed only inside a command argument, where it names the current row.
 
 ### Rows: `-> with`
 
@@ -742,7 +742,7 @@ data fares: money list
   -> with 64 eur
 ```
 
-- On a value list, `-> with` takes comma-separated literals.
+- On a value list, `-> with` takes comma-separated values: literals, or names of data and rules.
 - On an instance list, `-> with field: value, field: value` adds one inline row. Fields are paths relative to the row Spec (`product.price`). A row may also continue over several lines after each comma.
 - `-> with ada, grace` adds named instances, declared with `uses`, as rows. Open fields inherit inputs from the named instance. A row override such as `staff.1.salary` takes precedence over `ada.salary`. Bindings on the list template apply to every row. Writing the same field on both the template and the source is a planning error. One `-> with` cannot mix field pairs and references.
 - `-> with` only appends; it never replaces a row. In a Rule, `fares -> with 64 eur` appends to the current value of `fares`.
@@ -790,7 +790,7 @@ List commands are postfix `->` expressions in Rules and `unless` results. On a `
 
 - A list is one input key with an array that replaces every source row: literal strings for a value list, objects keyed by row data names for an instance list. A dotted input such as `fares.2` changes the second value in a source list. Use `staff.2.salary` to change an open field of the second instance. Positions start at 1. All other rows retain their defaults. Sending both the whole list and a dotted key for the same list in one request is an error. `name=value` and form bodies cannot carry a list.
 - Missing row fields are reported by row number: `staff.2.salary`, `components.1.components.2.own_cost`.
-- A list result has `list` (one value per row). A row result, including a `uses` instance projected from a row, has `row` (`spec`, `effective`, `instance`, `index`); `instance` names the bound path (`staff.2`, `lines.1.item`) and `index` is a 0-based offset into the response's top-level `rows`, which lists each referenced row once with its `data` and `rules`.
+- A list result has `list` (one value per row). A row written in the spec is an instance like a `uses` instance: its result has `spec`. A row from evaluation data or appended by a rule, including a `uses` instance projected from such a row, has `row` (`spec`, `effective`, `instance`, `index`); `instance` names the bound path (`staff.2`, `lines.1.item`) and `index` is a 0-based offset into the response's top-level `rows`, which lists each referenced row once with its `data` and `rules`.
 - Show types have `kind: "list"` with `element` and `key` (`"numbered"` or `{"fields": [...]}`).
 
 ## Data
@@ -970,7 +970,7 @@ rule amount:
 - `with <value>` - Fill the slot with a value (committed; callers may override). Cannot combine with `suggest` on the same declaration
 - `suggest <value>` - Set suggestion value (UI hint; does not commit)
 
-In the **show JSON**, `measure` and `ratio` types expose type-level `minimum` / `maximum` in **canonical** form (same as evaluation). Each `units[]` entry may also include `minimum`, `maximum`, and `suggestion` as magnitudes in that unit, so a UI can bind to them without converting on the client.
+In the **show JSON**, `x-lemma-bounds` lists these limits with the value and unit the Spec writes.
 
 **For** `text`**:**
 
@@ -1026,7 +1026,40 @@ Qualify a unit when its bare name is ambiguous in scope; otherwise qualification
 
 Several independent types may declare the same unit name, locally or through imports (`data bag: measure -> unit kilogram: 999` beside `uses lemma std`). Bare literals and `as` targets bind the only declarer in scope; when two or more types declare the name, a bare use is a planning error that lists the qualified forms to write instead. Write `Type.unit` or `alias.Type.unit` to name the type. When the imported spec identifies a single declarer, `alias.unit` also works, as in `std.kilogram`. Extensions inherit units: bare still binds the declarer; use `Type.unit` or cast to bind the extension. The same rule applies to each factor in a compound unit expression. A type and its extensions are one family, and so are the measure types that meet through the same data or rule of the same spec in different versions (through one import that spans several versions, or two imports at different versions), whatever each version calls the type. Types from unrelated places are not one family, even with identical units. Types of one family must give a shared unit name the same value, and a unit with a fixed value in one cannot be sized by data or a rule in another. Types that meet across versions must share a unit with a fixed value. Where versions meet, a measure type offers the units its versions share.
 
-Units reach a spec only through `uses` imports and its own types. A list of a spec (`data lines: line list`) imports no units: outside the list's arguments a bare `gbp` binds the `uses line` instance's unit, and the rows' unit is written `lines.money.gbp`. Inside a list argument the row is in scope: a bare unit binds the row's own unit first (sized by that row's data and rules), and `line.money.gbp` names the import's. Literals and `as` targets resolve alike. A value read from a row keeps that row's scales also outside the list: `(lines -> first).amount as gbp` takes that row's scale of `gbp`.
+Units reach a spec only through `uses` imports and its own types. A `uses` brings in the units of the types the used spec declares, not the units that spec has through its own `uses`. A list of a spec (`data lines: line list`) imports no units: outside the list's arguments a bare `gbp` binds the `uses line` instance's unit, and the rows' unit is written `lines.money.gbp`. Inside a list argument the row is in scope: a bare unit binds the row's own unit first (sized by that row's data and rules), and `line.money.gbp` names the import's. Literals and `as` targets resolve alike. A value read from a row keeps that row's scales also outside the list: `(lines -> first).amount as gbp` takes that row's scale of `gbp`.
+
+A unit of the rows that data or a rule of the row sizes (`usd: eur_per_usd`) has a size only in one row, so planning requires every use to name one:
+
+- A value written in it (`1 lines.money.usd`) stands in an argument that a command over rows of that Spec reads once per row (`where`, `any`, `all`, `sum`, `avg`, `min`, `max`, `sort`), and takes each row's size. Anywhere else it is a planning error, in a rule or in `data`; write the unit of an instance (`line.money.usd`).
+- Outside such an argument, `as lines.money.usd` takes a value that names one row: a value read from a row or from a `uses` instance (`(lines -> first).price`, directly or through Rules), that value multiplied or divided by a number or ratio, a sum or difference of values of the same row, or a Rule whose branches are all such values. The same holds for `as number` on a value already in that unit. A `sum`, `min` or `max` over rows, `abs` or rounding of a value, a value combined from different rows or with a value of no row, a value of a value list, and the Spec's own data name no single row: a planning error. A unit that data of a global sizes has one size in every row, so `as` into it is allowed for every value.
+- `data` cannot take a type with such a unit through the list name (`data fee: lines.money`, `data fees: lines.price list`); write the type through the `uses` (`line.price`).
+
+```lemma
+spec line
+
+data eur_per_usd: number
+data money: measure
+  -> unit eur: 1
+  -> unit usd: eur_per_usd
+
+data price: money
+
+
+spec basket
+
+uses line
+
+data lines: line list
+
+rule first_in_usd:
+  (lines -> first).price as lines.money.usd
+
+rule over_one_usd:
+  lines -> where price > 1 lines.money.usd -> count
+
+rule one_usd:
+  1 line.money.usd as eur
+```
 
 Custom units on `ratio` types follow the same rule. Builtin `percent` and `permille` (`%` / `%%`) are primitive: bare use always binds them (never require `Type.percent`), and they sit on every ratio type's unit list. `as percent` / `as permille` always works; `as` into a uniquely in-scope custom ratio unit (for example `basis_points`) works from any ratio.
 
@@ -1323,8 +1356,8 @@ data error_rate: 2%%
 spec custom_ratios
 
 data discount_ratio: ratio
-  -> minimum 0 percent
-  -> maximum 100 percent
+  -> minimum 0%
+  -> maximum 100%
 
 data discount: 25%
 ```

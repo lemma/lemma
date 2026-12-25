@@ -1,0 +1,24 @@
+spec row
+
+data name: text
+data score: number
+data note: text
+
+
+spec catalog
+
+uses row
+
+data chosen: row.name
+  -> with "Cy"
+
+rule items:
+  row list
+  -> key name
+  -> with name: "Ada", score: 10, note: "first"
+  -> with name: "Bo",  score: 20, note: "second"
+  -> with name: "Cy",  score: 30, note: "third"
+  -> with name: "Di",  score: 40, note: "fourth"
+
+rule chosen_score:
+  (items -> find chosen).score

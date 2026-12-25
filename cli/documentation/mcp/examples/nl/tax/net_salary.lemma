@@ -104,7 +104,8 @@ rule general_tax_credit:
   3_115 eur
   unless taxable_annual_salary > 29_736 eur
     and taxable_annual_salary <= 78_426 eur
-    then 3_115 eur - (taxable_annual_salary - 29_736 eur) * 6.4%
+    then 3_115 eur
+    - (taxable_annual_salary - 29_736 eur) * 6.4%
   unless taxable_annual_salary > 78_426 eur
     then 0 eur
 
@@ -117,15 +118,18 @@ rule employment_tax_credit:
   unless income_source is "employment"
     and taxable_annual_salary > 11_965 eur
     and taxable_annual_salary <= 25_845 eur
-    then 996 eur + (taxable_annual_salary - 11_965 eur) * 31.009%
+    then 996 eur
+    + (taxable_annual_salary - 11_965 eur) * 31.009%
   unless income_source is "employment"
     and taxable_annual_salary > 25_845 eur
     and taxable_annual_salary <= 45_592 eur
-    then 5_300 eur + (taxable_annual_salary - 25_845 eur) * 1.95%
+    then 5_300 eur
+    + (taxable_annual_salary - 25_845 eur) * 1.95%
   unless income_source is "employment"
     and taxable_annual_salary > 45_592 eur
     and taxable_annual_salary <= 132_920 eur
-    then 5_685 eur - (taxable_annual_salary - 45_592 eur) * 6.51%
+    then 5_685 eur
+    - (taxable_annual_salary - 45_592 eur) * 6.51%
   unless income_source is "employment"
     and taxable_annual_salary > 132_920 eur
     then 0 eur
@@ -141,8 +145,7 @@ rule payroll_tax_per_year:
     then 0 eur
 
 rule net_annual_salary:
-  gross_annual_salary
-  - pension_contribution_per_year
+  gross_annual_salary - pension_contribution_per_year
   - payroll_tax_per_year
 
 rule net_salary:

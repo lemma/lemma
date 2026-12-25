@@ -44,13 +44,14 @@ fn replay(source: &str, name: &str, rule: &str, display: Option<&str>) -> (Value
 }
 
 #[test]
-fn unavailable_display_scales_leave_exact_amounts() {
+fn an_amount_without_a_size_for_its_unit_shows_another_unit() {
     // dynamic_measure_unit_scales.rs lines 502, 943, 1233 and 2780.
-    for (source, name, rule, numerator, denominator, dimensions) in [
+    for (source, name, rule, shown, numerator, denominator, dimensions) in [
         (
             include_str!("fixtures/migration/pack_price.lemma"),
             "bedragen",
             "in_usd_ce",
+            "1.6 eur_per_kg",
             "8",
             "5",
             &[1, -1][..],
@@ -59,6 +60,7 @@ fn unavailable_display_scales_leave_exact_amounts() {
             include_str!("fixtures/migration/mass_price.lemma"),
             "amounts",
             "in_gbp",
+            "2 eur_per_kg",
             "2",
             "1",
             &[1, -1],
@@ -67,6 +69,7 @@ fn unavailable_display_scales_leave_exact_amounts() {
             include_str!("fixtures/migration/exchange.lemma"),
             "fx",
             "total",
+            "100 eur",
             "100",
             "1",
             &[1],
@@ -75,12 +78,13 @@ fn unavailable_display_scales_leave_exact_amounts() {
             include_str!("fixtures/migration/empty_sum.lemma"),
             "fx",
             "total",
+            "0 gbp",
             "0",
             "1",
             &[1],
         ),
     ] {
-        let (amount, _) = replay(source, name, rule, None);
+        let (amount, _) = replay(source, name, rule, Some(shown));
         let Value::Amount(_, units) = &amount else {
             panic!("expected {name}.{rule} to be an amount")
         };
@@ -153,50 +157,32 @@ fn decisive_disjunctions_keep_their_values() {
 }
 
 #[test]
-fn version_selection_and_a_zero_minimum_still_need_their_inputs() {
-    // dynamic_effective.rs line 1022 and dynamic_measure_unit_scales.rs line 353.
+fn version_selection_still_needs_its_input() {
+    // dynamic_effective.rs line 1022.
     const START_2024: u64 = 63_839_664_000_000_000;
-    for (source, name, rule, path, requests, unit, numerator, denominator) in [
-        (
-            include_str!("fixtures/migration/booking_date.lemma"),
-            "invoice",
-            "fee_in_usd",
-            "booking_date",
-            [
-                ("2026-01-01", migration::START_2026),
-                ("2024-01-01", START_2024),
-                ("2026-01-01", migration::START_2026),
-            ]
-            .map(|(date, instant)| {
-                let mut input = Input::default();
-                let value = input.instant(instant);
-                (
-                    data! {"booking_date": lemma_engine::InputValue::Date(date.into())},
-                    input,
-                    value,
-                )
-            }),
-            "usd",
-            125,
-            24,
-        ),
-        (
-            include_str!("fixtures/migration/minimum_scale.lemma"),
-            "t",
-            "rr",
-            "x.gewicht",
-            [1, 2, 1].map(|weight| {
-                (
-                    data! {"x.gewicht": weight},
-                    Input::default(),
-                    ReqVal::Num(from_i64(weight)),
-                )
-            }),
-            "kg_per_uur",
-            5,
-            1,
-        ),
-    ] {
+    for (source, name, rule, path, requests, unit, numerator, denominator) in [(
+        include_str!("fixtures/migration/booking_date.lemma"),
+        "invoice",
+        "fee_in_usd",
+        "booking_date",
+        [
+            ("2026-01-01", migration::START_2026),
+            ("2024-01-01", START_2024),
+            ("2026-01-01", migration::START_2026),
+        ]
+        .map(|(date, instant)| {
+            let mut input = Input::default();
+            let value = input.instant(instant);
+            (
+                data! {"booking_date": lemma_engine::InputValue::Date(date.into())},
+                input,
+                value,
+            )
+        }),
+        "usd",
+        125,
+        24,
+    )] {
         let mut engine = Engine::new();
         let file = format!("{name}.lemma");
         document::plan_all(&mut engine, (file.as_str(), source)).unwrap();
@@ -206,9 +192,7 @@ fn version_selection_and_a_zero_minimum_still_need_their_inputs() {
             .key(&lemma_engine::runtime::segments(path).unwrap())
             .unwrap();
         let mandatory = migration::pending(&saved, rule, path, &[]);
-        if path == "booking_date" {
-            assert!(mandatory);
-        }
+        assert!(mandatory);
         for (inputs, mut input, value) in requests {
             let missing = plan.evaluate("2026", "2026", data! {}).unwrap();
             assert_eq!(document::present_paths(&missing, rule), [path]);
@@ -234,6 +218,24 @@ fn version_selection_and_a_zero_minimum_still_need_their_inputs() {
             assert_eq!(migration::pending(&saved, rule, path, &[]), mandatory);
         }
     }
+}
+
+#[test]
+fn a_zero_minimum_in_a_unit_sized_by_data_needs_no_size() {
+    // dynamic_measure_unit_scales.rs line 353.
+    let source = include_str!("fixtures/migration/minimum_scale.lemma");
+    let answer = document::load_ok(source)
+        .evaluate("t", "2026", "2026", data! {})
+        .unwrap();
+    document::assert_amount(&answer["rr"], "kg_per_uur", 5, 1);
+    assert!(answer["rr"].open().is_empty());
+
+    let saved = migration::saved_plan(source, "t");
+    let mut answer = saved.evaluate(Input::default()).unwrap();
+    assert!(matches!(
+        answer.get("rr").unwrap(),
+        Some(ResultValue::Value(_))
+    ));
 }
 
 #[test]

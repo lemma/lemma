@@ -79,6 +79,9 @@ impl Graph {
                 })?;
                 continue;
             };
+            if self.bindings.contains_key(&site) || self.copied_lists.contains_key(&site) {
+                return Err(error(at, format!("{segment} is already filled")));
+            }
             let count = scope.fallback.get(&field).map_or(0, Vec::len);
             let index = parts
                 .next()
@@ -86,9 +89,6 @@ impl Graph {
                 .and_then(|n| n.checked_sub(1))
                 .filter(|&i| i < count)
                 .ok_or_else(|| error(at, format!("{segment} has {count} spec-written row(s)")))?;
-            if self.bindings.contains_key(&site) || self.copied_lists.contains_key(&site) {
-                return Err(error(at, format!("{segment} is already filled")));
-            }
             if active.is_none() {
                 self.numbered.fixed.insert(site);
             }
@@ -178,10 +178,14 @@ impl Graph {
             } else {
                 let ports = self.row_assignment(scopes, row, &remaining, at)?;
                 if active.is_none() {
-                    self.extra
-                        .get_mut(&row)
-                        .expect("BUG: row assignment ports")
-                        .insert(ports.1, format!("#bound{}/{remaining}", ports.1));
+                    let (seal, yes) = self.seal_row_path(scopes, row, &remaining, at);
+                    self.numbered
+                        .rows
+                        .entry(site)
+                        .or_default()
+                        .entry(index)
+                        .or_default()
+                        .push((seal, yes, at.clone()));
                 }
                 let present = active.unwrap_or_else(|| self.push(at, Form::Boolean(true), vec![]));
                 self.write_pair(site, index, row, ports, (arg, present), at);
@@ -196,6 +200,7 @@ impl Graph {
 
     pub(super) fn add_writes(
         &mut self,
+        scopes: &[Scope],
         list: MemberId,
         index: usize,
         row: usize,
@@ -215,6 +220,14 @@ impl Graph {
                 labels.push(field);
                 args.push(arg);
                 self.arguments.push(((row, field), arg));
+                // The instance the row is copied from gives way to the write.
+                if self.row_inherited.contains_key(&(row, field)) {
+                    let marker = self.supplied_label(scopes, &at, (row, field));
+                    let yes = self.push(&at, Form::Boolean(true), vec![]);
+                    self.arguments.push(((row, marker), yes));
+                    labels.push(marker);
+                    args.push(yes);
+                }
             }
         }
         Ok(())

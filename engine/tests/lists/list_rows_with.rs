@@ -305,12 +305,13 @@ data staff: employee list
   -> with ada, grace
 rule total:
   staff -> sum salary
+rule ada_pay:
+  ada.salary
 "#,
     );
-    assert_eq!(
-        value(&evaluate(&engine, "payroll", Data::new()), "total"),
-        "18500 eur"
-    );
+    let response = evaluate(&engine, "payroll", Data::new());
+    assert_eq!(value(&response, "total"), "18500 eur");
+    assert_eq!(value(&response, "ada_pay"), "9000 eur");
 }
 
 #[test]
@@ -331,7 +332,7 @@ rule paid:
   (staff -> first).salary
 "#,
     );
-    // The row copied from `ada` has its own key; `ada.salary` is the instance's.
+    // The row reads `ada.salary`; its own key replaces that value for the row.
     let open = evaluate(&engine, "payroll", Data::new());
     assert_eq!(present_paths(&open, "paid"), vec!["ada.salary".to_string()]);
     let response = evaluate(
@@ -526,4 +527,55 @@ rule n:
         )]),
     );
     assert_requirement(&response, "n", Requirement::Stated);
+}
+
+/// Rows of one list may leave a field open, write it, or bind it to different rules.
+/// Each row keeps its own bindings, also after an earlier row of the same shape.
+#[test]
+fn rows_with_different_bindings_in_one_list_each_keep_their_own() {
+    let engine = load_ok(
+        r#"
+spec item
+data price: number
+data extra: number
+rule total: price + extra
+
+spec shop
+uses item
+data base: number
+data items: item list
+  -> with price: 10
+  -> with price: 20
+  -> with price: 30, extra: surcharge
+  -> with price: 40, extra: surcharge
+  -> with price: 50, extra: discount
+  -> with extra: 1
+rule surcharge: base * 2
+rule discount: base * -1
+rule totals: items -> sum items.total
+"#,
+    );
+    let open = evaluate(&engine, "shop", data([("base", 3.into())]));
+    assert_eq!(
+        present_paths(&open, "totals"),
+        ["items.1.extra", "items.2.extra", "items.6.price"]
+    );
+    let supplied = evaluate(
+        &engine,
+        "shop",
+        data([
+            ("base", 3.into()),
+            ("items.1.extra", 4.into()),
+            ("items.2.extra", 5.into()),
+            ("items.6.price", 60.into()),
+        ]),
+    );
+    for (row, total) in [(1, 14), (2, 25), (3, 36), (4, 46), (5, 47), (6, 61)] {
+        assert_eq!(
+            supplied.get(&format!("items.{row}.total")).expect("row"),
+            total,
+            "row {row}"
+        );
+    }
+    assert_eq!(value(&supplied, "totals"), "229");
 }

@@ -111,7 +111,7 @@ pub(super) fn dependencies(g: &Graph, scopes: &[Scope]) -> Vec<Vec<usize>> {
         dependencies[g.roots[m]].push(*arg);
     }
     for (&(d, list), bindings) in &g.row_wiring {
-        let row = scopes[d].rows[&list];
+        let row = g.request_row(scopes, (d, list));
         for &(target, source) in bindings {
             dependencies[g.roots[&(row, target)]].push(g.roots[&(d, source)]);
         }
@@ -185,12 +185,38 @@ pub(crate) struct References {
     pub writable: BTreeMap<(usize, usize), usize>,
     pub rules: BTreeMap<usize, BTreeMap<String, usize>>,
     pub edges: Vec<Vec<usize>>,
+    /// Reads of a member through a row of the spec's own type, with that member.
+    pub row_reads: std::collections::BTreeSet<(usize, usize)>,
+    /// Members of such rows with the value that the instance passes to them.
+    pub row_values: std::collections::BTreeSet<(usize, usize)>,
     pub users: std::sync::OnceLock<Vec<Vec<usize>>>,
 }
 
 impl References {
-    fn new(g: &Graph, scopes: &[Scope]) -> Self {
-        let edges = dependencies(g, scopes);
+    fn new(g: &Graph, scopes: &[Scope]) -> Result<Self, Error> {
+        let mut edges = dependencies(g, scopes);
+        // An instance does not read its arguments. Its members read them.
+        for (i, node) in g.nodes.iter().enumerate() {
+            let Form::Application(d, _, labels) = &node.form else {
+                continue;
+            };
+            edges[i].drain(..node.parts.len());
+            for (&label, &arg) in labels.iter().zip(&node.parts) {
+                edges[g.roots[&(*d, label)]].push(arg);
+            }
+        }
+        // A request can write an amount in a unit that data sizes.
+        for (&key, &id) in &g.roots {
+            if !matches!(g.nodes[id].form, Form::Given(..) | Form::Rows(_))
+                || key.1 >= scopes[key.0].spec.data.len()
+            {
+                continue;
+            }
+            if let Some((owner, measure)) = g.amount_table(scopes, key, &g.nodes[id].at)? {
+                let units = g.dynamic_units(owner, measure);
+                edges[id].extend(units.iter().map(|(_, unit)| unit.size));
+            }
+        }
         let mut refs = Self {
             edges,
             ..Self::default()
@@ -198,6 +224,15 @@ impl References {
         for (d, scope) in scopes.iter().enumerate() {
             if scope.request_root == d {
                 refs.rules.entry(d).or_default();
+            }
+        }
+        for (&(d, list), values) in &g.row_wiring {
+            if g.request_row(scopes, (d, list)) == d {
+                refs.row_values.extend(
+                    values
+                        .iter()
+                        .map(|&(target, source)| (g.roots[&(d, target)], g.roots[&(d, source)])),
+                );
             }
         }
         for (&(d, label), &id) in &g.roots {
@@ -242,10 +277,23 @@ impl References {
                 }
             }
         }
-        refs
+        Ok(refs)
     }
 
     fn prune(&mut self, g: &Graph, results: &[Option<Emitted>], constants: &BTreeMap<usize, bool>) {
+        let own_row = |i: usize| matches!(&results[i], Some(r) if matches!(r.elem, Elem::Row(_)));
+        for (i, node) in g.nodes.iter().enumerate() {
+            let mut receiver = i;
+            while let Form::Projection(_) = g.nodes[receiver].form {
+                receiver = g.nodes[receiver].parts[0];
+                if own_row(receiver) {
+                    if let Form::Projection(m) = node.form {
+                        self.row_reads.insert((i, g.roots[&m]));
+                    }
+                    break;
+                }
+            }
+        }
         let edges = &mut self.edges;
         for (i, node) in g.nodes.iter().enumerate() {
             if !matches!(node.form, Form::Choose) {
@@ -281,87 +329,7 @@ impl References {
 }
 
 pub(super) fn order(g: &mut Graph, scopes: &[Scope]) -> Result<Ordering, Error> {
-    if !g.polymorphic.is_empty() {
-        // A recovery can give an otherwise untyped provider its value
-        // type. Resolve this after imported declarations are available.
-        // The witness contributes type evidence only, never a runtime read.
-        let mut peers = BTreeMap::<super::MemberId, Vec<super::MemberId>>::new();
-        let mut witnesses = std::collections::VecDeque::new();
-        for id in 0..g.nodes.len() {
-            if !matches!(g.nodes[id].form, Form::Choose) {
-                continue;
-            }
-            let parts = &g.nodes[id].parts;
-            let (Form::Name(primary) | Form::Projection(primary)) = g.nodes[parts[0]].form else {
-                continue;
-            };
-            let default = parts[0];
-            for index in (1..g.nodes[id].parts.len()).step_by(2) {
-                let guard = &g.nodes[g.nodes[id].parts[index]];
-                if !matches!(guard.form, Form::IsVeto)
-                    || !matches!(g.nodes[guard.parts[0]].form, Form::Name(m) | Form::Projection(m) if m == primary)
-                {
-                    continue;
-                }
-                let fallback = g.nodes[id].parts[index + 1];
-                let (provider, raw) = match g.nodes[fallback].form {
-                    Form::Violation(..) | Form::BooleanViolation(_) | Form::DateViolation(_) => {
-                        continue
-                    }
-                    Form::Name(m) | Form::Projection(m) if g.polymorphic.contains_key(&m) => {
-                        if g.polymorphic.contains_key(&primary) {
-                            peers.entry(primary).or_default().push(m);
-                            peers.entry(m).or_default().push(primary);
-                            continue;
-                        }
-                        (m, default)
-                    }
-                    _ => (primary, fallback),
-                };
-                if g.polymorphic.contains_key(&provider) {
-                    witnesses.push_back((provider, raw));
-                }
-            }
-        }
-        // A chain of veto-only providers can reach a typed alternative in
-        // either direction. Propagate its original witness once per provider.
-        while let Some((provider, raw)) = witnesses.pop_front() {
-            if let Some((_, violations)) = g.polymorphic.remove(&provider) {
-                for (site, goal) in violations {
-                    g.nodes[site].form = Form::Violation(goal, raw);
-                }
-                if let Some(neighbors) = peers.remove(&provider) {
-                    witnesses.extend(neighbors.into_iter().map(|member| (member, raw)));
-                }
-            }
-        }
-        // Inspection uses the outcome alone. Keep the private type witness
-        // hidden and still check every other reference to the same member.
-        let inspected: std::collections::BTreeSet<_> = g
-            .nodes
-            .iter()
-            .filter(|node| matches!(node.form, Form::IsVeto))
-            .map(|node| node.parts[0])
-            .collect();
-        for (id, node) in g.nodes.iter().enumerate() {
-            if inspected.contains(&id) {
-                continue;
-            }
-            let at = match &node.form {
-                Form::Name(member) | Form::Projection(member) => g.polymorphic.get(member),
-                Form::Across(definitions, label) => definitions
-                    .iter()
-                    .find_map(|&d| g.polymorphic.get(&(d, *label))),
-                _ => None,
-            };
-            if let Some((at, _)) = at {
-                return Err(error(
-                    at,
-                    "a rule needs a value branch to determine its result type",
-                ));
-            }
-        }
-    }
+    g.type_vetoes()?;
     let mut dependencies = dependencies(g, scopes);
     if !g.indexes.is_empty()
         || !g.copied_lists.is_empty()
@@ -577,7 +545,7 @@ pub(super) fn ordered_nodes(
     Ok(ordered)
 }
 
-struct Emitted {
+pub(super) struct Emitted {
     format_input: Option<Arc<[crate::runtime::Segment]>>,
     expr: usize,
     ann: usize,
@@ -587,6 +555,24 @@ struct Emitted {
 }
 
 impl Emitted {
+    pub(super) fn element(&self) -> &Elem {
+        &self.elem
+    }
+
+    /// Whether this is one value that can have a unit.
+    pub(super) fn plain_unit(&self) -> bool {
+        !self.list
+            && self.temporal == Temporal::Plain
+            && matches!(
+                self.elem,
+                Elem::Measure(_) | Elem::Range(RangeOf::Measure(_))
+            )
+    }
+
+    pub(super) fn input(&self) -> Option<&Arc<[crate::runtime::Segment]>> {
+        self.format_input.as_ref()
+    }
+
     fn type_name(&self) -> String {
         if self.list {
             return "list".to_owned();
@@ -928,6 +914,7 @@ fn widen_projections(
             Form::Rows(m) => o
                 .parts
                 .iter()
+                .chain(g.bindings.get(m))
                 .chain(arguments.get(m).into_iter().flatten())
                 .filter_map(|p| receivers.get(p))
                 .fold(Vec::new(), |set, ds| union_sets(&set, ds)),
@@ -976,10 +963,19 @@ fn emit_nodes<'s>(
     a: &mut Annotations,
 ) -> Result<Vec<Option<Emitted>>, Error> {
     let mut ordering = order(g, scopes)?;
+    Error::check_sources(std::mem::take(&mut g.unit_errors))?;
     let row_ports = g
         .row_assignments
         .values()
         .map(|&(port, _)| port)
+        // Every use of a global reads the rows of its one shared input.
+        .chain(
+            scopes
+                .iter()
+                .enumerate()
+                .filter(|(_, scope)| scope.global)
+                .flat_map(|(d, scope)| scope.rows.keys().map(move |&l| (d, l))),
+        )
         .collect::<std::collections::BTreeSet<_>>();
     let mut arguments = BTreeMap::<_, Vec<usize>>::new();
     for &(member, arg) in &g.arguments {
@@ -992,6 +988,11 @@ fn emit_nodes<'s>(
     }
     g.clock_offsets = g.clock_offsets(scopes, &ordering);
     if !g.clock_offsets.is_empty() {
+        ordering = order(g, scopes)?;
+    }
+    g.selected_rows(scopes, &ordering);
+    g.branch_units(scopes, &ordering);
+    if !g.selected.is_empty() || g.unit_choices.values().any(|c| c.selects()) {
         ordering = order(g, scopes)?;
     }
     let mut results: Vec<Option<Emitted>> = (0..g.nodes.len()).map(|_| None).collect();
@@ -1442,7 +1443,7 @@ fn emit_nodes<'s>(
         });
     }
     for (&(d, list), bindings) in &g.row_wiring {
-        let row = scopes[d].rows[&list];
+        let row = g.request_row(scopes, (d, list));
         for &(target, source) in bindings {
             let member = results[g.roots[&(row, target)]]
                 .as_ref()
@@ -1731,7 +1732,7 @@ impl Emission<'_> {
                 g.measures.element(u.measure),
             ),
             Form::CastReadsUnit(cast) => (
-                Node::Boolean(self.a.nodes[get(*cast).ann].parts.len() == 2),
+                Node::Boolean(self.a.nodes[get(*cast).ann].parts.len() >= 2),
                 Elem::Boolean,
             ),
             Form::Cast(_) => {
@@ -1906,7 +1907,7 @@ impl Emission<'_> {
             Form::Binder(operand) | Form::OuterBinder(operand, _) => {
                 let list = get(*operand);
                 if !list.list {
-                    return Err(error(&o.at, "expected a list operand"));
+                    return Err(error(&g.nodes[*operand].at, "expected a list operand"));
                 }
                 let depth = match o.form {
                     Form::OuterBinder(_, depth) => depth,
@@ -1991,7 +1992,7 @@ impl Emission<'_> {
                             (Form::Filter, Elem::Boolean) => (Node::Filter(operand, arg), item()),
                             (Form::Any, Elem::Boolean) => (Node::Any(operand, arg), Elem::Boolean),
                             (Form::All, Elem::Boolean) => (Node::All(operand, arg), Elem::Boolean),
-                            (Form::Sort(desc), _) => (
+                            (Form::Sort(desc), elem) if !matches!(elem, Elem::Inst(_)) => (
                                 Node::Sort(
                                     operand,
                                     arg,
@@ -2446,29 +2447,37 @@ pub(crate) fn build(
         scopes[public].select_metadata();
     }
     let mut formats = formats;
+    let shared_inputs = graph
+        .repository_declarations
+        .values()
+        .copied()
+        .collect::<std::collections::BTreeSet<_>>();
     if let Some(out) = formats.as_mut() {
         for (input, &(definition, field)) in &graph.repository_declarations {
             if let Some(path) = member_path(&scopes, definition, field) {
                 out.repository_declarations.insert(input.clone(), path);
             }
+            let (public, name) = input;
+            out.shared_inputs
+                .entry(*public)
+                .or_default()
+                .insert(name.clone(), (definition, field));
         }
         out.choices = std::mem::take(&mut graph.choices);
-        out.references = References::new(&graph, &scopes);
+        out.references = References::new(&graph, &scopes)?;
         for (public, scope) in scopes
             .iter()
             .enumerate()
             .filter(|(d, s)| *d == 0 || (s.parent == Some(0) && scopes[0].spec.name == "#family"))
         {
             for (&name, &label) in &scope.labels {
-                if scope.recursive_template == Some(label)
-                    || graph.polymorphic.contains_key(&(public, label))
-                {
+                if scope.recursive_template == Some(label) {
                     continue;
                 }
-                if let Some(kind) = results[graph.roots[&(public, label)]]
-                    .as_ref()
-                    .and_then(Emitted::primitive_kind)
-                {
+                let Some(id) = graph.typed_root((public, label)) else {
+                    continue;
+                };
+                if let Some(kind) = results[id].as_ref().and_then(Emitted::primitive_kind) {
                     out.primitives
                         .entry(public)
                         .or_default()
@@ -2501,9 +2510,15 @@ pub(crate) fn build(
         ) {
             out.inputs.insert(key, input.clone());
         }
-        if let (Some(out), Some(item)) = (formats.as_mut(), results[id].as_ref()) {
-            if (key.0 == public || out.references.writable.contains_key(&key))
-                && !graph.polymorphic.contains_key(&key)
+        if let (Some(out), Some(item)) = (
+            formats.as_mut(),
+            graph
+                .typed_root(key)
+                .and_then(|typed| results[typed].as_ref()),
+        ) {
+            if key.0 == public
+                || out.references.writable.contains_key(&key)
+                || shared_inputs.contains(&key)
             {
                 let dimension = match &item.elem {
                     Elem::Measure(Meas::Dimension(v))
@@ -2580,6 +2595,8 @@ pub(crate) fn build(
     }
     if let Some(out) = formats.as_mut() {
         out.input_metadata(&graph, &scopes);
+        out.branches = graph.preferred_branches(&scopes, &results);
+        out.passed = graph.passed_units(&scopes, &results, &out.styles);
         for (&d, units) in &graph.measures.tables {
             for (name, unit) in units {
                 if !name.starts_with('#') {
@@ -2624,11 +2641,17 @@ pub(crate) fn build(
             for (owner, export) in graph.unit_sources(&scopes, d) {
                 for (ty, unit, factor) in graph.measures.ratios.get(&owner).into_iter().flatten() {
                     if export.is_none_or(|(_, name)| name == ty) && seen.insert((owner, ty, unit)) {
-                        out.ratio_units.entry(d).or_default().push((
-                            ty.clone(),
-                            unit.clone(),
-                            factor.clone(),
-                        ));
+                        let path =
+                            Graph::ratio_unit_path(&scopes, d, owner, ty, unit, &scopes[d].at)?;
+                        out.ratio_units
+                            .entry(d)
+                            .or_default()
+                            .push(super::display::RatioName {
+                                ty: ty.clone(),
+                                unit: unit.clone(),
+                                path,
+                                factor: factor.clone(),
+                            });
                     }
                 }
             }

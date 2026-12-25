@@ -190,6 +190,10 @@ impl serde::Serialize for crate::compiler::Error {
                     RequestError::InvalidValue(index) => ("invalid_value", Some(index)),
                     RequestError::DuplicateKey(index) => ("duplicate_key", Some(index)),
                     RequestError::Intake => ("intake", None),
+                    RequestError::MissingRow(path) => {
+                        map.serialize_entry("path", path)?;
+                        ("missing_row", None)
+                    }
                 };
                 map.serialize_entry("request_kind", reason)?;
                 if let Some(index) = index {

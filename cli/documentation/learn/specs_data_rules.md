@@ -22,7 +22,7 @@ rule annual_salary:
   monthly_salary * 12
 ```
 
-Spec names consist of letters, digits, underscores, slashes, hyphens, and dots (`_ / - .`), plus an optional effective datetime (`spec pricing 2026-01-01`).
+Spec names consist of letters, digits, underscores, slashes and hyphens (`_ / -`); `.` separates path segments and is not allowed in a spec or repository name. A spec name may have an optional effective datetime (`spec pricing 2026-01-01`).
 
 ## Data
 

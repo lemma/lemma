@@ -921,3 +921,61 @@ rule total_portion:
         &["source-1.lemma:68..84: Cannot use 'ceil' on measure 'cost * 2'. Round to a step instead, for example 'cost * 2 -> ceil 1 eur'."],
     );
 }
+
+// A per-row command over a value that is no list is a planning error at that value, not
+// a panic while its row type is inferred.
+fn assert_per_row_command_rejects_a_scalar(body: &str) {
+    let code = format!(
+        r#"
+spec order
+data ordered: text
+rule high:
+  {body}
+"#
+    );
+    let error = load_planning_err(&code);
+    let start = code.find(body).expect("rule body");
+    let located = error
+        .strip_prefix(&format!("source-1.lemma:{start}.."))
+        .unwrap_or_else(|| panic!("expected the error at `ordered`: {error}"));
+    assert!(
+        located.ends_with(": expected a list operand"),
+        "got: {error}"
+    );
+}
+
+#[test]
+fn a_command_that_compares_or_adds_rows_needs_a_field() {
+    for command in ["sort", "min", "max", "sum", "product", "avg"] {
+        let error = load_planning_err(&format!(
+            r#"
+spec line
+data price: number
+
+spec order
+uses line
+data lines: line list
+rule result: lines -> {command}
+"#
+        ));
+        assert!(
+            error.ends_with(": incompatible row expression"),
+            "{command}: {error}"
+        );
+    }
+}
+
+#[test]
+fn where_on_a_scalar_is_a_planning_error() {
+    assert_per_row_command_rejects_a_scalar(r#"ordered -> where >= "b""#);
+}
+
+#[test]
+fn sort_on_a_scalar_is_a_planning_error() {
+    assert_per_row_command_rejects_a_scalar("ordered -> sort asc");
+}
+
+#[test]
+fn any_on_a_scalar_is_a_planning_error() {
+    assert_per_row_command_rejects_a_scalar(r#"ordered -> any >= "b""#);
+}

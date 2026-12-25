@@ -34,7 +34,7 @@ export type Error = {   "errors": Errors;   "kind": "multiple";   "message": str
   | {   "source"?: Span;   "repository": string;   "spec": string;   "kind": "missing_repository";   "message": string; }
   | {   "request_kind": "spec_not_found";   "repository": string | null;   "spec": string;   "kind": "request";   "message": string; }
   | {   "request_kind": "invalid_path";   "path": string;   "suggestion"?: string;   "kind": "request";   "message": string; }
-  | {   "request_kind": "invalid_value";   "path": string;   "kind": "request";   "message": string; }
+  | {   "request_kind": "invalid_value" | "missing_row";   "path": string;   "kind": "request";   "message": string; }
   | {   "request_kind": "invalid_path" | "invalid_value" | "duplicate_key";   "index": number;   "kind": "request";   "message": string; }
   | {   "request_kind": "selection" | "index_overflow" | "layout_overflow" | "allocation_refused" | "intake";   "kind": "request";   "message": string; }
   | {   "source": Span;   "first": Span;   "kind": "duplicate_spec";   "message": string; }
@@ -116,6 +116,7 @@ export interface ShowProperty {
   "default"?: string | boolean | Array<string | boolean> | Array<Record<string, string | boolean>>;
   "x-lemma-path": Array<{   "uses": string;   "spec": string; }>;
   "x-lemma-type": ShowType;
+  "x-lemma-bounds"?: Array<{   "command": string;   "value": string;   "exclusive": boolean; }>;
   "x-lemma-needed-by-rules": Array<string>;
   "pattern"?: string;
   "enum"?: Array<string>;
@@ -124,6 +125,7 @@ export interface ShowProperty {
 
 export interface ShowRow {
   "title": string;
+  "description"?: string;
   "type": "object";
   "additionalProperties": true;
   "properties": Record<string, ShowProperty>;
@@ -182,6 +184,7 @@ export interface ShowRule {
 export interface Show {
   "$schema": "https://json-schema.org/draft/2020-12/schema";
   "title": string;
+  "description"?: string;
   "type": "object";
   "additionalProperties": false;
   "required": Array<string>;

@@ -430,6 +430,9 @@ fn http_post_instance_list_result_references_rows_table() {
     let index = lead["row"]["index"].as_u64().expect("row index") as usize;
     let row = &body["rows"][index];
     assert_eq!(row["data"]["name"]["result"]["text"], "Grace", "{body}");
+    let salary = &row["data"]["salary"]["result"];
+    assert_eq!(salary["preferred_unit"], "eur", "{body}");
+    assert_eq!(salary["measure"]["eur"]["numerator"], "9500", "{body}");
     assert_eq!(
         body["results"]["everyone"]["list"]
             .as_array()

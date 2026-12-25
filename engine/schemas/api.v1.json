@@ -378,7 +378,10 @@
           "type": "object",
           "properties": {
             "request_kind": {
-              "const": "invalid_value"
+              "enum": [
+                "invalid_value",
+                "missing_row"
+              ]
             },
             "path": {
               "type": "string"
@@ -1283,6 +1286,29 @@
         "x-lemma-type": {
           "$ref": "#/$defs/ShowType"
         },
+        "x-lemma-bounds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "exclusive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "command",
+              "value",
+              "exclusive"
+            ],
+            "additionalProperties": false
+          }
+        },
         "x-lemma-needed-by-rules": {
           "type": "array",
           "items": {
@@ -1335,6 +1361,9 @@
       "type": "object",
       "properties": {
         "title": {
+          "type": "string"
+        },
+        "description": {
           "type": "string"
         },
         "type": {
@@ -2386,6 +2415,9 @@
           "const": "https://json-schema.org/draft/2020-12/schema"
         },
         "title": {
+          "type": "string"
+        },
+        "description": {
           "type": "string"
         },
         "type": {

@@ -302,3 +302,147 @@ rule r: x
         .expect("evaluates");
     assert_eq!(resp["r"], 99);
 }
+
+// ─── A value is filled once ───────────────────────────────────────────
+
+fn assert_filled_once(code: &str, expected: &str) {
+    assert_eq!(document::load_planning_err(code), expected);
+}
+
+#[test]
+fn binding_a_value_a_used_spec_binds_is_planning_error() {
+    assert_filled_once(
+        r#"
+spec stap
+data bedrag: number
+
+spec template
+uses a: stap
+  -> with bedrag: 5
+
+spec probe
+uses t: template
+  -> with a.bedrag: 9
+rule uitkomst: t.a.bedrag
+"#,
+        "source-1.lemma:64..78: duplicate binding for bedrag",
+    );
+}
+
+#[test]
+fn binding_a_value_bound_two_uses_down_is_planning_error() {
+    assert_filled_once(
+        r#"
+spec stap
+data bedrag: number
+
+spec template
+uses a: stap
+  -> with bedrag: 5
+
+spec midden
+uses t: template
+
+spec probe
+uses m: midden
+  -> with t.a.bedrag: 9
+rule uitkomst: m.t.a.bedrag
+"#,
+        "source-1.lemma:64..78: duplicate binding for bedrag",
+    );
+}
+
+#[test]
+fn binding_a_value_bound_by_the_spec_between_is_planning_error() {
+    assert_filled_once(
+        r#"
+spec stap
+data bedrag: number
+
+spec template
+uses a: stap
+
+spec midden
+uses t: template
+  -> with a.bedrag: 5
+
+spec probe
+uses m: midden
+  -> with t.a.bedrag: 9
+rule uitkomst: m.t.a.bedrag
+"#,
+        "source-1.lemma:94..110: duplicate binding for bedrag",
+    );
+}
+
+#[test]
+fn binding_a_value_a_spec_wires_is_planning_error() {
+    assert_filled_once(
+        r#"
+spec eenheid
+data gewicht: number
+
+spec bewerking
+data gewicht: number
+uses eenheid
+  -> with gewicht: gewicht
+
+spec probe
+uses b: bewerking
+  -> with eenheid.gewicht: 7
+rule uitkomst: b.eenheid.gewicht
+"#,
+        "source-1.lemma:90..111: duplicate binding for gewicht",
+    );
+}
+
+#[test]
+fn binding_a_list_a_used_spec_binds_is_planning_error() {
+    assert_filled_once(
+        r#"
+spec blad
+data q: number
+
+spec knoop
+uses blad
+data bladen: blad list
+
+spec template
+uses blad
+uses een: blad
+  -> with q: 1
+uses k: knoop
+  -> with bladen: een
+
+spec probe
+uses blad
+uses twee: blad
+  -> with q: 2
+uses t: template
+  -> with k.bladen: twee
+rule uitkomst: t.k.bladen -> sum t.k.bladen.q
+"#,
+        "source-1.lemma:145..161: duplicate list binding",
+    );
+}
+
+#[test]
+fn binding_replaces_a_default_the_used_spec_declares() {
+    let code = r#"
+spec stap
+data bedrag: number
+  -> with 0
+
+spec template
+uses a: stap
+
+spec probe
+uses t: template
+  -> with a.bedrag: 9
+rule uitkomst: t.a.bedrag
+"#;
+    let response = document::load_ok(code)
+        .evaluate("probe", "2026", "2026", lemma_engine::data! {})
+        .expect("evaluates");
+    assert_eq!(response["uitkomst"], 9);
+}

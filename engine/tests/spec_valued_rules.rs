@@ -677,6 +677,8 @@ rule lead: items -> first
     assert_eq!(v[0].path, "items.1.h.code");
 }
 
+/// A returned instance whose field is wired to data its owner leaves unset publishes
+/// without that field, the same as an unset field.
 #[test]
 fn returned_instance_with_a_field_wired_to_unset_data_publishes() {
     let a = document::load_ok(

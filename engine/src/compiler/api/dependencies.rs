@@ -12,6 +12,10 @@ impl Plan {
         let input = input.to_ascii_lowercase();
         let refs = &self.formats.references;
         let pending = refs.inputs.get(&input)?.clone();
+        let mut own = !self
+            .formats
+            .repository_declarations
+            .contains_key(&(public, input.clone()));
         if self.input_member(instant, &input).is_none() {
             // Dependency paths omit row positions. Follow the selected schema
             // through imports and row templates without inventing a row index.
@@ -23,11 +27,19 @@ impl Plan {
                     .execution
                     .inherited_definition(key, instant)
                     .or_else(|| self.formats.children.get(&key).copied())
-                    .or_else(|| self.formats.rows.get(&key).copied())?;
+                    .or_else(|| {
+                        own = false;
+                        self.formats.rows.get(&key).copied()
+                    })?;
             }
             self.execution.public_member(site, field)?;
         }
-        Some(self.consumers(public).of(pending))
+        let mut consumers = self.consumers(public);
+        Some(if own {
+            consumers.of_own(pending)
+        } else {
+            consumers.of(pending)
+        })
     }
 
     /// Find the local rules that read inputs, over the reversed dependencies.
@@ -44,6 +56,7 @@ impl Plan {
         });
         Consumers {
             users,
+            references: refs,
             names: self.rule_names(public),
             seen: vec![false; users.len()],
         }
@@ -87,13 +100,37 @@ type RuleNames<'a> = std::collections::BTreeMap<usize, Vec<&'a str>>;
 /// Reuse the traversal space when naming the rules that need each input of a plan.
 pub(super) struct Consumers<'a> {
     users: &'a [Vec<usize>],
+    references: &'a crate::compiler::lower::evidence::References,
     names: RuleNames<'a>,
     seen: Vec<bool>,
 }
 
 impl<'a> Consumers<'a> {
     /// The local rules that transitively reference one of these nodes, in name order.
-    pub(super) fn of(&mut self, mut pending: Vec<usize>) -> Vec<&'a str> {
+    pub(super) fn of(&mut self, nodes: Vec<usize>) -> Vec<&'a str> {
+        let mut rules = self.reach(nodes, None);
+        rules.sort_unstable();
+        rules
+    }
+
+    /// The same for inputs of the spec itself. Rows of the spec's own type
+    /// have the same declarations and read their own values.
+    pub(super) fn of_own(&mut self, nodes: Vec<usize>) -> Vec<&'a str> {
+        let mut passed = Vec::new();
+        let mut rules = self.reach(nodes, Some(&mut passed));
+        rules.extend(self.reach(passed, None));
+        rules.sort_unstable();
+        rules.dedup();
+        rules
+    }
+
+    /// With `passed`, leave out reads through such rows, and collect the members
+    /// of the rows that take a value from the spec itself.
+    fn reach(
+        &mut self,
+        mut pending: Vec<usize>,
+        mut passed: Option<&mut Vec<usize>>,
+    ) -> Vec<&'a str> {
         let mut visited = Vec::new();
         let mut rules = Vec::new();
         while let Some(id) = pending.pop() {
@@ -102,12 +139,19 @@ impl<'a> Consumers<'a> {
             }
             visited.push(id);
             rules.extend(self.names.get(&id).into_iter().flatten());
-            pending.extend_from_slice(&self.users[id]);
+            for &user in &self.users[id] {
+                match &mut passed {
+                    Some(rows) if self.references.row_values.contains(&(user, id)) => {
+                        rows.push(user);
+                    }
+                    Some(_) if self.references.row_reads.contains(&(user, id)) => {}
+                    _ => pending.push(user),
+                }
+            }
         }
         for id in visited {
             self.seen[id] = false
         }
-        rules.sort_unstable();
         rules
     }
 }

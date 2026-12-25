@@ -53,16 +53,7 @@ impl Plan {
 
 impl Schema<'_> {
     fn document(&self, limit: Option<usize>) -> Value {
-        let refs = &self.formats.references;
-        let mut needed = vec![false; refs.edges.len()];
-        let mut pending: Vec<_> = refs.rules[&self.public].values().copied().collect();
-        while let Some(node) = pending.pop() {
-            if !std::mem::replace(&mut needed[node], true) {
-                pending.extend_from_slice(&refs.edges[node]);
-            }
-        }
         let mut builder = Builder {
-            needed,
             plan: self,
             limit,
             names: BTreeMap::new(),
@@ -179,22 +170,15 @@ fn literal(value: &ParsedValue) -> Value {
     }
 }
 
-fn fallback(data: &crate::compiler::parsing::LemmaData, many: bool) -> Option<Value> {
+/// The rows that a list declaration writes, unless one holds a reference.
+fn written_rows(data: &crate::compiler::parsing::LemmaData) -> Option<Vec<Value>> {
     let DataValue::Definition {
         constraints, list, ..
     } = &data.value
     else {
         return None;
     };
-    if !many {
-        return crate::compiler::resolve::scalar_fallback(data)
-            .expect("BUG: planned scalar fallback")
-            .map(|(value, _)| literal(value));
-    }
     if let Some(body) = list {
-        if body.rows.is_empty() {
-            return None;
-        }
         let mut rows = Vec::new();
         for row in &body.rows {
             let InstanceListRow::Fields { bindings, .. } = row else {
@@ -209,12 +193,12 @@ fn fallback(data: &crate::compiler::parsing::LemmaData, many: bool) -> Option<Va
             }
             rows.push(Value::Object(fields));
         }
-        return Some(Value::Array(rows));
+        return Some(rows);
     }
     let mut values = Vec::new();
     for command in constraints
-        .as_ref()?
         .iter()
+        .flatten()
         .filter(|c| c.command == TypeConstraintCommand::With)
     {
         for arg in &command.args {
@@ -224,7 +208,7 @@ fn fallback(data: &crate::compiler::parsing::LemmaData, many: bool) -> Option<Va
             values.push(literal(value));
         }
     }
-    (!values.is_empty()).then_some(Value::Array(values))
+    Some(values)
 }
 
 /// Compare recursive rows modulo their own definition name. Two bindings
@@ -305,7 +289,6 @@ impl RowPath {
 
 struct Builder<'a> {
     plan: &'a Schema<'a>,
-    needed: Vec<bool>,
     limit: Option<usize>,
     names: BTreeMap<Row, String>,
     allocated: BTreeMap<String, usize>,
@@ -344,6 +327,87 @@ impl Builder<'_> {
             }
         };
         json!({"$ref":format!("#/$defs/{name}")})
+    }
+
+    /// The schema of one input. The caller adds the rules that need it.
+    fn property(
+        &mut self,
+        key: Member,
+        full: &str,
+        data: &crate::compiler::parsing::LemmaData,
+        parent: &RowPath,
+        path: &[Value],
+    ) -> Value {
+        let plan = self.plan;
+        let ty = &plan.formats.member_types[&key];
+        let info = resolved_type(plan, key);
+        let mut property = if ty.list {
+            let mut array = json!({"type":"array"});
+            if let Some(limit) = self.limit {
+                array["maxItems"] = limit.into()
+            }
+            if let Some(&child) = plan.formats.rows.get(&key) {
+                array["items"] = self.reference(child, key, parent, full);
+            } else {
+                let mut item = scalar(ty.kind, &info["element"]);
+                if let Some(pattern) = item
+                    .as_object_mut()
+                    .expect("BUG: scalar schema is an object")
+                    .remove("pattern")
+                {
+                    array["allOf"] = json!([{"items":{"pattern":pattern}}]);
+                }
+                array["items"] = item;
+            }
+            array
+        } else {
+            scalar(ty.kind, &info)
+        };
+        if let Some(options) = plan.literal_choices(key) {
+            if !options.is_empty() {
+                let schema = if ty.list {
+                    &mut property["items"]
+                } else {
+                    &mut property
+                };
+                schema["enum"] = json!(options);
+            }
+        }
+        if let Some(help) = plan.member_help(key, ty.kind) {
+            property["description"] = json!(help);
+        }
+        property["x-lemma-type"] = info;
+        property["x-lemma-path"] = json!(path);
+        if let Some(Some(bounds)) = plan.bounds.get(&key) {
+            property["x-lemma-bounds"] = bounds
+                .iter()
+                .map(|bound| {
+                    json!({
+                        "command": bound.command.to_string(),
+                        "value": bound.value.to_string(),
+                        "exclusive": bound.exclusive
+                    })
+                })
+                .collect();
+        }
+        if ty.list {
+            let inherited = plan.formats.list_parents.get(&key).into_iter().flatten();
+            let rows = inherited
+                .map(|&parent| &plan.spec_at_site(key.0).declaration.data[parent])
+                .chain([data])
+                .map(written_rows)
+                .collect::<Option<Vec<_>>>()
+                .map(|rows| rows.concat());
+            if let Some(rows) = rows.filter(|rows| !rows.is_empty()) {
+                property["default"] = Value::Array(rows);
+            }
+        } else if let Some(value) = plan.formats.defaults.get(&key) {
+            property["default"] = literal(value);
+        }
+        if let Some(suggestion) = plan.formats.suggestions.get(&key) {
+            property["examples"] = json!([literal(suggestion)]);
+        }
+        property
     }
 
     fn object(
@@ -419,49 +483,15 @@ impl Builder<'_> {
                 let Some(&node) = plan.formats.references.writable.get(&key) else {
                     continue;
                 };
-                let rules = self.consumers.of(vec![node]);
-                let used = plan
-                    .formats
-                    .references
-                    .inputs
-                    .get(&full)
-                    .is_some_and(|ids| ids.iter().any(|&id| self.needed[id]));
-                let ty = &plan.formats.member_types[&key];
-                let info = resolved_type(plan, key);
-                let mut property = if ty.list {
-                    let mut array = json!({"type":"array"});
-                    if let Some(limit) = self.limit {
-                        array["maxItems"] = limit.into()
-                    }
-                    if let Some(&child) = plan.formats.rows.get(&key) {
-                        array["items"] = self.reference(child, key, parent, &full);
-                    } else {
-                        let mut item = scalar(ty.kind, &info["element"]);
-                        if let Some(pattern) = item
-                            .as_object_mut()
-                            .expect("BUG: scalar schema is an object")
-                            .remove("pattern")
-                        {
-                            array["allOf"] = json!([{"items":{"pattern":pattern}}]);
-                        }
-                        array["items"] = item;
-                    }
-                    array
+                let rules = if row {
+                    self.consumers.of(vec![node])
                 } else {
-                    scalar(ty.kind, &info)
+                    self.consumers.of_own(vec![node])
                 };
-                if let Some(options) = plan.literal_choices(key) {
-                    if !options.is_empty() {
-                        let schema = if ty.list {
-                            &mut property["items"]
-                        } else {
-                            &mut property
-                        };
-                        schema["enum"] = json!(options);
-                    }
-                }
-                property["x-lemma-type"] = info;
-                property["x-lemma-path"] = json!(path);
+                let ids = plan.formats.references.inputs.get(&full);
+                let used = ids.is_some_and(|ids| !self.consumers.of_own(ids.clone()).is_empty());
+                let list = plan.formats.member_types[&key].list;
+                let mut property = self.property(key, &full, data, parent, &path);
                 if let Some(bound) = bindings {
                     property["x-lemma-needed-by-rules"] = json!([]);
                     if !rules.is_empty() {
@@ -475,20 +505,38 @@ impl Builder<'_> {
                 } else {
                     property["x-lemma-needed-by-rules"] = json!(rules);
                 }
-                if let Some(value) = fallback(data, ty.list) {
-                    property["default"] = value;
-                } else if !ty.list && (row || used) {
+                if property.get("default").is_none() && !list && (row || used) {
                     required.push(full.clone())
-                }
-                if let Some(suggestion) = plan.formats.suggestions.get(&key) {
-                    property["examples"] = json!([literal(suggestion)]);
                 }
                 properties.insert(full, property);
             }
         }
+        // A repository input that only rows or imports read has its own path.
+        let shared = &plan.formats.shared_inputs;
+        for (full, &(d, label)) in shared.get(&site).filter(|_| !row).into_iter().flatten() {
+            if properties.contains_key(full) {
+                continue;
+            }
+            let rules = self
+                .consumers
+                .of(plan.formats.references.inputs[full].clone());
+            let spec = plan.spec_at_site(d);
+            let data = &spec.declaration.data[label];
+            let path = [json!({"uses":spec.declaration.name,"spec":spec.declaration.name})];
+            let mut property = self.property((d, label), full, data, parent, &path);
+            property["x-lemma-needed-by-rules"] = json!(rules);
+            let list = plan.formats.member_types[&(d, label)].list;
+            if property.get("default").is_none() && !list && !rules.is_empty() {
+                required.push(full.clone())
+            }
+            properties.insert(full.clone(), property);
+        }
         required.sort();
         let mut schema =
             json!({"type":"object","title":name,"additionalProperties":row,"required":required});
+        if let Some(text) = &plan.spec_at_site(site).declaration.commentary {
+            schema["description"] = json!(text);
+        }
         if row {
             schema["propertyNames"] = json!({"enum":properties.keys().collect::<Vec<_>>()})
         }

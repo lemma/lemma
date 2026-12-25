@@ -285,6 +285,47 @@ pub type Answer<'a> = Response<&'a ExecutionPlan>;
 /// A response that keeps its execution plan alive.
 pub type SharedAnswer = Response<std::sync::Arc<ExecutionPlan>>;
 
+impl ExecutionPlan {
+    /// The first row in a path of a request whose list has no such row there.
+    fn missing_row(
+        &self,
+        heap: &eval::heap::Heap,
+        request: &eval::request::Request,
+    ) -> Option<String> {
+        use eval::{cells::path_step, heap::Seg, request::ReqVal};
+        request.entries.iter().find_map(|&(key, _)| {
+            let mut path = key;
+            let mut missing = None;
+            while let Some((list, step)) = path_step(heap, path) {
+                if let Seg::Position(position) = step {
+                    let rows = request
+                        .first_entry(list)
+                        .map(|i| &request.values[request.entries[i].1]);
+                    if !matches!(rows, Some(&ReqVal::Rows(count)) if position <= count) {
+                        missing = Some(path);
+                    }
+                }
+                path = list;
+            }
+            let mut steps = Vec::new();
+            let mut path = missing?;
+            while let Some((above, step)) = path_step(heap, path) {
+                steps.push(step);
+                path = above;
+            }
+            steps.reverse();
+            let names = self
+                .caller_path(&steps)?
+                .into_iter()
+                .map(|part| match part {
+                    Segment::Application(name) | Segment::Member(name) => name,
+                    Segment::Position(position) => position.to_string(),
+                });
+            Some(names.collect::<Vec<_>>().join("."))
+        })
+    }
+}
+
 impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
     fn evaluate(plan: P, instant: u64, input: Input) -> Result<Self, RequestError> {
         Self::evaluate_on(plan, instant, input, &mut storage::Allocation::Growing)
@@ -324,7 +365,9 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
         let (mut heap, request) = input.finish_on(host)?;
         let ctx = Ctx::new(&plan.prepared, &request);
         if !eval::try_intake(ctx, &heap, host)? {
-            return Err(RequestError::Intake);
+            return Err(plan
+                .missing_row(&heap, ctx.request)
+                .map_or(RequestError::Intake, RequestError::MissingRow));
         }
         let mut definition = ctx.program.root;
         let mut deferred_instance = None;

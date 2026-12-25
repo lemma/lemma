@@ -228,7 +228,7 @@ fn binary_operands_use_precedence_and_preserve_command_and_not_grouping() {
         ("items -> sum cost", "items -> sum cost"),
         ("sqrt n", "sqrt n"),
         ("n > 0 and not flag", "n > 0 and not flag"),
-        ("(not flag) and n > 0", "not(flag) and n > 0"),
+        ("(not flag) and n > 0", "not flag and n > 0"),
     ] {
         let code = order_spec(body);
         let (formatted, _) = formatted_out(&code);

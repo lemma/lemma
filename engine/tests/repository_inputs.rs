@@ -658,3 +658,136 @@ fn retired_import_and_subtraction_name_the_replacement() {
         assert!(problem.to_string().contains(replacement), "{problem}");
     }
 }
+
+const SHARED_LIST: &str = "spec interval
+data minutes: number
+rule twice: minutes * 2
+global spec settings
+uses interval
+data intervals: interval list
+rule total: intervals -> sum intervals.twice
+spec line
+uses settings
+data amount: number
+rule cost: amount * settings.total
+spec sheet
+uses line
+uses settings
+data lines: line list
+rule total: lines -> sum lines.cost
+rule direct: settings.total + line.settings.total";
+
+#[test]
+fn every_use_of_a_global_reads_the_rows_of_its_shared_list() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(SHARED_LIST)?;
+    let plan = engine.plan("sheet")?;
+    let intervals = || data! {"settings.intervals":[{"minutes":3},{"minutes":4}]};
+    let mut data = intervals();
+    data.insert("lines", vec![data! {"amount":2}, data! {"amount":1}]);
+    let answer = plan.evaluate("2026", "2026", data)?;
+    assert_eq!(answer["total"], 42);
+    assert_eq!(answer["direct"], 28);
+
+    let data = data! {"settings.intervals":[{"minutes":3},{}]};
+    let answer = plan.evaluate("2026", "2026", data)?;
+    assert_eq!(
+        answer["direct"].open().paths(),
+        ["settings.intervals.2.minutes"]
+    );
+    let answer = plan.evaluate("2026", "2026", data! {})?;
+    assert_eq!(answer["direct"], 0);
+    Ok(())
+}
+
+#[test]
+fn a_request_replaces_the_written_rows_of_a_global() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(&SHARED_LIST.replace(
+        "interval list",
+        "interval list\n  -> with minutes: 5\n  -> with minutes: 6",
+    ))?;
+    let plan = engine.plan("sheet")?;
+    assert_eq!(plan.evaluate("2026", "2026", data! {})?["direct"], 44);
+    let rows = data! {"settings.intervals":[{"minutes":1}]};
+    assert_eq!(plan.evaluate("2026", "2026", rows)?["direct"], 4);
+    let error = plan
+        .evaluate("2026", "2026", data! {"settings.intervals.3.minutes":1})
+        .err()
+        .expect("the list has no third row");
+    assert_eq!(
+        error.to_string(),
+        "the request has no row settings.intervals.3: supply the list with all of its rows"
+    );
+    Ok(())
+}
+
+#[test]
+fn each_row_of_a_global_spec_has_its_own_data() -> Result<(), Error> {
+    for (binding, rows, input, total) in [
+        ("", "\n  -> with a: 3", data! {}, 7),
+        ("", "\n  -> with b: 4", data! {"rows.1.a":3}, 10),
+        ("", "", data! {"rows":[{"a":5},{"a":6}]}, 24),
+        ("\n  -> with b: 2", "\n  -> with a: 3", data! {}, 8),
+        ("\n  -> with b: 2", "", data! {"rows":[{"a":5}]}, 12),
+    ] {
+        let mut engine = Engine::new();
+        engine.load(&format!(
+            "global spec target
+data a: number
+data b: number
+  -> with 1
+rule d: a * 2 + b
+spec sheet
+uses target{binding}
+data rows: target list{rows}
+rule total: rows -> sum rows.d"
+        ))?;
+        let answer = engine.evaluate("sheet", "2026", "2026", input)?;
+        assert_eq!(answer["total"], total, "{binding} {rows}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_supplied_row_names_a_unit_that_a_shared_rate_sizes() -> Result<(), Error> {
+    for (size, usd) in [("rate", 4), ("eur_per_usd", 2)] {
+        for (fallback, omitted) in [("", None), ("\n  -> with 3 usd", Some(3 * usd))] {
+            let mut engine = Engine::new();
+            engine.load(&format!(
+                "global spec rates
+data rate: number
+data money: measure
+  -> unit eur: 1
+  -> unit usd: {size}
+rule eur_per_usd: rate / 2
+spec line
+uses rates
+data price: rates.money{fallback}
+rule euro: price as eur
+spec order
+uses line
+data lines: line list
+rule total: lines -> sum lines.euro
+rule price: (lines -> first).price"
+            ))?;
+            let plan = engine.plan("order")?;
+            let total = |row| {
+                let data = data! {"rates.rate":4,"lines":vec![row]};
+                let answer = plan.evaluate("2026", "2026", data).unwrap();
+                let shown = answer["price"].format().map(str::to_owned);
+                (answer["total"].amount_in("eur"), shown)
+            };
+            assert_eq!(
+                total(data! {"price":"4 usd"}),
+                (Some((4 * usd).into()), Some("4 usd".to_owned()))
+            );
+            assert_eq!(
+                total(data! {"price":"4 eur"}),
+                (Some(4.into()), Some("4 eur".to_owned()))
+            );
+            assert_eq!(total(data! {}).0, omitted.map(Into::into));
+        }
+    }
+    Ok(())
+}

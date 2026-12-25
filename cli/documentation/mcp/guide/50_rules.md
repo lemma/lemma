@@ -13,7 +13,7 @@ Default is not "prefer yes/no." It is the answer **in principle for this rule's 
 
 Examples by domain: shipping often earned (`no` unless grant); discount often `0%`; fees use the policy's usual fee, not "free unless expensive."
 
-Forbidden: double denial (`yes` / `unless not … then no`); fail-each-check cascades; invented `*_compliant` default-yes helpers; a single `no` / `unless … then yes` when the condition is the whole answer (see **Anti-patterns**). In `and` chains, do not mix a bare name with `is false` (WRONG: `x and y is false`); use parallel probes (`x is false and y is true`) or parentheses. `or` binds looser than `and`: `a or b and c` is `a or (b and c)`. `not` before `and` or `or` takes the call form: `not(x) and y`, `not(x) or y`.
+Forbidden: double denial (`yes` / `unless not … then no`); fail-each-check cascades; invented `*_compliant` default-yes helpers; a single `no` / `unless … then yes` when the condition is the whole answer (see **Anti-patterns**). In `and` chains, do not mix a bare name with `is false` (WRONG: `x and y is false`); use parallel probes (`x is false and y is true`) or parentheses. `or` binds looser than `and`: `a or b and c` is `a or (b and c)`. `not` binds tighter than `and` and `or`: `not x and y` is `(not x) and y`, and `not x or y` is `(not x) or y`.
 
 **Overlapping unless (last wins)**
 

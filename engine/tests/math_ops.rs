@@ -276,17 +276,22 @@ fn signed_sqrt_operand_preserves_domain_checks() {
 
 #[test]
 fn operator_after_bare_not_operand_is_parse_error() {
-    for (body, suggestion) in [
-        ("not x > 3", "`not(a > b)`"),
-        ("not express and express", "`not(a) and b`"),
-    ] {
-        let code = format!("spec test\ndata x: 1.2\ndata express: boolean\nrule r: {body}");
-        let mut engine = lemma_engine::Engine::new();
-        let errors = document::plan_all(&mut engine, &code)
-            .expect_err("bare prefix operand followed by an operator must not parse");
-        let message = errors.to_string();
-        assert!(message.contains(suggestion), "{body}: {message}");
-    }
+    let message = document::load_parse_err(
+        "spec test\ndata x: 1.2\ndata express: boolean\nrule r: not x > 3",
+    );
+    assert!(message.contains("`not(a > b)`"), "{message}");
+}
+
+/// `abs x or true` reads as `(abs x) or true`, and a number is no operand of `or`.
+#[test]
+fn or_after_a_bare_mathematical_prefix_is_rejected() {
+    let message = document::load_planning_err(
+        "spec test\ndata x: 1.2\ndata express: boolean\nrule r: abs x or true",
+    );
+    assert_eq!(
+        message,
+        "source-1.lemma:52..57: or requires boolean operand 1, got number"
+    );
 }
 
 #[test]

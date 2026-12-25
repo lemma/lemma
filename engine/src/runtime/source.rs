@@ -140,6 +140,28 @@ fn qualified(name: &str) -> Option<(&str, &str)> {
     name.rsplit_once('.')
 }
 
+/// Add the segments of the name of a shared input.
+fn shared_path(
+    name: &str,
+    path: &mut Vec<Segment>,
+    host: &mut impl PathBuffers,
+) -> Result<(), Stop> {
+    let (prefix, field) = qualified(name).expect("BUG: a shared input has a qualified name");
+    for part in prefix.split('.') {
+        let name = copy_name(part, host)?;
+        host.put(path, Segment::Application(name))?;
+    }
+    let name = copy_name(field, host)?;
+    host.put(path, Segment::Member(name))
+}
+
+impl Declaration {
+    /// The segments that a caller path has for this member beyond the first.
+    pub(super) fn extra_segments(&self) -> usize {
+        qualified(&self.name).map_or(0, |(prefix, _)| prefix.split('.').count())
+    }
+}
+
 pub(super) fn copy_name(name: &str, host: &mut impl TableBuffer<u8>) -> Result<String, Stop> {
     let bytes = crate::verified::plan::types::copy_slice(name.as_bytes(), host)?;
     Ok(String::from_utf8(bytes).expect("BUG: copied a valid UTF-8 name"))
@@ -186,6 +208,13 @@ fn resolved<T>(result: Result<T, PathError>) -> Result<Option<T>, Stop> {
     }
 }
 
+/// A step of a caller path.
+enum Step<'a> {
+    /// The selected version of the root, or the shared input that the path starts with.
+    Fixed(Seg),
+    Named(&'a Segment),
+}
+
 /// One cursor per active application choice. The last choice varies fastest.
 /// A new parent always starts its children at their first alternatives.
 pub(crate) struct KeyResolution<'a> {
@@ -218,11 +247,11 @@ impl KeyResolution<'_> {
     ) -> Result<Option<Vec<Seg>>, Stop> {
         let plan = self.plan;
         while !self.finished {
-            if let Some(label) = plan
+            let shared = plan
                 .definition_at(self.instant)
                 .filter(|_| self.start.is_none())
-                .and_then(|d| plan.names[d].shared(&plan.sources.definitions[d], self.path))
-            {
+                .and_then(|d| plan.names[d].shared(&plan.sources.definitions[d], self.path));
+            if let Some((label, _)) = shared.filter(|&(_, len)| len == self.path.len()) {
                 let mut key = Vec::new();
                 if let Some(app) = plan.root_application(self.instant) {
                     host.put(&mut key, Seg::Application(app))?;
@@ -238,17 +267,20 @@ impl KeyResolution<'_> {
             let root = plan
                 .root_application(self.instant)
                 .filter(|_| self.start.is_none());
+            let (shared, rest) = shared.map_or((None, self.path), |(label, len)| {
+                (Some(Step::Fixed(Seg::Label(label))), &self.path[len..])
+            });
             let parts = root
-                .map(|_| None)
+                .map(|app| Step::Fixed(Seg::Application(app)))
                 .into_iter()
-                .chain(self.path.iter().map(Some));
+                .chain(shared)
+                .chain(rest.iter().map(Step::Named));
             let result = resolved(
                 plan.translate(self.start, parts, false, host, |d, s, host| {
                     let names = &plan.names[d];
-                    let Some(s) = s else {
-                        return Ok(Seg::Application(
-                            root.expect("BUG: family selection supplies a root application"),
-                        ));
+                    let s = match s {
+                        Step::Fixed(s) => return Ok(s),
+                        Step::Named(s) => s,
                     };
                     Ok(match s {
                         Segment::Member(name) => {
@@ -376,14 +408,18 @@ impl Names {
         Some(self.applications[i])
     }
 
-    fn shared(&self, src: &DefinitionSource, path: &[Segment]) -> Option<usize> {
+    /// The shared input that a path starts with, and the number of segments of its name.
+    fn shared(&self, src: &DefinitionSource, path: &[Segment]) -> Option<(usize, usize)> {
         if self.repository_inputs.is_empty() {
             return None;
         }
-        let (Segment::Member(field), prefix) = path.split_last()? else {
+        let end = path
+            .iter()
+            .position(|s| !matches!(s, Segment::Application(_)))?;
+        let (Segment::Member(field), prefix) = (&path[end], &path[..end]) else {
             return None;
         };
-        if !prefix.iter().all(|s| matches!(s, Segment::Application(_))) {
+        if !matches!(path.get(end + 1), None | Some(Segment::Position(_))) {
             return None;
         }
         let parts = prefix
@@ -397,7 +433,7 @@ impl Names {
             .repository_inputs
             .binary_search_by(|id| compare_path(&src.members[id].name, parts.clone()))
             .ok()?;
-        Some(self.repository_inputs[i])
+        Some((self.repository_inputs[i], end + 1))
     }
 }
 
@@ -478,7 +514,7 @@ impl Sources {
                 )?;
             }
         }
-        bases.sort_unstable_by_key(|b| b.key);
+        bases.sort_unstable_by_key(|b| (b.key, b.owner));
         Ok(bases)
     }
 
@@ -526,7 +562,7 @@ impl Sources {
         let mut names = host.fresh(self.definitions.len())?;
         let mut units = None;
         let mut stack = Vec::new();
-        for (def, src) in p.definitions.iter().zip(&self.definitions) {
+        for (d, (def, src)) in p.definitions.iter().zip(&self.definitions).enumerate() {
             if !src.span.valid()
                 || src.identity.name.is_empty()
                 || src
@@ -598,8 +634,22 @@ impl Sources {
                                 Some(crate::verified::ir::program::MeasureDecl::Own)
                             )
                             || !matches!(p.exprs.nodes.get(row.size),Some(Node::Number(n)) if same(n,&one()))
-                            || !entries.try_insert((key.0, key.1, 1), 0, host)?
                         {
+                            return Err(LoadError::Representation("invalid private unit basis"));
+                        }
+                        // Only the instances of one spec version share a basis.
+                        let private = (key.0, key.1, 1);
+                        if let Some(first) = entries.get(private) {
+                            let (first, own) = (&self.definitions[first].identity, &src.identity);
+                            if first.repository != own.repository
+                                || first.name != own.name
+                                || first.effective_from != own.effective_from
+                            {
+                                return Err(LoadError::Representation(
+                                    "a private unit basis links two declarations",
+                                ));
+                            }
+                        } else if !entries.try_insert(private, d, host)? {
                             return Err(LoadError::Representation("invalid private unit basis"));
                         }
                     } else {
@@ -903,13 +953,8 @@ impl ExecutionPlan {
             };
             let root = &self.sources.definitions[d];
             let name = &root.members.get(label).ok_or(PathError::Invalid)?.name;
-            if let Some((prefix, field)) = qualified(name) {
-                for part in prefix.split('.') {
-                    let name = copy_name(part, host)?;
-                    host.put(&mut result, Segment::Application(name))?;
-                }
-                let name = copy_name(field, host)?;
-                host.put(&mut result, Segment::Member(name))?;
+            if qualified(name).is_some() {
+                shared_path(name, &mut result, host)?;
                 return Ok((result, Vec::new(), d));
             }
         }
@@ -968,10 +1013,12 @@ impl ExecutionPlan {
                         Some(Some(source)) if public => source,
                         _ => l,
                     };
-                    Segment::Member(copy_name(
-                        &src.members.get(label).ok_or(PathError::Invalid)?.name,
-                        host,
-                    )?)
+                    let name = &src.members.get(label).ok_or(PathError::Invalid)?.name;
+                    if qualified(name).is_some() {
+                        shared_path(name, &mut result, host)?;
+                        return Ok(*s);
+                    }
+                    Segment::Member(copy_name(name, host)?)
                 }
                 Seg::Position(i) => Segment::Position(*i),
             };

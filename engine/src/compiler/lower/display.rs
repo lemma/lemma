@@ -6,6 +6,15 @@ use crate::runtime::math::rationals::from_i64;
 use crate::runtime::Segment;
 use std::{collections::BTreeMap, sync::Arc};
 
+/// A ratio unit that a definition can name.
+pub(crate) struct RatioName {
+    pub ty: String,
+    pub unit: String,
+    /// The full name, such as `rates.share.point`.
+    pub path: String,
+    pub factor: Rational,
+}
+
 type StepStyles = BTreeMap<(usize, usize, usize), StepStyle>;
 pub(crate) struct StepStyle {
     pub format: Option<Arc<Format>>,
@@ -31,6 +40,9 @@ pub(crate) struct MemberType {
 pub(crate) struct Formats {
     pub families: BTreeMap<usize, String>,
     pub member_types: BTreeMap<MemberId, MemberType>,
+    /// The shared instance with the sizes of the units that a supplied row can name, by the
+    /// unit table of that row.
+    pub shared_sizes: BTreeMap<usize, usize>,
     pub rows: BTreeMap<MemberId, usize>,
     /// All versions of a written row share its authored list position.
     pub selected_row_names: BTreeMap<String, String>,
@@ -38,6 +50,8 @@ pub(crate) struct Formats {
     /// Core's declaration tag applies only to scalar dates and times.
     pub temporal_ranges: BTreeMap<MemberId, crate::runtime::Temporal>,
     pub repository_declarations: BTreeMap<(usize, String), String>,
+    /// Repository inputs by public definition and path, with their declaration.
+    pub shared_inputs: BTreeMap<usize, BTreeMap<String, MemberId>>,
     pub choices: BTreeMap<MemberId, Choices>,
     pub references: super::evidence::References,
     pub formulas: super::formulas::Formulas,
@@ -47,12 +61,18 @@ pub(crate) struct Formats {
     pub month: Option<usize>,
     pub units: BTreeMap<(usize, usize), indexmap::IndexMap<String, Size>>,
     pub suggestions: BTreeMap<MemberId, crate::compiler::parsing::ParsedValue>,
+    /// The value of a scalar input when nothing is supplied.
+    pub defaults: BTreeMap<MemberId, crate::compiler::parsing::ParsedValue>,
+    /// The value lists whose rows come before the own rows of a list, in order.
+    pub list_parents: BTreeMap<MemberId, Vec<usize>>,
     pub declared_units: BTreeMap<MemberId, Vec<String>>,
     pub measure_names: BTreeMap<(usize, String), usize>,
     pub styles: BTreeMap<MemberId, Arc<Format>>,
+    pub branches: BTreeMap<MemberId, super::branch_units::Branches>,
+    pub passed: super::branch_units::Passed,
     pub inputs: BTreeMap<MemberId, Arc<[Segment]>>,
     pub sum_inputs: BTreeMap<MemberId, Arc<[Segment]>>,
-    pub ratio_units: BTreeMap<usize, Vec<(String, String, Rational)>>,
+    pub ratio_units: BTreeMap<usize, Vec<RatioName>>,
     pub input_kinds: BTreeMap<MemberId, crate::compiler::parsing::PrimitiveKind>,
     pub primitives: BTreeMap<usize, BTreeMap<String, crate::compiler::parsing::PrimitiveKind>>,
 }
@@ -134,15 +154,36 @@ impl Size {
 }
 
 impl Formats {
+    /// The names of the ratio units of a definition. A name that several types declare is
+    /// given in full.
+    pub(crate) fn ratio_names(&self, definition: usize) -> impl Iterator<Item = &str> {
+        let units = self
+            .ratio_units
+            .get(&definition)
+            .map_or(&[][..], Vec::as_slice);
+        units.iter().map(|entry| {
+            if units
+                .iter()
+                .filter(|other| other.unit == entry.unit)
+                .count()
+                == 1
+            {
+                entry.unit.as_str()
+            } else {
+                entry.path.as_str()
+            }
+        })
+    }
+
     pub(crate) fn ratio_factor(&self, definition: usize, unit: &str) -> Option<Rational> {
         super::builtin_ratio_factor(unit).or_else(|| {
-            let mut matching = self
-                .ratio_units
-                .get(&definition)?
-                .iter()
-                .filter(|(_, name, _)| name == unit);
-            let (_, _, factor) = matching.next()?;
-            matching.next().is_none().then(|| factor.clone())
+            let units = self.ratio_units.get(&definition)?;
+            if let Some(entry) = units.iter().find(|entry| entry.path == unit) {
+                return Some(entry.factor.clone());
+            }
+            let mut matching = units.iter().filter(|entry| entry.unit == unit);
+            let entry = matching.next()?;
+            matching.next().is_none().then(|| entry.factor.clone())
         })
     }
 
@@ -162,7 +203,7 @@ impl Formats {
             else {
                 continue;
             };
-            if !receiver.is_empty() || matches!(size, Size::Instance(..)) {
+            if matches!(size, Size::Instance(..)) {
                 continue;
             }
             let table = self.units.entry((d, *measure)).or_insert_with(|| {
@@ -188,7 +229,7 @@ impl Formats {
                 }
                 units
             });
-            if !name.contains('.') && !table.contains_key(name) {
+            if receiver.is_empty() && !name.contains('.') && !table.contains_key(name) {
                 table.insert(name.clone(), size.clone());
             }
         }
@@ -196,6 +237,19 @@ impl Formats {
 
     pub(super) fn input_metadata(&mut self, graph: &Graph, scopes: &[Scope]) {
         use crate::compiler::parsing::{CommandArg, DataValue, TypeConstraintCommand as Command};
+        for scope in scopes {
+            let Some(raw) = scope.storage else { continue };
+            for (label, &table) in &scopes[raw].children {
+                if scopes[table].global {
+                    self.shared_sizes.insert(table, scope.children[label]);
+                }
+            }
+        }
+        for (&input, &(d, l)) in &graph.repository_rows {
+            let child = scopes[d].rows[&l];
+            self.rows
+                .insert(input, scopes[child].storage.unwrap_or(child));
+        }
         for (d, scope) in scopes.iter().enumerate() {
             self.rows.extend(
                 scope
@@ -205,7 +259,31 @@ impl Formats {
             );
             self.children
                 .extend(scope.children.iter().map(|(&l, &child)| ((d, l), child)));
-            for label in 0..scope.spec.data.len() {
+            for (label, data) in scope.spec.data.iter().enumerate() {
+                if let DataValue::Definition {
+                    base, value: None, ..
+                } = &data.value
+                {
+                    let at = super::span(&data.source_location);
+                    let list = base
+                        .as_ref()
+                        .filter(|_| !scope.rows.contains_key(&label))
+                        .and_then(|base| {
+                            Graph::value_list_type(scopes, d, base, &at)
+                                .expect("BUG: a checked list type")
+                        });
+                    if let Some((_, parents)) = list {
+                        self.list_parents.insert((d, label), parents);
+                    }
+                }
+                if !matches!(data.value, DataValue::Import { .. }) {
+                    if let Some((_, value, _)) =
+                        crate::compiler::resolve::inherited_fallback(scopes, d, data)
+                            .expect("BUG: a checked value")
+                    {
+                        self.defaults.insert((d, label), value.clone());
+                    }
+                }
                 let parents = graph
                     .parents
                     .get(&(d, label))
@@ -271,15 +349,23 @@ impl Formats {
 }
 
 impl Graph {
-    fn receiver(&self, scopes: &[Scope], mut id: usize) -> Option<Vec<Segment>> {
+    pub(super) fn receiver(&self, scopes: &[Scope], mut id: usize) -> Option<Vec<Segment>> {
         let mut path = Vec::new();
         loop {
+            if let Some(name) = self.selected.get(&id) {
+                path.push(Segment::Member(name.clone()));
+                break;
+            }
             let node = &self.nodes[id];
             match node.form {
                 Form::SelfInstance(_) => break,
                 Form::First => {
                     path.push(Segment::Position(1));
                     id = node.parts[0];
+                }
+                Form::Name((d, l)) if self.extra.get(&d).is_some_and(|e| e.contains_key(&l)) => {
+                    path.push(Segment::Member(self.extra[&d][&l].clone()));
+                    break;
                 }
                 Form::Name((d, l)) | Form::Projection((d, l)) => {
                     let l = scopes[d].mapped_source(l).unwrap_or(l);
@@ -515,38 +601,45 @@ impl Graph {
         // and its imported base, or two pins into one definition, can
         // therefore present their combined value in the same unit.
         if candidates.len() > 1 {
-            let (&(_, measure), (_, name, unit)) = candidates
-                .iter()
-                .min_by_key(|&(&(d, m), (_, _, unit))| {
-                    matches!(self.display_size(*unit), Size::Instance(..))
-                        && self
-                            .measures
-                            .inherited
-                            .range((d, m, 0)..=(d, m, usize::MAX))
-                            .next()
-                            .is_some()
-                })
-                .expect("BUG: multiple candidates");
-            let size = self.display_size(*unit);
-            if candidates.keys().all(|&(d, m)| {
-                m == measure
-                    && (self.measures.tables[&d]
-                        .iter()
-                        .any(|(n, u)| n == *name && u.measure == measure)
-                        || self
-                            .measures
-                            .inherited
+            let mut tables = candidates.keys().copied().collect::<Vec<_>>();
+            tables.sort_by_key(|key @ &(d, m)| {
+                matches!(self.display_size(candidates[key].2), Size::Instance(..))
+                    && self
+                        .measures
+                        .inherited
+                        .range((d, m, 0)..=(d, m, usize::MAX))
+                        .next()
+                        .is_some()
+            });
+            let units = tables.iter().flat_map(|&(d, m)| {
+                self.measures.tables[&d]
+                    .iter()
+                    .filter(move |(name, unit)| unit.measure == m && !name.starts_with('#'))
+            });
+            for (name, unit) in units {
+                let measure = unit.measure;
+                let size = self.display_size(*unit);
+                let shared = candidates.keys().all(|&(d, m)| {
+                    m == measure
+                        && (self.measures.tables[&d]
                             .iter()
-                            .any(|(&(child, family, _), &parent)| {
-                                child == owner && family == m && d == parent
-                            }))
-            }) && !matches!(size, Size::Instance(..))
-                && matches!(self.bare_unit(scopes,owner,name,&scope.at),Ok(Some((_,u))) if u.measure==measure)
-            {
+                            .any(|(n, u)| n == name && u.measure == measure)
+                            || self.measures.inherited.iter().any(
+                                |(&(child, family, _), &parent)| {
+                                    child == owner && family == m && d == parent
+                                },
+                            ))
+                });
+                if !shared
+                    || matches!(size, Size::Instance(..))
+                    || !matches!(self.bare_unit(scopes, owner, name, &scope.at), Ok(Some((_, u))) if u.measure == measure)
+                {
+                    continue;
+                }
                 return Ok(Some(Arc::new(Format::Amount {
                     declaration: None,
                     measure,
-                    name: (*name).clone(),
+                    name: name.clone(),
                     receiver: Vec::new(),
                     size,
                     multiple: from_i64(1),
@@ -643,7 +736,17 @@ impl Graph {
         compatible: impl Fn(usize) -> bool,
     ) -> Option<Arc<[crate::runtime::Segment]>> {
         let o = &self.nodes[i];
-        if let Form::Given((d, l), _) = o.form {
+        // A calculated row receives the fields that the request supplies as arguments.
+        let supplied = match o.form {
+            Form::Given(key, _) => Some(key),
+            Form::Argument((d, l)) => scopes[d]
+                .storage
+                .and_then(|raw| scopes[raw].open_fields.as_ref())
+                .filter(|open| open.contains(&l))
+                .map(|_| (d, l)),
+            _ => None,
+        };
+        if let Some((d, l)) = supplied {
             if self.clocks.get(&d) == Some(&l) {
                 return Some(Arc::from([crate::runtime::Segment::Member("now".into())]));
             }

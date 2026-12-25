@@ -84,7 +84,7 @@ export interface Diagnostic {
   related_data: string | null;
   spec: string | null;
   related_spec: string | null;
-  request_kind: 'invalid_request' | 'spec_not_found' | 'invalid_path' | 'invalid_value'
+  request_kind: 'invalid_request' | 'spec_not_found' | 'invalid_path' | 'invalid_value' | 'missing_row'
     | 'selection' | 'index_overflow' | 'layout_overflow' | 'allocation_refused' | 'duplicate_key' | 'intake' | null;
   registry_kind: 'not_found' | 'unauthorized' | 'network_error' | 'server_error' | 'other' | null;
   limit_name: string | null;
@@ -108,6 +108,7 @@ export type LemmaType =
 export interface InputSchema {
   type: 'object';
   title: string;
+  description?: string;
   required: string[];
   additionalProperties: boolean;
   propertyNames?: { enum: string[] };
@@ -115,6 +116,8 @@ export interface InputSchema {
     'x-lemma-type': LemmaType;
     'x-lemma-path': { uses: string; spec: string }[];
     'x-lemma-needed-by-rules'?: string[];
+    'x-lemma-bounds'?: { command: string; value: string; exclusive: boolean }[];
+    description?: string;
     [keyword: string]: unknown;
   }>;
 }
@@ -203,6 +206,10 @@ export interface ResultValue {
   number?: string | null;
   date?: string | null;
   time?: string | null;
+  /** The unit that the spec asks for. `result` has another unit when this one has no size. */
+  preferred_unit?: string;
+  measure?: Record<string, Rational>;
+  ratio?: Record<string, Rational>;
   row?: { instance: string; spec: string; index: number };
   spec?: { instance: string; spec: string };
   list?: ResultValue[];
@@ -217,7 +224,6 @@ export interface RuleResult extends ResultValue {
   /** Data without a value that can still give the rule a value. */
   open: string[];
   open_options?: Record<string, (string | boolean)[]>;
-  measure?: Record<string, Rational>;
   explanation?: Explanation;
 }
 

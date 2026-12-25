@@ -1395,3 +1395,235 @@ rule selected: (sizes -> find 20, 10).code
     assert_requirement(&response, "selected", Requirement::Stated);
     assert_eq!(response["selected"].violations()[0].path, "sizes");
 }
+
+/// A rule named as a `-> key` field is a planning error before `find` reads its type.
+#[test]
+fn a_rule_can_be_the_key_field_of_a_find() {
+    let engine = load_ok(
+        r#"
+spec item
+data code: text
+rule key_code: code
+
+spec shop
+uses item
+data items: item list
+  -> with code: "a"
+rule found: (items -> key key_code -> find "a").code
+"#,
+    );
+    let response = evaluate(&engine, "shop", Data::new());
+    assert_eq!(value(&response, "found"), "a");
+}
+
+/// `winkel` declares the keyed list `artikelen`; `probe` fills it from the instances
+/// `x` and `y` and reads it through `w`.
+fn keyed_list_filled_from_outside(winkel: &str, probe: &str) -> String {
+    format!(
+        r#"
+spec artikel
+data code: text
+  -> with "A"
+data prijs: number
+
+spec winkel
+uses artikel
+data artikelen: artikel list
+  -> key code
+{winkel}
+
+spec tussen
+uses w: winkel
+
+spec probe
+uses artikel
+uses x: artikel
+  -> with code: "C", prijs: 5
+uses y: artikel
+  -> with code: "D", prijs: 7
+{probe}
+"#
+    )
+}
+
+fn found(source: &str) -> String {
+    let engine = load_ok(source);
+    value(&evaluate(&engine, "probe", Data::new()), "prijs_c")
+}
+
+#[test]
+fn find_on_a_keyed_list_of_a_uses_filled_from_instances() {
+    let source = keyed_list_filled_from_outside(
+        "",
+        r#"uses w: winkel
+  -> with artikelen: x, y
+rule prijs_c: (w.artikelen -> find "C").prijs"#,
+    );
+    assert_eq!(found(&source), "5");
+}
+
+#[test]
+fn find_on_a_keyed_list_two_uses_down() {
+    let source = keyed_list_filled_from_outside(
+        "",
+        r#"uses t: tussen
+  -> with w.artikelen: x, y
+rule prijs_c: (t.w.artikelen -> find "C").prijs"#,
+    );
+    assert_eq!(found(&source), "5");
+}
+
+#[test]
+fn find_on_a_rule_that_reads_the_keyed_list_of_a_uses() {
+    let source = keyed_list_filled_from_outside(
+        "",
+        r#"uses w: winkel
+  -> with artikelen: x, y
+rule alle: w.artikelen
+rule prijs_c: (alle -> find "C").prijs"#,
+    );
+    assert_eq!(found(&source), "5");
+}
+
+#[test]
+fn find_on_a_keyed_list_rule_of_a_uses() {
+    let source = keyed_list_filled_from_outside(
+        "rule alle: artikelen",
+        r#"uses w: winkel
+  -> with artikelen: x, y
+rule prijs_c: (w.alle -> find "C").prijs"#,
+    );
+    assert_eq!(found(&source), "5");
+}
+
+#[test]
+fn find_after_a_filter_on_a_keyed_list_of_a_uses() {
+    let source = keyed_list_filled_from_outside(
+        "",
+        r#"uses w: winkel
+  -> with artikelen: x, y
+rule prijs_c: (w.artikelen -> where prijs > 0 -> find "C").prijs"#,
+    );
+    assert_eq!(found(&source), "5");
+}
+
+#[test]
+fn find_on_a_choice_between_keyed_lists_of_uses() {
+    let source = keyed_list_filled_from_outside(
+        "",
+        r#"uses w: winkel
+  -> with artikelen: x
+uses z: winkel
+  -> with artikelen: y
+data eerst: true
+rule keuze: z.artikelen
+  unless eerst then w.artikelen
+rule prijs_c: (keuze -> find "C").prijs"#,
+    );
+    assert_eq!(found(&source), "5");
+}
+
+#[test]
+fn find_on_a_keyed_list_of_a_uses_that_declares_its_rows() {
+    let source = keyed_list_filled_from_outside(
+        "  -> with code: \"C\", prijs: 5\n  -> with prijs: 1",
+        r#"uses w: winkel
+rule prijs_c: (w.artikelen -> find "C").prijs"#,
+    );
+    assert_eq!(found(&source), "5");
+}
+
+#[test]
+fn find_on_a_keyed_list_of_a_uses_bound_to_a_list_of_this_spec() {
+    let source = keyed_list_filled_from_outside(
+        "",
+        r#"data bron: artikel list
+  -> key code
+  -> with x, y
+uses w: winkel
+  -> with artikelen: bron
+rule prijs_c: (w.artikelen -> find "C").prijs"#,
+    );
+    assert_eq!(found(&source), "5");
+}
+
+#[test]
+fn find_on_a_keyed_list_of_a_list_row() {
+    let source = keyed_list_filled_from_outside(
+        "",
+        r#"uses winkel
+uses w: winkel
+  -> with artikelen: x, y
+data winkels: winkel list
+  -> with w
+rule prijs_c: ((winkels -> first).artikelen -> find "C").prijs"#,
+    );
+    assert_eq!(found(&source), "5");
+}
+
+#[test]
+fn find_on_a_choice_between_a_list_of_this_spec_and_of_a_uses() {
+    let source = keyed_list_filled_from_outside(
+        "",
+        r#"data eigen: artikel list
+  -> key code
+  -> with y
+uses w: winkel
+  -> with artikelen: x
+data eerst: true
+rule keuze: eigen
+  unless eerst then w.artikelen
+rule prijs_c: (keuze -> find "C").prijs"#,
+    );
+    assert_eq!(found(&source), "5");
+}
+
+#[test]
+fn append_to_a_keyed_list_of_a_uses_then_find() {
+    let source = keyed_list_filled_from_outside(
+        "",
+        r#"uses w: winkel
+  -> with artikelen: x
+rule alle: w.artikelen -> with y
+rule prijs_c: (alle -> find "C").prijs"#,
+    );
+    assert_eq!(found(&source), "5");
+}
+
+#[test]
+fn append_to_a_keyed_list_of_this_spec_then_find() {
+    let source = keyed_list_filled_from_outside(
+        "",
+        r#"data eigen: artikel list
+  -> key code
+  -> with x
+rule alle: eigen -> with y
+rule prijs_c: (alle -> find "C").prijs"#,
+    );
+    assert_eq!(found(&source), "5");
+}
+
+#[test]
+fn find_on_a_rule_of_a_uses_that_appends_to_its_keyed_list() {
+    let source = keyed_list_filled_from_outside(
+        r#"uses z: artikel
+  -> with code: "Z", prijs: 9
+rule alle: artikelen -> with z
+rule prijs_z: (alle -> find "Z").prijs"#,
+        r#"uses w: winkel
+  -> with artikelen: x
+rule prijs_c: w.prijs_z - 4"#,
+    );
+    assert_eq!(found(&source), "5");
+}
+
+#[test]
+fn find_in_a_used_spec_on_its_keyed_list_bound_from_outside() {
+    let source = keyed_list_filled_from_outside(
+        "rule prijs_d: (artikelen -> find \"D\").prijs",
+        r#"uses w: winkel
+  -> with artikelen: x, y
+rule prijs_c: w.prijs_d - 2"#,
+    );
+    assert_eq!(found(&source), "5");
+}

@@ -296,8 +296,8 @@ fn run_vscode_precommit() {
 }
 
 fn run_deny_precommit() {
-    let config = versions::workspace_root().join(".cargo/deny.toml");
-    eprintln!("xtask: deny ({})", config.display());
+    let root = versions::workspace_root();
+    let config = root.join(".cargo/deny.toml");
     // Invoke the binary on PATH. `cargo deny` prefers $CARGO_HOME/bin (often
     // ~/.cargo/bin) over the flake's cargo-deny and can pick an older release.
     // cargo-deny 0.20+: `--config` is a top-level flag, not under `check`.
@@ -305,14 +305,34 @@ fn run_deny_precommit() {
         "cargo-deny",
         "Install cargo-deny 0.20+ or use `nix develop` (flake provides it).",
     );
-    let status = Command::new("cargo-deny")
-        .arg("--config")
-        .arg(&config)
-        .args(["check", "-D", "unmatched-skip", "-D", "unmatched-skip-root"])
-        .status()
-        .unwrap_or_else(|e| panic!("failed to run cargo-deny: {e}"));
-    if !status.success() {
-        exit_for_child_status(status, "cargo-deny check");
+    // The exceptions in the config are the workspace's: only there must each one match.
+    let workspace: &[&str] = &["-D", "unmatched-skip", "-D", "unmatched-skip-root"];
+    let zed: &[&str] = &[
+        "-A",
+        "unmatched-skip",
+        "-A",
+        "advisory-not-detected",
+        "-A",
+        "license-not-encountered",
+    ];
+    for (manifest, lints) in [
+        (root.join("Cargo.toml"), workspace),
+        (root.join(zed::EXTENSION_CARGO_REL), zed),
+    ] {
+        eprintln!("xtask: deny {} ({})", manifest.display(), config.display());
+        let status = Command::new("cargo-deny")
+            .arg("--locked")
+            .arg("--manifest-path")
+            .arg(&manifest)
+            .arg("--config")
+            .arg(&config)
+            .arg("check")
+            .args(lints)
+            .status()
+            .unwrap_or_else(|e| panic!("failed to run cargo-deny: {e}"));
+        if !status.success() {
+            exit_for_child_status(status, "cargo-deny check");
+        }
     }
 }
 

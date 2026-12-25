@@ -1101,30 +1101,21 @@ impl fmt::Display for UnitArg {
                     if factor.exp == 0 {
                         unreachable!("BUG: unit factor exponent cannot be zero");
                     }
-                    if factor.exp > 0 {
-                        if index > 0 {
-                            write!(f, " * ")?;
-                        }
+                    // `/` divides by the one factor after it and cannot start an
+                    // expression, so a leading negative factor keeps its exponent.
+                    let exponent = if index == 0 {
                         write!(f, "{}", factor.measure_ref)?;
-                        if factor.exp != 1 {
-                            write!(f, "^{}", factor.exp)?;
-                        }
+                        factor.exp
                     } else {
-                        let denominator_started =
-                            factors[..index].iter().any(|prior| prior.exp < 0);
-                        if denominator_started {
-                            write!(f, " * ")?;
-                        } else {
-                            write!(f, "/")?;
-                        }
-                        write!(f, "{}", factor.measure_ref)?;
-                        let positive_exp = factor
+                        let operator = if factor.exp > 0 { " * " } else { "/" };
+                        write!(f, "{operator}{}", factor.measure_ref)?;
+                        factor
                             .exp
-                            .checked_neg()
-                            .expect("BUG: negative unit factor exponent");
-                        if positive_exp != 1 {
-                            write!(f, "^{}", positive_exp)?;
-                        }
+                            .checked_abs()
+                            .expect("BUG: unit factor exponent magnitude")
+                    };
+                    if exponent != 1 {
+                        write!(f, "^{exponent}")?;
                     }
                 }
                 Ok(())
@@ -1967,11 +1958,15 @@ impl std::fmt::Display for ParentType {
 /// Wrap a value to emit canonical Lemma source (round-trippable). See module docs.
 pub struct AsLemmaSource<'a, T: ?Sized>(pub &'a T);
 
-/// Escape a string and wrap it in double quotes for Lemma source output.
-/// Handles `\` and `"` escaping.
+/// Wrap a parsed text in double quotes for Lemma source output. A Lemma text literal
+/// has no escapes: it runs to the next `"`, so its content is written as it is, and
+/// parsed text never holds a `"`.
 pub fn quote_lemma_text(s: &str) -> String {
-    let escaped = s.replace('\\', "\\\\").replace('"', "\\\"");
-    format!("\"{}\"", escaped)
+    assert!(
+        !s.contains('"'),
+        "BUG: parsed Lemma text cannot hold a double quote: {s:?}"
+    );
+    format!("\"{s}\"")
 }
 
 /// Format a number for Lemma source, preserving precision (trailing zeros).
@@ -2020,9 +2015,11 @@ impl<'a> fmt::Display for AsLemmaSource<'a, CommandArg> {
             CommandArg::Literal(Value::Number(d)) => {
                 write!(f, "{}", group_digits(&d.to_string()))
             }
-            CommandArg::Literal(Value::NumberWithUnit(d, unit)) => {
-                write!(f, "{} {}", group_digits(&d.to_string()), unit)
-            }
+            CommandArg::Literal(Value::NumberWithUnit(d, unit)) => match unit.as_str() {
+                "percent" => write!(f, "{}%", group_digits(&d.to_string())),
+                "permille" => write!(f, "{}%%", group_digits(&d.to_string())),
+                unit => write!(f, "{} {}", group_digits(&d.to_string()), unit),
+            },
             CommandArg::Literal(value) => write!(f, "{}", AsLemmaSource(value)),
             CommandArg::Label(s) => write!(f, "{}", s),
             CommandArg::UnitExpr(unit_arg) => write!(f, "{}", unit_arg),
@@ -2782,8 +2779,11 @@ mod tests {
         );
     }
 
+    /// A text literal has no escapes, so parsed text never holds a `"`; one that does
+    /// is a bug.
     #[test]
-    fn as_lemma_source_help_escapes_quotes() {
+    #[should_panic(expected = "BUG: parsed Lemma text cannot hold a double quote")]
+    fn as_lemma_source_help_with_a_quote_is_a_bug() {
         let fv = DataValue::Definition {
             base: Some(ParentType::Primitive {
                 primitive: PrimitiveKind::Text,
@@ -2796,10 +2796,25 @@ mod tests {
 
             list: None,
         };
-        assert_eq!(
-            format!("{}", AsLemmaSource(&fv)),
-            "text -> help \"say \\\"hello\\\"\""
-        );
+        let text = format!("{}", AsLemmaSource(&fv));
+        unreachable!("formatted a text holding a quote: {text}");
+    }
+
+    #[test]
+    fn as_lemma_source_help_writes_backslashes_as_they_are() {
+        let fv = DataValue::Definition {
+            base: Some(ParentType::Primitive {
+                primitive: PrimitiveKind::Text,
+            }),
+            constraints: Some(vec![test_constraint(
+                TypeConstraintCommand::Help,
+                vec![text_arg("a\\b")],
+            )]),
+            value: None,
+
+            list: None,
+        };
+        assert_eq!(format!("{}", AsLemmaSource(&fv)), "text -> help \"a\\b\"");
     }
 
     fn unit_arg_expr(prefix: DecimalNumber, factors: &[(&str, i32)]) -> UnitArg {
@@ -2829,6 +2844,30 @@ mod tests {
     fn unit_arg_display_meter_per_second_squared() {
         let arg = unit_arg_expr(DecimalNumber::from(1), &[("meter", 1), ("second", -2)]);
         assert_eq!(format!("{arg}"), "meter/second^2");
+    }
+
+    #[test]
+    fn unit_arg_display_divides_by_every_denominator() {
+        let arg = unit_arg_expr(
+            DecimalNumber::from(1),
+            &[("eur", 1), ("pallet", -1), ("week", -2)],
+        );
+        assert_eq!(format!("{arg}"), "eur/pallet/week^2");
+    }
+
+    #[test]
+    fn unit_arg_display_returns_to_the_numerator_after_a_denominator() {
+        let arg = unit_arg_expr(
+            DecimalNumber::from(1),
+            &[("eur", 1), ("pallet", -1), ("week", 1)],
+        );
+        assert_eq!(format!("{arg}"), "eur/pallet * week");
+    }
+
+    #[test]
+    fn unit_arg_display_keeps_a_leading_negative_exponent() {
+        let arg = unit_arg_expr(DecimalNumber::from(1), &[("week", -1), ("pallet", -1)]);
+        assert_eq!(format!("{arg}"), "week^-1/pallet");
     }
 
     #[test]

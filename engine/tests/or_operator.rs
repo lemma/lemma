@@ -381,10 +381,11 @@ rule selected: rows -> where((amount > 5 and amount < 10) or amount is 3)
     assert!(formatted.contains("a or b and c"), "{formatted}");
     assert!(formatted.contains("rule forced_parens:"), "{formatted}");
     assert!(formatted.contains("(a or b) and c"), "{formatted}");
-    assert!(formatted.contains("not(a) or b"), "{formatted}");
+    assert!(formatted.contains("not a or b"), "{formatted}");
+    assert!(!formatted.contains("not(a) or b"), "{formatted}");
     assert!(formatted.contains("a or not b"), "{formatted}");
     assert!(
-        formatted.contains("rows -> where(amount > 5 and amount < 10 or amount is 3)"),
+        formatted.contains("rows\n    -> where(amount > 5 and amount < 10 or amount is 3)"),
         "{formatted}"
     );
     assert_eq!(
@@ -463,19 +464,21 @@ rule r: a or b
 }
 
 #[test]
-fn prefix_not_then_or_is_a_parse_error() {
-    let error = document::load_err(
+fn bare_not_before_or_negates_one_operand() {
+    let answer = document::evaluate(
         r#"
 spec prefix
-data a: boolean
-data b: boolean
-rule r: not a or b
+rule bare_or: not true or true
+rule grouped_or: not(true or true)
+rule bare_and: not false and false
+rule cross: false and not true or true
 "#,
+        "prefix",
     );
-    assert!(
-        error.contains("found 'or'"),
-        "expected prefix error naming 'or', got: {error}"
-    );
+    assert_eq!(answer["bare_or"].format(), Some("true"));
+    assert_eq!(answer["grouped_or"].format(), Some("false"));
+    assert_eq!(answer["bare_and"].format(), Some("false"));
+    assert_eq!(answer["cross"].format(), Some("true"));
 }
 
 #[test]

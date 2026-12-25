@@ -29,7 +29,7 @@ See [Tools & SDKs](tools/readme.md) to embed Lemma in Rust, JavaScript, TypeScri
 
 ## Editor support
 
-Install the CLI, then use the VS Code/Cursor extension or point any LSP client at `lemma lsp` (stdio). The extension invokes `lemma lsp` automatically.
+Install the CLI, then use the VS Code/Cursor or Zed extension or point any LSP client at `lemma lsp` (stdio). The extension invokes `lemma lsp` automatically.
 
 ## Docker
 

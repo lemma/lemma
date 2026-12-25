@@ -4,11 +4,12 @@ use crate::runtime::plan::types::clone_elem;
 use std::collections::BTreeMap;
 
 impl Graph {
-    // A unit in a written default can read the receiving instance's own data.
+    // A unit in a written default can read the receiving instance's own data, and a written
+    // row is an instance of the global.
     // Forward presence separately so Core evaluates that default in its owner.
     pub(super) fn prepare_repository_defaults(&mut self, scopes: &[Scope]) {
         for (d, s) in scopes.iter().enumerate().skip(1) {
-            if d == s.request_root || !s.spec.global || s.open_fields.is_some() {
+            if d == s.request_root || !s.global || s.open_fields.is_some() {
                 continue;
             }
             for (l, data) in s.spec.data.iter().enumerate() {
@@ -29,6 +30,7 @@ impl Graph {
                             | Form::Compound(..)
                             | Form::Name(..)
                             | Form::Projection(..)
+                            | Form::Application(..)
                     ) {
                         let at = crate::compiler::resolve::span(&data.source_location);
                         let k = self.change_label(scopes, &[d]);
@@ -56,15 +58,95 @@ impl Graph {
         }
     }
 
+    /// The definition of the rows that a request writes in a list.
+    pub(super) fn request_row(&self, scopes: &[Scope], key @ (d, list): super::MemberId) -> usize {
+        let root = &self.nodes[self.roots[&key]];
+        if let (Form::Rows(_), Some(&fallback)) = (&root.form, root.parts.first()) {
+            if let Form::Items(super::Elem::Inst(rows)) = &self.nodes[fallback].form {
+                if let &[row] = rows.as_slice() {
+                    return row;
+                }
+            }
+        }
+        scopes[d].rows[&list]
+    }
+
+    /// The rows that a request writes in a row stand in its storage, which
+    /// has no input ports of its own. Pass the input of a calculated scope
+    /// down the matching storage, and return its label there.
+    fn storage_input(
+        &mut self,
+        scopes: &[Scope],
+        apps: &[Vec<usize>],
+        key: super::MemberId,
+        at: &Span,
+    ) -> Result<usize, Error> {
+        let mut route = Vec::new();
+        let mut next = key;
+        let mut value = loop {
+            if let Some(&label) = self.storage_inputs.get(&next) {
+                let storage = scopes[next.0].storage.expect("BUG: mirrored storage");
+                break self.push(at, Form::Name((storage, label)), vec![]);
+            }
+            route.push(next);
+            let (d, _) = next;
+            let storage = scopes[d].storage.expect("BUG: an input has row storage");
+            let arg = self.bindings[&next];
+            if scopes[storage].parent == scopes[d].parent {
+                break arg;
+            }
+            next = match self.nodes[arg].form {
+                Form::Name(key) if scopes[key.0].storage == scopes[storage].parent => key,
+                _ => {
+                    return Err(error(
+                        at,
+                        "repository inputs require a configured row application",
+                    ))
+                }
+            };
+        };
+        for key in route.into_iter().rev() {
+            let storage = scopes[key.0].storage.expect("BUG: mirrored storage");
+            let label = self.change_label(scopes, &[storage]);
+            let root = self.push(at, Form::Argument((storage, label)), vec![]);
+            self.member(storage, label, format!("#input{label}"), root);
+            if let Some(parent) = scopes[storage].parent {
+                for &list in scopes[parent].rows.keys() {
+                    if self.request_row(scopes, (parent, list)) == storage {
+                        let source = self.row_source(scopes, parent, value);
+                        self.row_wiring
+                            .entry((parent, list))
+                            .or_default()
+                            .push((label, source));
+                    }
+                }
+            }
+            for &app in &apps[storage] {
+                let node = &mut self.nodes[app];
+                let Form::Application(_, _, labels) = &mut node.form else {
+                    unreachable!("BUG: expected a resolved application")
+                };
+                labels.push(label);
+                node.parts.push(value);
+            }
+            self.bindings.insert((storage, label), value);
+            self.storage_inputs.insert(key, label);
+            value = self.push(at, Form::Name((storage, label)), vec![]);
+        }
+        Ok(self.storage_inputs[&key])
+    }
+
     fn attach_input(
         &mut self,
         scopes: &[Scope],
-        apps: &[usize],
+        all_apps: &[Vec<usize>],
         d: usize,
         label: usize,
         arg: usize,
         at: &Span,
     ) -> Result<(), Error> {
+        let apps = &all_apps[d];
+        self.bindings.insert((d, label), arg);
         let mut rows = false;
         if scopes[d].rows.values().any(|&row| row == d) {
             self.inherit_input(scopes, d, label);
@@ -81,6 +163,25 @@ impl Graph {
                         .or_default()
                         .push((label, source));
                     rows = true;
+                }
+            }
+            let parent = match (scopes[d].parent, &self.nodes[arg].form) {
+                (Some(parent), &Form::Name(key)) if key.0 == parent => Some(key),
+                _ => None,
+            };
+            for key in [Some((d, label)), parent].into_iter().flatten() {
+                let Some(storage) = scopes[key.0].storage else {
+                    continue;
+                };
+                for &list in scopes[storage].rows.keys() {
+                    if self.request_row(scopes, (storage, list)) == d {
+                        let source = self.storage_input(scopes, all_apps, key, at)?;
+                        self.row_wiring
+                            .entry((storage, list))
+                            .or_default()
+                            .push((label, source));
+                        rows = true;
+                    }
                 }
             }
         }
@@ -101,7 +202,6 @@ impl Graph {
             labels.push(label);
             node.parts.push(arg);
         }
-        self.bindings.insert((d, label), arg);
         Ok(())
     }
 
@@ -187,6 +287,9 @@ impl Graph {
         self.repository_declarations
             .insert((root, name.clone()), (d, l));
         self.member(root, label, name, value);
+        if s.rows.contains_key(&l) {
+            self.repository_rows.insert((root, label), (d, l));
+        }
         self.inherit_input(scopes, root, label);
         let read = self.push(at, Form::Name((root, label)), vec![]);
         let present = marker.map(|_| {
@@ -224,7 +327,7 @@ impl Graph {
     }
 
     pub(super) fn share_inputs(&mut self, scopes: &[Scope]) -> Result<(), Error> {
-        if self.clocks.is_empty() && !scopes.iter().skip(1).any(|s| s.spec.global) {
+        if self.clocks.is_empty() && !scopes.iter().skip(1).any(|s| s.global) {
             return Ok(());
         }
         let mut apps = vec![vec![]; scopes.len()];
@@ -243,12 +346,12 @@ impl Graph {
                 pending.push(parent);
             }
             let arg = self.clock(scopes, parent, &scopes[d].at);
-            self.attach_input(scopes, &apps[d], d, self.clocks[&d], arg, &scopes[d].at)?;
+            self.attach_input(scopes, &apps, d, self.clocks[&d], arg, &scopes[d].at)?;
         }
         let mut sources = BTreeMap::new();
         let mut forwarded = BTreeMap::new();
         for (d, s) in scopes.iter().enumerate().skip(1) {
-            if d == s.request_root || !s.spec.global || s.open_fields.is_some() {
+            if d == s.request_root || !s.global || s.open_fields.is_some() {
                 continue;
             }
             let owner = s.parent.unwrap_or(0);
@@ -316,7 +419,7 @@ impl Graph {
                             continue;
                         }
                         let port = self.change_label(scopes, &[parent]);
-                        self.attach_input(scopes, &apps[parent], parent, port, arg, &at)?;
+                        self.attach_input(scopes, &apps, parent, port, arg, &at)?;
                         let root = self.push(&at, Form::Argument((parent, port)), vec![]);
                         self.member(parent, port, format!("#input{port}"), root);
                         let read = self.push(&at, Form::Name((parent, port)), vec![]);
@@ -331,7 +434,7 @@ impl Graph {
                         };
                         arg = self.push(&at, Form::Choose, vec![arg, bound, value]);
                     }
-                    self.attach_input(scopes, &apps[d], d, field, arg, &at)?;
+                    self.attach_input(scopes, &apps, d, field, arg, &at)?;
                 }
             }
         }

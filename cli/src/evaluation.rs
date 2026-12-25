@@ -319,6 +319,7 @@ impl<'a> Evaluation<'a> {
                     .evaluated_instance(outcome)
                     .expect("BUG: an instance has a definition");
                 let spec = &declaration.declaration.name;
+                result["result"] = json!(instance);
                 if instance
                     .split('.')
                     .next_back()
@@ -338,6 +339,27 @@ impl<'a> Evaluation<'a> {
             | Evaluated::Amount(..)
             | Evaluated::Ratio(_) => {}
         }
+        if let Some(preferred) = outcome.preferred_unit() {
+            result["preferred_unit"] = json!(preferred);
+        }
+        let mut measure = serde_json::Map::new();
+        let mut ratio = serde_json::Map::new();
+        for unit in outcome.units() {
+            for (values, value) in [
+                (&mut measure, outcome.amount_in(unit)),
+                (&mut ratio, outcome.ratio_in(unit)),
+            ] {
+                if let Some(value) = value {
+                    let mut value = json!(Evaluated::Number(value));
+                    values.insert(unit.to_owned(), value["value"].take());
+                }
+            }
+        }
+        for (family, values) in [("measure", measure), ("ratio", ratio)] {
+            if !values.is_empty() {
+                result[family] = values.into();
+            }
+        }
         result
     }
 
@@ -355,6 +377,11 @@ impl<'a> Evaluation<'a> {
                     .expect("BUG: result list has this index");
                 list.push(self.value_json(&key, &item, rows));
             }
+            let texts = list
+                .iter()
+                .map(|item| item["result"].as_str())
+                .collect::<Option<Vec<_>>>();
+            result["result"] = json!(texts.map(|texts| texts.join(", ")));
             result["list"] = Value::Array(list);
         }
         result
@@ -412,22 +439,6 @@ impl<'a> Evaluation<'a> {
                 .collect::<serde_json::Map<_, _>>();
             if !choices.is_empty() {
                 row["open_options"] = choices.into();
-            }
-            if let Some(units) = self.target.plan.units(self.target.effective_at, name) {
-                let amounts = units
-                    .into_iter()
-                    .filter_map(|unit| {
-                        outcome.amount_in(unit).map(|amount| {
-                            (
-                                unit.to_string(),
-                                json!(lemma_engine::Value::Number(amount))["value"].take(),
-                            )
-                        })
-                    })
-                    .collect::<serde_json::Map<_, _>>();
-                if !amounts.is_empty() {
-                    row["measure"] = amounts.into();
-                }
             }
             let explanation = explain.with(outcome, |graph| {
                 let causes = graph
@@ -507,21 +518,42 @@ impl<'a> Evaluation<'a> {
         output
     }
 
+    fn instance_text(&self, outcome: &Outcome) -> String {
+        let instance = self.target.plan.evaluated_instance(outcome);
+        instance.expect("BUG: an instance has a definition").1
+    }
+
     pub fn text(&self, explain: Explain) -> String {
+        use lemma_engine::Value as Evaluated;
         let mut table = Table::new();
         table.load_preset(presets::UTF8_FULL);
         for (name, outcome) in &self.rules {
             if let Some(tree) = explain.with(outcome, ToString::to_string) {
                 table.add_row(vec![tree]);
             } else {
-                let formatted = outcome.format().map(str::to_owned).unwrap_or_else(|| {
-                    outcome
-                        .violations()
-                        .iter()
-                        .map(ToString::to_string)
+                let formatted = match (outcome.format(), outcome.value()) {
+                    (Some(text), _) => text.to_owned(),
+                    // The amount is exact, but its unit has no usable size.
+                    (None, Some(Evaluated::Amount(..) | Evaluated::Range(..))) => {
+                        "display unit unavailable".to_owned()
+                    }
+                    (None, Some(Evaluated::Instance)) => self.instance_text(outcome),
+                    (None, Some(Evaluated::List { len } | Evaluated::Keyed { len })) => (1..=len)
+                        .map(|index| {
+                            let item = self
+                                .answer
+                                .get(&format!("{name}.{index}"))
+                                .expect("BUG: result list has this index");
+                            match item.format() {
+                                Some(text) => text.to_owned(),
+                                None if item.value().is_some() => self.instance_text(&item),
+                                None => violations_text(&item),
+                            }
+                        })
                         .collect::<Vec<_>>()
-                        .join("\n")
-                });
+                        .join(", "),
+                    (None, _) => violations_text(outcome),
+                };
                 if self.rules.len() == 1 {
                     return formatted;
                 }
@@ -530,6 +562,12 @@ impl<'a> Evaluation<'a> {
         }
         table.to_string()
     }
+}
+
+fn violations_text(outcome: &Outcome) -> String {
+    let violations = outcome.violations();
+    let lines = violations.iter().map(ToString::to_string);
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 #[cfg(test)]

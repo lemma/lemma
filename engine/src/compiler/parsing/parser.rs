@@ -1567,7 +1567,14 @@ impl Parser {
                 "Write `uses @repo Spec [pin]`, then `data name: Spec list` or `rule name: Spec list`.",
             ));
         }
-        let (name, _) = self.parse_spec_name()?;
+        let (name, span) = self.parse_spec_name()?;
+        if name.split('.').any(str::is_empty) {
+            return Err(Error::parsing(
+                format!("Expected a name on both sides of '.', found '{name}'"),
+                self.make_source(span),
+                Some("Write `alias.typename`, where `alias` is the `uses` import name."),
+            ));
+        }
         if let Some((alias, type_name)) = name.rsplit_once('.') {
             return Ok(ParentType::Qualified {
                 spec_alias: alias.to_string(),
@@ -4007,7 +4014,11 @@ impl Parser {
             }
             ExprCont::PrefixArgumentEnd { keyword } => {
                 let argument = expr_of(value);
-                if !self.at_bare_argument_end()? {
+                // `not` binds tighter than `and` and `or`, so `not a or b` is
+                // `(not a) or b`. The chains outside this operand consume them.
+                let not_then_logic =
+                    keyword == "not" && self.at_any(&[TokenKind::And, TokenKind::Or])?;
+                if !not_then_logic && !self.at_bare_argument_end()? {
                     let tok = *self.peek()?;
                     return Err(self.error_at_token(
                         &tok,

@@ -563,8 +563,30 @@ impl Outcome {
                     }
                 }
             }
-            if let Some((Segment::Member(field), row)) = input.and_then(|input| input.split_last())
-            {
+            let mut read = input.and_then(|input| input.split_last());
+            if step.temporal == Temporal::Plain {
+                let mut passed = || {
+                    let (Segment::Member(field), row) = read? else {
+                        return None;
+                    };
+                    let reader = cells::frame_instance(answer.heap(), frame);
+                    let instance = on_demand(answer.instance_below(reader, row))?;
+                    formats.passed_unit(&answer, instance, field)
+                };
+                if key.is_some_and(|key| formats.branches.contains_key(&key)) || passed().is_some()
+                {
+                    let owner = step.owner_path();
+                    let input = input.map(AsRef::as_ref);
+                    let style = step.style.clone();
+                    let unit = formats.preferred(&mut answer, &owner, key, input, style.as_ref());
+                    if let Some((parts, style)) = unit {
+                        step.style = Some(style.clone());
+                        step.owner = Owner { place: 0, parts };
+                        read = None;
+                    }
+                }
+            }
+            if let Some((Segment::Member(field), row)) = read {
                 // Only a field of a row has the unit of that row.
                 if matches!(row.last().or(step.owner_end()), Some(Segment::Position(_))) {
                     let reader = cells::frame_instance(answer.heap(), frame);
@@ -701,6 +723,7 @@ impl Explanation {
                     _ => Vec::new(),
                 };
                 format::step_text(
+                    &self.shared.formats,
                     &mut self.shared.state.borrow_mut(),
                     &owner,
                     self.style.as_deref(),

@@ -497,12 +497,12 @@ fn show_declared_suggestions_canonical_for_targets() {
     assert_eq!(
         lemma_engine::parsing::AsLemmaSource(&plan.show("2026").unwrap().declaration.data[0].value)
             .to_string(),
-        "ratio -> minimum 0 percent -> suggest 15 percent"
+        "ratio -> minimum 0% -> suggest 15%"
     );
     assert_eq!(
         lemma_engine::parsing::AsLemmaSource(&plan.show("2026").unwrap().declaration.data[1].value)
             .to_string(),
-        "ratio -> suggest 1.5 percent"
+        "ratio -> suggest 1.5%"
     );
 }
 
@@ -526,4 +526,128 @@ rule after_surcharge: base * (100% + surcharge)
         .expect("evaluate");
     assert_eq!(response["after_discount"], 90);
     assert_eq!(response["after_surcharge"], 105);
+}
+
+// -----------------------------------------------------------------------------
+// Ratio arithmetic reads in every ratio unit in scope
+// -----------------------------------------------------------------------------
+
+/// The result `text` of `rule`, which reads in exactly the units of `expected`.
+fn assert_ratio(code: &str, spec: &str, rule: &str, text: &str, expected: &[(&str, &str)]) {
+    let plan = document::load_ok(code).plan(spec).expect("plan");
+    assert_eq!(
+        plan.primitive("2026", rule),
+        Some(lemma_engine::parsing::PrimitiveKind::Ratio)
+    );
+    let answer = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .expect("evaluate");
+    for (unit, value) in expected {
+        assert_eq!(
+            answer[rule].ratio_in(unit),
+            Some(value.parse().expect("decimal")),
+            "{unit}"
+        );
+    }
+    let mut units = plan.units("2026", rule).expect("ratio units");
+    units.sort_unstable();
+    assert_eq!(
+        units,
+        expected.iter().map(|(unit, _)| *unit).collect::<Vec<_>>()
+    );
+    assert_eq!(answer[rule].format(), Some(text));
+}
+
+const SPREAD_SPEC: &str = r#"
+spec lending
+data spread: ratio
+  -> unit basis_point: 10000
+data reduced: true
+
+rule half: 50 basis_point / 2
+rule chosen:
+  10 percent
+  unless reduced then 50 basis_point / 2
+"#;
+
+#[test]
+fn ratio_arithmetic_on_a_custom_unit_reads_in_every_ratio_unit_in_scope() {
+    assert_ratio(
+        SPREAD_SPEC,
+        "lending",
+        "half",
+        "25 basis_point",
+        &[
+            ("basis_point", "25"),
+            ("percent", "0.25"),
+            ("permille", "2.5"),
+        ],
+    );
+}
+
+#[test]
+fn unless_branch_in_a_custom_ratio_unit_reads_in_every_ratio_unit_in_scope() {
+    assert_ratio(
+        SPREAD_SPEC,
+        "lending",
+        "chosen",
+        "25 basis_point",
+        &[
+            ("basis_point", "25"),
+            ("percent", "0.25"),
+            ("permille", "2.5"),
+        ],
+    );
+}
+
+#[test]
+fn ratio_arithmetic_through_uses_reads_in_the_used_ratio_units() {
+    let code = r#"
+spec rates
+data spread: ratio
+  -> unit basis_point: 10000
+
+spec loan
+uses rates
+data margin: 120 basis_point
+rule monthly: margin / 12
+"#;
+    assert_ratio(
+        code,
+        "loan",
+        "monthly",
+        "10 basis_point",
+        &[("basis_point", "10"), ("percent", "0.1"), ("permille", "1")],
+    );
+}
+
+#[test]
+fn ratio_unit_name_with_two_factors_in_scope_reads_qualified_and_keeps_the_written_unit() {
+    let code = r#"
+spec wide
+data spread: ratio
+  -> unit point: 10000
+
+spec narrow
+data share: ratio
+  -> unit point: 1000
+
+spec quote
+uses wide
+uses narrow
+data offset: 30 wide.point
+rule half: offset / 2
+"#;
+    assert_ratio(
+        code,
+        "quote",
+        "half",
+        "15 wide.point",
+        &[
+            ("narrow.share.point", "1.5"),
+            ("percent", "0.15"),
+            ("permille", "1.5"),
+            ("wide.spread.point", "15"),
+        ],
+    );
 }

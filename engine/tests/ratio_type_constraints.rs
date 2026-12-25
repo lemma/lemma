@@ -95,7 +95,7 @@ rule out: r
     assert_eq!(
         lemma_engine::parsing::AsLemmaSource(&plan.show("2026").unwrap().declaration.data[0].value)
             .to_string(),
-        "ratio -> suggest 1.5 percent"
+        "ratio -> suggest 1.5%"
     );
 }
 

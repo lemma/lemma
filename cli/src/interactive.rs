@@ -1,4 +1,5 @@
 use crate::evaluation::{bind, Evaluation, Target};
+use crate::output;
 use anyhow::{Context, Result};
 use chrono::NaiveDate;
 use inquire::{validator::Validation, Confirm, DateSelect, MultiSelect, Select, Text};
@@ -299,7 +300,7 @@ pub fn prompt_data(target: &Target, rules: &[String], input: &mut Value) -> Resu
                             *input = candidate;
                             break;
                         }
-                        Err(error) => eprintln!("{error}"),
+                        Err(error) => output::note(format_args!("{error}")),
                     }
                 }
                 tasks.push(Task::Fill);
@@ -1024,6 +1025,58 @@ rule out: mass
         prompt_data(&p, &[], &mut input).unwrap();
         assert_eq!(input, json!({"now":"2026-03-15"}));
         assert!(eval(&p, input, &[]).missing().is_empty());
+    }
+
+    /// Every key evaluation asks for has a slot, and a global is asked once, at the top.
+    #[test]
+    fn a_global_that_rows_read_is_prompted_once_at_the_top() {
+        let p = plan(
+            r#"
+spec interval
+data minutes: number
+
+global spec settings
+uses interval
+data factor: number
+data intervals: interval list
+rule minutes: intervals -> sum intervals.minutes
+
+spec line
+uses settings
+data amount: number
+rule total: amount * settings.factor + settings.minutes
+
+spec sheet
+uses line
+data lines: line list
+rule overall: lines -> sum lines.total
+"#,
+            "sheet",
+        );
+        let schema = p
+            .plan
+            .input_schema(p.effective_at)
+            .expect("BUG: validated target has a schema");
+        assert_eq!(
+            list_prompts(&p, &schema, &schema, &[], &json!({}), ""),
+            ["lines", "settings.intervals"]
+        );
+
+        let row = row_schema(&schema, field_schema(&schema, "lines").unwrap()).unwrap();
+        let nested = list_prompts(&p, &schema, row, &[], &json!({"lines":[{}]}), "lines.1.");
+        assert!(nested.is_empty(), "{nested:?}");
+
+        let missing = eval(&p, json!({"lines":[{}]}), &[]).missing();
+        assert!(!missing.is_empty());
+        for key in &missing {
+            assert!(
+                field_schema(&schema, key).is_some(),
+                "no slot for '{key}': {schema}"
+            );
+            assert!(!key.contains(".1.settings"), "{key}");
+        }
+        assert!(field_schema(&schema, "settings.factor").is_some());
+        assert!(field_schema(&schema, "lines.1.settings.factor").is_none());
     }
 
     #[test]

@@ -145,7 +145,7 @@ fn errors() -> Value {
         diagnostic("missing_repository",json!({"source":span,"repository":string(),"spec":string()}),&["source"]),
         diagnostic("request",json!({"request_kind":{"const":"spec_not_found"},"repository":nullable_string(),"spec":string()}),&[]),
         diagnostic("request",json!({"request_kind":{"const":"invalid_path"},"path":string(),"suggestion":string()}),&["suggestion"]),
-        diagnostic("request",json!({"request_kind":{"const":"invalid_value"},"path":string()}),&[]),
+        diagnostic("request",json!({"request_kind":{"enum":["invalid_value","missing_row"]},"path":string()}),&[]),
         diagnostic("request",json!({"request_kind":{"enum":["invalid_path","invalid_value","duplicate_key"]},"index":index()}),&[]),
         diagnostic("request",json!({"request_kind":{"enum":["selection","index_overflow","layout_overflow","allocation_refused","intake"]}}),&[]),
         diagnostic("duplicate_spec",json!({"source":span,"first":span}),&[]),
@@ -170,12 +170,14 @@ fn show(defs: &mut Value) {
     let item = json!({"oneOf":[object(json!({"type":{"enum":["string","boolean"]}})),object(json!({"$ref":string()}))]});
     let pattern = object(json!({"pattern":string()}));
     let scalar = json!({"type":["string","boolean"]});
+    let bound = object(json!({"command":string(),"value":string(),"exclusive":{"type":"boolean"}}));
     let values = json!({"anyOf":[scalar,array(scalar.clone()),array(map(scalar.clone()))]});
     defs["ShowProperty"] = record(
         json!({
             "type":{"enum":["array","string","boolean"]},"items":item,
             "maxItems":index(),"description":string(),"examples":array(values.clone()),"default":values,
             "x-lemma-path":path,"x-lemma-type":reference("ShowType"),
+            "x-lemma-bounds":array(bound),
             "x-lemma-needed-by-rules":array(string()),"pattern":string(),"enum":array(string()),
             "allOf":array(object(json!({"items":pattern})))
         }),
@@ -185,6 +187,7 @@ fn show(defs: &mut Value) {
             "description",
             "examples",
             "default",
+            "x-lemma-bounds",
             "pattern",
             "enum",
             "allOf",
@@ -193,10 +196,10 @@ fn show(defs: &mut Value) {
     let properties = map(reference("ShowProperty"));
     defs["ShowRow"] = record(
         json!({
-            "title":string(),"type":{"const":"object"},"additionalProperties":{"const":true},
+            "title":string(),"description":string(),"type":{"const":"object"},"additionalProperties":{"const":true},
             "properties":properties,"required":array(string()),"propertyNames":object(json!({"enum":array(string())}))
         }),
-        &["propertyNames"],
+        &["description", "propertyNames"],
     );
     expressions(defs);
     let expr = reference("ShowExpression");
@@ -208,13 +211,13 @@ fn show(defs: &mut Value) {
     }));
     defs["Show"] = record(
         json!({
-            "$schema":{"const":DRAFT},"title":string(),"type":{"const":"object"},
+            "$schema":{"const":DRAFT},"title":string(),"description":string(),"type":{"const":"object"},
             "additionalProperties":{"const":false},"required":array(string()),"properties":properties,
             "$defs":map(reference("ShowRow")),"x-lemma-rules":map(reference("ShowRule")),
             "x-lemma-row-field-needed-by-rules":map(map(array(string()))),
             "x-lemma-effective-from":nullable_string()
         }),
-        &["x-lemma-row-field-needed-by-rules"],
+        &["description", "x-lemma-row-field-needed-by-rules"],
     );
 }
 

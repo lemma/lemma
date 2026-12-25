@@ -32,6 +32,8 @@ pub enum RequestError {
     InvalidValue(usize),
     DuplicateKey(usize),
     Intake,
+    /// A path below a row that its list does not have in the request.
+    MissingRow(String),
 }
 
 impl Input {

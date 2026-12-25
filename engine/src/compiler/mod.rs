@@ -163,6 +163,10 @@ impl std::fmt::Display for Error {
                 }
                 Ok(())
             }
+            Self::Input(crate::runtime::RequestError::MissingRow(path)) => write!(
+                f,
+                "the request has no row {path}: supply the list with all of its rows"
+            ),
             Self::Input(reason) => write!(f, "invalid request: {reason:?}"),
             Self::InvalidPath(path) => write!(f, "unknown input path {path}"),
             Self::UnknownMember { path, suggestion } => {

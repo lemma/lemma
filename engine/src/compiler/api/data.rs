@@ -428,6 +428,8 @@ impl super::Plan {
                     None => Owner::Path(caller),
                 };
                 let bare = name.rsplit('.').next().expect("BUG: resolved unit name");
+                let shared = &self.formats.shared_sizes;
+                let definition = *shared.get(&definition).unwrap_or(&definition);
                 let size = self
                     .formats
                     .unit_size(definition, factor.measure, bare)

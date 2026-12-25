@@ -564,3 +564,16 @@ rule scaled: (m * r) as kg"#;
     let result = document::formatted(&with_ratio, "units", "scaled");
     assert_eq!(result, "15 kg");
 }
+
+#[test]
+fn compound_unit_with_an_unknown_factor_on_an_imported_measure_is_a_planning_error() {
+    document::expect_plan_error(
+        r#"
+spec packaging
+uses lemma std
+data pack_mass: std.mass
+  -> unit kilogram_per_crate: kilogram/crate
+"#,
+        "Unknown unit 'crate' in the definition of 'kilogram_per_crate'",
+    );
+}

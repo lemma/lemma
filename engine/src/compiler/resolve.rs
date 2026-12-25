@@ -48,6 +48,8 @@ pub(super) struct Scope<'a> {
     pub spec: &'a LemmaSpec,
     /// The declaration owning request inputs and local measure identities.
     pub request_root: usize,
+    /// Whether the data without a value are shared inputs. Each row of a list has its own data.
+    pub global: bool,
     pub repo: Option<String>,
     pub effective: Option<u64>,
     pub at: Span,
@@ -69,6 +71,8 @@ pub(super) struct Scope<'a> {
     pub templates: BTreeMap<usize, usize>,
     pub direct_templates: BTreeMap<usize, usize>,
     pub fixed_templates: BTreeMap<usize, usize>,
+    /// Members of this scope's imports that a consumer binds.
+    pub bound: Vec<(crate::compiler::parsing::Reference, Span)>,
     pub storage: Option<usize>,
     pub mapped_children: BTreeMap<usize, usize>,
     pub selection_storage: bool,
@@ -250,6 +254,7 @@ impl<'a> Scope<'a> {
         Ok(Scope {
             spec,
             request_root: 0,
+            global: spec.global,
             repo,
             effective,
             at: location.clone(),
@@ -267,6 +272,7 @@ impl<'a> Scope<'a> {
             templates: BTreeMap::new(),
             direct_templates: BTreeMap::new(),
             fixed_templates: BTreeMap::new(),
+            bound: Vec::new(),
             fallback: BTreeMap::new(),
             fields: vec![],
             storage: None,
@@ -381,6 +387,22 @@ impl<'a> Scope<'a> {
         )
     }
 
+    /// The definition of the written rows of a list, before its template applies.
+    pub fn written_row(&self, scopes: &[Scope], list: usize, row: usize) -> usize {
+        self.forwarded_rows
+            .get(&list)
+            .copied()
+            .or(scopes[row].storage)
+            .unwrap_or(row)
+    }
+
+    /// The import that fills every row of a list as the row is written.
+    pub fn row_template(&self, list: usize) -> Option<&usize> {
+        self.fixed_templates
+            .get(&list)
+            .or_else(|| self.direct_templates.get(&list))
+    }
+
     pub fn row_input(&self, path: &crate::compiler::parsing::Reference) -> Option<usize> {
         let &field = self.labels.get(path.name.as_str())?;
         (path.segments.is_empty()
@@ -391,6 +413,35 @@ impl<'a> Scope<'a> {
                 Some(DataValue::Definition { list: None, .. })
             ))
         .then_some(field)
+    }
+
+    /// What a consumer binds below one import, from that import on.
+    pub fn bound_below(
+        &self,
+        alias: usize,
+    ) -> impl Iterator<Item = (crate::compiler::parsing::Reference, Span)> + '_ {
+        self.bound.iter().filter_map(move |(path, at)| {
+            let (first, rest) = path.segments.split_first()?;
+            (self.labels.get(first.as_str()) == Some(&alias)).then(|| {
+                let path = crate::compiler::parsing::Reference {
+                    segments: rest.to_vec(),
+                    name: path.name.clone(),
+                };
+                (path, at.clone())
+            })
+        })
+    }
+
+    /// What is bound on one import, by this scope and by its consumer.
+    pub fn bound_on(&self, alias: usize) -> Vec<(crate::compiler::parsing::Reference, Span)> {
+        let DataValue::Import { bindings, .. } = &self.spec.data[alias].value else {
+            unreachable!("BUG: a binding is on an import")
+        };
+        bindings
+            .iter()
+            .map(|b| (b.path.clone(), span(&b.source_location)))
+            .chain(self.bound_below(alias))
+            .collect()
     }
 
     pub fn mapped_list(&self, label: usize) -> bool {
@@ -678,9 +729,12 @@ fn seal_path(
         .get(path.name.as_str())
         .ok_or_else(|| error(at, format!("unknown input {}", path.name)))?;
     if s.fields.contains(&field) {
-        return Err(error(at, "a template cannot bind a key field"));
+        return Err(error(
+            at,
+            "a template cannot bind a key field: the rows of a list differ in their key",
+        ));
     }
-    if !s.spec.global {
+    if !s.global {
         sealed.entry(owner).or_default().insert(field);
     }
     Ok(())
@@ -692,7 +746,7 @@ fn seal_children(
     owner: usize,
 ) -> Result<(), Error> {
     for (&alias, &child) in &scopes[owner].children {
-        if scopes[child].spec.global {
+        if scopes[child].global {
             continue;
         }
         let (source, field) = scopes[owner]
@@ -710,7 +764,78 @@ fn seal_children(
     Ok(())
 }
 
-pub(super) fn scalar_fallback(
+/// An input and the data it takes its type from, nearest first, each with its scope, and
+/// whether that type is a list. A type of a selected version is not followed.
+fn declarations<'a>(
+    scopes: &[Scope<'a>],
+    d: usize,
+    data: &'a crate::compiler::parsing::LemmaData,
+) -> (Vec<(usize, &'a crate::compiler::parsing::LemmaData)>, bool) {
+    use crate::compiler::parsing::ParentType;
+    let mut found = vec![(d, data)];
+    let mut visited = BTreeSet::new();
+    let (mut owner, mut data) = (d, data);
+    loop {
+        let DataValue::Definition {
+            base: Some(base), ..
+        } = &data.value
+        else {
+            return (found, false);
+        };
+        let mut ty = base;
+        while let ParentType::Qualified { spec_alias, inner } = ty {
+            let scope = &scopes[owner];
+            let Some(&child) = scope
+                .labels
+                .get(spec_alias.as_str())
+                .and_then(|label| scope.children.get(label))
+            else {
+                return (found, false);
+            };
+            owner = child;
+            ty = inner;
+        }
+        let ParentType::Custom { name } = ty else {
+            return (found, matches!(ty, ParentType::List { .. }));
+        };
+        let scope = &scopes[owner];
+        let Some(&label) = scope.labels.get(name.as_str()) else {
+            return (found, false);
+        };
+        data = match scope.spec.data.get(label) {
+            // A literal defines its input kind. It is no value of the type.
+            Some(parent)
+                if visited.insert((owner, label))
+                    && matches!(parent.value, DataValue::Definition { value: None, .. }) =>
+            {
+                parent
+            }
+            _ => return (found, false),
+        };
+        found.push((owner, data));
+    }
+}
+
+/// The value that a scalar input has when nothing is supplied, with the scope that writes
+/// it. An input takes the value of the data it names as its type, unless it has its own.
+pub(super) fn inherited_fallback<'a>(
+    scopes: &[Scope<'a>],
+    d: usize,
+    data: &'a crate::compiler::parsing::LemmaData,
+) -> Result<Option<(usize, &'a crate::compiler::parsing::ParsedValue, Span)>, Error> {
+    let (found, list) = declarations(scopes, d, data);
+    if list {
+        return Ok(None);
+    }
+    for (owner, data) in found {
+        if let Some((value, at)) = scalar_fallback(data)? {
+            return Ok(Some((owner, value, at)));
+        }
+    }
+    Ok(None)
+}
+
+fn scalar_fallback(
     data: &crate::compiler::parsing::LemmaData,
 ) -> Result<Option<(&crate::compiler::parsing::ParsedValue, Span)>, Error> {
     let DataValue::Definition {
@@ -913,21 +1038,22 @@ fn extend_selection_imports<'a>(
     Ok(())
 }
 
-pub(super) fn selected_fallback(data: &crate::compiler::parsing::LemmaData) -> Result<bool, Error> {
-    if let DataValue::Definition {
-        base: Some(crate::compiler::parsing::ParentType::List { .. }),
-        list,
-        constraints,
-        ..
-    } = &data.value
-    {
-        return Ok(list.as_ref().is_some_and(|body| !body.rows.is_empty())
-            || constraints
-                .iter()
-                .flatten()
-                .any(|c| c.command == crate::compiler::parsing::TypeConstraintCommand::With));
+pub(super) fn selected_fallback(
+    scopes: &[Scope],
+    d: usize,
+    data: &crate::compiler::parsing::LemmaData,
+) -> Result<bool, Error> {
+    let (found, list) = declarations(scopes, d, data);
+    if list {
+        return Ok(found.iter().any(|(_, data)| {
+            matches!(&data.value, DataValue::Definition { list, constraints, .. }
+            if list.as_ref().is_some_and(|body| !body.rows.is_empty())
+                || constraints.iter().flatten().any(|c| {
+                    c.command == crate::compiler::parsing::TypeConstraintCommand::With
+                }))
+        }));
     }
-    Ok(scalar_fallback(data)?.is_some())
+    Ok(inherited_fallback(scopes, d, data)?.is_some())
 }
 
 // A request row stores the union of open inputs by path. A rule
@@ -969,7 +1095,9 @@ fn collect_selection_inputs(
                             format!("{name} cannot be both an input and a row list"),
                         ));
                     }
-                    if !scopes[target].rows.contains_key(&label) && selected_fallback(input)? {
+                    if !scopes[target].rows.contains_key(&label)
+                        && selected_fallback(scopes, target, input)?
+                    {
                         scopes[raw].selected_defaults.insert(field);
                     }
                     // Prefer a typed storage slot if any declaration names a
@@ -1303,8 +1431,7 @@ pub(super) fn resolve_catalog<'a>(
         return Err(error(program, "root exceeds configured size limits"));
     }
     let mut configured = BTreeSet::new();
-    // Bindings of a use that name an input of one of its imports.
-    let mut nested_bindings = BTreeMap::<usize, Vec<(&[String], &str)>>::new();
+    let mut listed = BTreeSet::new();
     while i < scopes.len() {
         let spec = scopes[i].spec;
         let mut recursive_rows = None;
@@ -1480,6 +1607,7 @@ pub(super) fn resolve_catalog<'a>(
                                 Some(i),
                                 s.key,
                             )?;
+                            child.global = false;
                             child.follows = s.follows;
                             child.next = s.next;
                             let row =
@@ -1589,7 +1717,11 @@ pub(super) fn resolve_catalog<'a>(
                         follows &= spec_ref.effective.is_none()
                             && versions.is_none()
                             && effective_ref.is_none();
-                        if !bindings.is_empty() || versions.is_some() || effective_ref.is_some() {
+                        if !bindings.is_empty()
+                            || versions.is_some()
+                            || effective_ref.is_some()
+                            || scopes[i].bound_below(alias).next().is_some()
+                        {
                             template = Some(alias);
                         }
                         repo = spec_ref
@@ -1622,36 +1754,29 @@ pub(super) fn resolve_catalog<'a>(
                 }
             }
             child.inherit_selection(&scopes[i], follows);
+            child.global &= !is_list;
             let index = add_scope(&mut scopes, &mut count, child, &at, resources)?;
             if is_list {
+                listed.insert(index);
                 scopes[i].rows.insert(label, index);
                 scopes[i].fallback.insert(label, fallback);
                 if let Some(alias) = template {
+                    if alias != label {
+                        scopes[index].bound = scopes[i].bound_on(alias);
+                    }
                     configured.insert(index);
                     scopes[i].templates.insert(label, alias);
                 }
             } else {
                 // Only a bound list needs a distinct row definition. Other
                 // bindings on the use keep its ordinary recursive self-list.
-                let mut bound = Vec::new();
-                if let DataValue::Import { bindings, .. } = &data.value {
-                    bound.extend(bindings.iter().map(|binding| {
-                        (binding.path.segments.as_slice(), binding.path.name.as_str())
-                    }));
-                }
-                for &(path, name) in nested_bindings.get(&i).into_iter().flatten() {
-                    if let Some((first, rest)) = path.split_first() {
-                        if first == &data.reference.name {
-                            bound.push((rest, name));
-                        }
-                    }
-                }
+                let mut bound = scopes[i].bound_on(label);
                 let child = &scopes[index];
-                let binds_list = bound.iter().any(|(path, name)| {
-                    path.is_empty()
+                let binds_list = bound.iter().any(|(path, _)| {
+                    path.segments.is_empty()
                         && child
                             .labels
-                            .get(*name)
+                            .get(path.name.as_str())
                             .and_then(|&field| child.spec.data.get(field))
                             .is_some_and(|input| {
                                 matches!(
@@ -1665,11 +1790,11 @@ pub(super) fn resolve_catalog<'a>(
                                 )
                             })
                 });
-                bound.retain(|(path, _)| !path.is_empty());
-                if !bound.is_empty() {
-                    nested_bindings.insert(index, bound);
-                }
-                if configured.contains(&i) || binds_list {
+                bound.retain(|(path, _)| !path.segments.is_empty());
+                scopes[index].bound = bound;
+                // The rows of a list can need storage of their own, which
+                // holds the open inputs of their instances.
+                if configured.contains(&i) || listed.contains(&i) || binds_list {
                     configured.insert(index);
                 }
                 scopes[i].children.insert(label, index);
@@ -1892,7 +2017,7 @@ pub(super) fn resolve_catalog<'a>(
                                 ..
                             }
                         )
-                        || scalar_fallback(data)?.is_some()
+                        || inherited_fallback(&scopes, v, data)?.is_some()
                     {
                         needs_ports = true;
                         break;
@@ -1919,9 +2044,6 @@ pub(super) fn resolve_catalog<'a>(
     let mut sealed_rows = BTreeSet::new();
     for host in 0..scopes.len() {
         for (alias, child) in scopes[host].children.clone() {
-            if scopes[child].rows.is_empty() {
-                continue;
-            }
             let Some(DataValue::Import { bindings, .. }) =
                 scopes[host].spec.data.get(alias).map(|d| &d.value)
             else {
@@ -1932,8 +2054,7 @@ pub(super) fn resolve_catalog<'a>(
                 else {
                     continue;
                 };
-                if !binding.path.segments.is_empty()
-                    || targets.is_empty()
+                if targets.is_empty()
                     || !targets.iter().all(|r| {
                         r.segments.is_empty()
                             && scopes[host]
@@ -1944,7 +2065,20 @@ pub(super) fn resolve_catalog<'a>(
                 {
                     continue;
                 }
-                let Some(&list) = scopes[child].labels.get(binding.path.name.as_str()) else {
+                let owner = binding.path.segments.iter().try_fold(child, |owner, part| {
+                    let scope = &scopes[owner];
+                    scope
+                        .children
+                        .get(scope.labels.get(part.as_str())?)
+                        .copied()
+                });
+                let Some((child, list)) = owner.and_then(|owner| {
+                    let &list = scopes[owner].labels.get(binding.path.name.as_str())?;
+                    scopes[owner]
+                        .rows
+                        .contains_key(&list)
+                        .then_some((owner, list))
+                }) else {
                     continue;
                 };
                 sealed_rows.insert((child, list));
@@ -1986,7 +2120,7 @@ pub(super) fn resolve_catalog<'a>(
             shared.entry(d).or_default();
         }
         for (&field, &child) in &scopes[d].children {
-            if scopes[child].spec.global {
+            if scopes[child].global {
                 shared.entry(d).or_default().insert(field);
             } else if shared.contains_key(&child) {
                 shared.entry(d).or_default();
@@ -2025,7 +2159,7 @@ pub(super) fn resolve_catalog<'a>(
                             .children
                             .values()
                             .copied()
-                            .filter(|&v| !scopes[v].spec.global),
+                            .filter(|&v| !scopes[v].global),
                     );
                 }
             }
@@ -2040,9 +2174,10 @@ pub(super) fn resolve_catalog<'a>(
                 // Mapping a separate storage row would create its recursive
                 // children before the parent's bindings are in scope. For
                 // supplied rows, capture direct bindings on the list instead.
+                let inherited = scopes[d].bound_below(alias).collect::<Vec<_>>();
                 if recursive.contains(&row)
                     && sealed.is_empty()
-                    && scopes[d].fallback[&list].is_empty()
+                    && inherited.is_empty()
                     && !scopes[d].alternatives.contains_key(&alias)
                     && bindings
                         .iter()
@@ -2060,6 +2195,9 @@ pub(super) fn resolve_catalog<'a>(
                         &binding.path,
                         &span(&binding.source_location),
                     )?;
+                }
+                for (path, at) in &inherited {
+                    seal_path(&scopes, &mut sealed, row, path, at)?;
                 }
             }
             if let Some(alias) = scopes[d]
@@ -2128,16 +2266,14 @@ pub(super) fn resolve_catalog<'a>(
                 // wrapper still have one request path per row.
                 for (&field, &child) in &scopes[owner].children {
                     let wrapper = &scopes[child];
-                    if wrapper.spec.global
-                        && wrapper.children.values().any(|&v| !scopes[v].spec.global)
-                    {
+                    if wrapper.global && wrapper.children.values().any(|&v| !scopes[v].global) {
                         fields.remove(&field);
                         let shared = sealed.entry(child).or_default();
                         shared.extend((0..wrapper.spec.data.len()).filter(|label| {
                             wrapper
                                 .children
                                 .get(label)
-                                .is_none_or(|&v| scopes[v].spec.global)
+                                .is_none_or(|&v| scopes[v].global)
                         }));
                     }
                 }
@@ -2157,9 +2293,11 @@ pub(super) fn resolve_catalog<'a>(
                 }
                 raw.templates.clear();
                 raw.repository_rows.clear();
+                let mut copies = Vec::new();
                 for child in raw.children.values_mut() {
                     if let Some(storage) = scopes[*child].storage {
                         *child = storage;
+                        copies.push(storage);
                     }
                 }
                 raw.fields.clear();
@@ -2168,52 +2306,32 @@ pub(super) fn resolve_catalog<'a>(
                         .filter(|i| !fields.contains(i) && raw.recursive_template != Some(*i))
                         .collect(),
                 );
-                // Request rows need static unit tables to decode supplied
-                // amounts. A table-only copy exposes no repository inputs.
-                let mut tables = Vec::new();
+                // Request rows need unit tables to decode supplied amounts. A
+                // table-only copy exposes no repository inputs, and the
+                // calculated row reads the sizes that depend on them.
                 for (&field, child) in &mut raw.children {
                     let source = &scopes[*child];
-                    if !source.spec.global
+                    if !source.global
                         || !source.children.is_empty()
                         || !source.alternatives.is_empty()
                     {
                         continue;
                     }
-                    let mut units = source
-                        .spec
-                        .data
-                        .iter()
-                        .filter_map(|input| {
-                            if let DataValue::Definition { constraints, .. } = &input.value {
-                                constraints.as_ref()
-                            } else {
-                                None
-                            }
-                        })
-                        .flatten()
-                        .filter(|command| {
-                            command.command == crate::compiler::parsing::TypeConstraintCommand::Unit
-                        })
-                        .peekable();
-                    if units.peek().is_none()
-                        || units.any(|unit| {
-                            unit.args.iter().any(|arg| {
-                                matches!(
-                                    arg,
-                                    crate::compiler::parsing::CommandArg::UnitExpr(
-                                        crate::compiler::parsing::UnitArg::Reference(_)
-                                    )
-                                )
-                            })
-                        })
-                    {
+                    let declares_units = source.spec.data.iter().any(|input| {
+                        matches!(&input.value, DataValue::Definition { constraints: Some(constraints), .. }
+                            if constraints.iter().any(|command| {
+                                command.command
+                                    == crate::compiler::parsing::TypeConstraintCommand::Unit
+                            }))
+                    });
+                    if !declares_units {
                         continue;
                     }
                     let mut table = source.clone();
                     table.open_fields = Some(BTreeSet::new());
                     let at = table.at.clone();
                     *child = add_scope(&mut scopes, &mut count, table, &at, resources)?;
-                    tables.push(*child);
+                    copies.push(*child);
                     raw.open_fields
                         .as_mut()
                         .expect("BUG: row storage has open fields")
@@ -2222,7 +2340,7 @@ pub(super) fn resolve_catalog<'a>(
                 defer_selections(&mut scopes, owner, &mut raw, &mut count, resources)?;
                 let at = raw.at.clone();
                 let storage = add_scope(&mut scopes, &mut count, raw, &at, resources)?;
-                for child in tables {
+                for child in copies {
                     scopes[child].parent = Some(storage);
                 }
                 scopes[owner].storage = Some(storage);
@@ -2331,6 +2449,7 @@ fn link_list_arguments(
 ) -> Result<(), Error> {
     let mut links = BTreeMap::new();
     let mut copies = vec![Vec::new(); scopes.len()];
+    let mut own_rows = BTreeMap::<usize, (usize, Vec<usize>)>::new();
     let mut placed = Vec::new();
     let mut sites = scopes.iter().map(|s| s.at.clone()).collect::<Vec<_>>();
     for (host, scope) in scopes.iter().enumerate() {
@@ -2406,6 +2525,13 @@ fn link_list_arguments(
                         }
                         copies[child].push(target);
                         placed.push((declared, target));
+                        if std::ptr::eq(scopes[declared].spec, scopes[child].spec) {
+                            own_rows
+                                .entry(child)
+                                .or_insert_with(|| (label, Vec::new()))
+                                .1
+                                .push(target);
+                        }
                         if declared == child {
                             target
                         } else {
@@ -2531,9 +2657,24 @@ fn link_list_arguments(
     let mut sizes = vec![0usize; scopes.len()];
     let limit = resources.max_expression_count;
     let mut total = 0usize;
+    let mut depths = vec![0usize; scopes.len()];
     for i in super::lower::evidence::dependency_order(copies.clone(), 0..scopes.len(), |i| {
         sites[i].clone()
     })? {
+        // Rows of a recursive list have one definition. The deepest of them has
+        // a definition for every level that the others need.
+        if let Some((label, sources)) = own_rows.get(&i) {
+            let mut deepest = sources[0];
+            for &source in sources {
+                if depths[source] > depths[deepest] {
+                    deepest = source;
+                }
+            }
+            depths[i] = 1 + depths[deepest];
+            if scopes[i].rows[label] == i {
+                links.insert((i, *label), (deepest, None));
+            }
+        }
         for &source in &copies[i] {
             sizes[i] += 1 + sizes[source];
             if sizes[i] > limit - total {
@@ -2547,6 +2688,7 @@ fn link_list_arguments(
     }
     // A row that itself carries a bound list needs the same element
     // definition as the named source's list. The instance remains fresh.
+    placed.sort_by_key(|&(_, alias)| std::cmp::Reverse(depths[alias]));
     for (row, alias) in placed {
         for &field in scopes[alias].rows.keys() {
             if let Some(&(target, _)) = links.get(&(alias, field)) {
@@ -2666,10 +2808,16 @@ fn link_list_arguments(
                     }
                 }
                 scopes[child].forwarded_rows.insert(label, row);
+                if let Some(raw) = scopes[child].storage {
+                    scopes[raw].rows.insert(label, row);
+                }
                 continue;
             }
         }
         scopes[child].rows.insert(label, row);
+        if let Some(raw) = scopes[child].storage {
+            scopes[raw].rows.insert(label, row);
+        }
     }
     Ok(())
 }

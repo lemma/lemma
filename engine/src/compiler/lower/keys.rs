@@ -85,6 +85,22 @@ fn key_endpoint(graph: &Graph, heap: &mut Heap, expr: usize) -> Result<Option<Pa
     Ok(Some(Part { id, size }))
 }
 
+/// The expression a consumer binds to an input that has one application. The
+/// inputs of a row can differ per row, so a read of those stays as it is.
+fn bound(graph: &Graph, rows: &BTreeSet<super::MemberId>, mut expr: usize) -> usize {
+    while let Form::Name(member) | Form::Projection(member) = &graph.nodes[expr].form {
+        let Some(&source) = graph
+            .bindings
+            .get(member)
+            .filter(|_| !rows.contains(member))
+        else {
+            break;
+        };
+        expr = source;
+    }
+    expr
+}
+
 #[derive(Default)]
 pub(super) struct LiteralKeys {
     rows: Vec<WrittenKey>,
@@ -119,14 +135,18 @@ impl LiteralKeys {
         });
     }
 
-    pub(super) fn check(&self, graph: &Graph) -> Result<(), Error> {
+    pub(super) fn check(
+        &self,
+        graph: &Graph,
+        inputs: &BTreeSet<super::MemberId>,
+    ) -> Result<(), Error> {
         let mut heap = Heap::new();
         let mut rows: Vec<Vec<Part>> = Vec::new();
         let mut scalars = Some(BTreeSet::new());
         for row in &self.rows {
             let mut key = Vec::new();
             for &(field, id) in &row.parts {
-                let Some(part) = literal(graph, &mut heap, id)? else {
+                let Some(part) = literal(graph, &mut heap, bound(graph, inputs, id))? else {
                     continue;
                 };
                 if empty_part(&heap, part.id) {

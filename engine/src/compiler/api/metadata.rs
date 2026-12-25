@@ -167,8 +167,8 @@ impl Plan {
                 return Some(names);
             }
         } else if !names.is_empty() {
-            for (_, name, _) in self.formats.ratio_units.get(&public).into_iter().flatten() {
-                if !names.contains(&name.as_str()) {
+            for name in self.formats.ratio_names(public) {
+                if !names.contains(&name) {
                     names.push(name);
                 }
             }

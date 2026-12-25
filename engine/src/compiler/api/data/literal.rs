@@ -108,8 +108,11 @@ impl Plan {
             .get(&site)
             .into_iter()
             .flatten()
-            .filter(|(owner, label, _)| label == name && qualifier.is_none_or(|q| q == owner))
-            .map(|(_, _, factor)| factor);
+            .filter(|entry| {
+                entry.path == unit
+                    || (entry.unit == name && qualifier.is_none_or(|q| q == entry.ty))
+            })
+            .map(|entry| &entry.factor);
         let factor = factors
             .next()
             .ok_or_else(|| invalid(format!("unknown ratio unit '{unit}'")))?;

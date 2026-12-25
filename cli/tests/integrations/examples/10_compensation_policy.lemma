@@ -48,7 +48,9 @@ uses policy: base_policy
   -> with cost_of_living_adjustment: 3%
   -> with stock_grant_percentage: stock_grant_percentage
 
-data department: "Engineering"
+data bonus_pool:  15%
+data stock_grant: 5%
+data department:  "Engineering"
 data level_multiplier: number
   -> minimum 0
   -> suggest 1.0

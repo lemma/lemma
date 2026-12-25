@@ -111,7 +111,7 @@ On range types, `lower` / `upper` bound endpoints; `minimum` / `maximum` bound *
 
 **Lists**
 
-A list is ordered rows of one type. `data fares: money list` holds values; `data staff: employee list` holds instances of Spec `employee` (import the row Spec with `uses employee`), whose `data` are the columns and whose rules are computed per row. No list literals: each `-> with` adds rows, comma-separated. A list without rows is empty, never missing data. Evaluation data may replace a whole list with one JSON array (strings for values, objects keyed by row data names for instances) or patch unbound cells with dotted keys (`staff.2.salary`). Do not name data, rules, specs, aliases, or units after list keywords (see **Syntax**).
+A list is ordered rows of one type. `data fares: money list` holds values; `data staff: employee list` holds instances of Spec `employee` (import the row Spec with `uses employee`), whose `data` are the columns and whose rules are computed per row. No list literals: each `-> with` adds rows, comma-separated. A list without rows is empty, never missing data. Evaluation data may replace a whole list with one JSON array (strings for values, objects keyed by row data names for instances) or supply fields no row writes with dotted keys (`staff.2.salary`, or `fares.2` for a row of a value list). Do not name data, rules, specs, aliases, or units after list keywords (see **Syntax**).
 
 Use a data list when rows are uniform and combined (summed, searched, filtered, counted, or their number varies). Use named `uses` instances when each has its own role (`buyer`, `seller`); `uses -> with` seals those slots. Use a list-valued rule for a sealed catalog.
 
@@ -146,6 +146,7 @@ rule total:
 
 - `-> key drink` identifies rows by field; without it rows are numbered `1` to `n`. Duplicate source keys are planning errors; a row key must be an allowed option when the field has options; `find` with no row vetoes.
 - Type position uses the `uses` Spec alias (`menu_item.drink`), not the list name.
-- A row reads only its own data. A value the row needs from the enclosing spec is supplied per row (`-> with band: 0 eur...38000 eur, rate: 36%, income: income`).
+- A row reads only its own data. A value every row needs from the enclosing spec is bound once, under the `uses` the list names: `uses line -> with vat_rate: vat_rate` binds `vat_rate` in every row of `data lines: line list`, which then cannot set it. A value that differs per row is set in the row (`-> with band: 0 eur...38000 eur, rate: 36%`).
+- Inside `spec part` with `data components: part list`, `uses part -> with x: y` binds `x` in its own rows, at every level.
 - A spec may hold a list of its own rows (`data components: part list` inside `spec part`); rows come from evaluation data only.
 - List commands (`find`, `sum`, `where`, ...) are rule expressions, never `data` commands (see **Rules**).

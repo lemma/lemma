@@ -1,5 +1,8 @@
 #![cfg(feature = "compiler")]
 
+#[path = "support/document.rs"]
+pub mod document;
+
 use lemma_engine::{
     formatting::{format_parse_result, format_source},
     parsing::{parse, source::SourceType},
@@ -30,6 +33,105 @@ fn format_and_extract_rule_expr(source: &str) -> String {
 // =============================================================================
 // Expression precedence tests
 // =============================================================================
+
+/// Comparisons do not chain, so a comparison operand of a comparison keeps its
+/// parentheses, and the formatted rule parses and formats to itself again.
+fn assert_comparison_operand_kept(rule: &str) {
+    let src = format!("spec test data a: boolean data b: boolean data n: number rule x: {rule}");
+    let formatted = format_source(&src, SourceType::Volatile).unwrap();
+    assert_eq!(format_and_extract_rule_expr(&src), rule);
+    let again =
+        format_source(&formatted, SourceType::Volatile).expect("formatted source parses again");
+    assert_eq!(again, formatted);
+}
+
+#[test]
+fn comparison_operand_of_is_veto_keeps_parens() {
+    assert_comparison_operand_kept("(a is b) is veto");
+}
+
+#[test]
+fn comparison_operand_of_is_not_veto_keeps_parens() {
+    assert_comparison_operand_kept("(a is b) is not veto");
+}
+
+#[test]
+fn comparison_left_of_comparison_keeps_parens() {
+    assert_comparison_operand_kept("(n > 1) is a");
+}
+
+#[test]
+fn comparison_right_of_comparison_keeps_parens() {
+    assert_comparison_operand_kept("a is (b is true)");
+}
+
+#[test]
+fn comparison_inside_and_under_is_veto_keeps_parens() {
+    assert_comparison_operand_kept("a and (b is not a) is veto");
+}
+
+/// `as` converts a term of a product after its powers: a conversion under `^` keeps
+/// its parentheses, and the formatted rule parses again.
+#[test]
+fn conversion_under_power_keeps_parens() {
+    assert_comparison_operand_kept("(n as number) ^ 2");
+}
+
+#[test]
+fn conversion_of_a_power_is_bare() {
+    assert_comparison_operand_kept("n ^ 2 as number");
+}
+
+#[test]
+fn conversion_as_power_exponent_keeps_parens() {
+    assert_comparison_operand_kept("2 ^ (n as number)");
+}
+
+#[test]
+fn conversion_of_a_product_keeps_parens() {
+    assert_comparison_operand_kept("(n * n) as number");
+}
+
+/// A text literal has no escapes: a backslash in it formats as written, again and
+/// again.
+#[test]
+fn text_with_backslashes_formats_as_written() {
+    let src = r#"spec test data path: "a\b\\c" rule x: path"#;
+    let formatted = format_source(src, SourceType::Volatile).unwrap();
+    assert!(formatted.contains(r#"data path: "a\b\\c""#), "{formatted}");
+    let again = format_source(&formatted, SourceType::Volatile).unwrap();
+    assert_eq!(again, formatted);
+}
+
+/// `not` binds tighter than `and`, so a `not` between two conjuncts is bare.
+#[test]
+fn not_operand_in_the_middle_of_a_chain_is_bare() {
+    let src = "spec test data a: boolean data b: boolean rule x: a and not(b) and a";
+    assert_eq!(format_and_extract_rule_expr(src), "a and not b and a");
+    assert_comparison_operand_kept("a and not b and a");
+}
+
+#[test]
+fn not_operand_last_in_a_chain_is_bare() {
+    assert_comparison_operand_kept("a and not b");
+}
+
+#[test]
+fn not_operand_in_the_middle_of_a_wrapped_chain_is_bare() {
+    let src = "spec test data first_condition_is_met: boolean data second_condition_is_met: boolean data third_condition_is_met: boolean rule x: first_condition_is_met and not(second_condition_is_met) and third_condition_is_met";
+    let formatted = format_source(src, SourceType::Volatile).unwrap();
+    assert!(
+        formatted.contains("not second_condition_is_met"),
+        "{formatted}"
+    );
+    assert!(
+        !formatted.contains("not(second_condition_is_met)"),
+        "{formatted}"
+    );
+    let again =
+        format_source(&formatted, SourceType::Volatile).expect("formatted source parses again");
+    assert_eq!(again, formatted);
+}
 
 #[test]
 fn precedence_add_inside_multiply_preserves_parens() {
@@ -62,9 +164,32 @@ fn precedence_same_level_multiply_no_extra_parens() {
 }
 
 #[test]
-fn not_call_form_before_and() {
+fn not_before_and_is_bare() {
     let src = "spec test data a: true data b: true rule x: not (a) and b";
-    assert_eq!(format_and_extract_rule_expr(src), "not(a) and b");
+    assert_eq!(format_and_extract_rule_expr(src), "not a and b");
+    assert_comparison_operand_kept("not a and b");
+}
+
+#[test]
+fn not_before_or_is_bare() {
+    let src = "spec test data a: true data b: true rule x: not (a) or b";
+    assert_eq!(format_and_extract_rule_expr(src), "not a or b");
+    assert_comparison_operand_kept("not a or b");
+}
+
+#[test]
+fn not_around_or_keeps_parens() {
+    let src = "spec test data a: true data b: true rule x: not (a or b)";
+    assert_eq!(format_and_extract_rule_expr(src), "not(a or b)");
+}
+
+#[test]
+fn and_not_or_is_bare() {
+    let src = "spec test data a: boolean data b: boolean data c: boolean rule x: a and not(b) or c";
+    assert_eq!(format_and_extract_rule_expr(src), "a and not b or c");
+    let formatted = format_source(src, SourceType::Volatile).unwrap();
+    let again = format_source(&formatted, SourceType::Volatile).unwrap();
+    assert_eq!(again, formatted);
 }
 
 #[test]
@@ -74,10 +199,8 @@ fn not_call_form_around_and() {
 }
 
 #[test]
-fn not_bare_operand_followed_by_and_is_parse_error() {
-    let src = "spec test data a: true data b: true rule x: not a and b";
-    let err = format_source(src, SourceType::Volatile).unwrap_err();
-    assert!(err.to_string().contains("not(a) and b"), "{err}");
+fn not_bare_before_and_round_trips() {
+    assert_comparison_operand_kept("not a and b");
 }
 
 #[test]
@@ -229,7 +352,7 @@ rule unit_cost:
     let formatted = format_source(source, SourceType::Volatile).unwrap();
     assert!(
         formatted.contains(
-            "  own_cost\n  + (components -> sum(components.quantity * components.unit_cost))"
+            "  own_cost + (components\n    -> sum(components.quantity * components.unit_cost))"
         ),
         "{formatted}"
     );
@@ -1019,4 +1142,51 @@ fn format_large_rule_catalog_preserves_every_rule_in_order() {
         assert_eq!(lines.next(), Some(literal.as_str()));
     }
     assert_eq!(lines.next(), None);
+}
+
+/// `eur/pallet/week` divides by both `pallet` and `week`. The formatted source must
+/// still say so: 2 week at 1 eur per pallet per week is 2 eur per pallet.
+#[test]
+fn format_keeps_every_denominator_of_a_compound_unit() {
+    let source = r#"spec storage
+
+uses units: lemma std
+
+data money: measure
+  -> unit eur: 1
+
+data weight: units.mass
+  -> unit pallet: 100 kilogram
+
+data price: measure
+  -> unit eur_per_pallet: eur/pallet
+
+data weekly_price: measure
+  -> unit eur_per_pallet_per_week: eur/pallet/units.week
+
+rule storage_cost:
+  (2 units.week * 1 eur_per_pallet_per_week) as eur_per_pallet
+"#;
+    let formatted = format_source(source, SourceType::Volatile).expect("format");
+    let answer = document::evaluate(&formatted, "storage");
+    assert_eq!(answer["storage_cost"].format(), Some("2 eur_per_pallet"));
+}
+
+/// A unit may start with a negative exponent. A leading `/` is not an expression, so
+/// the formatted source must keep the exponent and still load.
+#[test]
+fn format_keeps_a_leading_negative_unit_exponent_loadable() {
+    let source = r#"spec schedule
+
+uses units: lemma std
+
+data frequency: measure
+  -> unit per_week: units.week^-1
+"#;
+    let formatted = format_source(source, SourceType::Volatile).expect("format");
+    document::load_ok(&formatted);
+    assert_eq!(
+        format_source(&formatted, SourceType::Volatile).expect("reformat"),
+        formatted
+    );
 }

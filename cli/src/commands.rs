@@ -1,4 +1,4 @@
-use crate::{error_formatter, install, interactive, mcp, server};
+use crate::{error_formatter, install, interactive, mcp, output, server};
 use anyhow::Result;
 use clap::{ArgMatches, Args, Command, CommandFactory, FromArgMatches, Parser, Subcommand};
 use std::fs;
@@ -262,7 +262,7 @@ pub fn dispatch(command: &mut Command, mut matches: ArgMatches) -> ExitCode {
     match execute(command, &cli.command) {
         Ok(status) => status,
         Err(error) => {
-            eprintln!("{error}");
+            output::note(format_args!("{error}"));
             ExitCode::FAILURE
         }
     }
@@ -465,7 +465,7 @@ fn evaluate_command(options: EvaluateOptions<'_>) -> Result<()> {
         if payload.get("now").is_none() {
             let now = crate::openapi::now().to_string();
             // Repeat this moment to get the same results or more of their explanation.
-            eprintln!("now={now}");
+            output::note(format_args!("now={now}"));
             payload["now"] = now.into();
         }
         interactive::prompt_data(&plan, &rules, &mut payload)?;
@@ -480,12 +480,12 @@ fn evaluate_command(options: EvaluateOptions<'_>) -> Result<()> {
     let data = crate::evaluation::bind(&plan, payload, &[])?;
     let evaluation = crate::evaluation::Evaluation::run(&plan, data, &rules)?;
     if options.json {
-        println!(
-            "{}",
+        output::print(format_args!(
+            "{}\n",
             serde_json::to_string_pretty(&evaluation.json(options.explain))?
-        );
+        ))?;
     } else {
-        println!("{}", evaluation.text(options.explain));
+        output::print(format_args!("{}\n", evaluation.text(options.explain)))?;
     }
     Ok(())
 }
@@ -521,14 +521,10 @@ fn show_command(
         effective,
     )?;
     if json {
-        let mut schema = target
-            .plan
-            .input_schema(target.effective_at)
-            .expect("BUG: validated target has a schema");
-        crate::openapi::require_now(&mut schema);
-        println!("{}", serde_json::to_string_pretty(&schema)?);
+        let schema = crate::openapi::request_document(&target);
+        output::print(format_args!("{}\n", serde_json::to_string_pretty(&schema)?))?;
     } else {
-        print!("{}", crate::catalog::show_text(&target));
+        output::print(format_args!("{}", crate::catalog::show_text(&target)))?;
     }
     Ok(())
 }
@@ -540,11 +536,11 @@ fn specs_command(source_path: &Path, json: bool, all: bool) -> Result<()> {
     if json {
         let json_document =
             serde_json::to_string_pretty(&payload).expect("BUG: failed to serialize specs JSON");
-        print!("{}", json_document);
+        output::print(format_args!("{}", json_document))?;
         return Ok(());
     }
 
-    print!("{}", crate::catalog::listing(&payload, all));
+    output::print(format_args!("{}", crate::catalog::listing(&payload, all)))?;
     Ok(())
 }
 
@@ -555,10 +551,10 @@ fn server_command(args: &ServerArgs) -> Result<()> {
     rt.block_on(async {
         let engine = crate::workspace::compile_workspace(source)?;
         let unique_specs = crate::catalog::workspace_names(&engine);
-        println!(
+        output::announce(format_args!(
             "Starting HTTP server with {} spec(s) loaded...",
             unique_specs.len()
-        );
+        ));
         server::http::start_server(engine, args, source.to_path_buf()).await
     })?;
     Ok(())
@@ -579,18 +575,18 @@ fn mcp_command(
 
     let unique_specs = crate::catalog::workspace_names(&engine);
     if let Some(bind) = http {
-        eprintln!(
+        output::note(format_args!(
             "Starting MCP HTTP server with {} spec(s) loaded",
             unique_specs.len()
-        );
+        ));
         use tokio::runtime::Runtime;
         let rt = Runtime::new()?;
         rt.block_on(mcp::http::start_http_server(engine, config, workdir, bind))?;
     } else {
-        eprintln!(
+        output::note(format_args!(
             "Starting MCP server with {} spec(s) loaded",
             unique_specs.len()
-        );
+        ));
         mcp::server::start_server(engine, config, workdir)?;
     }
     Ok(())
@@ -614,16 +610,20 @@ fn install_repo(
 ) -> Result<()> {
     match install::install_registry_dependency(workdir, raw_id, force, transport) {
         Ok(install::InstallOutcome::AlreadyUpToDate { .. }) => {
-            eprintln!("Already up to date: {}.", raw_id);
+            output::note(format_args!("Already up to date: {}.", raw_id));
             Ok(())
         }
         Ok(install::InstallOutcome::Written { relative_path, .. }) => {
-            eprintln!("  installed: {} -> {}", raw_id, relative_path.display());
+            output::note(format_args!(
+                "  installed: {} -> {}",
+                raw_id,
+                relative_path.display()
+            ));
             Ok(())
         }
         Err(ref e @ install::InstallError::Plan(ref load_err)) => {
             for err in load_err.iter() {
-                eprintln!("{err}");
+                output::note(format_args!("{err}"));
             }
             Err(anyhow::anyhow!("{e}"))
         }
@@ -654,7 +654,11 @@ fn install_workspace_deps(
             install::InstallOutcome::AlreadyUpToDate { .. } => skipped_count += 1,
             install::InstallOutcome::Written { relative_path, .. } => {
                 installed_count += 1;
-                eprintln!("  installed: {} -> {}", id, relative_path.display());
+                output::note(format_args!(
+                    "  installed: {} -> {}",
+                    id,
+                    relative_path.display()
+                ));
             }
         }
     }
@@ -666,16 +670,18 @@ fn install_workspace_deps(
     };
 
     if installed_count == 0 && skipped_count == 0 {
-        eprintln!("No repositories found.");
+        output::note(format_args!("No repositories found."));
     } else if installed_count == 0 {
-        eprintln!("All repositories are up to date. Use --force to overwrite.");
+        output::note(format_args!(
+            "All repositories are up to date. Use --force to overwrite."
+        ));
     } else if skipped_count > 0 {
-        eprintln!(
+        output::note(format_args!(
             "Installed {} {} ({} already up to date).",
             installed_count, plural, skipped_count
-        );
+        ));
     } else {
-        eprintln!("Installed {} {}.", installed_count, plural);
+        output::note(format_args!("Installed {} {}.", installed_count, plural));
     }
 
     Ok(())
@@ -731,7 +737,7 @@ fn collect_format_paths(
                 let entry = match entry_result {
                     Ok(e) => e,
                     Err(e) => {
-                        eprintln!("warning: ignoring directory entry: {}", e);
+                        output::note(format_args!("warning: ignoring directory entry: {}", e));
                         continue;
                     }
                 };
@@ -761,23 +767,23 @@ fn apply_formatted_file(
     stdout: bool,
     any_changed: &mut bool,
     parse_errors: &mut u32,
-) {
+) -> Result<()> {
     if stdout {
-        print!("{}", formatted);
-        return;
+        return output::print(format_args!("{}", formatted));
     }
     if source == formatted {
-        return;
+        return Ok(());
     }
     *any_changed = true;
     if check {
-        eprintln!("Would reformat: {}", file_path.display());
+        output::note(format_args!("Would reformat: {}", file_path.display()));
     } else if let Err(e) = fs::write(file_path, formatted) {
-        eprintln!("Error writing {}: {}", file_path.display(), e);
+        output::note(format_args!("Error writing {}: {}", file_path.display(), e));
         *parse_errors += 1;
     } else {
-        eprintln!("Formatted: {}", file_path.display());
+        output::note(format_args!("Formatted: {}", file_path.display()));
     }
+    Ok(())
 }
 
 fn format_command(paths: &[PathBuf], check: bool, stdout: bool) -> Result<ExitCode> {
@@ -790,7 +796,7 @@ fn format_command(paths: &[PathBuf], check: bool, stdout: bool) -> Result<ExitCo
         let source = match fs::read_to_string(file_path) {
             Ok(s) => s,
             Err(e) => {
-                eprintln!("Error reading {}: {}", file_path.display(), e);
+                output::note(format_args!("Error reading {}: {}", file_path.display(), e));
                 parse_errors += 1;
                 continue;
             }
@@ -801,10 +807,10 @@ fn format_command(paths: &[PathBuf], check: bool, stdout: bool) -> Result<ExitCo
         ) {
             Ok(s) => s,
             Err(e) => {
-                eprintln!(
+                output::note(format_args!(
                     "{}",
                     error_formatter::format_parse_error(&e, file_path, &source)
-                );
+                ));
                 parse_errors += 1;
                 continue;
             }
@@ -817,14 +823,14 @@ fn format_command(paths: &[PathBuf], check: bool, stdout: bool) -> Result<ExitCo
             stdout,
             &mut any_changed,
             &mut parse_errors,
-        );
+        )?;
     }
 
     for file_path in &doc_files {
         let source = match fs::read_to_string(file_path) {
             Ok(s) => s,
             Err(e) => {
-                eprintln!("Error reading {}: {}", file_path.display(), e);
+                output::note(format_args!("Error reading {}: {}", file_path.display(), e));
                 parse_errors += 1;
                 continue;
             }
@@ -832,19 +838,19 @@ fn format_command(paths: &[PathBuf], check: bool, stdout: bool) -> Result<ExitCo
         let formatted = match crate::doc_fences::format_lemma_fences_in_text(&source) {
             Ok(s) => s,
             Err(failure) => {
-                eprintln!(
+                output::note(format_args!(
                     "{}:{}: ```lemma fence format failed",
                     file_path.display(),
                     failure.fence_line
-                );
-                eprintln!(
+                ));
+                output::note(format_args!(
                     "{}",
                     error_formatter::format_parse_error(
                         &failure.error,
                         file_path,
                         &failure.fence_source
                     )
-                );
+                ));
                 parse_errors += 1;
                 continue;
             }
@@ -857,7 +863,7 @@ fn format_command(paths: &[PathBuf], check: bool, stdout: bool) -> Result<ExitCo
             stdout,
             &mut any_changed,
             &mut parse_errors,
-        );
+        )?;
     }
 
     Ok(if parse_errors > 0 || (check && any_changed) {

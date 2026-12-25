@@ -8,6 +8,10 @@ defmodule Lemma.RuleResult do
   else is supplied, and is `nil` when no data gives it a value. `open` lists the
   data without a value that can still give it one. `open_options` holds the
   choices for that data.
+
+  `measure` and `ratio` hold the value of an amount or a ratio in each of its
+  units. `preferred_unit` is the unit that the spec asks for; `result` has another
+  unit when this one has no size.
   """
 
   @type t :: %__MODULE__{
@@ -18,7 +22,9 @@ defmodule Lemma.RuleResult do
           open: [String.t()],
           value: map() | nil,
           rule_type: String.t() | nil,
+          preferred_unit: String.t() | nil,
           measure: %{optional(String.t()) => map()} | nil,
+          ratio: %{optional(String.t()) => map()} | nil,
           number: String.t() | nil,
           boolean: boolean() | nil,
           text: String.t() | nil,
@@ -39,7 +45,9 @@ defmodule Lemma.RuleResult do
     :open,
     :value,
     :rule_type,
+    :preferred_unit,
     :measure,
+    :ratio,
     :number,
     :boolean,
     :text,
@@ -62,7 +70,9 @@ defmodule Lemma.RuleResult do
       open: Map.fetch!(map, "open"),
       value: Map.get(map, "value"),
       rule_type: Map.get(map, "rule_type"),
+      preferred_unit: Map.get(map, "preferred_unit"),
       measure: Map.get(map, "measure"),
+      ratio: Map.get(map, "ratio"),
       number: Map.get(map, "number"),
       boolean: Map.get(map, "boolean"),
       text: Map.get(map, "text"),

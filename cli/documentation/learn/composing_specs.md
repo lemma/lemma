@@ -66,7 +66,7 @@ rule manager_bonus:
 
 ## Setting Data on an import (`uses` block)
 
-`uses` registers an import; it does not set runtime values on the dependency. Bind imported slots under the `uses` line with `-> with path: …` (path relative to the imported spec):
+Every `uses` is its own instance of the imported spec. `-> with path: …` under the `uses` line writes a value on that instance (path relative to the imported spec):
 
 ```lemma
 spec inner
@@ -352,19 +352,19 @@ Cycles across temporal rows (2026 → 2027 → 2026) are rejected as dependency 
 When Specs in the same project share a name, Repo blocks namespace them so they do not collide. Cross-repo targets use a repo qualifier on the Uses line:
 
 ```lemma
-repo accounting
-
-spec invoice
-
-data total: 1
-
-
 spec billing
 
 uses inv: accounting invoice
 
 rule out:
   inv.total
+
+
+repo accounting
+
+spec invoice
+
+data total: 1
 ```
 
 Cross-repo targets use a repo qualifier on the Uses line (`accounting invoice`). When you `evaluate` a Spec from the default repository, use its unqualified name; the CLI does not pick between two loaded Specs with the same name in different repos.

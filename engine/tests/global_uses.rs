@@ -1348,11 +1348,11 @@ uses box: wrapping
 uses processing
 
 rule pack_price:
-  0.8566 scales.mass_price.eur_per_pack
+  0.8566 eur_per_pack
 "#
     );
     let message = document::load_err(code);
-    assert_eq!(message,"source-1.lemma:961..985: ambiguous unit usd_per_kg, use scales.mass_price.usd_per_kg or filling.scales.mass_price.usd_per_kg");
+    assert_eq!(message,"source-1.lemma:1074..1093: ambiguous unit eur_per_pack, use scales.mass_price.eur_per_pack or filling.scales.mass_price.eur_per_pack");
 }
 
 // A provider wired to a slot below it whose own type carries the unit the provided
@@ -1366,4 +1366,717 @@ fn a_provider_wired_to_a_slot_its_unit_sizes_is_a_planning_cycle() {
     );
     let message = document::load_err(&code);
     assert_eq!(message,"Circular dependency (data: component, scales.pack_weight) at source-1.lemma:37..63 at source-1.lemma:506..549 at source-1.lemma:506..549 at source-1.lemma:551..614 at source-1.lemma:571..614");
+}
+
+/// Rows read a global; whatever reads the rows needs it, once, at the top.
+const ROWS_READING_A_GLOBAL: &str = r#"
+global spec settings
+
+data factor: number
+
+
+spec line
+
+uses settings
+
+data amount: number
+
+data parts: line list
+
+rule total:
+  amount * settings.factor + (parts -> sum parts.total)
+
+
+spec sheet
+
+uses line
+
+data lines: line list
+
+rule overall:
+  lines -> sum lines.total
+
+rule line_count:
+  lines -> count
+"#;
+
+fn needed_by(code: &str, spec: &str, key: &str) -> Vec<String> {
+    let engine = document::load_ok(code);
+    let plan = engine.plan(spec).unwrap();
+    let schema = plan.input_schema("2026").expect("schema");
+    plan.needed_by("2026", key)
+        .unwrap_or_else(|| panic!("'{key}' is not listed: {}", schema["properties"]))
+        .into_iter()
+        .map(str::to_string)
+        .collect()
+}
+
+/// The inputs of the evaluated spec that some rule reads.
+fn listed_inputs(code: &str, spec: &str) -> Vec<String> {
+    let engine = document::load_ok(code);
+    let schema = engine
+        .plan(spec)
+        .unwrap()
+        .input_schema("2026")
+        .expect("schema");
+    schema["properties"]
+        .as_object()
+        .expect("properties")
+        .iter()
+        .filter(|(_, property)| {
+            property["x-lemma-needed-by-rules"]
+                .as_array()
+                .is_some_and(|rules| !rules.is_empty())
+        })
+        .map(|(key, _)| key.clone())
+        .collect()
+}
+
+#[test]
+fn show_lists_a_global_that_only_request_rows_read() {
+    assert_eq!(
+        needed_by(ROWS_READING_A_GLOBAL, "sheet", "settings.factor"),
+        ["overall"]
+    );
+    assert_eq!(
+        listed_inputs(ROWS_READING_A_GLOBAL, "sheet"),
+        ["lines", "settings.factor"]
+    );
+}
+
+#[test]
+fn show_lists_a_global_that_rows_of_rows_read() {
+    let code = ROWS_READING_A_GLOBAL.to_string()
+        + r#"
+
+spec binder
+
+uses sheet
+
+data sheets: sheet list
+
+rule binder_total:
+  sheets -> sum sheets.overall
+"#;
+    assert_eq!(
+        needed_by(&code, "binder", "settings.factor"),
+        ["binder_total"]
+    );
+}
+
+#[test]
+fn show_lists_a_global_read_through_a_rule_of_an_import() {
+    let code = ROWS_READING_A_GLOBAL.to_string()
+        + r#"
+
+spec report
+
+uses sheet
+
+rule doubled:
+  sheet.overall * 2
+"#;
+    assert_eq!(needed_by(&code, "report", "settings.factor"), ["doubled"]);
+}
+
+#[test]
+fn show_lists_a_global_a_member_read_of_a_request_row_needs() {
+    let code = ROWS_READING_A_GLOBAL.to_string()
+        + r#"
+
+spec opening
+
+uses line
+
+data lines: line list
+
+rule amount:
+  (lines -> first).total
+"#;
+    assert_eq!(needed_by(&code, "opening", "settings.factor"), ["amount"]);
+}
+
+#[test]
+fn show_lists_what_a_provider_reads_for_request_rows() {
+    let code = ROWS_READING_A_GLOBAL.to_string()
+        + r#"
+
+spec office
+
+uses settings
+  -> with factor: own_factor
+
+uses line
+  -> with settings.factor: settings.factor
+
+data own_factor: number
+
+data lines: line list
+
+rule overall:
+  lines -> sum lines.total
+"#;
+    assert_eq!(needed_by(&code, "office", "own_factor"), ["overall"]);
+    // The binding fills the settings of `line`. The rows of its own `parts` read the
+    // shared input, because a binding on one import does not fill its siblings.
+    assert_eq!(
+        listed_inputs(&code, "office"),
+        ["own_factor", "lines", "settings.factor"]
+    );
+}
+
+#[test]
+fn show_lists_a_global_scale_of_a_unit_request_rows_read() {
+    let code = r#"
+global spec scales
+
+data laps_per_meter: number
+
+data distance: measure
+  -> unit meter: 1
+  -> unit lap: meter_per_lap
+
+rule meter_per_lap:
+  1 / laps_per_meter
+
+
+spec line
+
+uses scales
+
+data amount: scales.distance
+
+rule doubled:
+  amount * 2
+
+
+spec sheet
+
+uses line
+
+data lines: line list
+
+rule overall:
+  lines -> sum lines.doubled
+"#;
+    assert_eq!(
+        needed_by(code, "sheet", "scales.laps_per_meter"),
+        ["overall"]
+    );
+}
+
+#[test]
+fn every_key_missing_data_names_is_listed_in_show() {
+    let engine = document::load_ok(ROWS_READING_A_GLOBAL);
+    let plan = engine.plan("sheet").unwrap();
+    let answer = plan
+        .evaluate("2026", "2026", data! {"lines":[{"amount":3}]})
+        .unwrap();
+    for (name, outcome) in answer.iter() {
+        for cause in outcome.violations() {
+            assert!(outcome.open().contains(&cause.path), "{name}: {cause:?}");
+            assert!(
+                plan.needed_by("2026", &cause.path).is_some(),
+                "'{}' is not in Show",
+                cause.path
+            );
+        }
+    }
+    assert_eq!(missing(&answer, "overall"), ["settings.factor"]);
+}
+
+#[test]
+fn the_row_schema_has_no_global_key() {
+    let engine = document::load_ok(ROWS_READING_A_GLOBAL);
+    let schema = engine.plan("sheet").unwrap().input_schema("2026").unwrap();
+    let definitions = schema["$defs"].as_object().expect("$defs");
+    assert!(!definitions.is_empty());
+    for (name, definition) in definitions {
+        let Some(properties) = definition["properties"].as_object() else {
+            continue;
+        };
+        assert!(
+            !properties.keys().any(|key| key.starts_with("settings")),
+            "the row {name} names a global key: {properties:?}"
+        );
+    }
+    assert!(schema["properties"]["settings.factor"].is_object());
+}
+
+// =============================================================================
+// What a provider reads, when rows read the global
+// =============================================================================
+
+const PROVIDED: &str = r#"
+spec deep
+
+data q: number
+
+rule level:
+  q + 1
+
+
+global spec settings
+
+uses deep
+
+data factor: number
+
+data other: number
+
+rule both:
+  factor + other
+
+rule level:
+  deep.level
+
+
+spec more
+
+data n: number
+
+rule next:
+  n + 1
+
+rule same:
+  next + 0
+
+
+spec line
+
+uses settings
+
+data amount: number
+
+rule by_factor:
+  amount * settings.factor
+
+rule by_both:
+  amount * settings.both
+
+rule by_level:
+  amount * settings.level
+
+
+spec sheet
+
+uses line
+
+data lines: line list
+
+rule by_factor:
+  lines -> sum lines.by_factor
+
+rule by_both:
+  lines -> sum lines.by_both
+
+rule by_level:
+  lines -> sum lines.by_level
+
+"#;
+
+/// The provider's fields, passed on to an import that reads the global.
+fn forwarded(prefix: &str) -> String {
+    ["factor", "other", "deep.q"]
+        .map(|field| format!("\n  -> with {prefix}settings.{field}: settings.{field}"))
+        .concat()
+}
+
+/// Declares `more` a global as well.
+fn with_global_more() -> String {
+    PROVIDED.replace("\nspec more\n", "\nglobal spec more\n")
+}
+
+/// `key` is what rule `r` of `main`, with `provider`, misses over one request row, and
+/// Show lists it with `r` as its reader.
+fn assert_provider_data_is_listed(provided: &str, provider: &str, member: &str, key: &str) {
+    let line = format!("uses line{}\n\ndata lines: line list", forwarded(""));
+    let sheet = format!(
+        "uses sheet{}\n\ndata sheets: sheet list",
+        forwarded("line.")
+    );
+    for (body, rows) in [
+        (
+            format!("{line}\n\nrule r:\n  lines -> sum lines.{member}\n"),
+            data! {"lines":[{"amount":1}]},
+        ),
+        (
+            format!("{line}\n\nrule r:\n  (lines -> first).{member}\n"),
+            data! {"lines":[{"amount":1}]},
+        ),
+        (
+            format!("{line}\n\nrule r:\n  lines -> where {member} > 0 -> count\n"),
+            data! {"lines":[{"amount":1}]},
+        ),
+        (
+            format!("{sheet}\n\nrule r:\n  sheets -> sum sheets.{member}\n"),
+            data! {"sheets":InputValue::Rows(vec![data! {"lines":[{"amount":1}]}])},
+        ),
+    ] {
+        let code = format!("{provided}\nspec main\n\n{provider}\n{body}");
+        let answer = document::load_ok(&code)
+            .evaluate("main", "2026", "2026", rows)
+            .expect("evaluation must succeed");
+        assert_eq!(missing(&answer, "r"), [key], "{body}");
+        let readers = needed_by(&code, "main", key);
+        assert!(readers.contains(&"r".to_string()), "{body}: {readers:?}");
+    }
+}
+
+#[test]
+fn show_lists_a_provider_field_bound_to_data() {
+    assert_provider_data_is_listed(
+        PROVIDED,
+        "uses settings\n  -> with factor: own\n  -> with other: 1\n\ndata own: number\n",
+        "by_factor",
+        "own",
+    );
+}
+
+#[test]
+fn show_lists_a_provider_field_bound_to_a_rule() {
+    assert_provider_data_is_listed(
+        PROVIDED,
+        "uses settings\n  -> with factor: own_factor\n  -> with other: 1\n\ndata own: number\n\nrule own_factor:\n  own + 1\n",
+        "by_both",
+        "own",
+    );
+}
+
+#[test]
+fn show_lists_a_provider_field_bound_to_data_of_an_import() {
+    assert_provider_data_is_listed(
+        PROVIDED,
+        "uses more\n\nuses settings\n  -> with factor: more.n\n  -> with other: 1\n",
+        "by_factor",
+        "more.n",
+    );
+}
+
+#[test]
+fn show_lists_a_provider_field_bound_to_a_rule_of_an_import() {
+    assert_provider_data_is_listed(
+        PROVIDED,
+        "uses more\n\nuses settings\n  -> with factor: more.next\n  -> with other: 1\n",
+        "by_both",
+        "more.n",
+    );
+}
+
+#[test]
+fn show_lists_a_provider_field_bound_to_a_rule_over_rules_of_an_import() {
+    assert_provider_data_is_listed(
+        PROVIDED,
+        "uses more\n\nuses settings\n  -> with factor: more.same\n  -> with other: 1\n",
+        "by_factor",
+        "more.n",
+    );
+}
+
+#[test]
+fn show_lists_a_provider_field_bound_to_data_of_another_global() {
+    assert_provider_data_is_listed(
+        &with_global_more(),
+        "uses more\n\nuses settings\n  -> with factor: more.n\n  -> with other: 1\n",
+        "by_factor",
+        "more.n",
+    );
+}
+
+#[test]
+fn show_lists_a_provider_field_bound_to_a_rule_of_another_global() {
+    assert_provider_data_is_listed(
+        &with_global_more(),
+        "uses more\n\nuses settings\n  -> with factor: more.next\n  -> with other: 1\n",
+        "by_factor",
+        "more.n",
+    );
+}
+
+#[test]
+fn show_lists_a_provider_field_of_an_import_of_the_global() {
+    assert_provider_data_is_listed(
+        PROVIDED,
+        "uses settings\n  -> with deep.q: own\n\ndata own: number\n",
+        "by_level",
+        "own",
+    );
+}
+
+// =============================================================================
+// Missing data of a provider bound to a rule of an import
+// =============================================================================
+
+fn assert_missing_through_import(provided: &str, uses: &str, expected: &str) {
+    let engine = document::load_ok(format!(
+        "{provided}\nspec main\n\n{uses}\nuses line\n  -> with amount: 3{}\n\nrule r:\n  line.by_factor\n",
+        forwarded("")
+    ));
+    let answer = engine.evaluate("main", "2026", "2026", data! {}).unwrap();
+    assert_eq!(missing(&answer, "r"), [expected]);
+}
+
+#[test]
+fn an_import_reading_a_provider_bound_to_a_rule_of_an_import_misses_its_data() {
+    assert_missing_through_import(
+        PROVIDED,
+        "uses more\n\nuses settings\n  -> with factor: more.next\n",
+        "more.n",
+    );
+}
+
+#[test]
+fn an_import_reading_a_provider_bound_to_a_rule_of_a_global_misses_its_data() {
+    assert_missing_through_import(
+        &with_global_more(),
+        "uses more\n\nuses settings\n  -> with factor: more.next\n",
+        "more.n",
+    );
+}
+
+// =============================================================================
+// Rows that read a provided global, as a result
+// =============================================================================
+
+/// `main` with a rule that yields rows, and the path of its first row.
+fn rows_as_result(provider: &str) -> [(String, &'static str); 3] {
+    [
+        ("rows", "r.1"),
+        ("rows -> first", "r"),
+        ("rows -> where amount > 0", "r.1"),
+    ]
+    .map(|(yields, row)| {
+        (
+            format!(
+                "{PROVIDED}\nspec main\n\n{provider}\nuses line{}\n\ndata rows: line list\n  -> with amount: 3\n\nrule r:\n  {yields}\n",
+                forwarded("")
+            ),
+            row,
+        )
+    })
+}
+
+/// A rule that yields the rows gives them, with the provided factor in their rules.
+fn assert_rows_as_result(provider: &str, inputs: &[(&str, i64)], by_factor: i64) {
+    for (code, row) in rows_as_result(provider) {
+        let mut supplied = lemma_engine::Data::new();
+        for &(key, value) in inputs {
+            supplied.insert(key, value);
+        }
+        let answer = document::load_ok(&code)
+            .evaluate("main", "2026", "2026", supplied)
+            .expect("evaluation must succeed");
+        assert!(answer["r"].value().is_some(), "{code}: {:?}", answer["r"]);
+        let member = answer
+            .get(&format!("{row}.by_factor"))
+            .unwrap_or_else(|| panic!("{row}.by_factor is missing: {code}"));
+        assert_eq!(member, by_factor, "{code}");
+    }
+}
+
+#[test]
+fn rows_as_result_with_a_provider_bound_to_a_literal() {
+    assert_rows_as_result(
+        "uses settings\n  -> with factor: 2\n  -> with other: 1\n  -> with deep.q: 1\n",
+        &[],
+        6,
+    );
+}
+
+#[test]
+fn rows_as_result_with_a_provider_bound_to_data() {
+    assert_rows_as_result(
+        "uses settings\n  -> with factor: own\n  -> with other: 1\n  -> with deep.q: 1\n\ndata own: number\n",
+        &[("own", 2)],
+        6,
+    );
+}
+
+#[test]
+fn rows_as_result_with_a_provider_bound_to_a_rule() {
+    assert_rows_as_result(
+        "uses settings\n  -> with factor: own_factor\n  -> with other: 1\n  -> with deep.q: 1\n\ndata own: number\n\nrule own_factor:\n  own + 1\n",
+        &[("own", 1)],
+        6,
+    );
+}
+
+#[test]
+fn rows_as_result_with_a_provider_bound_to_data_of_an_import() {
+    assert_rows_as_result(
+        "uses more\n\nuses settings\n  -> with factor: more.n\n  -> with other: 1\n  -> with deep.q: 1\n",
+        &[("more.n", 2)],
+        6,
+    );
+}
+
+#[test]
+fn rows_as_result_with_a_provider_bound_to_a_rule_of_an_import() {
+    assert_rows_as_result(
+        "uses more\n\nuses settings\n  -> with factor: more.next\n  -> with other: 1\n  -> with deep.q: 1\n",
+        &[("more.n", 1)],
+        6,
+    );
+}
+
+#[test]
+fn rows_as_result_with_a_provider_that_leaves_a_field_to_the_global() {
+    assert_rows_as_result(
+        "uses settings\n  -> with factor: 2\n",
+        &[("settings.other", 1), ("settings.deep.q", 1)],
+        6,
+    );
+}
+
+/// The rules of the rows miss what the provider reads, named in the evaluated spec.
+#[test]
+fn rows_as_result_with_a_provider_that_misses_data() {
+    for (provider, key) in [
+        (
+            "uses settings\n  -> with factor: own\n\ndata own: number\n",
+            "own",
+        ),
+        (
+            "uses settings\n  -> with factor: own_factor\n\ndata own: number\n\nrule own_factor:\n  own + 1\n",
+            "own",
+        ),
+        (
+            "uses more\n\nuses settings\n  -> with factor: more.n\n",
+            "more.n",
+        ),
+        (
+            "uses more\n\nuses settings\n  -> with factor: more.next\n",
+            "more.n",
+        ),
+    ] {
+        let [(code, row), ..] = rows_as_result(provider);
+        let answer = document::load_ok(&code)
+            .evaluate("main", "2026", "2026", data! {})
+            .expect("evaluation must succeed");
+        let causes = answer
+            .get(&format!("{row}.by_factor"))
+            .unwrap_or_else(|| panic!("{row}.by_factor is missing: {code}"))
+            .violations();
+        assert_eq!(causes.len(), 1, "{provider}: {causes:?}");
+        assert_eq!(causes[0].requirement, Requirement::Present);
+        assert_eq!(causes[0].path, key, "{provider}");
+    }
+}
+
+/// Rows of the spec's own type: a rule that reads them needs what the rows' rules read
+/// outside the rows, and not what the rows hold themselves.
+#[test]
+fn show_lists_what_rows_of_the_own_spec_read_outside_themselves() {
+    let code = r#"
+global spec settings
+
+data factor: number
+
+
+spec scale
+
+data size: number
+
+
+spec main
+
+uses settings
+
+uses scale
+
+data amount: number
+
+data parts: main list
+
+rule scaled:
+  amount * settings.factor
+
+rule sized:
+  scale.size
+
+rule by_sum:
+  parts -> sum parts.scaled
+
+rule by_member:
+  (parts -> first).scaled
+
+rule by_size:
+  parts -> sum parts.sized
+
+rule by_import:
+  (parts -> first).scale.size
+"#;
+    assert_eq!(
+        needed_by(code, "main", "settings.factor"),
+        ["by_member", "by_sum", "scaled"]
+    );
+    assert_eq!(needed_by(code, "main", "scale.size"), ["sized"]);
+    assert_eq!(needed_by(code, "main", "amount"), ["scaled"]);
+}
+
+#[test]
+fn a_provider_bound_to_a_rule_over_rows_that_read_it_is_a_planning_cycle() {
+    for rule in [
+        "lines -> sum lines.by_factor",
+        "(lines -> first).by_factor",
+        "lines -> where by_factor > 0 -> count",
+    ] {
+        let message = document::load_planning_err(&format!(
+            "{PROVIDED}\nspec main\n\nuses settings\n  -> with factor: whole\n\nuses line\n  -> with settings.factor: settings.factor\n\ndata lines: line list\n\nrule whole:\n  {rule}\n"
+        ));
+        assert!(
+            message.contains("Circular dependency (rules: whole"),
+            "{rule}: {message}"
+        );
+    }
+}
+
+/// A written row fills a global of its own, whichever version of its spec is selected.
+#[test]
+fn a_written_row_fills_a_global_in_the_selected_version() {
+    let component = "uses scales\ndata price: number\nrule scaled: price * scales.factor\n";
+    for (uses, list) in [("uses c: component\n", "c"), ("", "component")] {
+        let code = format!(
+            "global spec scales\ndata factor: number\n\nspec component\n{component}\nspec component 2025-01-01\n{component}\nspec article\n{uses}data parts: {list} list\n  -> with scales.factor: 4, price: 5\n  -> with price: 5\nrule total: parts -> sum scaled\n"
+        );
+        let answer = document::load_ok(&code)
+            .evaluate("article", "2026", "2026", data! {"scales.factor": 2})
+            .expect("evaluate");
+        assert_eq!(answer["total"].format(), Some("30"), "{code}");
+    }
+}
+
+/// Rows of a recursive list read the shared input, also in an import of a row and in
+/// rows that a request writes below it.
+#[test]
+fn rows_of_a_recursive_list_read_the_shared_input() {
+    let written = "data sheets: sheet list\n  -> with line.amount: 1\n  -> with line.amount: 2\n";
+    for (tail, mut input, expected) in [
+        (
+            "uses settings\nuses line\n  -> with settings.factor: 3\ndata lines: line list\nrule total: lines -> sum lines.total\n",
+            data! {"lines":[{"amount":1,"parts":[{"amount":2,"parts":[{"amount":1}]}]}]},
+            "33",
+        ),
+        (
+            "uses sheet\ndata sheets: sheet list\nrule total: sheets -> sum sheets.overall\n",
+            data! {"sheets":[{"lines":[{"amount":1,"parts":[{"amount":2,"parts":[{"amount":1}]}]}]}]},
+            "40",
+        ),
+        (
+            "uses sheet\ndata sheets: sheet list\nrule total: sheets -> sum (sheets.line.total)\n",
+            data! {"sheets":[{"line.amount":1,"line.parts":[{"amount":2,"parts":[{"amount":1}]}]}]},
+            "40",
+        ),
+        (
+            &format!("uses sheet\n{written}rule total: sheets -> sum (sheets.line.total)\n"),
+            data! {},
+            "30",
+        ),
+    ] {
+        input.insert("settings.factor", 10);
+        let answer = document::load_ok(format!("{ROWS_READING_A_GLOBAL}\nspec binder\n{tail}"))
+            .evaluate("binder", "2026", "2026", input)
+            .expect("evaluate");
+        assert_eq!(answer["total"].format(), Some(expected), "{tail}");
+    }
 }

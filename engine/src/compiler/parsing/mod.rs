@@ -2606,15 +2606,10 @@ data period: date range
 
     #[test]
     fn parse_prefix_operand_is_call_or_one_operand() {
-        for (body, operator) in [("not ok and ok", "and"), ("not x > 1", ">")] {
-            let message = prefix_parse_error(&format!(
-                "spec test\nuses lemma std\ndata x: 1\ndata p: number range\ndata ok: boolean\nrule out: {body}"
-            ));
-            assert!(
-                message.contains(&format!("found '{operator}' after it")),
-                "{body}: {message}"
-            );
-        }
+        let message = prefix_parse_error(
+            "spec test\nuses lemma std\ndata x: 1\ndata p: number range\ndata ok: boolean\nrule out: not x > 1",
+        );
+        assert!(message.contains("found '>' after it"), "{message}");
         for (bare, grouped) in [
             ("abs -1", "abs(-1)"),
             ("abs +x", "abs(x)"),
@@ -2734,6 +2729,37 @@ rule out: not (x > 1)"#,
             not_comparison.at(*operand).kind(),
             ExpressionKind::Comparison(..)
         ));
+
+        let not_and = prefix_expression(
+            r#"spec test
+data ok: boolean
+rule out: not ok and ok"#,
+        );
+        let ExpressionKind::Logical { first, steps, .. } = not_and.root_kind() else {
+            panic!("not ok and ok must be a conjunction, got {not_and}");
+        };
+        assert!(
+            matches!(
+                not_and.at(*first).kind(),
+                ExpressionKind::LogicalNegation(..)
+            ),
+            "not applies to the first operand, got {not_and}"
+        );
+        assert_eq!(steps.len(), 1, "the second ok stays outside not");
+
+        let not_or = prefix_expression(
+            r#"spec test
+data ok: boolean
+rule out: not ok or ok"#,
+        );
+        let ExpressionKind::Logical { first, steps, .. } = not_or.root_kind() else {
+            panic!("not ok or ok must be a disjunction, got {not_or}");
+        };
+        assert!(matches!(
+            not_or.at(*first).kind(),
+            ExpressionKind::LogicalNegation(..)
+        ));
+        assert_eq!(steps.len(), 1);
     }
 
     fn arrow_expression(body: &str) -> Expression {

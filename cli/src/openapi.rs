@@ -113,7 +113,7 @@ pub fn request_document(target: &crate::evaluation::Target) -> Value {
 }
 
 /// Add the moment of the calculation, which every evaluation request supplies.
-pub fn require_now(schema: &mut Value) {
+fn require_now(schema: &mut Value) {
     schema["properties"]["now"] = serde_json::json!({
         "oneOf":[{"type":"string","format":"date"},{"type":"string","format":"date-time"}],
         "description":"The moment of the calculation, which `now` reads",
@@ -148,13 +148,11 @@ pub fn show_document(target: &crate::evaluation::Target) -> Value {
         .input_schema(target.effective_at)
         .expect("BUG: validated target has a schema");
     schema["x-lemma-effective-to"] = json!(target.plan.effective_to(target.effective_at));
-    for (name, property) in schema["properties"]
+    for property in schema["properties"]
         .as_object_mut()
         .expect("BUG: input properties")
+        .values_mut()
     {
-        if let Some(help) = target.plan.help(target.effective_at, name) {
-            property["description"] = json!(help);
-        }
         match property["x-lemma-type"]["kind"].as_str() {
             Some("date") => {
                 property.as_object_mut().unwrap().remove("type");
@@ -225,6 +223,8 @@ fn definitions() -> serde_json::Map<String, Value> {
         "spec":{"$ref":"#/$defs/SpecResult"}, "row":{"$ref":"#/$defs/RowReference"},
         "violations":{"type":"array","items":{"$ref":"#/$defs/Violation"}}
     });
+    properties["ratio"] = properties["measure"].clone();
+    properties["preferred_unit"] = json!({"type":"string","description":"The unit that the spec asks for, such as `usd` for `price as usd`. `result` has another unit when this one has no size."});
     defs.insert(
         "RuleResultValue".into(),
         json!({"type":"object","properties":properties}),
@@ -1185,6 +1185,49 @@ rule applicable: brackets -> where applies -> count
             schemas["line_form_request"]["properties"]["article.price"]["type"],
             "string"
         );
+    }
+
+    #[test]
+    fn row_schema_leaves_out_fields_a_list_writes_through_a_path() {
+        let engine = create_engine_with_code(
+            r#"
+spec b
+data d: date
+data h: number
+rule r: d
+rule s: h
+
+spec a
+uses b
+data x: number
+rule rx: x
+rule rb: b.r
+rule rh: b.s
+
+spec p
+data d: date
+data h: number
+data x: number
+uses a
+  -> with b.d: d
+  -> with x: x
+data rows: a list
+rule rr: rows -> sum rows.rx
+"#,
+        );
+        let document = generate_openapi(&engine, false);
+        let schemas = &document["components"]["schemas"];
+        let reference = row_ref(&schemas["p_request"]["properties"]["rows"]);
+        let row = &schemas[reference
+            .strip_prefix("#/components/schemas/")
+            .expect("row $ref points into components")];
+        let properties: Vec<&String> = row["properties"]
+            .as_object()
+            .expect("row properties")
+            .keys()
+            .collect();
+        assert_eq!(properties, ["b.h"], "{row}");
+        assert_eq!(row["required"], json!(["b.h"]), "{row}");
     }
 
     #[test]

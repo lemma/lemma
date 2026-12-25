@@ -773,11 +773,19 @@ impl Plan {
     ) -> Option<&str> {
         let (_, public) = self.selection(effective_at).ok()?;
 
+        let label = *self.labels[&public].get(&input.to_ascii_lowercase())?;
+        self.member_help((public, label), self.primitive_at(public, input))
+    }
+
+    fn member_help(
+        &self,
+        (site, label): (usize, usize),
+        kind: Option<parsing::PrimitiveKind>,
+    ) -> Option<&str> {
         use parsing::{
             CommandArg, DataValue, ParsedValue, PrimitiveKind::*, TypeConstraintCommand,
         };
-        let label = *self.labels[&public].get(&input.to_ascii_lowercase())?;
-        let data = self.spec_at_site(public).declaration.data.get(label)?;
+        let data = self.spec_at_site(site).declaration.data.get(label)?;
         if let DataValue::Definition {
             constraints: Some(commands),
             ..
@@ -792,7 +800,7 @@ impl Plan {
                 }
             }
         }
-        Some(match self.primitive_at(public, input)? {
+        Some(match kind? {
             Boolean => "Whether this holds (true or false).",
             Number => "A dimensionless number.",
             NumberRange => "The lower and upper bound of the number range.",

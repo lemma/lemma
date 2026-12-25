@@ -1270,6 +1270,20 @@ fn used_spec_appended_row_reading_its_instances_checks_the_shelf_directly() {
 }
 
 #[test]
+fn used_spec_appended_row_reading_its_instances_explain() {
+    let engine = document::load_ok(used_spec_appends_row_over_its_instances());
+    let response = evaluate(
+        &engine,
+        "owner",
+        lemma_engine::data! {"s.crates":lemma_engine::InputValue::Rows(Vec::new())},
+    );
+    assert_eq!(
+        response["a_total"].explain().root().expect("root").format(),
+        Some("7")
+    );
+}
+
+#[test]
 fn appended_row_rule_over_written_numbers_runs_in_the_row() {
     let engine = load_ok(
         r#"

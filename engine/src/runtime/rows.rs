@@ -11,7 +11,7 @@ use crate::verified::{
         request::{ReqVal, Request},
         storage::{append, Stop, Storage},
     },
-    ir::program::{Node, Program},
+    ir::program::{Argument, Node, Program},
 };
 
 /// The caller paths of a request, in a tree: a path stores only its last step. The root is the
@@ -242,6 +242,29 @@ fn seals_path(paths: &[Vec<Segment>], tail: &[Segment]) -> bool {
 }
 
 impl Rows {
+    /// Record the paths of its row that an application fills.
+    fn seal(
+        &mut self,
+        sources: &super::Sources,
+        application: (usize, usize),
+        target: usize,
+        args: &[Argument],
+        host: &mut impl Storage,
+    ) -> Result<(), LoadError> {
+        for arg in args {
+            let name = &sources.definitions[target].members[&arg.label].name;
+            let Some((_, suffix)) = name.strip_prefix("#bound").and_then(|n| n.split_once('/'))
+            else {
+                continue;
+            };
+            let path = super::source::checked_segments(suffix, host)?
+                .ok_or(LoadError::Representation("invalid numbered binding"))?;
+            let sealed = self.sealed.group(host, application)?;
+            append(host, sealed, path)?;
+        }
+        Ok(())
+    }
+
     pub fn ancestry(&self, d: usize, app: usize) -> impl Iterator<Item = &WrittenRow> {
         std::iter::successors(self.reverse.get(&(d, app)), move |row| {
             self.reverse.get(&(d, row.parent?))
@@ -596,20 +619,7 @@ impl Rows {
                     if let Node::List(items, _) = &p.exprs.nodes[list] {
                         for &item in items {
                             if let Node::Apply(target, app, ref args) = p.exprs.nodes[item] {
-                                for arg in args {
-                                    let name =
-                                        &sources.definitions[target].members[&arg.label].name;
-                                    if let Some((_, suffix)) =
-                                        name.strip_prefix("#bound").and_then(|n| n.split_once('/'))
-                                    {
-                                        let path = super::source::checked_segments(suffix, host)?
-                                            .ok_or(LoadError::Representation(
-                                            "invalid numbered binding",
-                                        ))?;
-                                        let sealed = rows.sealed.group(host, (d, app))?;
-                                        append(host, sealed, path)?;
-                                    }
-                                }
+                                rows.seal(sources, (d, app), target, args, host)?;
                                 position += 1;
                                 rows.fixed.insert(host, (d, m.label, position), app)?;
                                 rows.reverse.insert(
@@ -650,7 +660,8 @@ impl Rows {
                                 .insert(host, (d, label), Some(m.label))?;
                         }
                     }
-                    if let Node::Apply(_, app, _) = p.exprs.nodes[item] {
+                    if let Node::Apply(target, app, ref args) = p.exprs.nodes[item] {
+                        rows.seal(sources, (d, app), target, args, host)?;
                         rows.forward.insert(host, (d, m.label, i + 1), app)?;
                         rows.reverse.insert(
                             host,
@@ -1096,11 +1107,23 @@ impl ExecutionPlan {
     /// Whether a key goes through an application that seals some of its paths.
     fn enters_sealed(&self, start: Option<usize>, key: &[Seg]) -> bool {
         !self.rows.sealed.is_empty()
-            && key.iter().enumerate().any(|(i, part)| {
-                matches!(part, &Seg::Application(id) if self
-                    .site_below(start, &key[..i])
-                    .is_none_or(|d| self.rows.sealed.contains_key(&(d, id))))
-            })
+            && key
+                .iter()
+                .enumerate()
+                .any(|(i, part)| match (*part, &key[..i]) {
+                    (Seg::Application(id), above) => self
+                        .site_below(start, above)
+                        .is_none_or(|d| self.rows.sealed.contains_key(&(d, id))),
+                    (Seg::Position(position), [above @ .., Seg::Label(list)]) => {
+                        self.site_below(start, above).is_none_or(|d| {
+                            self.rows
+                                .forward
+                                .get(&(d, *list, position))
+                                .is_some_and(|&app| self.rows.sealed.contains_key(&(d, app)))
+                        })
+                    }
+                    _ => false,
+                })
     }
 
     /// The definition and label of the member that a delivered path leads to.
@@ -1258,6 +1281,11 @@ impl ExecutionPlan {
                     };
                     if !supplied {
                         let &app = self.rows.forward.get(&(d, list, pos))?;
+                        if let Some(sealed) = self.rows.sealed.get(&(d, app)) {
+                            if seals_path(sealed, path.get(end + 1..)?) {
+                                return None;
+                            }
+                        }
                         d = ctx.applied_definition(d, app)?;
                         key[written - 1] = Seg::Application(app);
                         continue;
@@ -1265,6 +1293,10 @@ impl ExecutionPlan {
                     d = *self.rows.children.get(&(d, list))?;
                 }
                 Seg::Label(label) => {
+                    fixed_rows += self.sources.definitions[d]
+                        .members
+                        .get(&label)?
+                        .extra_segments();
                     // The translated prefix already identifies the owner.
                     // Check each list on the way to the terminal field.
                     #[cfg(feature = "compiler")]

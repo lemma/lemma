@@ -184,8 +184,8 @@ data status: text
   -> option "inactive"
 
 data discount: ratio
-  -> minimum 0 percent
-  -> maximum 100 percent
+  -> minimum 0%
+  -> maximum 100%
 ```
 
 **Primitive types:** `boolean`, `number`, `measure` (with units; elapsed time and calendar periods via `uses lemma std`: `std.duration`, `std.calendar`, …), `text`, `date`, `time`, `ratio`, **ranges** (`date range`, `number range`, `measure range`, …, plus named `<type> range`) and **lists** (`money list`, or a list of spec instances).
@@ -214,7 +214,8 @@ uses employee
 uses leave_policy
 
 rule is_senior:
-  employee.years_service >= leave_policy.senior_threshold
+  employee.years_service
+  >= leave_policy.senior_threshold
 
 rule annual_leave_days:
   leave_policy.base_leave_days

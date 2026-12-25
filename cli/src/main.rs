@@ -1,6 +1,6 @@
 fn main() -> std::process::ExitCode {
     std::panic::set_hook(Box::new(|info| {
-        eprintln!("lemma aborted: {info}");
+        lemma_cli::output::note(format_args!("lemma aborted: {info}"));
         std::process::abort();
     }));
     let mut command = lemma_cli::command();

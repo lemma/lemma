@@ -563,3 +563,87 @@ fn caller_sent_sheet_rows_cannot_supply_sheets_assigned_amount() {
     );
     assert_eq!(err.to_string(), "unknown input path sheet.rows.1.amount");
 }
+
+#[test]
+fn rows_of_a_used_spec_whose_rows_use_a_spec_the_reader_does_not() {
+    let engine = load_ok(
+        r#"
+spec rates
+data eur_per_usd: number
+data money: measure
+  -> unit eur: 1
+  -> unit usd: eur_per_usd
+
+spec line
+uses rates
+data price: rates.money
+rule net:
+  price * 2
+
+spec order
+uses line
+data lines: line list
+rule total:
+  lines -> sum lines.net
+
+spec archive
+uses order
+rule total:
+  order.total
+"#,
+    );
+    let response = evaluate(
+        &engine,
+        "archive",
+        data([(
+            "order.lines",
+            InputValue::Rows(vec![data([("price", InputValue::Text("10 eur".into()))])]),
+        )]),
+    );
+    assert_eq!(value(&response, "total"), "20 eur");
+}
+
+#[test]
+fn rows_of_a_used_spec_whose_rows_use_a_spec_the_reader_does_not_keep_their_rates() {
+    let source = r#"
+spec rates
+data eur_per_usd: number
+data money: measure
+  -> unit eur: 1
+  -> unit usd: eur_per_usd
+
+spec line
+uses rates
+data price: rates.money
+rule net:
+  price * 2
+
+spec order
+uses line
+data lines: line list
+rule total:
+  lines -> sum lines.net
+
+spec archive
+uses order
+rule total:
+  order.total
+"#;
+    let engine = load_ok(source);
+    let rows = || {
+        InputValue::Rows(vec![
+            data([
+                ("price", InputValue::Text("10 usd".into())),
+                ("rates.eur_per_usd", InputValue::Integer(2)),
+            ]),
+            data([
+                ("price", InputValue::Text("10 usd".into())),
+                ("rates.eur_per_usd", InputValue::Integer(4)),
+            ]),
+        ])
+    };
+    let order = evaluate(&engine, "order", data([("lines", rows())]));
+    let archive = evaluate(&engine, "archive", data([("order.lines", rows())]));
+    assert_eq!(value(&order, "total"), "120 eur");
+    assert_eq!(value(&archive, "total"), value(&order, "total"));
+}

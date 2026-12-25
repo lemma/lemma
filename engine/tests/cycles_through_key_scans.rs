@@ -80,6 +80,34 @@ rule r: "a"
     );
 }
 
+/// A `find` reads the key of every row, so a rule that fills a key cannot use one.
+#[test]
+fn a_key_that_reads_a_find_over_its_own_list_is_a_cycle() {
+    let error = plan(
+        r#"
+spec item
+data code: text
+data price: number
+
+spec shop
+uses item
+data items: item list
+  -> key code
+  -> with code: r, price: 1
+rule r: "a"
+  unless (items -> find "b").price > 0 then "b"
+"#,
+        "shop",
+    )
+    .err()
+    .expect("a key that reads its own list must fail planning")
+    .to_string();
+    assert!(
+        error.starts_with("Circular dependency (rules: r)"),
+        "got: {error}"
+    );
+}
+
 fn value(code: &str, spec: &str, rule: &str) -> Outcome {
     let answer = plan(code, spec)
         .expect("valid plan")

@@ -934,3 +934,100 @@ fn nested_effective_pin_outside_its_options_rule_vetoes() {
         .unwrap();
     assert_violation(&response["through"], "h.when", Requirement::Options);
 }
+
+fn versioned_fx(first: &str, second: &str, consumer: &str) -> String {
+    format!(
+        "spec fx\ndata money: measure\n{first}\n\nspec fx 2026-01-01\ndata money: measure\n{second}\n\nspec invoice\n{consumer}\n"
+    )
+}
+
+const EUR_USD: &str = "  -> unit eur: 1\n  -> unit usd: 0.96";
+const EUR_DOUBLED: &str = "  -> unit eur: 2\n  -> unit usd: 0.96";
+
+// A unit may change between versions, as a rate does, when the versions share a
+// constant unit. The selected version sizes the literal.
+#[test]
+fn a_unit_named_only_in_a_literal_takes_the_size_of_the_selected_version() {
+    let engine = load(versioned_fx(
+        EUR_USD,
+        EUR_DOUBLED,
+        "data booking_date: date\nuses fx\n  -> effective booking_date\nrule fee_in_usd: 5 eur as usd",
+    ));
+    for (date, numerator, denominator) in [("2025-03-01", 125, 24), ("2026-03-01", 125, 12)] {
+        let answer = engine
+            .evaluate(
+                "invoice",
+                "2026-07-01",
+                "2026-07-01",
+                data! {"booking_date":InputValue::Date(date.into())},
+            )
+            .unwrap();
+        document::assert_amount(&answer["fee_in_usd"], "usd", numerator, denominator);
+    }
+}
+
+#[test]
+fn a_unit_named_only_in_a_literal_missing_on_one_version_is_error() {
+    let err = document::load_planning_err(&versioned_fx(
+        EUR_USD,
+        "  -> unit usd: 0.96",
+        "data booking_date: date\nuses fx\n  -> effective booking_date\nrule fee: 5 eur",
+    ));
+    assert_eq!(
+        err,
+        "source-1.lemma:209..214: fx effective 2026-01-01T00:00:00Z lacks eur required by invoice for selections from 2026-01-01T00:00:00Z"
+    );
+}
+
+#[test]
+fn a_unit_named_only_in_a_literal_takes_the_size_of_the_version_in_force() {
+    let engine = load(versioned_fx(
+        EUR_USD,
+        EUR_DOUBLED,
+        "uses fx\nrule fee_in_usd: 5 eur as usd",
+    ));
+    for (effective, numerator, denominator) in [("2025-03-01", 125, 24), ("2026-03-01", 125, 12)] {
+        let answer = engine
+            .evaluate("invoice", effective, "2026-07-01", data! {})
+            .unwrap();
+        document::assert_amount(&answer["fee_in_usd"], "usd", numerator, denominator);
+    }
+}
+
+#[test]
+fn a_unit_named_only_in_a_literal_that_every_version_declares_alike_loads() {
+    let first = format!("{EUR_USD}\nrule rate: 1");
+    let second = format!("{EUR_USD}\nrule rate: 2");
+    let engine = load(versioned_fx(
+        &first,
+        &second,
+        "data booking_date: date\nuses fx\n  -> effective booking_date\nrule fee_in_usd: 5 eur as usd",
+    ));
+    let answer = engine
+        .evaluate(
+            "invoice",
+            "2026-07-01",
+            "2026-07-01",
+            data! {"booking_date":InputValue::Date("2025-03-01".into())},
+        )
+        .unwrap();
+    document::assert_amount(&answer["fee_in_usd"], "usd", 125, 24);
+}
+
+#[test]
+fn a_unit_no_version_declares_is_not_read_from_the_versions() {
+    let engine = load(versioned_fx(
+        "  -> unit eur: 1",
+        "  -> unit eur: 2",
+        "data booking_date: date\ndata mass: measure\n  -> unit kg: 1\nuses fx\n  -> effective booking_date\nrule weight: 5 kg",
+    ));
+    let answer = engine
+        .evaluate(
+            "invoice",
+            "2026-07-01",
+            "2026-07-01",
+            data! {"booking_date":InputValue::Date("2025-03-01".into())},
+        )
+        .unwrap();
+    assert_eq!(answer["weight"].format(), Some("5 kg"));
+}

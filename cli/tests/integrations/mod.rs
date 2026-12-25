@@ -1,3 +1,4 @@
+mod closed_output;
 mod documentation_examples;
 mod documentation_fences;
 mod documentation_formatting;

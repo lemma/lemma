@@ -245,7 +245,10 @@ rule total: cost + fees + rated + waste + (contents -> sum contents.total)
 fn a_dotted_name_below_a_row_needs_the_inner_list() {
     let dotted = || data! {"price": "1 eur", "contents.1.price": "2 eur"};
     let error = rejected(nested(dotted())).to_string();
-    assert_eq!(error, "invalid request: Intake");
+    assert_eq!(
+        error,
+        "the request has no row contents.2.contents.1.contents.1: supply the list with all of its rows"
+    );
     let mut inner = dotted();
     inner.insert(
         "contents",

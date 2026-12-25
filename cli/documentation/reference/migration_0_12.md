@@ -1,0 +1,125 @@
+---
+nav_title: Migrating to 0.12
+nav_order: 90
+---
+
+# Migrating to 0.12
+
+Change the specs first, then the calls that evaluate them. `lemma specs` loads a workspace and reports what does not parse; `lemma show <spec>` reports the planning errors of one spec. The [changelog](../../../CHANGELOG.md) lists every change.
+
+## Specs
+
+| 0.11 | 0.12 |
+| --- | --- |
+| `-> decimals 2` | `-> precision 0.01` |
+| `-> decimals 0` | `-> precision 1` |
+| `uses lemma units` | `uses units: lemma std` |
+| `std.now` | `now` |
+| `uses global rates` | `uses rates`, with `global spec rates` at the definition |
+
+### Decimals
+
+`-> decimals 2` rejected a value with more decimals. `-> precision 0.01` rounds it to the nearest whole multiple of the step. The other limits check the rounded value.
+
+### Shared inputs
+
+Mark the definition as global and import it like any other spec. Every import reads the same supplied values.
+
+```lemma
+global spec rates
+
+data eur_per_usd: number
+
+
+spec line
+
+uses rates
+
+data price_usd: number
+
+rule price_eur:
+  price_usd * rates.eur_per_usd
+
+
+spec order
+
+uses line
+
+data lines: line list
+
+rule total:
+  lines -> sum price_eur
+```
+
+Evaluation data names the spec without a prefix: `rates.eur_per_usd` in place of `global.rates.eur_per_usd`. A `-> with` on such an import now affects that import only.
+
+### A missing input is not a veto
+
+`income unless income is veto then 0` gave 0 when `income` was missing. It now has no value until `income` is supplied. Give the data a value when a missing input means zero.
+
+```lemma
+spec allowance
+
+data income: 0
+
+rule taxable:
+  income
+```
+
+### Bindings on rows
+
+- A list takes the bindings of the `uses` it names, and a written row leaves those fields out. Remove a field from the row when the parent already binds it.
+- After `-> with items.2.price: 7`, a second value for that field is an error.
+- Write the type of data through the `uses` and not through a list: `data fee: line.price` in place of `data fee: lines.price`, when each row sizes one of its units.
+
+### Units
+
+- `price as usd` no longer needs the size of `usd`. The amount is the same without it and is shown in a unit that has a size. `price as usd as number` still needs it.
+- An `unless` branch brings its own unit: `10 eur unless late then 10 usd` shows `10 usd` when `late` holds.
+
+### Prefix operators and clock times
+
+`sqrt amount + 2` now means `(sqrt amount) + 2`. Write `sqrt (amount + 2)` for the earlier reading, and `lower (a...b + 1)` for a range that ends at `b + 1`.
+
+For the time since an hour of the day, take the time first: `(started as time - 01:00:00) as minute`.
+
+### Names in row expressions
+
+A name with two readings is an error. Inside `parts.parts -> sum parts.share`, write `parts.parts.share` for the inner row.
+
+## Evaluation
+
+Every evaluation needs `now`, also when no rule reads it.
+
+| Where | 0.12 |
+| --- | --- |
+| CLI | `lemma evaluate invoice now=2026-03-15` |
+| HTTP | `now` in the query or the body |
+| JavaScript | `data: { now: '2026-03-15T12:00:00Z', … }` |
+| Elixir | `data: %{now: "2026-03-15T12:00:00Z", …}` |
+| Rust | the `evaluation_at` argument |
+
+`--effective` and `effective` still select the versions. They no longer set the date that rules read.
+
+## Results in JSON
+
+| 0.11 | 0.12 |
+| --- | --- |
+| `missing_data` | `open`, and `required` for the data without which there is never a value |
+| `missing_data_options` | `open_options` |
+| `unit` | `preferred_unit` |
+| `veto_reason` | `violations`, each with `path`, `requirement` and `message` |
+| `measure: { "eur": "950" }` | `measure: { "eur": { "negative": false, "numerator": "950", "denominator": "1" } }` |
+| `rule_type`: the name of the type | `rule_type`: the kind, such as `measure` |
+| `spec` with the data and rules of a written row | `row`, a reference into `rows` |
+| `spec` with the data and rules of a `uses` instance | `spec` with its name and path; request a member such as `employee.bonus` as a rule |
+
+`result` holds the text, as before. Read `result` with `preferred_unit` when you only show the value.
+
+`lemma show --json` puts limits in `x-lemma-bounds`, help in `description`, a value in `default` and a suggestion in `examples`. `x-lemma-suggestion`, `x-lemma-types`, `x-lemma-repository`, `x-lemma-meta`, `x-lemma-source-type` and `x-lemma-start-line` are gone.
+
+## Packages
+
+- **Rust**: prepare a spec with `engine.plan(spec)?` and call `plan.evaluate(effective_at, evaluation_at, data! { … })?`. See the [Rust guide](../tools/rust.md).
+- **JavaScript**: `update` needs the label of the document as its third argument. `Engine.withLimits`, `limits` and `remove` are gone. See the [JavaScript guide](../tools/javascript.md).
+- **Elixir**: `Lemma.remove(engine, label)` and `Lemma.update(engine, label, code)` take the label of a document. `Lemma.new/0` has no limits, and `Lemma.limits/1` and `Lemma.run/3` are gone. See the [Elixir guide](../tools/elixir.md).

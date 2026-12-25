@@ -4,6 +4,8 @@ Releases cover the Lemma engine, `lemma` CLI, OpenAPI crate, LSP, SDKs and VS Co
 
 ## [0.12.0]
 
+The [migration guide](cli/documentation/reference/migration_0_12.md) shows what to change in specs and in the code that evaluates them.
+
 - **[breaking] Missing inputs keep `is veto` unresolved.** A fallback such as `income unless income is veto then 0` applies only when every cause is final. To use zero when income is missing, declare `data income: 0`. Both `is veto` and `is not veto` preserve all causes while an input is missing.
 
 - **[breaking] Prepare a spec family once in Rust.** Use `engine.plan(spec)?`, `plan.show(effective_at)?` and `plan.evaluate(effective_at, evaluation_at, data)?`. For a single request use `engine.evaluate(spec, effective_at, evaluation_at, data)?`. The selection date and calculation clock are independent. The Rust data map and input schema contain only business fields.
@@ -41,6 +43,8 @@ Releases cover the Lemma engine, `lemma` CLI, OpenAPI crate, LSP, SDKs and VS Co
 - Amounts written in a `with` or a bound such as `-> minimum 5 usd` take the unit size of the data that receives them.
 - **[breaking] Data cannot take a type through a list name when a row sizes one of its units.** Write `data fee: line.price` in place of `data fee: lines.price`.
 - A list in a `global spec` is supplied once, and every spec that uses the global reads those rows. Rows the global writes itself are a default that a request can replace as a whole.
+- A unit with a fixed size can be named through a list anywhere, such as `price as lines.money.eur`. A unit that each row sizes needs a row.
+- A written list of rows can name data and rules that hold a row. The fields of such a row are supplied where the row comes from, not through the position in the list.
 - A request for a field of a row that the request does not hold is the error `missing_row`, with the path of the row.
 - **[breaking] JSON results have exact numbers.** A number in `measure` and `ratio` is an object with `negative`, `numerator` and `denominator`. `result` has the text. `unit` is now `preferred_unit`, and `rule_type` names the kind, such as `measure` or `instance`. A rule that returns a row has a `row` reference into `rows`, also for a row the spec writes, and a rule that returns a `uses` instance has a `spec` reference with its name and path. Name a member in `--rules`, such as `employee.bonus`, to get its value.
 - **[breaking] `show` has a smaller JSON document.** `x-lemma-bounds` lists the limits of an input, `description` its help, and `default` and `examples` its value and suggestion. `x-lemma-type` holds the kind and the units. The keys `x-lemma-suggestion`, `x-lemma-types`, `x-lemma-repository`, `x-lemma-meta`, `x-lemma-source-type` and `x-lemma-start-line` are gone.

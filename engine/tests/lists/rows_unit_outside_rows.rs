@@ -102,7 +102,7 @@ fn assert_results(cases: &[(&str, &str)]) {
     );
 }
 
-const NO_ROW: &str = "Unknown unit 'lines.money.usd', unknown qualifier 'lines'";
+const NO_ROW: &str = "each row of `lines` sizes unit `usd`, and this value has no row: read it from one row, or name the unit through the `uses` of the rows";
 
 #[test]
 fn literal_outside_the_rows_is_a_planning_error() {
@@ -222,9 +222,9 @@ fn counting_a_value_that_names_no_row_is_a_planning_error() {
     assert_planning_error(
         &[(
             "rule out:\n  ((lines -> first).price -> round 1 eur) as lines.money.eur as lines.money.usd as number",
-            "((lines -> first).price -> round 1 eur) as lines.money.eur",
+            "((lines -> first).price -> round 1 eur) as lines.money.eur as lines.money.usd",
         )],
-        "Unknown unit 'lines.money.eur', unknown qualifier 'lines'",
+        NO_ROW,
     );
 }
 
@@ -410,10 +410,7 @@ data lines: line list
         rejected(&spec(
             "rule out:\n  (1 lines.exchange.usd) as line.exchange.eur"
         )),
-        (
-            "(1 lines.exchange.usd)".into(),
-            "Unknown unit 'lines.exchange.usd', unknown qualifier 'lines'".into()
-        )
+        ("(1 lines.exchange.usd)".into(), NO_ROW.into())
     );
 }
 
@@ -470,5 +467,58 @@ data total: line.money
     assert_eq!(
         rejected(&spec("rule out:\n  (1 lines.money.usd) as line.money.eur")),
         ("(1 lines.money.usd)".into(), NO_ROW.into())
+    );
+}
+
+/// A unit with one size in every row needs no row.
+#[test]
+fn a_fixed_unit_of_the_rows_stands_anywhere() {
+    let spec = |uses: &str, rule: &str| {
+        format!(
+            "spec line
+data eur_per_usd: number
+data money: measure
+  -> unit eur: 1
+  -> unit cent: 0.01
+  -> unit usd: eur_per_usd
+data price: money
+spec probe
+{uses}
+data lines: line list
+{rule}"
+        )
+    };
+    let lines = || data! {"lines": [{"price": "3 eur"}, {"price": "4 eur"}]};
+    for (rule, expected) in [
+        (
+            "rule out: (lines -> sum price) as lines.money.cent",
+            "700 cent",
+        ),
+        (
+            "rule out: 5 lines.money.eur + (lines -> sum price)",
+            "12 eur",
+        ),
+        (
+            "data fee: 5 lines.money.cent
+rule out: fee",
+            "5 cent",
+        ),
+        (
+            "rule out: (lines -> sum price) > 5 lines.money.cent",
+            "true",
+        ),
+    ] {
+        assert_eq!(
+            evaluate_out(&spec("uses line", rule), lines()),
+            expected,
+            "{rule}"
+        );
+    }
+    assert_eq!(
+        rejected(&spec("", "rule out: 5 lines.money.cent")),
+        (
+            "5 lines.money.cent".into(),
+            "unit `cent` of `lines` needs an instance here: add `uses line` and name the unit through it".into()
+        )
     );
 }

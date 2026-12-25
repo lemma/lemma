@@ -46,10 +46,10 @@ impl TypePath<'_> {
     }
 }
 
-struct UnitPath {
-    owner: usize,
-    members: Vec<MemberId>,
-    measure: Option<usize>,
+pub(super) struct UnitPath {
+    pub owner: usize,
+    pub members: Vec<MemberId>,
+    pub measure: Option<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -3413,6 +3413,19 @@ impl Graph {
         path: &'a str,
         at: &Span,
     ) -> Result<Option<(UnitPath, &'a str)>, Error> {
+        if let Some(target) = self.fixed_row_unit(scopes, d, path, at)? {
+            return Ok(Some(target));
+        }
+        self.named_unit(scopes, d, path, at)
+    }
+
+    pub(super) fn named_unit<'a>(
+        &self,
+        scopes: &[Scope],
+        d: usize,
+        path: &'a str,
+        at: &Span,
+    ) -> Result<Option<(UnitPath, &'a str)>, Error> {
         let mut segments = path.split('.').collect::<Vec<_>>();
         let name = segments.pop().expect("BUG: split has a final segment");
         let target = if segments.is_empty() {
@@ -3830,7 +3843,7 @@ impl Graph {
             .is_some_and(|table| table.iter().any(|(u, _)| u == name))
     }
 
-    fn lookup_unit(
+    pub(super) fn lookup_unit(
         &self,
         scopes: &[Scope],
         d: usize,

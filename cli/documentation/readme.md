@@ -61,6 +61,7 @@ Write a `.lemma` file and evaluate it. The [Learn guide](learn/readme.md) walks 
 
 - **[Learn](learn/readme.md)**: guided path from first spec to composing specs
 - **[Reference](reference/readme.md)**: operators, types, syntax, CLI, registry, test coverage, benchmarks
+- **[Migrating to 0.12](reference/migration_0_12.md)**: what to change in specs and calls from 0.11
 - **[Tools & SDKs](tools/readme.md)**: Rust, Elixir, JavaScript/TypeScript, and more
 - **[Community](community/readme.md)**: contributing and publishing specs
 - **[LLMs.txt](llms.md)**: authoring Lemma from business logic

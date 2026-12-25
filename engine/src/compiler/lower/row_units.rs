@@ -1,7 +1,8 @@
 //! Units that a list names (`lines.money.usd`) have a size in one row. A value outside
 //! the list takes that size from the row it was read from.
 use super::{
-    display::Size, error, BTreeMap, Error, Form, Graph, MemberId, Op, ParsedValue, Scope, Span,
+    display::Size, error, units::UnitPath, BTreeMap, Error, Form, Graph, MemberId, Op, ParsedValue,
+    Scope, Span,
 };
 use crate::runtime::math::rationals::same;
 
@@ -75,6 +76,50 @@ impl Graph {
                 .get(list)
                 .is_some_and(|label| scope.rows.contains_key(label))
         })
+    }
+
+    /// A unit that a list names outside its rows (`5 lines.money.eur`). It has one size in
+    /// every row, which is the size in the instance of the rows' `uses`.
+    pub(super) fn fixed_row_unit<'p>(
+        &self,
+        scopes: &[Scope],
+        d: usize,
+        path: &'p str,
+        at: &Span,
+    ) -> Result<Option<(UnitPath, &'p str)>, Error> {
+        if !Self::names_rows(scopes, d, path) {
+            return Ok(None);
+        }
+        let scope = &scopes[d];
+        let (list, tail) = path.split_once('.').expect("BUG: a list names the unit");
+        let row = scope.rows[&scope.labels[list]];
+        let Some((target, name)) = self.named_unit(scopes, row, tail, at)? else {
+            return Ok(None);
+        };
+        let member = target.members.last().copied();
+        let unit = self.lookup_unit(scopes, target.owner, member, target.measure, name, at)?;
+        if matches!(self.display_size(unit), Size::Instance(..)) {
+            return Err(error(
+                at,
+                format!("each row of `{list}` sizes unit `{name}`, and this value has no row: read it from one row, or name the unit through the `uses` of the rows"),
+            ));
+        }
+        let uses = scope
+            .children
+            .iter()
+            .find(|(_, &child)| std::ptr::eq(scopes[child].spec, scopes[row].spec));
+        let Some((&alias, _)) = uses else {
+            let rows = &scopes[row].spec.name;
+            return Err(error(
+                at,
+                format!("unit `{name}` of `{list}` needs an instance here: add `uses {rows}` and name the unit through it"),
+            ));
+        };
+        let spec = &scope.spec.data[alias].reference.name;
+        let Some((target, _)) = self.named_unit(scopes, d, &format!("{spec}.{tail}"), at)? else {
+            return Ok(None);
+        };
+        Ok(Some((target, name)))
     }
 
     pub(super) fn row_casts(&mut self, scopes: &[Scope]) -> Result<(), Error> {

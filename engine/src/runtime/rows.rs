@@ -1,6 +1,7 @@
 //! A supplied list selects request rows for the entire request, independent of
 //! input order. Without a replacement each written row has its own application.
 use super::row_index::RowIndex;
+use super::source::copy_name;
 use super::{ExecutionPlan, Input, LoadError, RequestError, Response, Segment};
 use crate::verified::plan::{premises::TableBuffer, types::copy_slice};
 use crate::verified::{
@@ -8,14 +9,45 @@ use crate::verified::{
         context::Ctx,
         heap::Seg,
         request::{ReqVal, Request},
-        storage::{append, Storage},
+        storage::{append, Stop, Storage},
     },
     ir::program::{Node, Program},
 };
 
-/// Request paths are collected once, then searched by prefix throughout execution.
+/// The caller paths of a request, in a tree: a path stores only its last step. The root is the
+/// first node. A request to a plan that delivers every path as it is has no nodes.
 #[derive(Default)]
-pub(super) struct Replacements(Vec<Vec<Segment>>);
+pub(super) struct Replacements {
+    nodes: Vec<CallerPath>,
+    /// The node of a step by its parent, the hash of its segment and the number of earlier
+    /// steps of that parent with the same hash.
+    steps: RowIndex<(usize, usize, usize), usize>,
+}
+
+struct CallerPath {
+    /// The parent and the last segment, or none for the root.
+    step: Option<(usize, Segment)>,
+    supplied: bool,
+}
+
+/// What an instance path leads to, when it goes through a row.
+#[derive(Clone, Copy)]
+enum Place {
+    /// A row of this definition.
+    Row(usize),
+    /// A member of a row, by its definition and label.
+    Field(usize, usize),
+}
+
+/// A path of the input during delivery.
+struct Delivery {
+    /// Its caller path, or none when it has no caller path.
+    caller: Option<usize>,
+    /// Whether its caller path extends that of its prefix.
+    below: bool,
+    /// Its place in the input as given.
+    given: Option<Place>,
+}
 
 enum RowSource<'a> {
     Request(&'a Replacements),
@@ -25,10 +57,75 @@ enum RowSource<'a> {
 }
 
 impl Replacements {
-    fn contains(&self, key: &[Segment]) -> bool {
-        self.0
-            .binary_search_by(|path| path.as_slice().cmp(key))
-            .is_ok()
+    const ROOT: usize = 0;
+
+    /// The node of a step, or the free key for a new one.
+    fn find(&self, parent: usize, part: &Segment) -> Result<usize, (usize, usize, usize)> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hasher = DefaultHasher::new();
+        match part {
+            Segment::Application(name) => (0, name).hash(&mut hasher),
+            Segment::Member(name) => (1, name).hash(&mut hasher),
+            Segment::Position(position) => (2, position).hash(&mut hasher),
+        }
+        let mut key = (parent, hasher.finish() as usize, 0);
+        while let Some(&node) = self.steps.get(&key) {
+            if matches!(&self.nodes[node].step, Some((_, known)) if known == part) {
+                return Ok(node);
+            }
+            key.2 += 1;
+        }
+        Err(key)
+    }
+
+    fn add(
+        &mut self,
+        parent: usize,
+        part: Segment,
+        host: &mut impl Storage,
+    ) -> Result<usize, Stop> {
+        match self.find(parent, &part) {
+            Ok(node) => Ok(node),
+            Err(key) => {
+                let node = CallerPath {
+                    step: Some((parent, part)),
+                    supplied: false,
+                };
+                let node = append(host, &mut self.nodes, node)?;
+                self.steps.insert(host, key, node)?;
+                Ok(node)
+            }
+        }
+    }
+
+    fn supplied(&self, node: usize) -> bool {
+        self.nodes.get(node).is_some_and(|path| path.supplied)
+    }
+
+    /// The caller path of a node below another one.
+    fn path(
+        &self,
+        above: usize,
+        node: usize,
+        host: &mut impl Storage,
+    ) -> Result<Vec<Segment>, Stop> {
+        let mut path = Vec::new();
+        let mut at = node;
+        while at != above {
+            let (parent, part) = self.nodes[at]
+                .step
+                .as_ref()
+                .expect("BUG: a caller path extends the path above it");
+            let part = match part {
+                Segment::Application(name) => Segment::Application(copy_name(name, host)?),
+                Segment::Member(name) => Segment::Member(copy_name(name, host)?),
+                Segment::Position(position) => Segment::Position(*position),
+            };
+            append(host, &mut path, part)?;
+            at = *parent;
+        }
+        path.reverse();
+        Ok(path)
     }
 }
 
@@ -45,6 +142,22 @@ fn member_key(
     path.extend_from_slice(prefix);
     path.push(Seg::Label(label));
     Ok(path)
+}
+
+/// Supply a generated member of the instance that holds the member at `beside`.
+fn supply_beside(
+    input: &mut Input,
+    beside: usize,
+    label: usize,
+    value: ReqVal,
+    host: &mut impl Storage,
+) -> Result<(), RequestError> {
+    let suffix = &input.paths[beside];
+    let key = member_key(&suffix[..suffix.len() - 1], label, host)?;
+    let prefix = input.prefix(beside);
+    let path = input.paths.len();
+    input.try_supply(key, value, host)?;
+    input.try_prefix(path, prefix, host)
 }
 
 fn copy_amount(
@@ -642,8 +755,35 @@ impl ExecutionPlan {
     ) -> bool {
         matches!(key.last(), Some(Seg::Label(_)))
             && self
-                .route_rows(key, path, RowSource::Template(supplied_lists))
+                .route_rows(None, key, path, RowSource::Template(supplied_lists))
                 .is_some()
+    }
+
+    /// The definition of the rows of a supplied list at this key, when the key of every row is
+    /// the key of the list followed by the position. A path below a row then follows its key.
+    #[cfg(feature = "compiler")]
+    pub(crate) fn plain_row(
+        &self,
+        start: Option<usize>,
+        key: &[Seg],
+        list: (usize, usize),
+    ) -> Option<usize> {
+        self.keeps_rows(start, key)
+            .then(|| self.row_below(list, 1))
+            .flatten()
+    }
+
+    /// The segments of the delivered paths of an input, and the caller paths it has.
+    #[cfg(all(test, feature = "compiler"))]
+    pub(crate) fn delivered_size(&self, instant: u64, mut input: Input) -> (usize, usize) {
+        let given = self
+            .deliver(
+                instant,
+                &mut input,
+                &mut super::storage::Allocation::Growing,
+            )
+            .expect("BUG: the input is valid");
+        (input.paths.iter().map(Vec::len).sum(), given.nodes.len())
     }
 
     pub(super) fn deliver(
@@ -659,59 +799,90 @@ impl ExecutionPlan {
         {
             return Ok(given);
         }
-        input.expand_prefixes(host)?;
-        // Expansion must never make an invalid reference in caller data valid.
+        input.check_prefixes()?;
+        // Delivery must never make an invalid reference in caller data valid.
         for (i, value) in input.values.iter().enumerate() {
             if matches!(value, ReqVal::Amount(_, fs) if fs.iter().any(|f| f.path >= input.paths.len()))
             {
                 return Err(RequestError::InvalidValue(i));
             }
         }
+        let paths = self.caller_paths(input, &mut given, host)?;
         for &(i, value) in &input.entries {
             if value >= input.values.len() {
                 return Err(RequestError::InvalidValue(value));
             }
-            let path = input.paths.get(i).ok_or(RequestError::InvalidPath(i))?;
-            let key = self
-                .input_path(path, host)?
+            let caller = paths
+                .get(i)
+                .and_then(|path| path.caller)
                 .ok_or(RequestError::InvalidPath(i))?;
-            append(host, &mut given.0, key)?;
+            given.nodes[caller].supplied = true;
         }
-        given.0.sort_unstable();
-        given.0.dedup();
-        if !self.rows.cells.is_empty() {
-            for key in &given.0 {
-                if let Some((Segment::Position(_), parent)) = key.split_last() {
-                    if given.contains(parent) {
-                        return Err(RequestError::Intake);
-                    }
+        if !self.rows.cells.is_empty()
+            && given.nodes.iter().any(|path| {
+                path.supplied
+                    && matches!(&path.step, Some((parent, Segment::Position(_)))
+                        if given.supplied(*parent))
+            })
+        {
+            return Err(RequestError::Intake);
+        }
+        let mut places: Vec<Option<Place>> = Vec::new();
+        let mut more = Vec::new();
+        for (i, path) in paths.iter().enumerate() {
+            let caller = path.caller.ok_or(RequestError::InvalidPath(i))?;
+            let above = input
+                .prefix(i)
+                .filter(|_| path.below)
+                .and_then(|prefix| Some((prefix, paths[prefix].caller?, places[prefix]?)));
+            if let Some((_, parent, above)) = above {
+                if let Some((part, place)) = self.deliver_step(above, parent, caller, &given) {
+                    input.paths[i].clear();
+                    input.paths[i].push(part);
+                    append(host, &mut places, Some(place))?;
+                    continue;
                 }
             }
-        }
-        let n = input.paths.len();
-        let mut more = Vec::new();
-        for i in 0..n {
-            let path = &mut input.paths[i];
-            let key = self
-                .input_path(path, host)?
-                .ok_or(RequestError::InvalidPath(i))?;
-            let mut keys = self.resolve_keys(&key, instant);
+            // Without the row above it a path starts at the root.
+            let (prefix, start) = match above {
+                Some((prefix, node, Place::Row(d))) => (Some(prefix), Some((d, node))),
+                _ => (None, None),
+            };
+            let key = given.path(
+                start.map_or(Replacements::ROOT, |(_, node)| node),
+                caller,
+                host,
+            )?;
+            let mut keys = self.resolve_below(start.map(|(d, _)| d), &key, instant);
             let first = input.paths.len();
             let mut replaced = false;
+            let mut sealed = false;
             while let Some(candidate) = keys.next_on(host)? {
-                let Some(translated) = self.replace_rows(candidate, &key, &given) else {
+                sealed |= self.enters_sealed(start.map(|(d, _)| d), &candidate);
+                let Some(translated) = self.replace_rows(start, candidate, &key, &given) else {
                     continue;
                 };
                 if replaced {
-                    append(host, &mut input.paths, translated)?;
+                    let copy = append(host, &mut input.paths, translated)?;
+                    input.try_prefix(copy, prefix, host)?;
                 } else {
                     input.paths[i] = translated;
+                    if let Some(known) = input.prefixes.get_mut(i) {
+                        *known = prefix;
+                    }
                     replaced = true;
                 }
             }
             if !replaced {
                 return Err(RequestError::InvalidPath(i));
             }
+            // The paths below a path with one key follow it, unless a sealed path can reject them.
+            let place = if input.paths.len() == first && !sealed {
+                self.place_at(start.map(|(d, _)| d), &input.paths[i])
+            } else {
+                None
+            };
+            append(host, &mut places, place)?;
             if input.paths.len() > first {
                 append(host, &mut more, (i, first..input.paths.len()))?;
             }
@@ -730,32 +901,24 @@ impl ExecutionPlan {
         if !self.rows.offsets.is_empty() {
             for i in 0..input.entries.len() {
                 let (p, v) = input.entries[i];
-                let Some((Seg::Label(field), prefix)) = input.paths[p].split_last() else {
+                let Some((d, field)) = self.field_at(input, &places, p) else {
                     continue;
                 };
-                if let Some(&label) = self
-                    .site_at(prefix)
-                    .and_then(|d| self.rows.offsets.get(&(d, *field)))
-                {
-                    let key = member_key(prefix, label, host)?;
+                if let Some(&label) = self.rows.offsets.get(&(d, field)) {
                     let value = input.clock_offsets(v, host)?;
-                    input.try_supply(key, value, host)?;
+                    supply_beside(input, p, label, value, host)?;
                 }
             }
         }
         if !self.rows.amounts.is_empty() {
             for i in 0..input.entries.len() {
                 let (p, v) = input.entries[i];
-                let Some((Seg::Label(field), prefix)) = input.paths[p].split_last() else {
+                let Some((d, field)) = self.field_at(input, &places, p) else {
                     continue;
                 };
-                let Some(ports) = self
-                    .site_at(prefix)
-                    .and_then(|d| self.rows.amounts.get(&(d, *field)))
-                else {
+                let Some(ports) = self.rows.amounts.get(&(d, field)) else {
                     continue;
                 };
-                let depth = prefix.len();
                 for port in ports {
                     let magnitude = match &input.values[v] {
                         ReqVal::Amount(n, fs) if matches!(fs.as_slice(),[f] if f.measure==port.measure && f.unit==port.unit && f.exponent==1) => {
@@ -763,25 +926,201 @@ impl ExecutionPlan {
                         }
                         _ => None,
                     };
-                    let flag = member_key(&input.paths[p][..depth], port.flag, host)?;
-                    input.try_supply(flag, ReqVal::Bool(magnitude.is_some()), host)?;
+                    let flag = ReqVal::Bool(magnitude.is_some());
+                    supply_beside(input, p, port.flag, flag, host)?;
                     if let Some(value) = magnitude {
-                        let key = member_key(&input.paths[p][..depth], port.coefficient, host)?;
-                        input.try_supply(key, value, host)?;
+                        supply_beside(input, p, port.coefficient, value, host)?;
                     }
                 }
             }
         }
         if !self.rows.supplied.is_empty() {
             for i in 0..input.entries.len() {
-                let path = &input.paths[input.entries[i].0];
-                if let Some((prefix, label)) = self.supply_marker(path) {
-                    let marker = member_key(prefix, label, host)?;
-                    input.try_supply(marker, ReqVal::Bool(true), host)?;
+                let p = input.entries[i].0;
+                let Some((d, field)) = self.field_at(input, &places, p) else {
+                    continue;
+                };
+                if let Some(&marker) = self.rows.supplied.get(&(d, field)) {
+                    let value = ReqVal::Bool(true);
+                    supply_beside(input, p, marker, value, host)?;
                 }
             }
         }
         Ok(given)
+    }
+
+    /// The caller path of every path of the input. A step below a row adds one node.
+    fn caller_paths(
+        &self,
+        input: &Input,
+        given: &mut Replacements,
+        host: &mut impl Storage,
+    ) -> Result<Vec<Delivery>, RequestError> {
+        let root = CallerPath {
+            step: None,
+            supplied: false,
+        };
+        append(host, &mut given.nodes, root)?;
+        let mut paths: Vec<Delivery> = Vec::new();
+        for i in 0..input.paths.len() {
+            let above = input.prefix(i).and_then(|prefix| {
+                let prefix = &paths[prefix];
+                prefix.caller.zip(prefix.given)
+            });
+            if let Some((parent, place)) = above {
+                if let Some((part, place)) = self.caller_step(place, &input.paths[i], host)? {
+                    let path = Delivery {
+                        caller: Some(given.add(parent, part, host)?),
+                        below: true,
+                        given: Some(place),
+                    };
+                    append(host, &mut paths, path)?;
+                    continue;
+                }
+            }
+            let full;
+            let (mut caller, start, path) = match above {
+                Some((parent, Place::Row(d))) => (parent, Some(d), &input.paths[i]),
+                _ => {
+                    full = input.full_path(i, host)?;
+                    (Replacements::ROOT, None, &full)
+                }
+            };
+            let path = match self.input_path(start, path, host)? {
+                Some((key, reached, _)) => {
+                    for part in key {
+                        caller = given.add(caller, part, host)?;
+                    }
+                    Delivery {
+                        caller: Some(caller),
+                        below: start.is_some(),
+                        given: self.place_at(start, &reached),
+                    }
+                }
+                None => Delivery {
+                    caller: None,
+                    below: false,
+                    given: None,
+                },
+            };
+            append(host, &mut paths, path)?;
+        }
+        Ok(paths)
+    }
+
+    /// The caller segment and the place of one step from a row or a field.
+    fn caller_step(
+        &self,
+        above: Place,
+        step: &[Seg],
+        host: &mut impl Storage,
+    ) -> Result<Option<(Segment, Place)>, Stop> {
+        Ok(match (above, step) {
+            (Place::Row(d), &[Seg::Label(label)])
+                if !self.rows.cell_positions.contains_key(&(d, label)) =>
+            {
+                match self.sources.definitions[d].members.get(&label) {
+                    Some(member) => Some((
+                        Segment::Member(copy_name(&member.name, host)?),
+                        Place::Field(d, label),
+                    )),
+                    None => None,
+                }
+            }
+            (Place::Field(d, list), &[Seg::Position(position)]) => self
+                .row_below((d, list), position)
+                .map(|row| (Segment::Position(position), Place::Row(row))),
+            _ => None,
+        })
+    }
+
+    /// The delivered segment and place of one step of a caller path, as `resolve_keys` and
+    /// `route_rows` find them for the whole path. None leaves the path to them.
+    fn deliver_step(
+        &self,
+        above: Place,
+        parent: usize,
+        caller: usize,
+        given: &Replacements,
+    ) -> Option<(Seg, Place)> {
+        let (_, part) = given.nodes[caller]
+            .step
+            .as_ref()
+            .filter(|(node, _)| *node == parent)?;
+        match (above, part) {
+            (Place::Row(d), Segment::Member(name)) => {
+                let label = self.public_member(d, name)?;
+                Some((Seg::Label(label), Place::Field(d, label)))
+            }
+            (Place::Field(d, list), &Segment::Position(position)) if given.supplied(parent) => {
+                let row = self.row_below((d, list), position)?;
+                Some((Seg::Position(position), Place::Row(row)))
+            }
+            _ => None,
+        }
+    }
+
+    /// The definition of a row of a list of a row, when the row has no application or cell.
+    fn row_below(&self, (d, list): (usize, usize), position: usize) -> Option<usize> {
+        let key = (d, list, position);
+        if position == 0 || self.rows.cells.contains_key(&key) || self.rows.fixed.contains_key(&key)
+        {
+            return None;
+        }
+        self.rows.children.get(&(d, list)).copied()
+    }
+
+    /// The place of a key, when the paths below it have the same key below their row.
+    fn place_at(&self, start: Option<usize>, key: &[Seg]) -> Option<Place> {
+        match key {
+            [.., Seg::Position(_)] => self.site_below(start, key).map(Place::Row),
+            [prefix @ .., Seg::Label(label)] if self.keeps_rows(start, key) => self
+                .site_below(start, prefix)
+                .map(|d| Place::Field(d, *label)),
+            _ => None,
+        }
+    }
+
+    /// Whether the rows of the list at this key follow it. The rows that an application of a
+    /// written row passes on have applications of their own.
+    fn keeps_rows(&self, start: Option<usize>, key: &[Seg]) -> bool {
+        match key {
+            [prefix @ .., Seg::Application(id), Seg::Label(label)] => self
+                .site_below(start, prefix)
+                .is_some_and(|caller| !self.rows.nested.contains_key(&(caller, *id, *label))),
+            [.., Seg::Label(_)] => true,
+            _ => false,
+        }
+    }
+
+    /// Whether a key goes through an application that seals some of its paths.
+    fn enters_sealed(&self, start: Option<usize>, key: &[Seg]) -> bool {
+        !self.rows.sealed.is_empty()
+            && key.iter().enumerate().any(|(i, part)| {
+                matches!(part, &Seg::Application(id) if self
+                    .site_below(start, &key[..i])
+                    .is_none_or(|d| self.rows.sealed.contains_key(&(d, id))))
+            })
+    }
+
+    /// The definition and label of the member that a delivered path leads to.
+    fn field_at(
+        &self,
+        input: &Input,
+        places: &[Option<Place>],
+        path: usize,
+    ) -> Option<(usize, usize)> {
+        let start = match input.prefix(path) {
+            Some(prefix) => match places[prefix]? {
+                Place::Row(d) => Some(d),
+                Place::Field(..) => return None,
+            },
+            None => None,
+        };
+        let (Seg::Label(label), prefix) = input.paths[path].split_last()? else {
+            return None;
+        };
+        Some((self.site_below(start, prefix)?, *label))
     }
 
     /// Definition reached by a concrete instance path.
@@ -791,9 +1130,34 @@ impl ExecutionPlan {
         ctx.site_of(prefix)
     }
 
+    /// Definition reached by a key below a row of this definition, or from the root.
+    pub(crate) fn site_below(&self, start: Option<usize>, key: &[Seg]) -> Option<usize> {
+        let Some(mut d) = start else {
+            return self.site_at(key);
+        };
+        let request = Request::new();
+        let ctx = Ctx::new(&self.prepared, &request);
+        let mut parts = key.iter();
+        while let Some(&part) = parts.next() {
+            d = match part {
+                Seg::Application(id) => ctx.applied_definition(d, id)?,
+                Seg::Label(list) => match parts.next() {
+                    Some(&Seg::Position(position)) if position >= 1 => ctx.row_site(d, list)?,
+                    _ => return None,
+                },
+                Seg::Position(_) => return None,
+            };
+        }
+        Some(d)
+    }
+
     /// Resolve a unique named unit at a concrete instance path.
     pub fn unit_at(&self, prefix: &[Seg], name: &str) -> Option<(usize, usize)> {
-        let d = self.site_at(prefix)?;
+        self.unit_of(self.site_at(prefix)?, name)
+    }
+
+    /// Resolve a unique named unit of a definition.
+    pub(crate) fn unit_of(&self, d: usize, name: &str) -> Option<(usize, usize)> {
         let mut units = self.sources.definitions[d]
             .sizes
             .iter()
@@ -818,11 +1182,13 @@ impl ExecutionPlan {
         instant: u64,
     ) -> impl Iterator<Item = Vec<Seg>> + 'a {
         self.resolve_keys(path, instant)
-            .filter_map(move |key| self.replace_rows(key, path, given))
+            .filter_map(move |key| self.replace_rows(None, key, path, given))
     }
 
+    /// `start` is the definition and the caller path of the row above the key, if any.
     fn replace_rows(
         &self,
+        start: Option<(usize, usize)>,
         key: Vec<Seg>,
         path: &[Segment],
         given: &Replacements,
@@ -831,21 +1197,26 @@ impl ExecutionPlan {
         {
             return Some(key);
         }
-        self.route_rows(key, path, RowSource::Request(given))
+        self.route_rows(start, key, path, RowSource::Request(given))
     }
 
     fn route_rows(
         &self,
+        start: Option<(usize, usize)>,
         mut key: Vec<Seg>,
         path: &[Segment],
         source: RowSource<'_>,
     ) -> Option<Vec<Seg>> {
         let request = Request::new();
         let ctx = Ctx::new(&self.prepared, &request);
-        let mut d = ctx.program.root;
+        let (mut d, above) = start.unwrap_or((ctx.program.root, Replacements::ROOT));
+        // The caller path leaves out the application of the selected version.
+        let family = usize::from(start.is_none() && self.rows.family.is_some());
         let mut owner = d;
         let mut written = 0;
         let mut fixed_rows = 0;
+        // The caller path followed so far, and its length.
+        let mut caller = (Some(above), 0);
         for i in 0..key.len() {
             let s = key[i];
             match s {
@@ -853,7 +1224,7 @@ impl ExecutionPlan {
                     // A fixed row application consumes a list name and position in the caller path.
                     fixed_rows += (2 * self.rows.ancestry(d, id).count()).saturating_sub(1);
                     if let Some(sealed) = self.rows.sealed.get(&(d, id)) {
-                        let after = i + 1 + fixed_rows - usize::from(self.rows.family.is_some());
+                        let after = i + 1 + fixed_rows - family;
                         let tail = path.get(after..)?;
                         if seals_path(sealed, tail) {
                             return None;
@@ -866,10 +1237,16 @@ impl ExecutionPlan {
                     let Seg::Label(list) = key[written - 1] else {
                         unreachable!("BUG: a row follows a list")
                     };
-                    let end = i + fixed_rows - usize::from(self.rows.family.is_some());
+                    let end = i + fixed_rows - family;
                     owner = d;
                     let supplied = match source {
-                        RowSource::Request(given) => given.contains(&path[..end]),
+                        RowSource::Request(given) => {
+                            let node = path[caller.1..end]
+                                .iter()
+                                .fold(caller.0, |node, part| given.find(node?, part).ok());
+                            caller = (node, end);
+                            node.is_some_and(|node| given.supplied(node))
+                        }
                         // Without a request, only an open list with no written
                         // rows or an enclosing schema array uses the template.
                         // Written applications start at one and are contiguous.

@@ -63,12 +63,12 @@ rule cheapest:
     let graph = answer["cheapest"].explain();
     let text = graph.to_string();
     let json = serde_json::to_value(graph).unwrap();
-    assert_eq!(graph.row_keys.len(), 2);
+    assert_eq!(graph.row_keys().len(), 2);
     for (row, drink, price) in [
         ("menu.1", "espresso", "2.5 eur"),
         ("menu.2", "latte", "3.5 eur"),
     ] {
-        let [key] = graph.row_keys[row][..] else {
+        let [key] = graph.row_keys()[row][..] else {
             panic!("one key")
         };
         assert_eq!(graph[key].member.as_deref(), Some("drink"));

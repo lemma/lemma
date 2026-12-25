@@ -539,6 +539,16 @@ fn x_explain_header_parameter() -> Value {
     })
 }
 
+fn x_explain_levels_header_parameter() -> Value {
+    json!({
+        "name": "x-explain-levels",
+        "in": "header",
+        "required": false,
+        "description": "Explain this many levels of rules. A step with `more` has steps that are left out: request its `path` in `rules` to explain it. Omit for the entire explanation.",
+        "schema": { "type": "integer", "minimum": 1 }
+    })
+}
+
 fn accept_datetime_header_parameter() -> Value {
     json!({
         "name": "Accept-Datetime",
@@ -596,7 +606,7 @@ fn build_spec_path_item_with_show_refs(
         // Scalar skips optional params unless enabled; keep this on by default so
         // `/docs` Try Request actually sends `?rules=` (and Accept-Datetime).
         "x-disabled": false,
-        "description": "Rules to evaluate, comma-separated. Omit for all.",
+        "description": "Rules to evaluate, comma-separated. A rule below the spec has a path, such as `staff.2.salary`. Omit for all rules of the spec.",
         "schema": { "type": "string" },
         "example": rules_example
     });
@@ -614,6 +624,7 @@ fn build_spec_path_item_with_show_refs(
     post_parameters.push(accept_datetime_header_parameter());
     if explain {
         post_parameters.push(x_explain_header_parameter());
+        post_parameters.push(x_explain_levels_header_parameter());
     }
 
     let datetime_or_null = |dt: Option<&DateTimeValue>| -> Value {

@@ -92,7 +92,7 @@ pub fn try_generate_openapi_effective(
                 .iter()
                 .map(|rule| rule.name.clone())
                 .collect(),
-            schema: show_document(&target),
+            schema: request_document(&target),
             start: start.cloned(),
             end: target.plan.effective_to(target.effective_at).cloned(),
         });
@@ -103,6 +103,40 @@ pub fn try_generate_openapi_effective(
         explain,
         effective,
     ))
+}
+
+/// The input schema of an evaluation request: the business fields and the required `now`.
+pub fn request_document(target: &crate::evaluation::Target) -> Value {
+    let mut schema = show_document(target);
+    require_now(&mut schema);
+    schema
+}
+
+/// Add the moment of the calculation, which every evaluation request supplies.
+pub fn require_now(schema: &mut Value) {
+    schema["properties"]["now"] = serde_json::json!({
+        "oneOf":[{"type":"string","format":"date"},{"type":"string","format":"date-time"}],
+        "description":"The moment of the calculation, which `now` reads",
+        "x-lemma-type":{"kind":"date"},
+        "x-lemma-path":[]
+    });
+    schema["required"]
+        .as_array_mut()
+        .expect("BUG: required inputs")
+        .push("now".into());
+}
+
+/// Fill in `now` in the request forms of an OpenAPI document that a person uses.
+pub fn suggest_now(document: &mut Value, now: &DateTimeValue) {
+    for schema in document["components"]["schemas"]
+        .as_object_mut()
+        .expect("BUG: component schemas")
+        .values_mut()
+    {
+        if let Some(property) = schema.pointer_mut("/properties/now") {
+            property["examples"] = serde_json::json!([now.to_string()]);
+        }
+    }
 }
 
 /// Add HTTP input spellings and the selected version window to the plan schema.
@@ -1051,8 +1085,9 @@ rule unit_cost:
         let lines = &request["properties"]["lines"];
         assert_eq!(lines["type"], "array");
         assert_eq!(row_ref(lines), "#/components/schemas/LemmaRow_line");
-        assert!(
-            request.get("required").is_none(),
+        assert_eq!(
+            request["required"],
+            json!(["now"]),
             "lists are empty when absent, never required: {request}"
         );
 
@@ -1145,7 +1180,8 @@ rule applicable: brackets -> where applies -> count
         let document = generate_openapi(&engine, false);
         for name in ["invoice_request", "invoice_form_request"] {
             let properties = &document["components"]["schemas"][name]["properties"];
-            assert_eq!(properties, &json!({}), "{name}: {properties}");
+            let names: Vec<_> = properties.as_object().expect("properties").keys().collect();
+            assert_eq!(names, ["now"], "{name}: {properties}");
         }
     }
 
@@ -1156,7 +1192,7 @@ rule applicable: brackets -> where applies -> count
         let schemas = &document["components"]["schemas"];
         let request = &schemas["line_request"];
         assert_eq!(request["properties"]["article.price"]["type"], "string");
-        assert_eq!(request["required"], json!(["article.price", "qty"]));
+        assert_eq!(request["required"], json!(["article.price", "qty", "now"]));
         assert_eq!(
             schemas["line_form_request"]["properties"]["article.price"]["type"],
             "string"

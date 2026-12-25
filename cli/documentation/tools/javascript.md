@@ -28,7 +28,7 @@ rule total: quantity * price`,
   });
   const response = engine.evaluate({
     spec: 'pricing',
-    data: { quantity: 25n },
+    data: { now: '2026-03-15T12:00:00Z', quantity: 25n },
     rules: ['total'],
     explain: true,
   });
@@ -39,7 +39,7 @@ rule total: quantity * price`,
 }
 ```
 
-Each call takes independent inputs. Use `repository` for a named repository and `effective` to select a version at a particular instant. An omitted instant uses the current UTC time. Supply dates used in calculations as input data. Omit `rules` to evaluate all rules.
+Each call takes independent inputs. Use `repository` for a named repository and `effective` to select a version at a particular instant. An omitted instant uses the current UTC time. `now` in `data` is required: the moment of the calculation. Use `new Date().toISOString()` for the current moment. Omit `rules` to evaluate all rules.
 
 ## Node and bundled deployments
 
@@ -68,7 +68,7 @@ The `lemmaEngineEsbuildPlugin()` plugin from `@lemmabase/lemma-engine/esbuild` r
 
 Use strings, booleans, `bigint`, single-unit objects such as `{ eur: "84" }`, or arrays. Use decimal strings for fractions. JavaScript numbers are rejected, including inside arrays. A top-level field set to `null` or `undefined` is omitted. An attempt to supply a field sealed by `with` produces a request error.
 
-A result has display text in `result`, the tagged value in `value` when available, and separate arrays for `violations` and `missing_data`. Numbers and ratios preserve a sign flag and exact numerator and denominator strings. If `vetoed` is true, inspect the requirements in `violations`. With `explain: true`, each step's `reads` lists indices into earlier steps of the explanation graph.
+A result has display text in `result`, the tagged value in `value` when available, and separate arrays for `violations` and `missing_data`. Numbers and ratios preserve a sign flag and exact numerator and denominator strings. If `vetoed` is true, inspect the requirements in `violations`. With `explain: true`, each step's `reads` lists indices into earlier steps of the explanation graph. Add `explain_levels: 1` to stop after one level of rules. A step with `more: true` has steps that are left out: evaluate again with the same data and `now`, and its `path` in `rules`, to explain it.
 
 For a value list, supply an array such as `{ fares: ['89 eur', '120 eur'] }`. For a list of specs, use row objects such as `{ staff: [{ name: 'Ada', salary: '9000 eur' }] }`. A returned list exposes its items in `list`. A row reference's `row.index` points into `response.rows`, where each reached row appears once. Its `row.instance` uses one-based positions such as `staff.2`.
 

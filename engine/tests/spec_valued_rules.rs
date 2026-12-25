@@ -524,7 +524,7 @@ fn explanation_names_the_chosen_instance_and_its_rule() {
     let [_, tax] = root.reads[..] else {
         panic!("tax bracket and its tax rule")
     };
-    assert_eq!(graph[tax].instance, "higher");
+    assert_eq!(graph[tax].instance(), "higher");
     assert_eq!(graph[tax].member.as_deref(), Some("tax"));
     assert_eq!(graph[tax].format(), Some("4440 eur"));
 }

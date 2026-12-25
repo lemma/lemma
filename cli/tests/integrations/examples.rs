@@ -29,6 +29,7 @@ fn test_example_07_shipping_policy() {
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("shipping_policy")
@@ -70,6 +71,7 @@ fn test_example_13_temporal_versioning() {
             "--path",
             dir,
             "kennismigrant_aanvraag",
+            "now=2026-03-15",
             "--effective",
             "2024-06",
             "applicant_age=28",
@@ -98,6 +100,7 @@ fn test_example_13_temporal_versioning() {
             "--path",
             dir,
             "kennismigrant_aanvraag",
+            "now=2026-03-15",
             "--effective",
             "2025-06",
             "applicant_age=31",

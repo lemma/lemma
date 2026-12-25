@@ -21,6 +21,7 @@ struct Options {
     effective: Option<String>,
     rules: Option<Rules>,
     explain: Option<bool>,
+    explain_levels: Option<std::num::NonZeroUsize>,
 }
 
 #[derive(Deserialize)]
@@ -249,6 +250,8 @@ impl Engine {
             &opts.spec,
             opts.effective.as_deref(),
         )?;
+        let explain = evaluation::Explain::new(opts.explain == Some(true), opts.explain_levels)
+            .map_err(input_error)?;
         let data = evaluation::bind(&plan, payload(&options)?, &[]).map_err(input_error)?;
         let rules = match opts.rules {
             None => Vec::new(),
@@ -256,7 +259,7 @@ impl Engine {
             Some(Rules::Multiple(rules)) => rules,
         };
         let response = evaluation::Evaluation::run(&plan, data, &rules).map_err(input_error)?;
-        encode(&response.json(opts.explain == Some(true)))
+        encode(&response.json(explain))
     }
 
     pub fn run(&self, options: JsValue) -> Result<JsValue, JsValue> {
@@ -279,7 +282,7 @@ impl Engine {
         effective: Option<String>,
     ) -> Result<JsValue, JsValue> {
         let plan = self.plan(repo.as_deref(), spec, effective.as_deref())?;
-        encode(&openapi::show_document(&plan))
+        encode(&openapi::request_document(&plan))
     }
 
     pub fn source(

@@ -394,11 +394,11 @@ fn explanation_states_the_matched_condition_with_its_data() {
     let graph = outcome.explain();
     let matched = graph
         .iter()
-        .find(|step| step.expression == "quantity >= 100")
+        .find(|step| step.expression() == "quantity >= 100")
         .expect("matched guard");
     assert_eq!(matched.format(), Some("true"));
     let quantity = &graph[matched.reads[0]];
-    assert_eq!(quantity.expression, "quantity");
+    assert_eq!(quantity.expression(), "quantity");
     assert_eq!(quantity.format(), Some("100"));
 }
 
@@ -429,7 +429,7 @@ fn exclusive_point_lookup_mid_hit_states_only_the_winner() {
     let [guard, result] = graph.root().expect("lookup").reads.as_slice() else {
         panic!("one guard and one selected result expected")
     };
-    assert_eq!(graph[*guard].expression, "code is \"DE\"");
+    assert_eq!(graph[*guard].expression(), "code is \"DE\"");
     assert_eq!(graph[*guard].format(), Some("true"));
     assert_eq!(graph[*result].format(), Some("Germany"));
     assert_eq!(graph.to_string(), "name: Germany\n└─ code is \"DE\"");

@@ -562,7 +562,7 @@ rule total: staff -> sum charge";
     );
     let wage = violations[0].path[..3].to_vec();
     let trace = a.trace(total).unwrap().expect("levy trace");
-    assert!(trace.iter().any(|step| step.instance == wage
+    assert!(trace.iter().any(|step| trace.instance(step) == wage
         && step.identity.name == "payment"
         && step.origins.iter().any(|o| o.declaration == "levy")));
     let Some(Outcome::Violation(v)) = a.outcome(total) else {
@@ -689,7 +689,7 @@ spec employee 2023",
         input.supply(p.key(&path).expect("hours"), ReqVal::Num(from_i64(3)));
         let mut a = p.evaluate(input).expect("intake");
         let trace = a.trace(total).unwrap().expect("contract trace");
-        assert!(trace.iter().any(|step| step.instance == path[..3]
+        assert!(trace.iter().any(|step| trace.instance(step) == path[..3]
             && step.identity.name == "contract"
             && step.origins.iter().any(|o| o.declaration == "hours")));
         if year == 2024 {
@@ -1568,7 +1568,8 @@ rule children: components -> sum components.total";
     let trace = a.trace(total).unwrap().expect("cost trace");
     assert!(trace
         .iter()
-        .any(|step| step.instance == path && step.origins.iter().any(|o| o.declaration == "cost")));
+        .any(|step| trace.instance(step) == path
+            && step.origins.iter().any(|o| o.declaration == "cost")));
     path.push(cost);
     let failures = a.violations(total).unwrap().expect("leaf");
     assert_eq!(failures.len(), 1);
@@ -1799,7 +1800,7 @@ rule total: rates -> sum charge";
                     let trace = a.trace(total).unwrap().expect("amount trace");
                     assert!(trace
                         .iter()
-                        .any(|step| step.instance == field(2, "amount")[..4]
+                        .any(|step| trace.instance(step) == field(2, "amount")[..4]
                             && step.identity.name == "payment"
                             && step.origins.iter().any(|o| o.declaration == "amount")));
                 }

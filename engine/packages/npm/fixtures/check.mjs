@@ -13,6 +13,7 @@ function capture(type, value) {
 }
 
 const effective = '2026';
+const now = '2026-03-15';
 const spec = 'coffee_order';
 engine.load({ 'orders.lemma': `spec menu_item
 data drink: text
@@ -32,7 +33,7 @@ assert.deepEqual(show.properties.menu['x-lemma-type'], {
 });
 assert.deepEqual(show.$defs.LemmaRow_menu_item.properties.drink['x-lemma-needed-by-rules'], []);
 const reply = capture('Response', engine.evaluate({
-  spec, effective, explain: true, data: { menu: [{ drink: 'espresso' }, { drink: 'latte' }] },
+  spec, effective, explain: true, data: { now, menu: [{ drink: 'espresso' }, { drink: 'latte' }] },
 }));
 const selected = reply.results.selected;
 assert.deepEqual(selected.row, { instance: 'menu.2', spec: 'menu_item', index: 0 });
@@ -40,7 +41,7 @@ assert.equal(reply.rows[selected.row.index].data.drink.result.text, 'latte');
 assert.equal(selected.explanation.graph.steps.at(-1).op, 'last');
 capture('Show', engine.show(null, 'fares', effective));
 const fares = capture('Response', engine.run({
-  spec: 'fares', effective, data: { fares: ['89 eur', '120 eur'] },
+  spec: 'fares', effective, data: { now, fares: ['89 eur', '120 eur'] },
 }));
 assert.deepEqual(fares.results.high_fares.list.map(item => item.result), ['120 eur']);
 assert.deepEqual(fares.results.high_fares.list[0].value.value[0], {
@@ -50,10 +51,10 @@ assert.deepEqual(fares.results.high_fares.list[0].value.value[0], {
 const source = 'spec payroll\ndata hours: number\nrule pay: hours * 20';
 engine.load([['payroll.lemma', source]]);
 capture('Show', engine.show(null, 'payroll', effective));
-const missing = capture('Response', engine.evaluate({ spec: 'payroll', effective, explain: true }));
+const missing = capture('Response', engine.evaluate({ spec: 'payroll', effective, explain: true, data: { now } }));
 assert.deepEqual(missing.results.pay.missing_data, ['hours']);
 assert.equal(missing.results.pay.violations[0].requirement, 'Present');
-const paid = capture('Response', engine.evaluate({ spec: 'payroll', effective, data: { hours: '7.5' } }));
+const paid = capture('Response', engine.evaluate({ spec: 'payroll', effective, data: { now, hours: '7.5' } }));
 assert.equal(paid.results.pay.number, '150');
 assert.ok(capture('Recommendation[]', engine.quality()).some(item => item.spec === 'payroll'));
 assert.throws(() => engine.update(null, 'spec payroll\ndata hours:', 'payroll.lemma'), errors => {

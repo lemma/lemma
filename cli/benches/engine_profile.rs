@@ -1,7 +1,7 @@
 // Criterion cases synced with xtask/src/benchmarks/cli.rs PROFILE_BENCH_CASES.
 use criterion::{criterion_group, criterion_main, Criterion};
 use lemma_cli::{
-    evaluation::{bind, Evaluation},
+    evaluation::{bind, Evaluation, Explain},
     workspace::compile_workspace,
 };
 use serde_json::json;
@@ -13,7 +13,7 @@ fn bench_dutch_salary_profile(c: &mut Criterion) {
     let target =
         lemma_cli::evaluation::Target::new(&engine, "net_salary", "2026").expect("salary target");
     let data = || {
-        bind(&target,json!({"gross_salary":"5000 eur","pay_period":"month","income_source":"employment","pension_contribution":"150 eur","payroll_tax_credit":true}),&[]).expect("salary data")
+        bind(&target,json!({"gross_salary":"5000 eur","pay_period":"month","income_source":"employment","pension_contribution":"150 eur","payroll_tax_credit":true,"now":"2026-03-15"}),&[]).expect("salary data")
     };
     let mut group = c.benchmark_group("dutch_salary");
     group.bench_function("engine_evaluate", |b| {
@@ -39,7 +39,9 @@ fn bench_dutch_salary_profile(c: &mut Criterion) {
     let evaluation = Evaluation::run(&target, data(), &[]).expect("evaluation");
     group.bench_function("json_envelope", |b| {
         b.iter(|| {
-            black_box(serde_json::to_vec(&evaluation.json(false)).expect("serialize envelope"))
+            black_box(
+                serde_json::to_vec(&evaluation.json(Explain::Nothing)).expect("serialize envelope"),
+            )
         })
     });
     let answer = target

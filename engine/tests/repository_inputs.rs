@@ -164,11 +164,11 @@ fn ten_consumers_need_one_input_on_each_evaluation() -> Result<(), Error> {
     assert!(missing["total"]
         .explain()
         .iter()
-        .any(|e| e.instance == "office_1.levy"));
+        .any(|e| e.instance() == "office_1.levy"));
     assert!(missing["total"]
         .explain()
         .iter()
-        .any(|e| e.instance == "office_10.levy"));
+        .any(|e| e.instance() == "office_10.levy"));
     assert!(plan
         .evaluate("2026", "2026", data! {"office_1.levy.rate":3})
         .is_err());

@@ -4,10 +4,15 @@ mod explain;
 pub use explain::ExplanationGraph;
 mod format;
 mod render;
-use super::data::{path_string, segments};
+use super::data::{self, path_string, segments};
 use super::AnswerFormats;
 use crate::runtime::{
-    eval::{heap::Cell, outcome::Outcome as CoreOutcome, query::graph::KeyGraph},
+    eval::{
+        cells,
+        heap::Cell,
+        outcome::{Outcome as CoreOutcome, Place},
+        query::graph::KeyGraph,
+    },
     math::rationals::small_integer,
     Segment, Span,
 };
@@ -34,7 +39,6 @@ fn on_demand<T>(part: Result<T, crate::runtime::RequestError>) -> T {
 pub struct Answer {
     formats: Arc<AnswerFormats>,
     state: State,
-    labels: Arc<indexmap::IndexMap<String, usize>>,
     roots: Vec<OnceCell<Outcome>>,
 }
 
@@ -55,16 +59,11 @@ impl serde::Serialize for Outcome {
 }
 
 impl Answer {
-    pub(super) fn new(
-        formats: Arc<AnswerFormats>,
-        answer: crate::runtime::SharedAnswer,
-        labels: Arc<indexmap::IndexMap<String, usize>>,
-    ) -> Self {
-        let roots = (0..labels.len()).map(|_| OnceCell::new()).collect();
+    pub(super) fn new(formats: Arc<AnswerFormats>, answer: crate::runtime::SharedAnswer) -> Self {
+        let roots = (0..formats.labels.len()).map(|_| OnceCell::new()).collect();
         Self {
             formats,
             state: Rc::new(RefCell::new(answer)),
-            labels,
             roots,
         }
     }
@@ -72,7 +71,8 @@ impl Answer {
     /// Public root members in source order.
     pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, &Outcome)> {
         on_demand(self.state.borrow_mut().read_all());
-        self.labels
+        self.formats
+            .labels
             .keys()
             .map(|name| (name.as_str(), &self[name.as_str()]))
     }
@@ -82,10 +82,7 @@ impl Answer {
         if let Some(root) = self.root(name) {
             return Some(root.clone());
         }
-        let path = segments(name)?;
-        if path.len() < 2 {
-            return None;
-        }
+        let path = nested(name)?;
         let result = on_demand(self.state.borrow_mut().outcome_at(&path))?;
         Some(Outcome::new(
             self.state.clone(),
@@ -95,11 +92,33 @@ impl Answer {
         ))
     }
 
+    /// Look up a rule of the root, or of an instance below it such as `staff.2.salary`.
+    pub fn rule(&self, name: &str) -> Option<Outcome> {
+        let outcome = self.get(name)?;
+        let (definition, label) = match &outcome.0.target {
+            Target::Root(label) => (self.formats.public, *label),
+            Target::Nested(path) => {
+                let (Segment::Member(member), above) = path.split_last()? else {
+                    return None;
+                };
+                let mut answer = self.state.borrow_mut();
+                let CoreOutcome::Val(id) = on_demand(answer.outcome_at(above))? else {
+                    return None;
+                };
+                let instance = cells::instance_of_value(answer.heap(), id)?;
+                let definition = cells::instance_definition(answer.heap(), instance);
+                let label = answer.sources().definitions[definition].label(member)?;
+                (definition, label)
+            }
+        };
+        self.formats
+            .formulas
+            .is_rule(definition, label)
+            .then_some(outcome)
+    }
+
     fn root(&self, name: &str) -> Option<&Outcome> {
-        let (index, _, &label) = self
-            .labels
-            .get_full(name)
-            .or_else(|| self.labels.get_full(&name.to_ascii_lowercase()))?;
+        let (index, label) = self.formats.root(name)?;
         // Public names are dense in declaration order even when labels have gaps.
         Some(self.roots[index].get_or_init(|| {
             let result = on_demand(self.state.borrow_mut().read_member(label))
@@ -119,6 +138,30 @@ impl Index<&str> for Answer {
     fn index(&self, name: &str) -> &Outcome {
         self.root(name)
             .unwrap_or_else(|| panic!("unknown root member {name}"))
+    }
+}
+
+/// The path of a name below the root.
+fn nested(name: &str) -> Option<Vec<Segment>> {
+    segments(name).filter(|path| path.len() > 1)
+}
+
+impl AnswerFormats {
+    /// The position and the label of a root member.
+    fn root(&self, name: &str) -> Option<(usize, usize)> {
+        let (index, _, &label) = self
+            .labels
+            .get_full(name)
+            .or_else(|| self.labels.get_full(&name.to_ascii_lowercase()))?;
+        Some((index, label))
+    }
+
+    /// The place that [`Answer::get`] explains for a name.
+    fn place(&self, answer: &mut crate::runtime::SharedAnswer, name: &str) -> Option<Place> {
+        match self.root(name) {
+            Some((_, label)) => answer.root_place(label),
+            None => on_demand(answer.place_at(&nested(name)?)),
+        }
     }
 }
 
@@ -245,37 +288,42 @@ pub struct ListStage {
     pub stage: String,
 }
 
+/// One step of an explanation. Its path and its authored text are built when they are read.
 pub struct Explanation {
     pub pipeline: Option<ListPipeline>,
-    pub expression: String,
+    expression: explain::Text,
     /// The compiler introduced this step to implement a surface construct.
     pub synthetic: bool,
     internal: bool,
     written_amount: bool,
-    body: Option<String>,
+    body: Option<explain::Text>,
     pub member: Option<String>,
     pub op: String,
     style: Option<Arc<crate::compiler::lower::display::Format>>,
     temporal: crate::runtime::Temporal,
-    path: Vec<Segment>,
+    /// The instance that owns the units of the result.
+    owner: explain::Owner,
     formatted: OnceCell<Option<String>>,
-    violations: Vec<Violation>,
-    state: State,
+    /// Shared by the steps with the same violations.
+    violations: Rc<[Violation]>,
+    shared: Rc<explain::Shared>,
     result: CoreOutcome,
     pub repository: Option<String>,
     pub spec: String,
     pub effective_from: Option<u64>,
-    pub instance: String,
+    instance: usize,
     pub positions: Vec<usize>,
     pub origins: Vec<(String, Span)>,
     /// Indices into this explanation, in evaluation order.
     pub reads: Vec<usize>,
+    /// The explanation stops at this rule. Explain [`Explanation::path`] for the steps behind it.
+    pub more: bool,
 }
 
 impl Explanation {
     /// Read the exact result at this step without evaluating again.
     pub fn value(&self) -> Option<Value> {
-        decode_result(&self.state, self.result)
+        decode_result(&self.shared.state, self.result)
     }
 }
 
@@ -322,7 +370,6 @@ impl Outcome {
     }
 
     pub(super) fn instance_details(&self) -> Option<(&crate::runtime::Identity, String)> {
-        use crate::runtime::eval::cells;
         let CoreOutcome::Val(id) = self.0.result else {
             return None;
         };
@@ -387,7 +434,19 @@ impl Outcome {
 
     /// Trace just this result. The ordered graph is built once, on first use.
     pub fn explain(&self) -> &ExplanationGraph {
-        self.0.explanation.get_or_init(|| self.build_explanation())
+        self.0
+            .explanation
+            .get_or_init(|| self.build_explanation(None))
+    }
+
+    /// Trace this result through a number of levels of rules. One level has the steps of this
+    /// rule and the results of the rules that it reads. A step with [`Explanation::more`] is a
+    /// rule whose own steps are left out. Look up its path with [`Answer::get`] to explain it.
+    ///
+    /// A rule that its path does not lead back to is always explained in place, as part of the
+    /// level that reads it.
+    pub fn explain_to(&self, levels: std::num::NonZeroUsize) -> ExplanationGraph {
+        self.build_explanation(Some(levels.get()))
     }
 }
 

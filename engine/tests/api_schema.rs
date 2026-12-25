@@ -306,7 +306,7 @@ fn list_documents_carry_list_type_rows_and_structured_commands() {
         .iter()
         .find(|step| step.path() == "menu.2.drink")
         .unwrap();
-    assert_eq!(selected.instance, "menu.2");
+    assert_eq!(selected.instance(), "menu.2");
     assert_eq!(selected.format(), Some("latte"));
     assert_eq!(
         answer.get("selected.drink").unwrap().format(),

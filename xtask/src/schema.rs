@@ -112,15 +112,16 @@ fn answer(defs: &mut Value) {
     defs["Answer"] = map(reference("Outcome"));
     let command = object(json!({"op":string(),"stage":string()}));
     let pipeline = object(json!({"input":string(),"commands":array(command)}));
-    defs["Explanation"] = object(json!({
+    let step = json!({
         "pipeline":{"anyOf":[pipeline,{"type":"null"}]},"body":nullable_string(),
         "path":string(),"synthetic":{"type":"boolean"},"member":nullable_string(),"op":string(),
         "expression":string(),"value":{"anyOf":[reference("Value"),{"type":"null"}]},
         "formatted":nullable_string(),"violations":array(reference("Violation")),"repository":nullable_string(),
         "spec":string(),"effective_from":{"type":["integer","null"],"minimum":0},
         "instance":string(),"positions":array(index()),"origins":array(pair(string(),reference("Span"))),
-        "reads":array(index())
-    }));
+        "reads":array(index()),"more":{"const":true}
+    });
+    defs["Explanation"] = record(step, &["more"]);
     defs["ExplanationGraph"] = object(
         json!({"body":string(),"steps":array(reference("Explanation")),"row_keys":map(array(index()))}),
     );

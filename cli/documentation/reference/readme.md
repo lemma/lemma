@@ -259,7 +259,7 @@ Evaluating `order` before 2025-01-01 uses `base_points: 100`; from 2025-01-01 on
 | ----------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | **Spec row**      | `spec points 2025-01-01`                                                      | Declares a body effective from that datetime                      |
 | **Pinned import** | `uses f: finance 2025-06-01` or `uses f: finance 2025`                        | Locks the dependency (and its transitive imports) to that instant |
-| **Evaluation instant**   | `lemma evaluate points --effective 2025-03-01` (CLI) or **Accept-Datetime** (HTTP) | Picks which temporal row of the **root spec** is active           |
+| **Evaluation instant**   | `lemma evaluate points now=2026-03-15 --effective 2025-03-01` (CLI) or **Accept-Datetime** (HTTP) | Picks which temporal row of the **root spec** is active           |
 
 
 Bare year on a pin (`2025`) means that year's Jan 1 00:00, same as datetime literals. The evaluation instant (`--effective` / Accept-Datetime) always resolves to a precise datetime: date-only forms become UTC midnight at the start of that period (`2025` → `2025-01-01T00:00:00Z`, `2025-03-01` → `2025-03-01T00:00:00Z`). HTTP details for Accept-Datetime, `Vary`, and `Memento-Datetime`: [CLI: API Defaults](cli.md#api-defaults).
@@ -1149,7 +1149,7 @@ data can_decline: false
 
 The same clock applies to all imports, global specs and list rows. Use bare `now` without an import or declaration. For older specs, remove `rule now: std.now`, replace `std.now` with `now` in expressions, and rename unrelated fields called `now` to a name such as `observed_at`. Import `uses lemma std` for duration units.
 
-Rust callers pass `evaluation_at` to `evaluate`. The CLI and HTTP server use the host clock unless a request supplies a `now` override. The CLI `--effective` and HTTP `Accept-Datetime` select a spec version independently. Use `now as time` for the time of day.
+Rust callers pass `evaluation_at` to `evaluate`. The CLI, the HTTP server and the SDKs require `now` in every request. `lemma evaluate -i`, the forms in `/docs` and MCP `evaluate` use the current moment when you leave it out. The CLI `--effective` and HTTP `Accept-Datetime` select a spec version independently. Use `now as time` for the time of day.
 
 ### Date predicates and windows
 

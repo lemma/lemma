@@ -21,14 +21,18 @@ fn explained<'a>(
     (graph, root)
 }
 
-fn reads<'a>(graph: &'a ExplanationGraph, step: &Explanation) -> Vec<(&'a str, Option<&'a str>)> {
-    step.reads
+fn assert_reads(graph: &ExplanationGraph, step: &Explanation, expected: &[(&str, Option<&str>)]) {
+    let texts: Vec<_> = step
+        .reads
         .iter()
-        .map(|&id| {
-            let read = &graph[id];
-            (read.expression.as_str(), read.format())
-        })
-        .collect()
+        .map(|&id| graph[id].expression())
+        .collect();
+    let actual: Vec<_> = texts
+        .iter()
+        .zip(&step.reads)
+        .map(|(text, &id)| (text.as_str(), graph[id].format()))
+        .collect();
+    assert_eq!(actual, expected);
 }
 
 fn choice<'a>(
@@ -44,15 +48,19 @@ fn choice<'a>(
         .map(|&id| {
             let condition = &graph[id];
             (
-                condition.expression.as_str(),
+                condition.expression(),
                 condition.format().expect("guard value"),
             )
         })
         .collect::<Vec<_>>();
+    let actual: Vec<_> = actual
+        .iter()
+        .map(|(text, value)| (text.as_str(), *value))
+        .collect();
     assert_eq!(actual, guards);
-    assert_eq!(graph[*result].expression, selected);
+    assert_eq!(graph[*result].expression(), selected);
     assert_eq!(step.format(), graph[*result].format());
-    assert_eq!(step.body(), Some(selected));
+    assert_eq!(step.body().as_deref(), Some(selected));
     if std::ptr::eq(graph.root().expect("root"), step) {
         assert_eq!(graph.body(), selected);
     }
@@ -62,7 +70,7 @@ fn choice<'a>(
 fn member<'a>(graph: &'a ExplanationGraph, instance: &str, name: &str) -> &'a Explanation {
     graph
         .iter()
-        .find(|step| step.instance == instance && step.member.as_deref() == Some(name))
+        .find(|step| step.instance() == instance && step.member.as_deref() == Some(name))
         .unwrap_or_else(|| panic!("missing {instance}.{name} in {graph}"))
 }
 
@@ -160,10 +168,7 @@ rule out: 1 unless flag and false then 2
     );
     let (graph, root) = explained(&answer, "out", "1");
     let guard = choice(graph, root, &[("flag and false", "false")], "1");
-    assert_eq!(
-        reads(graph, guard),
-        [("flag", None), ("false", Some("false"))]
-    );
+    assert_reads(graph, guard, &[("flag", None), ("false", Some("false"))]);
     assert_eq!(graph.to_string(), "out: 1\n└─ flag and false is false");
 }
 
@@ -182,7 +187,7 @@ rule out: "ok"
     .expect("evaluate");
     let (graph, root) = explained(&answer, "out", "ok");
     let guard = choice(graph, root, &[("a and b", "false")], "\"ok\"");
-    assert_eq!(reads(graph, guard), [("a", Some("false"))]);
+    assert_reads(graph, guard, &[("a", Some("false"))]);
     assert!(graph
         .to_string()
         .lines()
@@ -204,9 +209,10 @@ rule out: 0
     .expect("evaluate");
     let (graph, root) = explained(&answer, "out", "0");
     let guard = choice(graph, root, &[("flag and model is \"c\"", "false")], "0");
-    assert_eq!(
-        reads(graph, guard),
-        [("flag", None), ("model is \"c\"", Some("false"))]
+    assert_reads(
+        graph,
+        guard,
+        &[("flag", None), ("model is \"c\"", Some("false"))],
     );
     assert!(graph
         .to_string()
@@ -255,7 +261,7 @@ rule out: "ok"
     .expect("evaluate");
     let (graph, root) = explained(&answer, "out", "ok");
     let guard = choice(graph, root, &[("a and b", "false")], "\"ok\"");
-    assert_eq!(reads(graph, guard), [("a", Some("false"))]);
+    assert_reads(graph, guard, &[("a", Some("false"))]);
     assert!(graph
         .to_string()
         .lines()
@@ -277,10 +283,7 @@ rule out: "ok"
     .expect("evaluate");
     let (graph, root) = explained(&answer, "out", "ok");
     let guard = choice(graph, root, &[("a or b", "false")], "\"ok\"");
-    assert_eq!(
-        reads(graph, guard),
-        [("a", Some("false")), ("b", Some("false"))]
-    );
+    assert_reads(graph, guard, &[("a", Some("false")), ("b", Some("false"))]);
 }
 
 #[test]
@@ -309,12 +312,13 @@ rule can_view: false
         &[("active and views_consumed < max_views", "false")],
         "false",
     );
-    assert_eq!(
-        reads(graph, guard),
-        [
+    assert_reads(
+        graph,
+        guard,
+        &[
             ("active", Some("true")),
-            ("views_consumed < max_views", Some("false"))
-        ]
+            ("views_consumed < max_views", Some("false")),
+        ],
     );
     assert!(graph
         .to_string()
@@ -342,7 +346,7 @@ rule out: "no"
         &[("code is \"NL\" and amount > 0", "false")],
         "\"no\"",
     );
-    assert_eq!(reads(graph, guard), [("code is \"NL\"", Some("false"))]);
+    assert_reads(graph, guard, &[("code is \"NL\"", Some("false"))]);
     assert!(graph
         .to_string()
         .lines()
@@ -451,10 +455,9 @@ rule out: (exp(log(5))) + 0
     assert_eq!(graph.body(), "exp log 5 + 0");
     // `log` and `exp` each round to 28 decimals, so the result is not the fraction 5.
     assert_eq!(out.format(), Some("4.9999999999999999999999999999"));
-    assert_eq!(
-        reads(graph, root)[0],
-        ("exp log 5", Some("4.9999999999999999999999999999"))
-    );
+    let first = &graph[root.reads[0]];
+    assert_eq!(first.expression(), "exp log 5");
+    assert_eq!(first.format(), Some("4.9999999999999999999999999999"));
 }
 
 #[test]
@@ -473,14 +476,14 @@ rule out: (exp(log(5))) + 0
         panic!("the sum must read the exponential and the literal")
     };
     assert_eq!(graph[zero].op, "number");
-    assert_eq!(graph[zero].expression, "0");
+    assert_eq!(graph[zero].expression(), "0");
     assert_eq!(graph[exponential].op, "exp");
-    assert_eq!(graph[exponential].expression, "exp log 5");
+    assert_eq!(graph[exponential].expression(), "exp log 5");
     let &[logarithm] = graph[exponential].reads.as_slice() else {
         panic!("the exponential must read the logarithm")
     };
     assert_eq!(graph[logarithm].op, "log");
-    assert_eq!(graph[logarithm].expression, "log 5");
+    assert_eq!(graph[logarithm].expression(), "log 5");
     let &[argument] = graph[logarithm].reads.as_slice() else {
         panic!("the logarithm must read its argument")
     };
@@ -611,7 +614,7 @@ rule out: 2 + 1
     let steps = json["steps"].as_array().expect("serialized steps");
     assert_eq!(json["body"], "2 + 1");
     assert_eq!(steps.last().expect("sum")["op"], "add");
-    assert_eq!(reads(graph, root), [("2", Some("2")), ("1", Some("1"))]);
+    assert_reads(graph, root, &[("2", Some("2")), ("1", Some("1"))]);
 }
 
 #[test]
@@ -756,9 +759,10 @@ rule can_view: no
     );
     let guard = &graph[root.reads[1]];
     let comparison = &graph[guard.reads[1]];
-    assert_eq!(
-        reads(graph, comparison),
-        [("views_consumed", Some("3")), ("max_views", Some("5"))]
+    assert_reads(
+        graph,
+        comparison,
+        &[("views_consumed", Some("3")), ("max_views", Some("5"))],
     );
     let limit = member(graph, "", "max_views");
     let reference = &graph[comparison.reads[1]];
@@ -828,9 +832,10 @@ rule can_view: no
         ],
         "no",
     );
-    assert_eq!(
-        reads(graph, guard),
-        [("type", Some("rental")), ("\"purchase\"", Some("purchase"))]
+    assert_reads(
+        graph,
+        guard,
+        &[("type", Some("rental")), ("\"purchase\"", Some("purchase"))],
     );
 }
 
@@ -860,8 +865,8 @@ fn assert_wire(rule: &str, result: &str, inner: Option<&str>) {
     assert_eq!(answer[rule].format(), Some(result));
     let graph = answer[rule].explain();
     let computed = member(graph, "src", "computed");
-    assert_eq!(computed.expression, "src.x * 2");
-    assert_eq!(computed.body(), Some("src.x * 2"));
+    assert_eq!(computed.expression(), "src.x * 2");
+    assert_eq!(computed.body().as_deref(), Some("src.x * 2"));
     assert_eq!(computed.format(), Some("10"));
     assert_eq!(member(graph, "src", "x").format(), Some("5"));
     let owner = match inner {

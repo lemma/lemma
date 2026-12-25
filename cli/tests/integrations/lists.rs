@@ -77,6 +77,7 @@ fn evaluate_with_stdin(
 ) -> assert_cmd::assert::Assert {
     cargo_bin_cmd!("lemma")
         .arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(path)
         .arg(spec)
@@ -295,6 +296,7 @@ fn cli_name_equals_value_on_list_key_is_request_error() {
 
     cargo_bin_cmd!("lemma")
         .arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp.path())
         .arg("fares_card")
@@ -347,7 +349,7 @@ fn http_post_list_body() {
         SERVER_PORT,
         "fares_card",
         "application/json",
-        r#"{"fares": ["120 eur"]}"#,
+        r#"{"now": "2026-03-15", "fares": ["120 eur"]}"#,
     );
     assert!(status.is_success(), "POST list: {status} {body}");
     assert_eq!(body["results"]["total"]["result"], "120 eur", "{body}");
@@ -362,7 +364,7 @@ fn http_post_null_list_item_is_request_error() {
         SERVER_PORT + 4,
         "fares_card",
         "application/json",
-        r#"{"fares": ["120 eur", null]}"#,
+        r#"{"now": "2026-03-15", "fares": ["120 eur", null]}"#,
     );
     assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{body}");
     assert!(
@@ -401,7 +403,7 @@ fn http_post_evaluate_data_cannot_override_sealed_uses_slot() {
         SERVER_PORT + 5,
         "outer",
         "application/json",
-        r#"{"i.slot": "5"}"#,
+        r#"{"now": "2026-03-15", "i.slot": "5"}"#,
     );
     assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{body}");
     assert!(
@@ -419,7 +421,7 @@ fn http_post_instance_list_result_references_rows_table() {
         SERVER_PORT + 2,
         "payroll",
         "application/json",
-        r#"{"staff": [{"name": "Grace", "salary": "9500 eur"}, {"name": "Linus", "salary": "8000 eur"}]}"#,
+        r#"{"now": "2026-03-15", "staff": [{"name": "Grace", "salary": "9500 eur"}, {"name": "Linus", "salary": "8000 eur"}]}"#,
     );
     assert!(status.is_success(), "POST rows: {status} {body}");
     let lead = &body["results"]["lead"];
@@ -448,7 +450,7 @@ fn http_form_body_on_list_key_is_request_error() {
         SERVER_PORT + 3,
         "fares_card",
         "application/x-www-form-urlencoded",
-        "fares=89+eur",
+        "now=2026-03-15&fares=89+eur",
     );
     assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(
@@ -536,7 +538,7 @@ rule extended: staff -> with name: "Grace"
 "#,
     );
     let output = cargo_bin_cmd!("lemma")
-        .args(["evaluate", "payroll", "--json", "--path"])
+        .args(["evaluate", "payroll", "now=2026-03-15", "--json", "--path"])
         .arg(temp.path())
         .assert()
         .success();
@@ -587,6 +589,7 @@ rule first_team: teams -> first
             .args([
                 "evaluate",
                 "roster",
+                "now=2026-03-15",
                 "--effective",
                 year,
                 "--rules=first_team",

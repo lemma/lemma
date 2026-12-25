@@ -191,7 +191,7 @@ fn a_parent_read_by_two_children_is_explained_once_in_each() {
                 Some((name, step.body().expect("parent body")))
             })
             .collect::<Vec<_>>();
-        assert_eq!(rules, [("p", "x * 2")], "{child}");
+        assert_eq!(rules, [("p", "x * 2".to_owned())], "{child}");
     }
 }
 

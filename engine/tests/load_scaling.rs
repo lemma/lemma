@@ -6,43 +6,13 @@ use lemma_engine::Engine;
 use std::fmt::Write;
 use std::time::{Duration, Instant};
 
+#[path = "load_scaling/sources.rs"]
+mod sources;
+use sources::{deep_source, unless_source, wide_source};
+
 const DEEP_5000_MAX: Duration = Duration::from_secs(6);
 const WIDE_5000_MAX: Duration = Duration::from_secs(21);
 const UNLESS_5000_MAX: Duration = Duration::from_secs(4);
-
-fn deep_source(n: usize) -> String {
-    let mut code = String::with_capacity(n * 32);
-    write!(code, "spec bench_deep\ndata x0: number\nrule r1: x0 + 1\n").unwrap();
-    for i in 2..=n {
-        writeln!(code, "rule r{i}: r{} + 1", i - 1).unwrap();
-    }
-    code
-}
-
-fn wide_source(n: usize) -> String {
-    let mut code = String::with_capacity(n * 80);
-    writeln!(code, "spec bench_wide").unwrap();
-    for i in 0..n {
-        writeln!(code, "data d{i}: number").unwrap();
-    }
-    for i in 0..n {
-        writeln!(code, "rule p{i}: d{i} * 2").unwrap();
-    }
-    writeln!(code, "rule s0: p0").unwrap();
-    for i in 1..n {
-        writeln!(code, "rule s{i}: s{} + p{i}", i - 1).unwrap();
-    }
-    code
-}
-
-fn unless_source(n: usize) -> String {
-    let mut code = String::with_capacity(n * 40);
-    write!(code, "spec bench_unless\ndata x: number\nrule r: 0\n").unwrap();
-    for i in 0..n {
-        writeln!(code, "  unless x is {i} then {i}").unwrap();
-    }
-    code
-}
 
 fn load_elapsed(code: String) -> Duration {
     let mut engine = Engine::new();

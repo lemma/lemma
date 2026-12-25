@@ -1018,6 +1018,9 @@
             "type": "integer",
             "minimum": 0
           }
+        },
+        "more": {
+          "const": true
         }
       },
       "required": [

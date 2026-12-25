@@ -29,7 +29,7 @@ rule total: quantity * price
 {:ok, raw} =
   Lemma.evaluate(engine, %{spec: "pricing"}, %{
     rules: ["total"],
-    data: %{quantity: 25},
+    data: %{now: "2026-03-15T12:00:00Z", quantity: 25},
     explain: true
   })
 
@@ -38,18 +38,18 @@ total = Lemma.Response.from_map(raw).results["total"]
 %{"name" => "total", "graph" => graph} = total.explanation
 ```
 
-The target requires a spec name. Add `repository: "sales"` for a named repository and `effective: "2026-03-01"` to select a version by date. Omitting `:rules` evaluates all rules. Each evaluation takes independent inputs.
+The target requires a spec name. Add `repository: "sales"` for a named repository and `effective: "2026-03-01"` to select a version by date. Omitting `:rules` evaluates all rules. Each evaluation takes independent inputs. `now` is required: the moment of the calculation. Use `DateTime.to_iso8601(DateTime.utc_now())` for the current moment.
 
 Use integers, decimal strings, booleans and single-unit maps such as `%{"eur" => "12.50"}`. Lists accept values or maps for individual rows. Use `"items.2.price"` to address the second row's price. An omitted or `nil` field supplies no value. A float, a `nil` list item or an attempt to override a field sealed by `with` produces a request error.
 
 ## Read the result
 
-Results have string keys. For a numeric rule, `"number"` is a decimal string. The tagged `"value"` preserves the exact rational as a sign and two integer strings. A row reference's `"index"` points to a zero-based entry in `raw["rows"]`. Explanations include the operation and earlier steps each calculation read.
+Results have string keys. For a numeric rule, `"number"` is a decimal string. The tagged `"value"` preserves the exact rational as a sign and two integer strings. A row reference's `"index"` points to a zero-based entry in `raw["rows"]`. Explanations include the operation and earlier steps each calculation read. Add `explain_levels: 1` to stop after one level of rules. A step with `"more" => true` has steps that are left out: evaluate again with the same data and `now`, and its `"path"` in `:rules`, to explain it.
 
 Missing inputs and violations are part of the evaluation result.
 
 ```elixir
-{:ok, response} = Lemma.evaluate(engine, %{spec: "pricing"})
+{:ok, response} = Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{now: "2026-03-15"}})
 ["quantity"] = response["results"]["total"]["missing_data"]
 [%{"requirement" => "Present", "path" => "quantity"}] =
   response["results"]["total"]["violations"]
@@ -64,7 +64,7 @@ Invalid source, selection or input returns `{:error, diagnostic}`. Loading and i
 ```elixir
 {:ok, groups} = Lemma.specs(engine)
 {:ok, schema} = Lemma.show(engine, nil, "pricing")
-["quantity"] = Lemma.Show.from_map(schema).required
+["quantity", "now"] = Lemma.Show.from_map(schema).required
 {:ok, source} = Lemma.source(engine, nil, "pricing")
 {:ok, formatted} = Lemma.format(source)
 {:ok, recommendations} = Lemma.quality(engine)

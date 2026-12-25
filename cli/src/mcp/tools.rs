@@ -79,15 +79,19 @@ pub fn evaluate(engine: &Engine, args: &Value) -> Result<String, ToolError> {
             ))
         }
     };
-    let data = bind(
-        &plan,
-        args.get("data")
-            .filter(|v| !v.is_null())
-            .cloned()
-            .unwrap_or_else(|| serde_json::json!({})),
-        &[],
-    )
-    .map_err(|error| ToolError::invalid_arguments(error.to_string()))?;
+    let mut data = args
+        .get("data")
+        .filter(|v| !v.is_null())
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    // A model does not know the time, so this tool reads the clock for it.
+    if let Value::Object(fields) = &mut data {
+        if fields.get("now").is_none_or(Value::is_null) {
+            fields.insert("now".into(), crate::openapi::now().to_string().into());
+        }
+    }
+    let data =
+        bind(&plan, data, &[]).map_err(|error| ToolError::invalid_arguments(error.to_string()))?;
     Evaluation::run(&plan, data, &names)
         .map(|result| result.explanations())
         .map_err(|error| ToolError::invalid_arguments(error.to_string()))

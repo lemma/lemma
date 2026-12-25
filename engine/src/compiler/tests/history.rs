@@ -1147,7 +1147,9 @@ rule payable: periods -> sum version.tax";
             children
         );
         assert_eq!(
-            trace.iter().any(|e| e.instance.first() == Some(&root(mar))),
+            trace
+                .iter()
+                .any(|e| trace.instance(e).first() == Some(&root(mar))),
             children
         );
         for (pos, (start, _, _)) in expected.into_iter().enumerate() {
@@ -1176,7 +1178,7 @@ rule payable: periods -> sum version.tax";
                 assert!(
                     trace
                         .iter()
-                        .any(|e| e.instance == path && e.identity.effective_from == version),
+                        .any(|e| trace.instance(e) == path && e.identity.effective_from == version),
                     "{lender} at {start}"
                 );
             }
@@ -1264,7 +1266,9 @@ rule tax: 0 unless children then credit";
             let trace = a.trace(rule).unwrap().expect("consultations");
             assert_eq!(trace.iter().any(|e| e.identity.name == "allowance"), read);
             assert_eq!(
-                trace.iter().any(|e| e.instance.first() == Some(&march)),
+                trace
+                    .iter()
+                    .any(|e| trace.instance(e).first() == Some(&march)),
                 read
             );
         }
@@ -1475,7 +1479,7 @@ rule score: 1 unless qualifies then 0",
             );
             assert!(!trace
                 .iter()
-                .any(|e| e.instance.contains(&Segment::Position(2))));
+                .any(|e| trace.instance(e).contains(&Segment::Position(2))));
         }
     }
 }

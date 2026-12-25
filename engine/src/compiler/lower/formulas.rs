@@ -17,6 +17,15 @@ pub(crate) struct Formulas {
     row_references: BTreeMap<(usize, usize, usize), usize>,
 }
 
+/// A literal or an expression of a member, printed when its text is read.
+#[derive(Clone, Copy)]
+pub(crate) struct Authored {
+    definition: usize,
+    member: usize,
+    /// The tree and the expression in it, or none for a literal.
+    node: Option<(usize, ExprId)>,
+}
+
 struct Declarations {
     literals: BTreeMap<usize, (Span, ParsedValue)>,
     rules: BTreeMap<usize, Formula>,
@@ -68,13 +77,18 @@ impl Formulas {
             .is_some_and(|rule| rule.trees.len() > 1)
     }
 
-    pub(crate) fn body(&self, definition: usize, member: usize, instance: &str) -> Option<String> {
+    pub(crate) fn body(&self, definition: usize, member: usize) -> Option<Authored> {
         let declarations = &self.definitions[definition];
-        if let Some((_, value)) = declarations.literals.get(&member) {
-            return Some(AsLemmaSource(value).to_string());
-        }
-        let root = declarations.rules.get(&member)?.trees[0].root();
-        Some(self.render(definition, root, instance))
+        let node = if declarations.literals.contains_key(&member) {
+            None
+        } else {
+            Some((0, declarations.rules.get(&member)?.trees[0].root))
+        };
+        Some(Authored {
+            definition,
+            member,
+            node,
+        })
     }
 
     pub(crate) fn expression(
@@ -82,22 +96,35 @@ impl Formulas {
         definition: usize,
         member: usize,
         span: &Span,
-        instance: &str,
-    ) -> Option<String> {
+    ) -> Option<Authored> {
         let declarations = &self.definitions[definition];
-        if let Some((site, value)) = declarations.literals.get(&member) {
-            return (site == span).then(|| AsLemmaSource(value).to_string());
-        }
-        let node = declarations.rules.get(&member)?.at(span)?;
-        Some(self.render(definition, node, instance))
+        let node = if let Some((site, _)) = declarations.literals.get(&member) {
+            if site != span {
+                return None;
+            }
+            None
+        } else {
+            Some(declarations.rules.get(&member)?.site(span)?)
+        };
+        Some(Authored {
+            definition,
+            member,
+            node,
+        })
     }
 
-    fn render(
-        &self,
-        definition: usize,
-        node: ExprRef<'_, ExpressionKind>,
-        instance: &str,
-    ) -> String {
+    /// Print authored text as read from an instance.
+    pub(crate) fn print(&self, text: Authored, instance: &str) -> String {
+        let Authored {
+            definition,
+            member,
+            node,
+        } = text;
+        let declarations = &self.definitions[definition];
+        let Some((tree, id)) = node else {
+            return AsLemmaSource(&declarations.literals[&member].1).to_string();
+        };
+        let node = declarations.rules[&member].trees[tree].at(id);
         Syntax(node).qualified(instance, |part| {
             if !matches!(part.kind(), ExpressionKind::Reference(_)) {
                 return false;
@@ -188,11 +215,15 @@ impl Formula {
     }
 
     fn at(&self, span: &Span) -> Option<ExprRef<'_, ExpressionKind>> {
+        let (tree, id) = self.site(span)?;
+        Some(self.trees[tree].at(id))
+    }
+
+    fn site(&self, span: &Span) -> Option<(usize, ExprId)> {
         if self.file != span.file {
             return None;
         }
-        let &(tree, id) = self.sites.get(&(span.start, span.end))?;
-        Some(self.trees[tree].at(id))
+        self.sites.get(&(span.start, span.end)).copied()
     }
 
     fn index(&mut self, expr: &Expression) {

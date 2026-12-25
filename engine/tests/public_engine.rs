@@ -26,8 +26,8 @@ fn direct_answer_keeps_the_selected_program() -> Result<(), Error> {
     assert_eq!(answer["result"], 64);
     assert!(answer.get("absent").is_none());
     let explanation = answer["result"].explain();
-    assert!(explanation.iter().any(|e| e.instance == "local_tax"));
-    assert!(explanation.iter().any(|e| e.instance == "federal_tax"));
+    assert!(explanation.iter().any(|e| e.instance() == "local_tax"));
+    assert!(explanation.iter().any(|e| e.instance() == "federal_tax"));
     assert!(answer["result"].needed().is_empty());
     assert_eq!(answer["result"], 64);
     Ok(())
@@ -184,7 +184,7 @@ fn nested_results_keep_their_own_reads_and_sources() -> Result<(), Error> {
     assert!(second.needed().contains("staff.2.salary"));
     assert!(!second.needed().contains("staff.1.salary"));
     assert_eq!(second.violations()[0].path, "staff.2.salary");
-    assert!(second.explain().iter().any(|e| e.instance == "staff.2"));
+    assert!(second.explain().iter().any(|e| e.instance() == "staff.2"));
     for path in [
         "staff[2].net",
         "staff..net",
@@ -229,7 +229,7 @@ data staff: employee list",
     assert!(missing
         .explain()
         .iter()
-        .any(|e| e.instance == "staff.2.payments.2"));
+        .any(|e| e.instance() == "staff.2.payments.2"));
     for key in ["staff.0.payments", "staff[2].payments"] {
         let mut inputs = lemma_engine::Data::new();
         inputs.insert(key, 1);

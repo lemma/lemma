@@ -1,16 +1,166 @@
 //! Each step appears once. Edges address earlier steps in the same trace.
-use super::{format, on_demand, path_string, Explanation, Outcome, Target, Violation};
-use crate::runtime::{ir::program::Node, ir::syntax::Op, Temporal};
+use super::{
+    data, format, on_demand, AnswerFormats, CoreOutcome, Explanation, Outcome, State, Target,
+    Violation,
+};
+use crate::compiler::lower::formulas::Authored;
+use crate::runtime::{eval::cells, ir::program::Node, ir::syntax::Op, Segment, Temporal};
 use serde::{ser::SerializeStruct, Serialize, Serializer};
-use std::{cell::OnceCell, collections::BTreeMap, ops::Deref};
+use std::{
+    cell::{OnceCell, RefCell},
+    collections::{BTreeMap, VecDeque},
+    ops::Deref,
+    rc::Rc,
+    sync::Arc,
+};
 
 /// The ordered evaluation trace of one result, shared by all presentations.
-#[derive(Serialize)]
 pub struct ExplanationGraph {
-    /// Indices of key fields actually read for each one-based row path.
-    pub row_keys: BTreeMap<String, Vec<usize>>,
+    /// Indices of the key fields that were read, for each row.
+    pub(super) keys: BTreeMap<usize, Vec<usize>>,
     body: String,
     steps: Vec<Explanation>,
+    pub(super) shared: Rc<Shared>,
+}
+
+/// What the steps of one explanation share, so that each stores its own part only.
+pub(super) struct Shared {
+    pub state: State,
+    formats: Arc<AnswerFormats>,
+    pub places: Places,
+    printed: RefCell<Printed>,
+}
+
+/// The path that was printed last, with the end of each place on it. The next step usually has
+/// the same instance or one just above or below it.
+#[derive(Default)]
+struct Printed {
+    text: String,
+    ends: Vec<(usize, usize)>,
+}
+
+/// The caller paths of the instances, in a tree. Place 0 is the root.
+#[derive(Default)]
+pub(super) struct Places {
+    /// The place above and the last segment of every place after the root.
+    parts: Vec<(usize, Segment)>,
+    /// The number of segments of the path of every place after the root.
+    depths: Vec<usize>,
+    below: BTreeMap<(usize, Segment), usize>,
+}
+
+impl Places {
+    /// A name has the same spelling whether or not a path goes on below it.
+    fn key(above: usize, part: &Segment) -> (usize, Segment) {
+        let part = match part {
+            Segment::Application(name) => Segment::Member(name.clone()),
+            other => other.clone(),
+        };
+        (above, part)
+    }
+
+    fn add(&mut self, above: usize, part: Segment) -> usize {
+        let next = self.parts.len() + 1;
+        let place = *self.below.entry(Self::key(above, &part)).or_insert(next);
+        if place == next {
+            self.parts.push((above, part));
+            self.depths.push(self.depth(above) + 1);
+        }
+        place
+    }
+
+    /// The first row of the list that a member of this place is written as.
+    pub fn first_row(&self, place: usize, member: &str) -> Option<usize> {
+        let list = member.split('.').try_fold(place, |place, name| {
+            self.below
+                .get(&(place, Segment::Member(name.to_owned())))
+                .copied()
+        })?;
+        self.below.get(&(list, Segment::Position(1))).copied()
+    }
+
+    fn depth(&self, place: usize) -> usize {
+        place.checked_sub(1).map_or(0, |index| self.depths[index])
+    }
+
+    fn up(&self, place: usize, steps: usize) -> usize {
+        (0..steps).fold(place, |place, _| self.parts[place - 1].0)
+    }
+
+    fn path(&self, place: usize) -> Vec<Segment> {
+        let mut path = Vec::new();
+        let mut at = place;
+        while at != 0 {
+            let (above, part) = &self.parts[at - 1];
+            path.push(part.clone());
+            at = *above;
+        }
+        path.reverse();
+        path
+    }
+}
+
+impl Shared {
+    /// The caller path of a place as text.
+    pub fn path(&self, place: usize) -> String {
+        let Printed { text, ends } = &mut *self.printed.borrow_mut();
+        let places = &self.places;
+        let mut new = Vec::new();
+        let mut at = place;
+        let end = loop {
+            let Some(index) = places.depth(at).checked_sub(1) else {
+                break 0;
+            };
+            if let Some(&(_, end)) = ends.get(index).filter(|&&(known, _)| known == at) {
+                break end;
+            }
+            new.push(at);
+            at = places.parts[at - 1].0;
+        };
+        if new.is_empty() {
+            return text[..end].to_owned();
+        }
+        text.truncate(end);
+        ends.truncate(places.depth(at));
+        for at in new.into_iter().rev() {
+            match &places.parts[at - 1].1 {
+                Segment::Member(name) | Segment::Application(name) => {
+                    if !text.is_empty() {
+                        text.push('.');
+                    }
+                    text.push_str(name);
+                }
+                Segment::Position(position) => {
+                    text.push('.');
+                    text.push_str(&position.to_string());
+                }
+            }
+            ends.push((at, text.len()));
+        }
+        text.clone()
+    }
+
+    fn print(&self, text: &Text) -> String {
+        match text {
+            Text::Authored(text, place) => self.formats.formulas.print(*text, &self.path(*place)),
+            Text::Name(name) => name.clone(),
+        }
+    }
+}
+
+/// The text of a step.
+#[derive(Clone)]
+pub(super) enum Text {
+    /// Source text, as read from the instance at a place.
+    Authored(Authored, usize),
+    Name(String),
+}
+
+/// An instance, as a path below a place.
+#[derive(Clone)]
+pub(super) struct Owner {
+    place: usize,
+    parts: Vec<Segment>,
 }
 
 // Grouped guards and numeric search branches share the enclosing rule's
@@ -43,6 +193,23 @@ impl ExplanationGraph {
     pub fn root(&self) -> Option<&Explanation> {
         self.steps.last()
     }
+    /// Indices of key fields actually read for each one-based row path.
+    pub fn row_keys(&self) -> BTreeMap<String, &[usize]> {
+        self.keys
+            .iter()
+            .map(|(&row, keys)| (self.shared.path(row), keys.as_slice()))
+            .collect()
+    }
+}
+
+impl Serialize for ExplanationGraph {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut s = serializer.serialize_struct("ExplanationGraph", 3)?;
+        s.serialize_field("row_keys", &self.row_keys())?;
+        s.serialize_field("body", &self.body)?;
+        s.serialize_field("steps", &self.steps)?;
+        s.end()
+    }
 }
 
 impl Deref for ExplanationGraph {
@@ -66,8 +233,129 @@ fn authored_name(label: &str) -> Option<&str> {
     (!name.is_empty()).then_some(name)
 }
 
+/// The steps to keep when the last one is explained through a number of levels, and whether the
+/// explanation stops at the step. A rule starts the next level, provided that `leads_back`: the
+/// caller can explain it from its path.
+fn cut(
+    steps: &[Explanation],
+    rules: &[bool],
+    levels: usize,
+    mut leads_back: impl FnMut(&Explanation, usize) -> bool,
+) -> Vec<Option<bool>> {
+    let mut kept = vec![None; steps.len()];
+    let mut starts = vec![None; steps.len()];
+    let mut pending = VecDeque::from_iter(steps.len().checked_sub(1).map(|root| (root, 0)));
+    // The steps of the current level come before those of the next.
+    while let Some((id, level)) = pending.pop_front() {
+        if kept[id].is_some() {
+            continue;
+        }
+        kept[id] = Some(level == levels);
+        if level == levels {
+            continue;
+        }
+        for &read in &steps[id].reads {
+            let starts = *starts[read].get_or_insert_with(|| {
+                let step = &steps[read];
+                rules[read] && !step.reads.is_empty() && leads_back(step, read)
+            });
+            if starts {
+                pending.push_back((read, level + 1));
+            } else {
+                pending.push_front((read, level));
+            }
+        }
+    }
+    kept
+}
+
+/// Drop the steps that are not kept and renumber the reads of the others.
+fn keep(steps: &mut Vec<Explanation>, kept: &[Option<bool>]) {
+    let mut position = 0;
+    let positions: Vec<_> = kept
+        .iter()
+        .map(|kept| {
+            let at = position;
+            position += usize::from(kept.is_some());
+            at
+        })
+        .collect();
+    let mut kept = kept.iter();
+    steps.retain_mut(|step| {
+        let Some(stops) = *kept.next().expect("BUG: one decision for each step") else {
+            return false;
+        };
+        step.more = stops;
+        if stops {
+            step.reads.clear();
+        }
+        for read in &mut step.reads {
+            *read = positions[*read];
+        }
+        true
+    });
+}
+
+/// An instance of the trace.
+struct Traced<'a> {
+    place: usize,
+    /// The place that the steps show. The steps of a calendar show the instance that uses it.
+    shown: usize,
+    calendar: Option<(&'a crate::runtime::Identity, &'a str)>,
+    /// Its node in the supplied styles.
+    styles: Option<usize>,
+    /// The first name of its path was generated.
+    generated: bool,
+}
+
+/// The instances of a trace, each from the instance above it.
+fn trace_places<'a>(
+    instances: Vec<crate::runtime::TraceInstance>,
+    formats: &'a AnswerFormats,
+    places: &mut Places,
+) -> Vec<Traced<'a>> {
+    let mut traced: Vec<Traced> = Vec::with_capacity(instances.len());
+    for crate::runtime::TraceInstance { above, parts } in instances {
+        let above = above.map(|index| &traced[index]);
+        let start = above.map_or(0, |above| above.place);
+        let styles = above.map_or(Some(data::InputStyles::ROOT), |above| above.styles);
+        let styles = styles.and_then(|node| formats.supplied.follow(node, &parts));
+        let mut calendar = above.and_then(|above| above.calendar);
+        let mut shown = above
+            .filter(|_| calendar.is_some())
+            .map(|above| above.shown);
+        let found = match calendar {
+            None => formats.execution.sources().calendar_caller(&parts),
+            Some(_) => None,
+        };
+        let generated = match above.filter(|above| above.place != 0) {
+            Some(above) => above.generated,
+            None => {
+                matches!(parts.first(), Some(Segment::Member(name) | Segment::Application(name)) if name.starts_with('#'))
+            }
+        };
+        let mut place = start;
+        for (index, part) in parts.into_iter().enumerate() {
+            if let Some((_, identity, subject)) = found.filter(|&(prefix, ..)| prefix == index) {
+                shown = Some(place);
+                calendar = Some((identity, subject));
+            }
+            place = places.add(place, part);
+        }
+        traced.push(Traced {
+            place,
+            shown: shown.unwrap_or(place),
+            calendar,
+            styles,
+            generated,
+        });
+    }
+    traced
+}
+
 impl Outcome {
-    pub(super) fn build_explanation(&self) -> ExplanationGraph {
+    /// Explain this result, through a number of levels or entirely.
+    pub(super) fn build_explanation(&self, levels: Option<usize>) -> ExplanationGraph {
         let mut answer = self.0.state.borrow_mut();
         let trace = match &self.0.target {
             Target::Root(label) => on_demand(answer.trace(*label)),
@@ -78,8 +366,26 @@ impl Outcome {
         let mut indices = BTreeMap::new();
         let mut steps: Vec<Explanation> = Vec::with_capacity(trace.len());
         let mut declarations = Vec::with_capacity(trace.len());
-        for t in trace {
+        let mut results = Vec::with_capacity(trace.len());
+        let mut rules = Vec::with_capacity(trace.len());
+        let mut places = Places::default();
+        let instances = trace_places(trace.instances, formats, &mut places);
+        let shared = Rc::new(Shared {
+            state: self.0.state.clone(),
+            formats: formats.clone(),
+            places,
+            printed: RefCell::default(),
+        });
+        for t in trace.steps {
+            let &Traced {
+                place: at,
+                shown: instance,
+                calendar,
+                styles,
+                generated,
+            } = &instances[t.instance];
             let place = t.step.place;
+            results.push(place);
             let index = steps.len();
             indices.insert((place.frame, place.expr), index);
             let owner = t.owner.map(|l| (t.definition, l));
@@ -96,19 +402,14 @@ impl Outcome {
                 .map(|p| indices[&(p.frame, p.expr)])
                 .collect();
             let op = operation(t.node);
-            let calendar = formats.execution.sources().calendar_caller(&t.instance);
-            let (prefix, identity) = calendar
-                .map_or((t.instance.len(), t.identity), |(prefix, identity, _)| {
-                    (prefix, identity)
-                });
-            let instance = path_string(&t.instance[..prefix]);
-            let internal = calendar.is_some()
-                || instance.starts_with('#')
-                || (declared.is_some() && member.is_none());
+            let identity = calendar.map_or(t.identity, |(identity, _)| identity);
+            let internal =
+                calendar.is_some() || generated || (declared.is_some() && member.is_none());
             let source = owner.and_then(|(d, l)| {
                 t.origins
                     .iter()
-                    .find_map(|o| formats.formulas.expression(d, l, o.span, &instance))
+                    .find_map(|o| formats.formulas.expression(d, l, o.span))
+                    .map(|text| Text::Authored(text, instance))
             });
             let synthetic = declared.is_some() && declaration.contains('#')
                 || (source.is_none() && member.is_none());
@@ -124,13 +425,16 @@ impl Outcome {
                     }
                     Some(steps[selected].expression.clone())
                 } else {
-                    formats.formulas.body(d, l, &instance)
+                    let body = formats.formulas.body(d, l)?;
+                    Some(Text::Authored(body, instance))
                 }
             });
             let expression = source
                 .or_else(|| formula.clone())
-                .or_else(|| member.clone())
-                .unwrap_or_else(|| op.to_owned());
+                .unwrap_or_else(|| Text::Name(member.clone().unwrap_or_else(|| op.to_owned())));
+            rules.push(
+                member.is_some() && public.is_some_and(|(d, l)| formats.formulas.is_rule(d, l)),
+            );
 
             let local = t.origins.iter().find_map(|o| {
                 formats
@@ -142,10 +446,13 @@ impl Outcome {
                 .and_then(|key| formats.inputs.get(&key))
                 .or_else(|| public.and_then(|key| formats.inputs.get(&key)))
                 .or_else(|| local.and_then(|s| s.input.as_ref()));
-            let supplied = formats.supplied(&t.instance, input.map(AsRef::as_ref));
-            declarations.push((public, input.filter(|_| supplied.is_none())));
+            let supplied = styles
+                .zip(input)
+                .and_then(|(at, input)| Some((formats.supplied.get(at, input)?, input)));
+            let input = input.filter(|_| supplied.is_none());
+            declarations.push((public, input, place.frame));
             let style = supplied
-                .map(|s| &s.style)
+                .map(|(s, _)| &s.style)
                 .or_else(|| declared.and_then(|key| formats.styles.get(&key)))
                 .or_else(|| public.and_then(|key| formats.styles.get(&key)))
                 .or_else(|| local.and_then(|s| s.format.as_ref()))
@@ -177,13 +484,23 @@ impl Outcome {
                 .to_owned(),
                 style,
                 temporal,
-                state: self.0.state.clone(),
+                shared: shared.clone(),
                 result: t.step.outcome,
                 repository: identity.repository.clone(),
                 spec: identity.name.clone(),
                 effective_from: identity.effective_from,
                 instance,
-                path: supplied.map_or(t.instance, |s| s.owner.clone()),
+                owner: match supplied {
+                    Some((s, input)) if !s.owned_by(input) => {
+                        let (up, parts) = s.owner_from(input);
+                        let place = up.map_or(0, |steps| shared.places.up(at, steps));
+                        Owner { place, parts }
+                    }
+                    _ => Owner {
+                        place: at,
+                        parts: Vec::new(),
+                    },
+                },
                 positions: t.positions,
                 origins: t
                     .origins
@@ -191,7 +508,7 @@ impl Outcome {
                     .map(|o| {
                         (
                             calendar
-                                .map(|(_, _, subject)| subject)
+                                .map(|(_, subject)| subject)
                                 .or_else(|| authored_name(o.declaration))
                                 .unwrap_or(&identity.name)
                                 .to_owned(),
@@ -200,11 +517,25 @@ impl Outcome {
                     })
                     .collect(),
                 reads,
+                more: false,
                 formatted: OnceCell::new(),
-                violations: Vec::new(),
+                violations: Rc::default(),
             });
         }
-        for (i, (key, input)) in declarations.into_iter().enumerate() {
+        if let Some(levels) = levels {
+            let kept = cut(&steps, &rules, levels, |step, id| {
+                formats
+                    .place(&mut answer, &step.path())
+                    .is_some_and(|place| {
+                        (place.frame, place.expr) == (results[id].frame, results[id].expr)
+                    })
+            });
+            keep(&mut steps, &kept);
+            let mut kept = kept.iter();
+            declarations.retain(|_| kept.next().is_some_and(Option::is_some));
+        }
+        let mut decoded: BTreeMap<usize, Rc<[Violation]>> = BTreeMap::new();
+        for (i, (key, input, frame)) in declarations.into_iter().enumerate() {
             let (prior, rest) = steps.split_at_mut(i);
             let step = &mut rest[0];
             if let Some((d, l)) = key {
@@ -222,7 +553,7 @@ impl Outcome {
                 {
                     if let Some(style) = format::zone_style(
                         &mut answer,
-                        &step.path,
+                        &step.owner_path(),
                         l,
                         step.temporal,
                         step.style.as_deref(),
@@ -232,22 +563,34 @@ impl Outcome {
                     }
                 }
             }
-            if let Some((owner, style, written)) =
-                input.and_then(|input| formats.row_unit(&mut answer, &step.path, input))
+            if let Some((Segment::Member(field), row)) = input.and_then(|input| input.split_last())
             {
-                step.written_amount = written;
-                step.path = owner;
-                step.style = Some(style.clone());
+                // Only a field of a row has the unit of that row.
+                if matches!(row.last().or(step.owner_end()), Some(Segment::Position(_))) {
+                    let reader = cells::frame_instance(answer.heap(), frame);
+                    let unit = on_demand(answer.instance_below(reader, row))
+                        .and_then(|row| formats.row_style(&answer, row, field));
+                    if let Some((style, written)) = unit {
+                        step.written_amount = written;
+                        step.owner.parts.extend_from_slice(row);
+                        step.style = Some(style.clone());
+                    }
+                }
             }
             if step.style.is_none() && matches!(step.op.as_str(), "name" | "project" | "binder") {
                 if let Some(&read) = step.reads.last() {
                     let target = &prior[read];
                     step.style.clone_from(&target.style);
-                    step.path.clone_from(&target.path);
+                    step.owner.clone_from(&target.owner);
                     step.temporal = target.temporal;
                 }
             }
-            step.violations = self.decode_violations(&answer, step.result);
+            if let CoreOutcome::Violation(id) = step.result {
+                step.violations = decoded
+                    .entry(id)
+                    .or_insert_with(|| self.decode_violations(&answer, step.result).into())
+                    .clone();
+            }
         }
         // A shared memo records completion order, which depends on what the
         // caller read first. Present the target's own dependency order, with
@@ -284,17 +627,17 @@ impl Outcome {
                 }
             }
         }
-        let body = steps.last().map_or_else(String::new, |s| {
-            s.body().unwrap_or(&s.expression).to_owned()
-        });
-        let mut row_keys = BTreeMap::<String, Vec<usize>>::new();
+        let body = steps
+            .last()
+            .map_or_else(String::new, |s| s.body().unwrap_or_else(|| s.expression()));
+        let mut row_keys = BTreeMap::<usize, Vec<usize>>::new();
         let mut keys = std::collections::BTreeSet::new();
         for step in &steps {
             if step.op == "unique" {
                 for &id in step.reads.iter().skip(1) {
                     let field = &steps[id];
-                    if field.member.is_some() && !field.instance.is_empty() && keys.insert(id) {
-                        row_keys.entry(field.instance.clone()).or_default().push(id);
+                    if field.member.is_some() && field.instance != 0 && keys.insert(id) {
+                        row_keys.entry(field.instance).or_default().push(id);
                     }
                 }
             }
@@ -302,32 +645,64 @@ impl Outcome {
         ExplanationGraph {
             body,
             steps,
-            row_keys,
+            keys: row_keys,
+            shared,
         }
     }
 }
 
 impl Explanation {
     /// The member's selected formula, or the condition that prevented selection.
-    pub fn body(&self) -> Option<&str> {
-        self.body.as_deref()
+    pub fn body(&self) -> Option<String> {
+        Some(self.shared.print(self.body.as_ref()?))
+    }
+
+    /// The source text of this step, with its references as read from its instance.
+    pub fn expression(&self) -> String {
+        self.shared.print(&self.expression)
+    }
+
+    /// The caller path of the instance that this step belongs to. The root has none.
+    pub fn instance(&self) -> String {
+        self.shared.path(self.instance)
     }
 
     pub fn path(&self) -> String {
+        let instance = self.instance();
         match &self.member {
-            Some(m) if !self.instance.is_empty() => format!("{}.{m}", self.instance),
+            Some(m) if !instance.is_empty() => format!("{instance}.{m}"),
             Some(m) => m.clone(),
-            None => self.instance.clone(),
+            None => instance,
         }
+    }
+
+    /// The last segment of the path of the owner.
+    pub(super) fn owner_end(&self) -> Option<&Segment> {
+        let places = &self.shared.places;
+        self.owner
+            .parts
+            .last()
+            .or_else(|| Some(&places.parts.get(self.owner.place.checked_sub(1)?)?.1))
+    }
+
+    pub(super) fn owner_path(&self) -> Vec<Segment> {
+        let mut path = self.shared.places.path(self.owner.place);
+        path.extend_from_slice(&self.owner.parts);
+        path
     }
 
     pub fn format(&self) -> Option<&str> {
         self.formatted
             .get_or_init(|| {
                 let value = self.value()?;
+                // Most texts do not depend on the instance.
+                let owner = match self.style.as_deref() {
+                    Some(style) if style.reads_instance() => self.owner_path(),
+                    _ => Vec::new(),
+                };
                 format::step_text(
-                    &mut self.state.borrow_mut(),
-                    &self.path,
+                    &mut self.shared.state.borrow_mut(),
+                    &owner,
                     self.style.as_deref(),
                     self.temporal,
                     value,
@@ -342,24 +717,27 @@ impl Explanation {
 
 impl Serialize for Explanation {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut s = serializer.serialize_struct("Explanation", 17)?;
+        let mut s = serializer.serialize_struct("Explanation", 17 + usize::from(self.more))?;
         s.serialize_field("pipeline", &self.pipeline)?;
-        s.serialize_field("body", &self.body)?;
+        s.serialize_field("body", &self.body())?;
         s.serialize_field("path", &self.path())?;
         s.serialize_field("synthetic", &self.synthetic)?;
         s.serialize_field("member", &self.member)?;
         s.serialize_field("op", &self.op)?;
-        s.serialize_field("expression", &self.expression)?;
+        s.serialize_field("expression", &self.expression())?;
         s.serialize_field("value", &self.value())?;
         s.serialize_field("formatted", &self.format())?;
-        s.serialize_field("violations", &self.violations)?;
+        s.serialize_field("violations", self.violations())?;
         s.serialize_field("repository", &self.repository)?;
         s.serialize_field("spec", &self.spec)?;
         s.serialize_field("effective_from", &self.effective_from)?;
-        s.serialize_field("instance", &self.instance)?;
+        s.serialize_field("instance", &self.instance())?;
         s.serialize_field("positions", &self.positions)?;
         s.serialize_field("origins", &self.origins)?;
         s.serialize_field("reads", &self.reads)?;
+        if self.more {
+            s.serialize_field("more", &true)?;
+        }
         s.end()
     }
 }
@@ -432,5 +810,41 @@ fn operation(node: &Node) -> &'static str {
         Node::Index(..) => "index",
         Node::Lookup(..) => "lookup",
         Node::SizeOf(..) => "size_of",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{data, Engine, InputValue};
+
+    const PART: &str = "spec part
+data components: part list
+data own_cost: number
+rule unit_cost: own_cost + (components -> sum components.unit_cost)
+";
+
+    #[test]
+    fn a_deep_explanation_stores_each_path_step_once() {
+        let mut engine = Engine::new();
+        engine.load(PART).unwrap();
+        let plan = engine.plan("part").unwrap();
+        let depth = 300;
+        // The innermost part has no cost, so every part reports the same violation.
+        let mut part = data! {};
+        for _ in 0..depth {
+            part = data! {"own_cost": 1, "components": InputValue::Rows(vec![part])};
+        }
+        let answer = plan.evaluate("2026", "2026", part).unwrap();
+        let graph = answer["unit_cost"].explain();
+        assert_eq!(graph.shared.places.parts.len(), 2 * depth);
+        assert!(graph.iter().all(|step| step.owner.parts.is_empty()));
+        let innermost = format!("{}own_cost", "components.1.".repeat(depth));
+        assert!(graph.iter().any(|step| step.path() == innermost));
+        let violations: std::collections::BTreeSet<_> = graph
+            .iter()
+            .filter(|step| !step.violations().is_empty())
+            .map(|step| step.violations().as_ptr())
+            .collect();
+        assert_eq!(violations.len(), 1);
     }
 }

@@ -1,4 +1,4 @@
-use crate::evaluation::{bind, Evaluation};
+use crate::evaluation::{bind, Evaluation, Explain};
 use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, Path, Query, RawQuery, State},
@@ -334,8 +334,10 @@ async fn openapi_spec(
 ) -> Result<impl IntoResponse, (StatusCode, Json<ErrorResponse>)> {
     let effective = resolve_effective(q.effective.as_deref())?;
     let engine = engine_read(&state).await;
-    let spec = crate::openapi::try_generate_openapi_effective(&engine, state.explain, &effective)
-        .map_err(bad_request)?;
+    let mut spec =
+        crate::openapi::try_generate_openapi_effective(&engine, state.explain, &effective)
+            .map_err(bad_request)?;
+    crate::openapi::suggest_now(&mut spec, &crate::openapi::now());
     Ok(Json(spec))
 }
 
@@ -501,7 +503,7 @@ async fn spec_get_show(
 
     let selected = plan(&engine, &spec_name, &effective)?;
     let effective_from = selected.spec().declaration.effective_from();
-    let mut response = Json(crate::openapi::show_document(&selected)).into_response();
+    let mut response = Json(crate::openapi::request_document(&selected)).into_response();
     let headers_mut = response.headers_mut();
     for (k, v) in spec_response_headers(effective_from) {
         headers_mut.insert(k, v);
@@ -662,24 +664,27 @@ async fn spec_post_evaluate(
 fn want_explain(
     state: &AppState,
     headers: &HeaderMap,
-) -> Result<bool, (StatusCode, Json<ErrorResponse>)> {
+) -> Result<Explain, (StatusCode, Json<ErrorResponse>)> {
     if !state.explain {
-        return Ok(false);
+        return Ok(Explain::Nothing);
     }
-    match headers.get("x-explain") {
-        None => Ok(false),
-        Some(value) => {
-            let text = value.to_str().map_err(|_| {
-                (
-                    StatusCode::BAD_REQUEST,
-                    Json(ErrorResponse {
-                        error: "x-explain header must be visible ASCII".to_string(),
-                    }),
-                )
-            })?;
-            Ok(!text.trim().is_empty())
-        }
-    }
+    let text = |name: &str| {
+        let Some(value) = headers.get(name) else {
+            return Ok("");
+        };
+        value
+            .to_str()
+            .map(str::trim)
+            .map_err(|_| bad_request(format!("{name} header must be visible ASCII")))
+    };
+    let explain = !text("x-explain")?.is_empty();
+    let levels = match text("x-explain-levels")? {
+        "" => None,
+        levels => Some(levels.parse().map_err(|_| {
+            bad_request("x-explain-levels header must be a whole number of at least 1")
+        })?),
+    };
+    Explain::new(explain, levels).map_err(bad_request)
 }
 
 /// Parse comma-separated rule names from a URL path segment.

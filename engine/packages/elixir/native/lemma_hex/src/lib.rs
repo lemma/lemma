@@ -191,7 +191,7 @@ fn lemma_show(
             .and_then(|at| {
                 evaluation::Target::new(&engine, selected(repo.as_deref(), &spec), &at.to_string())
             })
-            .map(|p| openapi::show_document(&p)),
+            .map(|p| openapi::request_document(&p)),
     )
 }
 #[rustler::nif(schedule = "DirtyCpu")]
@@ -309,7 +309,7 @@ fn decode_evaluate_target(
 struct EvaluateOptions<'a> {
     data: Option<Term<'a>>,
     rules: Option<Vec<String>>,
-    explain: bool,
+    explain: evaluation::Explain,
 }
 
 fn decode_evaluate_options(term: Term) -> Result<EvaluateOptions, rustler::Error> {
@@ -317,13 +317,14 @@ fn decode_evaluate_options(term: Term) -> Result<EvaluateOptions, rustler::Error
         return Ok(EvaluateOptions {
             data: None,
             rules: None,
-            explain: false,
+            explain: evaluation::Explain::Nothing,
         });
     }
     let iter = MapIterator::new(term).ok_or(rustler::Error::BadArg)?;
     let mut data = None;
     let mut rules = None;
     let mut explain = false;
+    let mut levels = None;
     for (key, value) in iter {
         let key_str = map_key_string(key)?;
         match key_str.as_str() {
@@ -340,6 +341,14 @@ fn decode_evaluate_options(term: Term) -> Result<EvaluateOptions, rustler::Error
                 }
             }
             "explain" => explain = value.decode::<bool>().map_err(|_| rustler::Error::BadArg)?,
+            "explain_levels" => {
+                let number = value
+                    .decode::<Option<usize>>()
+                    .map_err(|_| rustler::Error::BadArg)?;
+                levels = number
+                    .map(|number| std::num::NonZeroUsize::new(number).ok_or(rustler::Error::BadArg))
+                    .transpose()?;
+            }
             other => {
                 return Err(rustler::Error::RaiseTerm(Box::new(format!(
                     "unknown evaluate options key: '{other}'"
@@ -350,7 +359,7 @@ fn decode_evaluate_options(term: Term) -> Result<EvaluateOptions, rustler::Error
     Ok(EvaluateOptions {
         data,
         rules,
-        explain,
+        explain: evaluation::Explain::new(explain, levels).map_err(|_| rustler::Error::BadArg)?,
     })
 }
 

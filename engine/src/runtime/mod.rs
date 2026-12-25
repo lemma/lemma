@@ -24,7 +24,7 @@ pub const BASIS_PREFIX: &str = "#basis:";
 use rows::{Replacements, Rows};
 pub use source::{
     path_string, segments, Declaration, DefinitionSource, Diagnostic, Identity, Origin, Segment,
-    Sources, Span, Temporal, TraceStep, ViolationSource,
+    Sources, Span, Temporal, Trace, TraceInstance, TraceStep, ViolationSource,
 };
 
 pub use crate::verified::eval::request::ReqVal;
@@ -456,6 +456,18 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
         Some(self.roots[index])
     }
 
+    /// The place of a public root member that was read.
+    #[cfg(feature = "compiler")]
+    pub(crate) fn root_place(&self, label: usize) -> Option<Place> {
+        self.root(label)
+    }
+
+    /// The place that gives the result at a caller path. A ready list item has none.
+    #[cfg(feature = "compiler")]
+    pub(crate) fn place_at(&mut self, path: &[Segment]) -> Result<Option<Place>, RequestError> {
+        Ok(self.resolve_outcome(path)?.and_then(|(place, _)| place))
+    }
+
     #[cfg(feature = "compiler")]
     pub(crate) fn read_member(&mut self, label: usize) -> Result<Option<Outcome>, RequestError> {
         self.read_on(label, &mut storage::Allocation::Growing)
@@ -588,9 +600,47 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
             if self.deferred_instance.is_none() {
                 self.ensure_total_on(host)?;
             }
-            at = self.resolve_child(value, child, host)?;
+            at = self.resolve_child(child, host)?;
         }
         Ok(Some(at))
+    }
+
+    /// The instance at a caller path below another instance, if there is one.
+    #[cfg(feature = "compiler")]
+    pub(crate) fn instance_below(
+        &mut self,
+        mut instance: usize,
+        path: &[Segment],
+    ) -> Result<Option<usize>, RequestError> {
+        use crate::verified::eval::cells::instance_of_value;
+        let host = &mut storage::Allocation::Growing;
+        if self.deferred_instance.is_none() {
+            self.ensure_total_on(host)?;
+        }
+        let mut value = None;
+        for segment in path {
+            let child = match (value, segment) {
+                (Some(value), segment) => self.child(value, segment),
+                (None, Segment::Member(name) | Segment::Application(name)) => {
+                    self.member(instance, name)
+                }
+                (None, Segment::Position(_)) => None,
+            };
+            let Some(child) = child else {
+                return Ok(None);
+            };
+            let Outcome::Val(found) = self.resolve_child(child, host)?.1 else {
+                return Ok(None);
+            };
+            value = Some(found);
+        }
+        if let Some(value) = value {
+            let Some(found) = instance_of_value(&self.heap, value) else {
+                return Ok(None);
+            };
+            instance = found;
+        }
+        Ok(Some(instance))
     }
 
     fn resolve_root(
@@ -616,27 +666,29 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
         match segment {
             Segment::Position(position) => {
                 let index = position.checked_sub(1)?;
-                (index < cells::list_len(&self.heap, value)?).then_some(Child::Item(index))
+                (index < cells::list_len(&self.heap, value)?).then_some(Child::Item(value, index))
             }
             Segment::Member(name) | Segment::Application(name) => {
-                let instance = cells::instance_of_value(&self.heap, value)?;
-                let d = cells::instance_definition(&self.heap, instance);
-                let field = self.response_label(d, self.plan.public_member(d, name)?)?;
-                Some(Child::Field(instance, field))
+                self.member(cells::instance_of_value(&self.heap, value)?, name)
             }
         }
+    }
+
+    fn member(&self, instance: usize, name: &str) -> Option<Child> {
+        let d = crate::verified::eval::cells::instance_definition(&self.heap, instance);
+        let field = self.response_label(d, self.plan.public_member(d, name)?)?;
+        Some(Child::Field(instance, field))
     }
 
     /// Resolve a nested result from the total memo or demand it individually.
     fn resolve_child(
         &mut self,
-        value: usize,
         child: Child,
         host: &mut impl eval::storage::Storage,
     ) -> Result<Resolved, RequestError> {
         use crate::verified::eval::{cells, heap::Draft, reads};
         let place = match child {
-            Child::Item(index) => {
+            Child::Item(value, index) => {
                 let thunk = cells::try_element(&mut self.heap, value, index, host)?;
                 match reads::thunk_read(&self.heap, thunk) {
                     Ok(id) => return Ok((None, Outcome::Val(id))),
@@ -758,9 +810,9 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
 /// A result with the place that produced it, when it has one.
 type Resolved = (Option<Place>, Outcome);
 
-/// A part of a value: a list item by index, or a member of an instance.
+/// A part of a value: an item of a list by index, or a member of an instance.
 enum Child {
-    Item(usize),
+    Item(usize, usize),
     Field(usize, usize),
 }
 

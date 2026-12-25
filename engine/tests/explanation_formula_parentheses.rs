@@ -399,8 +399,8 @@ rule out: a + b + c
     let [prefix, last] = sum.reads.as_slice() else {
         panic!("sum must read both operands");
     };
-    assert_eq!(graph[*prefix].expression, "a + b");
-    assert_eq!(graph[*last].expression, "c");
+    assert_eq!(graph[*prefix].expression(), "a + b");
+    assert_eq!(graph[*last].expression(), "c");
 }
 
 #[test]

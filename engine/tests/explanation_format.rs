@@ -19,11 +19,11 @@ fn step<'a>(graph: &'a [Explanation], expression: &str) -> &'a Explanation {
     graph
         .iter()
         .rev()
-        .find(|step| step.expression == expression)
+        .find(|step| step.expression() == expression)
         .unwrap_or_else(|| {
             panic!(
                 "missing expression {expression:?} in {:?}",
-                graph.iter().map(|s| &s.expression).collect::<Vec<_>>()
+                graph.iter().map(|s| s.expression()).collect::<Vec<_>>()
             )
         })
 }
@@ -52,7 +52,7 @@ fn assert_binary(
         operation
             .reads
             .iter()
-            .map(|&i| graph[i].expression.as_str())
+            .map(|&i| graph[i].expression())
             .collect::<Vec<_>>(),
         [left, right]
     );
@@ -85,7 +85,7 @@ fn assert_json(outcome: &Outcome) {
     assert_eq!(steps.len(), graph.len());
     for (serialized, step) in steps.iter().zip(graph.iter()) {
         assert_eq!(serialized["op"], step.op);
-        assert_eq!(serialized["expression"], step.expression);
+        assert_eq!(serialized["expression"], step.expression());
         assert_eq!(
             serialized["reads"],
             serde_json::to_value(&step.reads).unwrap()
@@ -114,18 +114,18 @@ rule main: {body}
     let &[lhs, rhs] = root.reads.as_slice() else {
         panic!("both operands required")
     };
-    assert_eq!(graph[lhs].expression, left);
+    assert_eq!(graph[lhs].expression(), left);
     assert_eq!(graph[lhs].format(), Some(left));
     let mut reference = &graph[rhs];
     if body == "50 in 0...base" {
-        assert_eq!(reference.expression, "0...base");
+        assert_eq!(reference.expression(), "0...base");
         let &[lo, hi] = reference.reads.as_slice() else {
             panic!("range endpoints")
         };
-        assert_eq!(graph[lo].expression, "0");
+        assert_eq!(graph[lo].expression(), "0");
         reference = &graph[hi];
     }
-    assert_eq!(reference.expression, "base");
+    assert_eq!(reference.expression(), "base");
     let &[index] = reference.reads.as_slice() else {
         panic!("base reference")
     };
@@ -256,7 +256,7 @@ rule out: 1 unless x is "b" then 2
     assert_result(result, "out", "1");
     assert_eq!(graph.body(), "1");
     assert_reference(graph, "x", "a");
-    assert!(graph.iter().all(|s| s.expression != "2"));
+    assert!(graph.iter().all(|s| s.expression() != "2"));
     assert_eq!(graph.to_string(), "out: 1\n└─ x: a");
 }
 
@@ -329,8 +329,8 @@ rule out: n * 2
     let &[lhs, rhs] = root.reads.as_slice() else {
         panic!("both operands required")
     };
-    assert_eq!(graph[lhs].expression, "n");
-    assert_eq!(graph[rhs].expression, "2");
+    assert_eq!(graph[lhs].expression(), "n");
+    assert_eq!(graph[rhs].expression(), "2");
     assert_literals(graph, &["2"]);
     let &[n] = graph[lhs].reads.as_slice() else {
         panic!("n reference")

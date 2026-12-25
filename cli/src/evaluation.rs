@@ -3,6 +3,7 @@ use anyhow::{anyhow, bail, ensure, Result};
 use lemma_engine::DecimalNumber;
 use lemma_engine::{parsing::PrimitiveKind, Data, InputKind, InputValue, Plan};
 use serde_json::Value;
+use std::num::NonZeroUsize;
 
 pub fn merge_arguments(payload: &mut Value, arguments: &[String]) -> Result<()> {
     let Value::Object(fields) = payload else {
@@ -58,11 +59,13 @@ pub fn bind(target: &Target, mut payload: Value, arguments: &[String]) -> Result
     let Value::Object(mut fields) = payload else {
         unreachable!("BUG: merge_arguments requires an object")
     };
-    // The host payload can override the host clock. It never becomes a business field.
+    // The caller names the moment of the calculation. It never becomes a business field.
     let evaluation_at = match fields.remove("now") {
         Some(Value::String(date)) => date,
-        Some(_) => bail!("now requires a date"),
-        None => crate::openapi::now().to_string(),
+        Some(_) => bail!("now: expected a date"),
+        None => bail!(
+            "now: required, supply the moment of the calculation, such as 2026-03-15T12:00:00Z"
+        ),
     };
     if fields.is_empty() {
         return Ok(Inputs {
@@ -210,53 +213,87 @@ fn scalar(kind: PrimitiveKind, text: &str) -> Result<InputValue> {
     })
 }
 
-use lemma_engine::{Answer, Requirement};
+use lemma_engine::{Answer, ExplanationGraph, Outcome, Requirement};
 use serde_json::json;
 use super_table::{presets, Table};
 
 type Rows<'a> = indexmap::IndexMap<String, (&'a lemma_engine::Spec, String)>;
 
+/// How much of each result to explain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Explain {
+    Nothing,
+    Everything,
+    /// Stop after this number of levels of rules.
+    Levels(NonZeroUsize),
+}
+
+impl Explain {
+    /// Read the options of a request.
+    pub fn new(explain: bool, levels: Option<NonZeroUsize>) -> Result<Self> {
+        Ok(match (explain, levels) {
+            (false, None) => Self::Nothing,
+            (false, Some(_)) => bail!("explain levels need explanations to be on"),
+            (true, None) => Self::Everything,
+            (true, Some(levels)) => Self::Levels(levels),
+        })
+    }
+
+    fn with<T>(self, outcome: &Outcome, read: impl FnOnce(&ExplanationGraph) -> T) -> Option<T> {
+        match self {
+            Self::Nothing => None,
+            Self::Everything => Some(read(outcome.explain())),
+            Self::Levels(levels) => Some(read(&outcome.explain_to(levels))),
+        }
+    }
+}
+
 pub struct Evaluation<'a> {
     target: &'a Target,
     answer: Answer,
-    rules: Vec<&'a str>,
+    /// The requested results by name.
+    rules: Vec<(String, Outcome)>,
 }
 
 impl<'a> Evaluation<'a> {
+    /// Evaluate the selected rules, or all rules of the spec. Select a rule of an instance below
+    /// the spec by its path, such as `staff.2.salary`.
     pub fn run(target: &'a Target, inputs: Inputs, selected: &[String]) -> Result<Self> {
         let declared = &target.spec().declaration.rules;
-        let rules = if selected.is_empty() {
-            declared.iter().map(|rule| rule.name.as_str()).collect()
-        } else {
-            let mut rules = Vec::new();
-            for name in selected {
-                let rule = declared
-                    .iter()
-                    .find(|rule| rule.name.eq_ignore_ascii_case(name))
-                    .ok_or_else(|| anyhow!("Rule '{name}' not found"))?;
-                if !rules.contains(&rule.name.as_str()) {
-                    rules.push(rule.name.as_str());
-                }
-            }
-            rules
-        };
+        let missing = |name: &str| anyhow!("Rule '{name}' not found");
+        let mut names = indexmap::IndexSet::new();
+        for name in selected {
+            let rule = declared
+                .iter()
+                .find(|rule| rule.name.eq_ignore_ascii_case(name));
+            names.insert(match rule {
+                Some(rule) => rule.name.clone(),
+                None if name.contains('.') => name.to_ascii_lowercase(),
+                None => return Err(missing(name)),
+            });
+        }
+        if selected.is_empty() {
+            names.extend(declared.iter().map(|rule| rule.name.clone()));
+        }
+        let answer =
+            target
+                .plan
+                .evaluate(target.effective_at, &inputs.evaluation_at, inputs.data)?;
+        let rules = names
+            .into_iter()
+            .map(|name| {
+                let outcome = answer.rule(&name).ok_or_else(|| missing(&name))?;
+                Ok((name, outcome))
+            })
+            .collect::<Result<_>>()?;
         Ok(Self {
             target,
-            answer: target.plan.evaluate(
-                target.effective_at,
-                &inputs.evaluation_at,
-                inputs.data,
-            )?,
+            answer,
             rules,
         })
     }
 
-    fn value_json(
-        &self,
-        name: &str,
-        outcome: &lemma_engine::Outcome,
-        rows: &mut Rows<'a>,
-    ) -> Value {
+    fn value_json(&self, name: &str, outcome: &Outcome, rows: &mut Rows<'a>) -> Value {
         use lemma_engine::Value as Evaluated;
         let mut result = json!({"result":outcome.format()});
         let Some(value) = outcome.value() else {
@@ -304,12 +341,7 @@ impl<'a> Evaluation<'a> {
         result
     }
 
-    fn result_json(
-        &self,
-        name: &str,
-        outcome: &lemma_engine::Outcome,
-        rows: &mut Rows<'a>,
-    ) -> Value {
+    fn result_json(&self, name: &str, outcome: &Outcome, rows: &mut Rows<'a>) -> Value {
         let mut result = self.value_json(name, outcome, rows);
         if let Some(lemma_engine::Value::List { len } | lemma_engine::Value::Keyed { len }) =
             outcome.value()
@@ -354,11 +386,10 @@ impl<'a> Evaluation<'a> {
         table
     }
 
-    pub fn json(&self, explain: bool) -> Value {
+    pub fn json(&self, explain: Explain) -> Value {
         let mut results = serde_json::Map::new();
         let mut rows = Rows::new();
-        for &name in &self.rules {
-            let outcome = &self.answer[name];
+        for (name, outcome) in &self.rules {
             let violations = outcome.violations();
             let missing = outcome.needed().paths();
             let mut row = self.result_json(name, outcome, &mut rows);
@@ -397,8 +428,7 @@ impl<'a> Evaluation<'a> {
                     row["measure"] = amounts.into();
                 }
             }
-            if explain {
-                let graph = outcome.explain();
+            let explanation = explain.with(outcome, |graph| {
                 let causes = graph
                     .conditions()
                     .into_iter()
@@ -414,9 +444,12 @@ impl<'a> Evaluation<'a> {
                             .expect("BUG: admitted selection"));
                     }
                 }
-                row["explanation"] = json!({"type":"rule","name":name,"result":outcome.format(),"graph":graph,"causes":causes});
+                json!({"type":"rule","name":name,"result":outcome.format(),"graph":graph,"causes":causes})
+            });
+            if let Some(explanation) = explanation {
+                row["explanation"] = explanation;
             }
-            results.insert(name.to_owned(), row);
+            results.insert(name.clone(), row);
         }
         let spec = &self.target.spec().declaration;
         let mut response =
@@ -435,8 +468,8 @@ impl<'a> Evaluation<'a> {
 
     pub fn missing(&self) -> indexmap::IndexSet<String> {
         let mut missing = indexmap::IndexSet::new();
-        for &name in &self.rules {
-            let violations = self.answer[name].violations();
+        for (_, outcome) in &self.rules {
+            let violations = outcome.violations();
             if violations
                 .iter()
                 .all(|v| v.requirement == Requirement::Present)
@@ -450,7 +483,7 @@ impl<'a> Evaluation<'a> {
     pub fn choices(&self, path: &str) -> Option<Vec<lemma_engine::Choice>> {
         self.rules
             .iter()
-            .find_map(|&rule| self.answer[rule].options(path))
+            .find_map(|(_, outcome)| outcome.options(path))
             .or_else(|| self.target.plan.options(self.target.effective_at, path))
     }
 
@@ -459,7 +492,7 @@ impl<'a> Evaluation<'a> {
         let trees = self
             .rules
             .iter()
-            .map(|&name| self.answer[name].explain().to_string())
+            .map(|(_, outcome)| outcome.explain().to_string())
             .collect::<Vec<_>>();
         let mut output = String::new();
         if !missing.is_empty() {
@@ -473,13 +506,12 @@ impl<'a> Evaluation<'a> {
         output
     }
 
-    pub fn text(&self, explain: bool) -> String {
+    pub fn text(&self, explain: Explain) -> String {
         let mut table = Table::new();
         table.load_preset(presets::UTF8_FULL);
-        for &name in &self.rules {
-            let outcome = &self.answer[name];
-            if explain {
-                table.add_row(vec![outcome.explain().to_string()]);
+        for (name, outcome) in &self.rules {
+            if let Some(tree) = explain.with(outcome, ToString::to_string) {
+                table.add_row(vec![tree]);
             } else {
                 let formatted = outcome.format().map(str::to_owned).unwrap_or_else(|| {
                     outcome
@@ -492,7 +524,7 @@ impl<'a> Evaluation<'a> {
                 if self.rules.len() == 1 {
                     return formatted;
                 }
-                table.add_row(vec![name, formatted.as_str()]);
+                table.add_row(vec![name.as_str(), formatted.as_str()]);
             }
         }
         table.to_string()
@@ -515,12 +547,17 @@ rule charge: quantity * 10
             )
             .unwrap();
         let plan = Target::new(&engine, "pricing", "2026").unwrap();
-        let evaluation = Evaluation::run(&plan, bind(&plan, json!({}), &[]).unwrap(), &[]).unwrap();
+        let evaluation = Evaluation::run(
+            &plan,
+            bind(&plan, json!({"now":"2026-03-15"}), &[]).unwrap(),
+            &[],
+        )
+        .unwrap();
         assert_eq!(
             evaluation.missing().into_iter().collect::<Vec<_>>(),
             ["waived"]
         );
-        for explain in [false, true] {
+        for explain in [Explain::Nothing, Explain::Everything] {
             let response = evaluation.json(explain);
             let charge = &response["results"]["charge"];
             assert_eq!(charge["missing_data"], json!(["waived", "quantity"]));

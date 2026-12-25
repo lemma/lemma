@@ -31,17 +31,29 @@ impl super::AnswerFormats {
         let CoreOutcome::Val(id) = on_demand(answer.outcome_at(&owner))? else {
             return None;
         };
+        let instance = cells::instance_of_value(answer.heap(), id)?;
+        let (style, written) = self.row_style(answer, instance, field)?;
+        Some((owner, style, written))
+    }
+
+    /// The unit of a field of a row, and whether a written row declares it.
+    pub(super) fn row_style(
+        &self,
+        answer: &SharedAnswer,
+        row: usize,
+        field: &str,
+    ) -> Option<(&std::sync::Arc<Format>, bool)> {
         let heap = answer.heap();
-        let instance = cells::instance_of_value(heap, id)?;
-        let d = cells::instance_definition(heap, instance);
+        let d = cells::instance_definition(heap, row);
         let label = answer.sources().definitions[d].label(field)?;
-        let parts = cells::path_segments(heap, cells::instance_path(heap, instance));
-        if let Some(crate::runtime::eval::heap::Seg::Application(app)) = parts.last() {
-            if let Some(unit) = self.written_units.get(&(d, *app, label)) {
-                return Some((owner, unit, true));
+        if let Some((_, crate::runtime::eval::heap::Seg::Application(app))) =
+            cells::path_step(heap, cells::instance_path(heap, row))
+        {
+            if let Some(unit) = self.written_units.get(&(d, app, label)) {
+                return Some((unit, true));
             }
         }
-        Some((owner, self.styles.get(&(d, label))?, false))
+        Some((self.styles.get(&(d, label))?, false))
     }
 }
 
@@ -83,7 +95,7 @@ impl Outcome {
                                         origin.span.end,
                                     ))
                                 }) {
-                                    let instance = step.instance.clone();
+                                    let instance = trace.instance(step);
                                     return read(
                                         &mut answer,
                                         &instance,
@@ -133,10 +145,11 @@ impl Outcome {
             }
             self.0.formats.inputs.get(&key)
         });
-        if let Some(supplied) = self.0.formats.supplied(path, input.map(AsRef::as_ref)) {
+        let input = input.map(AsRef::as_ref);
+        if let Some(supplied) = self.0.formats.supplied(path, input) {
             return read(
                 &mut answer,
-                &supplied.owner,
+                &supplied.owner_path(path, input.expect("BUG: a supplied style has an input")),
                 Some(&supplied.style),
                 temporal,
                 value,
@@ -473,12 +486,20 @@ fn magnitude<'a>(
 /// Express one target unit in the source unit. Both magnitudes are for a
 /// single canonical unit, so this also works when the converted value is zero.
 pub(super) fn conversion_rule(source: &Explanation, target: &Explanation) -> Option<String> {
-    let mut answer = target.state.borrow_mut();
+    let mut answer = target.shared.state.borrow_mut();
     let one = q::parts(&q::from_i64(1));
-    let (from, source_n, source_d) =
-        magnitude(&mut answer, &source.path, source.style.as_deref(), &one)?;
-    let (to, target_n, target_d) =
-        magnitude(&mut answer, &target.path, target.style.as_deref(), &one)?;
+    let (from, source_n, source_d) = magnitude(
+        &mut answer,
+        &source.owner_path(),
+        source.style.as_deref(),
+        &one,
+    )?;
+    let (to, target_n, target_d) = magnitude(
+        &mut answer,
+        &target.owner_path(),
+        target.style.as_deref(),
+        &one,
+    )?;
     let factor = render(
         false,
         &n::multiply(&source_n, &target_d),

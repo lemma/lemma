@@ -55,11 +55,11 @@ enum Commands {
     /// Load a workspace (see `--path`), evaluate the specified spec, and display results.
     ///
     /// Examples:
-    ///   lemma evaluate calculator income=85000
-    ///   lemma evaluate --path tax.lemma calculator income=85000
-    ///   lemma evaluate --path ./project calculator income=85000
-    ///   lemma evaluate @iso/countries alpha2
-    ///   cat order.json | lemma evaluate pricing -
+    ///   lemma evaluate calculator now=2026-03-15 income=85000
+    ///   lemma evaluate --path tax.lemma calculator now=2026-03-15 income=85000
+    ///   lemma evaluate --path ./project calculator now=2026-03-15 income=85000
+    ///   lemma evaluate @iso/countries alpha2 now=2026-03-15
+    ///   cat order.json | lemma evaluate pricing - now=2026-03-15
     #[command(name = "evaluate", alias = "run", verbatim_doc_comment)]
     Evaluate {
         /// Enter an optional repository (such as @org/pkg), a spec name and name=value inputs. Use - to read JSON from stdin.
@@ -67,12 +67,15 @@ enum Commands {
         /// Workspace directory or `.lemma` file (default: current directory)
         #[arg(long, value_name = "PATH")]
         path: Option<PathBuf>,
-        /// Rules to evaluate (comma-separated); omit to evaluate all rules
+        /// Rules to evaluate (comma-separated), also below the spec by path (`staff.2.salary`); omit to evaluate all rules of the spec
         #[arg(long, value_name = "RULES")]
         rules: Option<String>,
         /// Include data and explanation trees (table) or explanation objects (json)
         #[arg(short = 'x', long)]
         explain: bool,
+        /// Explain this many levels of rules. A rule marked `more` has steps that are left out: explain it with `--rules` and its path
+        #[arg(long, value_name = "LEVELS", requires = "explain")]
+        explain_levels: Option<std::num::NonZeroUsize>,
         /// Output results as JSON
         #[arg(long)]
         json: bool,
@@ -272,6 +275,7 @@ fn execute(command: &mut Command, selected: &Commands) -> Result<ExitCode> {
             path,
             rules,
             explain,
+            explain_levels,
             interactive,
             effective,
             json,
@@ -284,7 +288,7 @@ fn execute(command: &mut Command, selected: &Commands) -> Result<ExitCode> {
                 rules: rules.as_ref(),
                 data: &parsed.data,
                 stdin_data: parsed.stdin_data,
-                explain: *explain,
+                explain: crate::evaluation::Explain::new(*explain, *explain_levels)?,
                 interactive: *interactive,
                 effective: effective.as_ref(),
                 json: *json,
@@ -363,7 +367,7 @@ struct EvaluateOptions<'a> {
     rules: Option<&'a String>,
     data: &'a [String],
     stdin_data: bool,
-    explain: bool,
+    explain: crate::evaluation::Explain,
     interactive: bool,
     effective: Option<&'a String>,
     json: bool,
@@ -458,6 +462,12 @@ fn evaluate_command(options: EvaluateOptions<'_>) -> Result<()> {
         if options.rules.is_none() {
             rules = interactive::select_rules(&plan)?;
         }
+        if payload.get("now").is_none() {
+            let now = crate::openapi::now().to_string();
+            // Repeat this moment to get the same results or more of their explanation.
+            eprintln!("now={now}");
+            payload["now"] = now.into();
+        }
         interactive::prompt_data(&plan, &rules, &mut payload)?;
         plan
     } else {
@@ -511,15 +521,12 @@ fn show_command(
         effective,
     )?;
     if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(
-                &target
-                    .plan
-                    .input_schema(target.effective_at)
-                    .expect("BUG: validated target has a schema")
-            )?
-        );
+        let mut schema = target
+            .plan
+            .input_schema(target.effective_at)
+            .expect("BUG: validated target has a schema");
+        crate::openapi::require_now(&mut schema);
+        println!("{}", serde_json::to_string_pretty(&schema)?);
     } else {
         print!("{}", crate::catalog::show_text(&target));
     }

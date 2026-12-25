@@ -9,11 +9,18 @@ assert.equal(engine.version, JSON.parse(readFileSync(new URL('./dist/package.jso
 const clock = new Engine();
 clock.load('spec invoice\nrule overdue: 2025-01-01 in past');
 const invoice = { spec: 'invoice', effective: '2026-01-01' };
-assert.deepEqual(clock.evaluate(invoice).results.overdue.missing_data, []);
+for (const data of [undefined, { now: null }]) {
+  assert.throws(
+    () => clock.evaluate({ ...invoice, data }),
+    error => error.kind === 'request' && error.related_data === 'now' && /required/.test(error.message),
+  );
+}
+assert.deepEqual(clock.show(null, 'invoice').required, ['now']);
 for (const [now, overdue] of [['2024-01-01', false], ['2025-01-02', true]]) {
   assert.equal(clock.evaluate({ ...invoice, data: { now } }).results.overdue.boolean, overdue);
 }
 
+const now = '2026-03-15';
 const pricing = new Engine();
 pricing.load(`spec pricing
 data quantity: number
@@ -21,14 +28,14 @@ rule price: veto "Product discontinued"
 rule total: quantity * price
 rule unavailable: total is veto
 rule recovered: total unless total is veto then 0`);
-const pending = pricing.evaluate({ spec: 'pricing' }).results;
+const pending = pricing.evaluate({ spec: 'pricing', data: { now } }).results;
 assert.deepEqual(pending.total.missing_data, []);
 assert.deepEqual(pending.unavailable.missing_data, ['quantity']);
 assert.deepEqual(pending.unavailable.violations.map(v => [v.path, v.requirement]), [
   ['quantity', 'Present'], ['price', 'Stated'],
 ]);
 assert.deepEqual(pending.recovered.violations, pending.unavailable.violations);
-const settled = pricing.evaluate({ spec: 'pricing', data: { quantity: '2' } }).results;
+const settled = pricing.evaluate({ spec: 'pricing', data: { now, quantity: '2' } }).results;
 assert.equal(settled.unavailable.boolean, true);
 assert.equal(settled.recovered.number, '0');
 assert.deepEqual(settled.recovered.violations, []);
@@ -38,8 +45,8 @@ ordered.load({ 'source-2.lemma': 'spec zebra\nrule amount: 1' });
 ordered.load('spec alpha\nrule amount: 2');
 ordered.update(null, 'spec zebra\nrule amount: 3', 'source-2.lemma');
 assert.deepEqual(ordered.specs()[0].specs, [{ name: 'zebra' }, { name: 'alpha' }]);
-assert.equal(ordered.evaluate({ spec: 'alpha' }).results.amount.number, '2');
-assert.equal(ordered.evaluate({ spec: 'zebra' }).results.amount.number, '3');
+assert.equal(ordered.evaluate({ spec: 'alpha', data: { now } }).results.amount.number, '2');
+assert.equal(ordered.evaluate({ spec: 'zebra', data: { now } }).results.amount.number, '3');
 assert.throws(
   () => ordered.load([['rates.lemma', 'spec rate\nrule amount: 1'], ['rates.lemma', 'spec fee\nrule rate: 2']]),
   errors => errors.length === 1 && errors[0].kind === 'request'
@@ -58,16 +65,18 @@ const payroll = 'spec payroll\ndata hours: number\nrule pay: hours * 20';
 engine.load({ 'payroll.lemma': payroll });
 const spec = 'payroll';
 const effective = '2026-03-01';
-const pay = hours => engine.evaluate({ spec, effective, rules: 'pay', data: { hours } }).results.pay;
+const pay = hours => engine.evaluate({ spec, effective, rules: 'pay', data: { now, hours } }).results.pay;
 assert.equal(pay('7.5').number, '150');
 assert.equal(pay(0n).number, '0');
 assert.equal(pay(9007199254740993n).number, '180143985094819860');
 assert.equal(pay('0.0000000000000000000000000001').number, '0.000000000000000000000000002');
 assert.throws(() => pay(7.5), error => error.kind === 'request' && error.related_data === 'hours');
-assert.deepEqual(engine.evaluate({ spec, effective }).results.pay.missing_data, ['hours']);
-const explained = engine.evaluate({ spec, effective, explain: true, data: { hours: '3' } });
+assert.deepEqual(engine.evaluate({ spec, effective, data: { now } }).results.pay.missing_data, ['hours']);
+const explained = engine.evaluate({ spec, effective, explain: true, data: { now, hours: '3' } });
 assert.equal(explained.results.pay.number, '60');
 assert.ok(explained.results.pay.explanation.graph.steps.length > 0);
+assert.throws(() => engine.evaluate({ spec, effective, explain_levels: 1, data: { now } }), error => /explain levels/.test(error.message));
+assert.throws(() => engine.evaluate({ spec, effective, explain: true, explain_levels: 0, data: { now } }));
 assert.deepEqual(
   engine.specs().find(group => group.repository == null).specs.map(row => row.name),
   ['payroll'],
@@ -89,7 +98,7 @@ assert.equal(pay('7.5').number, '180');
 engine.load('spec shift\ndata hours: number\nspec week\ndata shifts: shift list\nrule total: shifts -> sum hours');
 const week = engine.evaluate({
   spec: 'week', effective,
-  data: { shifts: [{ hours: 2n }, { hours: '3.25' }] },
+  data: { now, shifts: [{ hours: 2n }, { hours: '3.25' }] },
 });
 assert.equal(week.results.total.number, '5.25');
 const diagnostics = engine.quality();

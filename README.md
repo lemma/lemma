@@ -110,10 +110,10 @@ rule total_cost:
   base_shipping + express_fee
 ```
 
-Run it:
+Run it. `now` is the moment of the calculation, which rules about dates read:
 
 ```
-$ lemma evaluate shipping
+$ lemma evaluate shipping now=2026-03-15
 ┌───────────────┬───────────┐
 │ express_fee   ┆ 4.99 eur  │
 ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌┤
@@ -126,7 +126,7 @@ $ lemma evaluate shipping
 Override data from the command line:
 
 ```
-$ lemma evaluate shipping is_express=false package_weight="6 kilogram"
+$ lemma evaluate shipping now=2026-03-15 is_express=false package_weight="6 kilogram"
 ┌───────────────┬───────────┐
 │ express_fee   ┆ 0 eur     │
 ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌┤
@@ -145,7 +145,7 @@ Each rule starts with a base case, then `unless` lines for exceptions. The last 
 Ask for an explanation with `-x` (or `--explain`) to see how a result was reached:
 
 ```
-$ lemma evaluate shipping --rules=total_cost -x
+$ lemma evaluate shipping now=2026-03-15 --rules=total_cost -x
 ┌──────────────────────────────────────────┐
 │ total_cost: 13.98 eur                    │
 │ └─ base_shipping + express_fee           │
@@ -249,8 +249,8 @@ rule total:
 ```
 
 ```bash
-lemma evaluate pricing --effective 2024-06-01   # uses base_price: 20
-lemma evaluate pricing --effective 2025-06-01   # uses base_price: 25
+lemma evaluate pricing now=2026-03-15 --effective 2024-06-01   # uses base_price: 20
+lemma evaluate pricing now=2026-03-15 --effective 2025-06-01   # uses base_price: 25
 ```
 
 
@@ -353,21 +353,22 @@ lemma install @iso/countries -f   # force re-install if content changed
 ## CLI
 
 ```bash
-lemma evaluate pricing                         # evaluate all rules
-lemma evaluate pricing --rules=price,discount  # specific rules only
-lemma evaluate pricing quantity=10 is_vip=true # override data
-lemma evaluate --interactive                   # interactive mode
+lemma evaluate pricing now=2026-03-15                         # evaluate all rules
+lemma evaluate pricing now=2026-03-15 --rules=price,discount  # specific rules only
+lemma evaluate pricing now=2026-03-15 quantity=10 is_vip=true # override data
+lemma evaluate --interactive                                  # interactive mode
 
-lemma evaluate pricing --effective 2026-01-01  # temporal query
-cat data.json | lemma evaluate pricing -       # data as JSON from stdin
-lemma evaluate pricing --json                  # JSON output
-lemma evaluate pricing -x                      # show reasoning
+lemma evaluate pricing now=2026-03-15 --effective 2026-01-01  # temporal query
+cat data.json | lemma evaluate pricing - now=2026-03-15       # data as JSON from stdin
+lemma evaluate pricing now=2026-03-15 --json                  # JSON output
+lemma evaluate pricing now=2026-03-15 -x                      # show reasoning
 
-lemma show pricing                        # inputs, types and rules of a spec
-lemma show pricing --json                 # the same, as a JSON Schema for the evaluation data
-lemma specs                               # local specs and their uses
-lemma specs --all                         # every loaded repository
-lemma format                              # format .lemma files and ```lemma fences in .md/.txt
+lemma show pricing                                            # inputs, types and rules of a spec
+lemma show pricing --json                                     # the same, as a JSON Schema for the evaluation data
+lemma specs                                                   # local specs and their uses
+lemma specs --all                                             # every loaded repository
+lemma format                                                  # format .lemma files and 
+```lemma fences in .md/.txt
 lemma install --all                       # install all @... repositories from LemmaBase
 lemma lsp                                 # language server (stdio)
 ```
@@ -385,12 +386,12 @@ curl http://localhost:8012/pricing
 # Evaluate with a JSON body (numbers are passed as strings)
 curl -X POST http://localhost:8012/pricing \
   -H "Content-Type: application/json" \
-  -d '{"quantity": "10", "is_vip": true}'
+  -d '{"now": "2026-03-15T12:00:00Z", "quantity": "10", "is_vip": true}'
 
 # Evaluate specific rules
 curl -X POST "http://localhost:8012/pricing?rules=discount,discounted_price" \
   -H "Content-Type: application/json" \
-  -d '{"quantity": "10"}'
+  -d '{"now": "2026-03-15T12:00:00Z", "quantity": "10"}'
 ```
 
 Routes: `GET /` (loaded specs), `GET /{spec}` (interface), `POST /{spec}` (evaluate; `?rules=` limits which rules to evaluate), `GET /openapi.json`, `GET /docs` (interactive API docs), `GET /health`
@@ -443,7 +444,7 @@ docker pull ghcr.io/lemma/lemma:latest
 
 # Evaluate a spec
 docker run --rm -v "$(pwd):/specs" ghcr.io/lemma/lemma \
-  evaluate --path /specs shipping
+  evaluate --path /specs shipping now=2026-03-15
 
 # Deploy as HTTP API
 docker run -d -p 8012:8012 -v "$(pwd):/specs" ghcr.io/lemma/lemma \

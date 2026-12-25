@@ -601,6 +601,7 @@ impl std::fmt::Display for Bound {
 
 struct AnswerFormats {
     public: usize,
+    labels: Labels,
     execution: Arc<ExecutionPlan>,
     plan: Arc<lower::display::Formats>,
     supplied: data::InputStyles,
@@ -622,11 +623,7 @@ impl AnswerFormats {
         if self.supplied.is_empty() {
             return None;
         }
-        let suffix = input?;
-        if path.is_empty() {
-            return self.supplied.get(suffix);
-        }
-        self.supplied.get(&[path, suffix].concat())
+        self.supplied.get(self.supplied.find(path)?, input?)
     }
 }
 
@@ -837,20 +834,20 @@ impl Plan {
     ) -> Result<Answer, Error> {
         let (instant, public) = self.selection(effective_at)?;
         let clock = evaluation_at.into().resolve()?;
-        let (input, supplied) = data.into_input(self, instant, public, clock)?;
+        let (input, supplied, numbers) = data.into_input(self, instant, public, clock)?;
         let answer = self
             .execution
             .deferred_at(instant, input)
-            .map_err(Error::Input)?;
+            .map_err(|error| numbers.error(error))?;
         Ok(Answer::new(
             Arc::new(AnswerFormats {
                 public,
+                labels: self.labels[&public].clone(),
                 execution: self.execution.clone(),
                 plan: self.formats.clone(),
                 supplied,
             }),
             answer,
-            self.labels[&public].clone(),
         ))
     }
 }

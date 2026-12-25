@@ -173,8 +173,8 @@ rule total:
 Evaluate with different effective dates:
 
 ```bash
-lemma evaluate pricing --effective 2024-06-01   # uses base_price: 20
-lemma evaluate pricing --effective 2025-06-01   # uses base_price: 25
+lemma evaluate pricing now=2026-03-15 --effective 2024-06-01   # uses base_price: 20
+lemma evaluate pricing now=2026-03-15 --effective 2025-06-01   # uses base_price: 25
 ```
 
 Which row applies at evaluation time is determined by the `--effective` instant (CLI) or `Accept-Datetime` (HTTP) for the Spec you evaluate.
@@ -407,7 +407,7 @@ Importing from LemmaBase uses `@owner/name` on the `uses` line (for example `use
 You always `evaluate` (or call the API for) a named root Spec in a repository, with an effective instant:
 
 ```bash
-lemma evaluate membership_benefits --effective 2025-03-01
+lemma evaluate membership_benefits now=2026-03-15 --effective 2025-03-01
 ```
 
 - The engine selects the consumer's version in force at that instant.

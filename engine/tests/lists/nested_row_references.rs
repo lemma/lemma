@@ -499,7 +499,7 @@ fn deferred_nested_binding_in_explain_and_show() {
         .find(|step| step.path() == "mix.components.1.required")
         .expect("required in the copy of mid");
     let target = &graph[mid.reads[0]];
-    assert_eq!(target.expression, "mix.components.1.target_weight");
+    assert_eq!(target.expression(), "mix.components.1.target_weight");
     let [field] = target.reads[..] else {
         panic!("target weight binding")
     };

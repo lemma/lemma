@@ -123,7 +123,9 @@ defmodule LemmaTest do
       assert {:error, %{"kind" => "parsing"}} =
                Lemma.update(engine, "pricing.lemma", "spec invalid\ndata x: [bogus]")
 
-      assert {:ok, response} = Lemma.evaluate(engine, %{spec: "pricing"})
+      assert {:ok, response} =
+               Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"now" => "2026-03-15"}})
+
       assert response["results"]["total"]["number"] == "20"
 
       assert {:error, %{"request_kind" => "spec_not_found", "spec" => "fee"}} =
@@ -176,7 +178,10 @@ defmodule LemmaTest do
       {:ok, engine} = Lemma.new()
       title = String.duplicate("a", 1025)
       assert :ok = Lemma.load(engine, "spec label\nrule title: \"#{title}\"")
-      assert {:ok, response} = Lemma.evaluate(engine, %{spec: "label"})
+
+      assert {:ok, response} =
+               Lemma.evaluate(engine, %{spec: "label"}, %{data: %{"now" => "2026-03-15"}})
+
       assert response["results"]["title"]["text"] == title
     end
 
@@ -198,7 +203,11 @@ defmodule LemmaTest do
 
       {:ok, engine} = Lemma.new()
       assert :ok = Lemma.load(engine, %{"blowup.lemma" => blowup})
-      inputs = Map.new(0..(arm_count - 1), fn i -> {"d#{i}", i == 39} end)
+
+      inputs =
+        Map.new(0..(arm_count - 1), fn i -> {"d#{i}", i == 39} end)
+        |> Map.put("now", "2026-03-15")
+
       assert {:ok, response} = Lemma.evaluate(engine, %{spec: "blowup"}, %{data: inputs})
       assert response["results"]["r"]["number"] == "39"
     end
@@ -279,7 +288,10 @@ defmodule LemmaTest do
              ]
 
       assert :ok = Lemma.remove(engine, "source-2.lemma")
-      assert {:ok, response} = Lemma.evaluate(engine, %{spec: "alpha"})
+
+      assert {:ok, response} =
+               Lemma.evaluate(engine, %{spec: "alpha"}, %{data: %{"now" => "2026-03-15"}})
+
       assert response["results"]["amount"]["number"] == "2"
       assert :ok = Lemma.remove(engine, "source-3.lemma")
     end
@@ -523,7 +535,10 @@ defmodule LemmaTest do
       """
 
       :ok = Lemma.load(engine, %{"pricing.lemma" => source})
-      assert {:ok, %{"results" => pending}} = Lemma.evaluate(engine, %{spec: "pricing"})
+
+      assert {:ok, %{"results" => pending}} =
+               Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"now" => "2026-03-15"}})
+
       assert pending["total"]["missing_data"] == []
       assert pending["unavailable"]["missing_data"] == ["quantity"]
 
@@ -535,7 +550,9 @@ defmodule LemmaTest do
       assert pending["recovered"]["violations"] == pending["unavailable"]["violations"]
 
       assert {:ok, %{"results" => settled}} =
-               Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"quantity" => "2"}})
+               Lemma.evaluate(engine, %{spec: "pricing"}, %{
+                 data: %{"now" => "2026-03-15", "quantity" => "2"}
+               })
 
       assert settled["unavailable"]["boolean"] == true
       assert settled["recovered"]["number"] == "0"
@@ -547,7 +564,9 @@ defmodule LemmaTest do
       :ok = Lemma.load(engine, %{"pricing.lemma" => @simple_spec})
 
       assert {:ok, response} =
-               Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"quantity" => "5"}})
+               Lemma.evaluate(engine, %{spec: "pricing"}, %{
+                 data: %{"now" => "2026-03-15", "quantity" => "5"}
+               })
 
       assert is_map(response)
       assert response["spec"] == "pricing"
@@ -595,6 +614,7 @@ defmodule LemmaTest do
       assert {:ok, response} =
                Lemma.evaluate(engine, %{spec: "order"}, %{
                  data: %{
+                   "now" => "2026-03-15",
                    "lines" => [%{"price" => "2", "qty" => 3}, %{"price" => "10", "qty" => "1"}],
                    "discounts" => ["1", "4"]
                  }
@@ -652,7 +672,11 @@ defmodule LemmaTest do
 
       assert {:ok, response} =
                Lemma.evaluate(engine, %{spec: "shipping"}, %{
-                 data: %{"quantity" => 5, "weight" => %{"kilogram" => "12"}}
+                 data: %{
+                   "now" => "2026-03-15",
+                   "quantity" => 5,
+                   "weight" => %{"kilogram" => "12"}
+                 }
                })
 
       assert response["results"]["total"]["number"] == "5"
@@ -664,8 +688,29 @@ defmodule LemmaTest do
       :ok = Lemma.load(engine, "spec big\ndata y: number\nrule z: y")
       big = 79_228_162_514_264_337_593_543_950_335
 
-      assert {:ok, response} = Lemma.evaluate(engine, %{spec: "big"}, %{data: %{"y" => big}})
+      assert {:ok, response} =
+               Lemma.evaluate(engine, %{spec: "big"}, %{
+                 data: %{"now" => "2026-03-15", "y" => big}
+               })
+
       assert response["results"]["z"]["number"] == Integer.to_string(big)
+    end
+
+    test "an evaluation needs the moment of the calculation" do
+      {:ok, engine} = Lemma.new()
+      :ok = Lemma.load(engine, %{"s.lemma" => "spec invoice\nrule overdue: 2025-01-01 in past"})
+
+      for options <- [%{}, %{data: %{"now" => nil}}] do
+        assert {:error, %{"kind" => "request", "path" => "now"}} =
+                 Lemma.evaluate(engine, %{spec: "invoice"}, options)
+      end
+
+      for {now, overdue} <- [{"2024-01-01", false}, {"2025-01-02", true}] do
+        assert {:ok, response} =
+                 Lemma.evaluate(engine, %{spec: "invoice"}, %{data: %{"now" => now}})
+
+        assert response["results"]["overdue"]["boolean"] == overdue
+      end
     end
 
     test "rejects elixir floats as request error" do
@@ -673,7 +718,9 @@ defmodule LemmaTest do
       :ok = Lemma.load(engine, %{"pricing.lemma" => @simple_spec})
 
       assert {:error, err} =
-               Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"quantity" => 1.5}})
+               Lemma.evaluate(engine, %{spec: "pricing"}, %{
+                 data: %{"now" => "2026-03-15", "quantity" => 1.5}
+               })
 
       assert err["kind"] == "request"
       assert err["path"] == "quantity"
@@ -697,7 +744,7 @@ defmodule LemmaTest do
 
       assert {:error, err} =
                Lemma.evaluate(engine, %{spec: "fares"}, %{
-                 data: %{"fares" => ["89 eur", nil, "120 eur"]}
+                 data: %{"now" => "2026-03-15", "fares" => ["89 eur", nil, "120 eur"]}
                })
 
       assert err["kind"] == "request"
@@ -716,7 +763,9 @@ defmodule LemmaTest do
       deep_list = Enum.reduce(1..100_000, "1", fn _, acc -> [acc] end)
 
       assert {:error, err} =
-               Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"amount" => deep_list}})
+               Lemma.evaluate(engine, %{spec: "pricing"}, %{
+                 data: %{"now" => "2026-03-15", "amount" => deep_list}
+               })
 
       assert err["kind"] == "request"
       assert err["path"] == "amount"
@@ -724,7 +773,9 @@ defmodule LemmaTest do
       deep_map = Enum.reduce(1..100_000, "1", fn _, acc -> %{"n" => acc} end)
 
       assert {:error, err} =
-               Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"amount" => deep_map}})
+               Lemma.evaluate(engine, %{spec: "pricing"}, %{
+                 data: %{"now" => "2026-03-15", "amount" => deep_map}
+               })
 
       assert err["kind"] == "request"
       assert err["path"] == "amount"
@@ -741,7 +792,9 @@ defmodule LemmaTest do
 
       for bad_item <- [true, [["1 eur"]]] do
         assert {:error, err} =
-                 Lemma.evaluate(engine, %{spec: "fares"}, %{data: %{"fares" => [bad_item]}})
+                 Lemma.evaluate(engine, %{spec: "fares"}, %{
+                   data: %{"now" => "2026-03-15", "fares" => [bad_item]}
+                 })
 
         assert err["kind"] == "request"
         assert err["path"] == "fares"
@@ -827,7 +880,9 @@ defmodule LemmaTest do
         })
 
       assert {:error, err} =
-               Lemma.evaluate(engine, %{spec: "outer"}, %{data: %{"i.slot" => "5"}})
+               Lemma.evaluate(engine, %{spec: "outer"}, %{
+                 data: %{"now" => "2026-03-15", "i.slot" => "5"}
+               })
 
       assert err["kind"] == "request"
       assert err["path"] == "i.slot"
@@ -847,14 +902,16 @@ defmodule LemmaTest do
 
       assert {:error, nested} =
                Lemma.evaluate(engine, %{spec: "shipping"}, %{
-                 data: %{"weight" => %{"kilogram" => 1.5}}
+                 data: %{"now" => "2026-03-15", "weight" => %{"kilogram" => 1.5}}
                })
 
       assert nested["kind"] == "request"
       assert nested["path"] == "weight.kilogram"
 
       assert {:error, atom_err} =
-               Lemma.evaluate(engine, %{spec: "shipping"}, %{data: %{"quantity" => :five}})
+               Lemma.evaluate(engine, %{spec: "shipping"}, %{
+                 data: %{"now" => "2026-03-15", "quantity" => :five}
+               })
 
       assert atom_err == %{
                "kind" => "request",
@@ -864,7 +921,7 @@ defmodule LemmaTest do
 
       assert {:error, dup} =
                Lemma.evaluate(engine, %{spec: "shipping"}, %{
-                 data: %{"quantity" => "1", quantity: "2"}
+                 data: %{"now" => "2026-03-15", "quantity" => "1", quantity: "2"}
                })
 
       assert dup["message"] == "Duplicate data key 'quantity'"
@@ -874,7 +931,8 @@ defmodule LemmaTest do
       {:ok, engine} = Lemma.new()
       :ok = Lemma.load(engine, %{"pricing.lemma" => @simple_spec})
 
-      assert {:ok, response} = Lemma.evaluate(engine, %{spec: "pricing"}, %{})
+      assert {:ok, response} =
+               Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"now" => "2026-03-15"}})
 
       refute Map.has_key?(response, "data")
       total = response["results"]["total"]
@@ -890,7 +948,9 @@ defmodule LemmaTest do
              ]
 
       assert {:ok, omitted} =
-               Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{quantity: nil}})
+               Lemma.evaluate(engine, %{spec: "pricing"}, %{
+                 data: %{"now" => "2026-03-15", quantity: nil}
+               })
 
       assert omitted["results"] == response["results"]
     end
@@ -900,7 +960,9 @@ defmodule LemmaTest do
       :ok = Lemma.load(engine, %{"pricing.lemma" => @simple_spec})
 
       {:ok, response} =
-        Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"quantity" => "10"}})
+        Lemma.evaluate(engine, %{spec: "pricing"}, %{
+          data: %{"now" => "2026-03-15", "quantity" => "10"}
+        })
 
       results = response["results"]
       assert results["discount"]["result"] == "5"
@@ -910,7 +972,10 @@ defmodule LemmaTest do
     test "runs spec with no optional data" do
       {:ok, engine} = Lemma.new()
       :ok = Lemma.load(engine, %{"s.lemma" => "spec simple\ndata x: 1\nrule y: x + 1"})
-      {:ok, response} = Lemma.evaluate(engine, %{spec: "simple"})
+
+      {:ok, response} =
+        Lemma.evaluate(engine, %{spec: "simple"}, %{data: %{"now" => "2026-03-15"}})
+
       results = response["results"]
       assert results["y"]["result"] == "2"
       assert results["y"]["number"] == "2"
@@ -1058,8 +1123,11 @@ defmodule LemmaTest do
       :ok = Lemma.load(e1, %{"original" => input})
       :ok = Lemma.load(e2, %{"formatted" => formatted})
 
-      {:ok, r1} = Lemma.evaluate(e1, %{spec: "fmt"}, %{data: %{"x" => "5"}})
-      {:ok, r2} = Lemma.evaluate(e2, %{spec: "fmt"}, %{data: %{"x" => "5"}})
+      {:ok, r1} =
+        Lemma.evaluate(e1, %{spec: "fmt"}, %{data: %{"now" => "2026-03-15", "x" => "5"}})
+
+      {:ok, r2} =
+        Lemma.evaluate(e2, %{spec: "fmt"}, %{data: %{"now" => "2026-03-15", "x" => "5"}})
 
       assert r1["results"] == r2["results"]
       assert r2["results"]["z"]["number"] == "11"
@@ -1307,7 +1375,9 @@ defmodule LemmaTest do
       """)
 
     assert {:ok, raw} =
-             Lemma.evaluate(engine, %{spec: "filing"}, %{data: %{"basic.income" => "30000"}})
+             Lemma.evaluate(engine, %{spec: "filing"}, %{
+               data: %{"now" => "2026-03-15", "basic.income" => "30000"}
+             })
 
     results = Lemma.Response.from_map(raw).results
 
@@ -1321,12 +1391,42 @@ defmodule LemmaTest do
     assert results["tax"].number == "10800"
   end
 
+  test "an explanation stops after the given levels and continues from a path" do
+    {:ok, engine} = Lemma.new()
+
+    :ok =
+      Lemma.load(
+        engine,
+        "spec part\ndata cost: number\nrule net: cost * 2\nspec box\nuses part\nrule total: part.net"
+      )
+
+    options = %{
+      data: %{"now" => "2026-03-15", "part.cost" => 3},
+      explain: true,
+      explain_levels: 1
+    }
+
+    assert {:ok, raw} = Lemma.evaluate(engine, %{spec: "box"}, options)
+    steps = raw["results"]["total"]["explanation"]["graph"]["steps"]
+    assert [%{"path" => "part.net", "reads" => []}] = Enum.filter(steps, & &1["more"])
+
+    assert {:ok, raw} =
+             Lemma.evaluate(engine, %{spec: "box"}, Map.put(options, :rules, ["part.net"]))
+
+    steps = raw["results"]["part.net"]["explanation"]["graph"]["steps"]
+    assert List.last(steps)["path"] == "part.net"
+    refute Enum.any?(steps, & &1["more"])
+  end
+
   test "typed results preserve exact fractions, violations and explanation reads" do
     {:ok, engine} = Lemma.new()
     :ok = Lemma.load(engine, "spec split\ndata people: number\nrule share: 1 / people")
 
     assert {:ok, raw} =
-             Lemma.evaluate(engine, %{spec: "split"}, %{data: %{people: 3}, explain: true})
+             Lemma.evaluate(engine, %{spec: "split"}, %{
+               data: %{"now" => "2026-03-15", people: 3},
+               explain: true
+             })
 
     share = Lemma.Response.from_map(raw).results["share"]
 
@@ -1344,7 +1444,10 @@ defmodule LemmaTest do
     assert %{"op" => "div", "reads" => [a, b]} = List.last(steps)
     assert Enum.at(steps, a)["formatted"] == "1"
     assert Enum.at(steps, b)["formatted"] == "3"
-    assert {:ok, raw} = Lemma.evaluate(engine, %{spec: "split"}, %{data: %{people: 0}})
+
+    assert {:ok, raw} =
+             Lemma.evaluate(engine, %{spec: "split"}, %{data: %{"now" => "2026-03-15", people: 0}})
+
     share = Lemma.Response.from_map(raw).results["share"]
 
     assert %Lemma.RuleResult{
@@ -1383,6 +1486,7 @@ defmodule LemmaTest do
     defp negated_data(overrides) do
       Map.merge(
         %{
+          "now" => "2026-03-15",
           "model" => "remote",
           "quantity" => "1",
           "remote_negated" => "false",
@@ -1421,7 +1525,7 @@ defmodule LemmaTest do
       {:ok, engine} = Lemma.new()
       :ok = Lemma.load(engine, @negated_spec)
 
-      data = %{"model" => "remote", "quantity" => "1"}
+      data = %{"now" => "2026-03-15", "model" => "remote", "quantity" => "1"}
 
       assert {:ok, response} = Lemma.evaluate(engine, %{spec: "repro"}, %{data: data})
 

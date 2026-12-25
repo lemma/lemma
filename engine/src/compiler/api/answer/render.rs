@@ -1,9 +1,6 @@
 use super::{CoreOutcome, Explanation, ExplanationGraph, Requirement, Value};
 use crate::runtime::{Segment, Temporal};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fmt,
-};
+use std::{collections::BTreeSet, fmt};
 
 impl ExplanationGraph {
     /// Conditions establishing the selected branch, in presentation order.
@@ -50,7 +47,11 @@ impl ExplanationGraph {
             let predicate = &self[id];
             if let ("is", &[left, right]) = (predicate.op.as_str(), predicate.reads.as_slice()) {
                 return (
-                    format!("{} is {}", self[left].expression, self[right].expression),
+                    format!(
+                        "{} is {}",
+                        self[left].expression(),
+                        self[right].expression()
+                    ),
                     true,
                 );
             }
@@ -67,15 +68,19 @@ impl ExplanationGraph {
             (inverse, step.reads.as_slice(), step.value())
         {
             (
-                format!("{} {op} {}", self[left].expression, self[right].expression),
+                format!(
+                    "{} {op} {}",
+                    self[left].expression(),
+                    self[right].expression()
+                ),
                 true,
             )
         } else if matches!(step.op.as_str(), "and" | "or" | "member")
             && matches!(step.value(), Some(Value::Boolean(false)))
         {
-            (format!("{} is false", step.expression), true)
+            (format!("{} is false", step.expression()), true)
         } else {
-            (step.expression.clone(), false)
+            (step.expression(), false)
         }
     }
 }
@@ -181,8 +186,9 @@ enum Line {
     Text(String),
 }
 
-struct Row<'a> {
-    instance: &'a str,
+struct Row {
+    /// The place of the row.
+    instance: usize,
     key: String,
     value: String,
 }
@@ -193,18 +199,17 @@ struct Tree<'a> {
     graph: &'a ExplanationGraph,
     visible: Vec<bool>,
     uses: Vec<usize>,
-    first_rows: BTreeMap<&'a str, &'a str>,
+    /// The places of the instances that the explanation shows.
+    instances: BTreeSet<usize>,
 }
 
 impl<'a> Tree<'a> {
     fn new(graph: &'a ExplanationGraph) -> Self {
         let mut visible = Vec::with_capacity(graph.len());
         let mut uses = vec![0; graph.len()];
-        let mut first_rows = BTreeMap::new();
+        let mut instances = BTreeSet::new();
         for step in graph {
-            if let Some(list) = step.instance.strip_suffix(".1") {
-                first_rows.insert(list, step.instance.as_str());
-            }
+            instances.insert(step.instance);
             for &read in &step.reads {
                 uses[read] += 1;
             }
@@ -219,14 +224,14 @@ impl<'a> Tree<'a> {
             graph,
             visible,
             uses,
-            first_rows,
+            instances,
         }
     }
 
     // Follow the reference used to supply a row field. The binding is
     // authoritative even when several rules have the same value.
     fn binding(&self, field: &Explanation) -> Option<(usize, usize)> {
-        let Some(Segment::Position(position)) = field.path.last() else {
+        let Some(Segment::Position(position)) = field.owner_end() else {
             return None;
         };
         let ("given", &[id]) = (field.op.as_str(), field.reads.as_slice()) else {
@@ -295,28 +300,28 @@ impl<'a> Tree<'a> {
             if binder.op != "binder" || binder.positions != step.positions {
                 continue;
             }
-            let owner = &self.graph[id].instance;
+            let owner = self.graph[id].instance;
             if instance.is_some_and(|prior| prior != owner) {
                 return None;
             }
             instance = Some(owner);
         }
-        self.key_text(self.graph.row_keys.get(instance?)?)
+        self.key_text(self.graph.keys.get(&instance?)?)
     }
 
-    fn keyed_field(&self, field: &'a Explanation) -> Option<Row<'a>> {
-        let ids = self.graph.row_keys.get(&field.instance)?;
+    fn keyed_field(&self, field: &'a Explanation) -> Option<Row> {
+        let ids = self.graph.keys.get(&field.instance)?;
         if ids.iter().any(|&id| self.graph[id].member == field.member) {
             return None;
         }
         Some(Row {
-            instance: &field.instance,
+            instance: field.instance,
             key: format!("{},", self.key_text(ids)?),
             value: format!("{}: {}", field.member.as_ref()?, field.format()?),
         })
     }
 
-    fn lookup(&self, step: &Explanation) -> Option<(&Explanation, &Explanation, Row<'a>)> {
+    fn lookup(&self, step: &Explanation) -> Option<(&Explanation, &Explanation, Row)> {
         let ("project", &[receiver, field]) = (step.op.as_str(), step.reads.as_slice()) else {
             return None;
         };
@@ -354,7 +359,7 @@ impl<'a> Tree<'a> {
             })
     }
 
-    fn rows(&self, step: &Explanation) -> Option<Vec<Row<'a>>> {
+    fn rows(&self, step: &Explanation) -> Option<Vec<Row>> {
         let step = if self.checked_expression(step) {
             // Average divides the total by a count on the same input.
             let value = &self.graph[*step.reads.last()?];
@@ -404,7 +409,7 @@ impl<'a> Tree<'a> {
             {
                 continue;
             }
-            if self.graph.row_keys.contains_key(&field.instance) {
+            if self.graph.keys.contains_key(&field.instance) {
                 rows.push(self.keyed_field(field)?);
             } else {
                 let mut value = format!("{}: {}", field.member.as_ref()?, field.format()?);
@@ -417,7 +422,7 @@ impl<'a> Tree<'a> {
                     value = format!("{prefix}{}. {value}", index + 1);
                 }
                 rows.push(Row {
-                    instance: &field.instance,
+                    instance: field.instance,
                     key: String::new(),
                     value,
                 });
@@ -494,40 +499,48 @@ impl<'a> Tree<'a> {
         f: &mut fmt::Formatter<'_>,
         step: &Explanation,
         path: &[bool],
-        rows: Option<&[Row<'_>]>,
+        rows: Option<&[Row]>,
     ) -> fmt::Result {
         if step.member.is_some() {
-            let name = step.path();
-            f.write_str(&name)?;
+            f.write_str(&step.path())?;
             if let ("filter", Some(rows)) = (step.op.as_str(), rows) {
                 for (i, row) in rows.iter().enumerate() {
                     f.write_str(if i == 0 { ": " } else { ", " })?;
-                    f.write_str(row.instance)?;
+                    f.write_str(&self.graph.shared.path(row.instance))?;
                 }
             } else if let (Some(row), Some(Value::List { len: 1 })) =
                 // Only an authored singleton names its written row. A
                 // one-row request is still a list supplied by the caller.
-                (
-                    self.first_rows.get(name.as_str()).filter(|_| {
-                        step.op == "list"
-                            || step.op == "given"
-                                && step.reads.iter().any(|&id| self.graph[id].op == "list")
-                    }),
-                    step.value(),
-                )
+                (self.written_row(step), step.value())
             {
-                write!(f, ": {row}")?;
+                write!(f, ": {}", self.graph.shared.path(row))?;
             } else {
                 result(f, step)?;
             }
-        } else if step.op == "violate" && step.expression.starts_with("veto ") {
+            if step.more {
+                f.write_str(" (more)")?;
+            }
+        } else if step.op == "violate" && step.expression().starts_with("veto ") {
             f.write_str("veto")?;
             branch(f, path, true)?;
-            f.write_str(&step.expression)?;
+            f.write_str(&step.expression())?;
         } else {
             f.write_str(&self.graph.condition_text(step).0)?;
         }
         Ok(())
+    }
+
+    /// The shown instance of the first row of a list that its source writes.
+    fn written_row(&self, step: &Explanation) -> Option<usize> {
+        if step.op != "list"
+            && !(step.op == "given" && step.reads.iter().any(|&id| self.graph[id].op == "list"))
+        {
+            return None;
+        }
+        let places = &self.graph.shared.places;
+        places
+            .first_row(step.instance, step.member.as_ref()?)
+            .filter(|row| self.instances.contains(row))
     }
 
     fn children_of_equality_are_redundant(&self, step: &Explanation) -> bool {
@@ -667,7 +680,7 @@ impl<'a> Tree<'a> {
                             && matches!(child.op.as_str(), "mul" | "div" | "add" | "sub"))
                         || comparison
                         || missed_choice
-                        || (parent.op != "choose" && child.expression == parent.expression))
+                        || (parent.op != "choose" && child.expression() == parent.expression()))
                 {
                     pending.extend_from_slice(&child.reads);
                     continue;
@@ -735,13 +748,13 @@ impl fmt::Display for ExplanationGraph {
                     || !matches!(step.op.as_str(), "choose" | "given" | "name"))
             {
                 branch(f, &path, true)?;
-                f.write_str(step.body().unwrap_or(&step.expression))?;
+                f.write_str(&step.body().unwrap_or_else(|| step.expression()))?;
                 path.push(true);
                 indent += 1;
             }
             if let Some((lookup, input, row)) = tree.lookup(step) {
                 branch(f, &path, true)?;
-                f.write_str(&lookup.expression)?;
+                f.write_str(&lookup.expression())?;
                 path.push(true);
                 branch(f, &path, false)?;
                 f.write_str(&input.path())?;

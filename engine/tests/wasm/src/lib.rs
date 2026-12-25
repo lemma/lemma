@@ -226,7 +226,7 @@ fn check_rows(plan: &ExecutionPlan) {
         let path = bonus_path(row);
         assert!(trace.iter().any(|step| {
             step.member_root
-                && step.instance == path[..2]
+                && trace.instance(step) == path[..2]
                 && step
                     .origins
                     .iter()

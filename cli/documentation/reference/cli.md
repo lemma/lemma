@@ -17,32 +17,36 @@ lemma evaluate [[repo] spec] [-] [name=value ...] [--path PATH] [--rules=RULES] 
 
 **Syntax:**
 - Positionals: optional repository qualifier (e.g. `@iso/countries`), then spec name (see `lemma evaluate --help`)
-- `-`: read a JSON data object from stdin (`cat order.json | lemma evaluate pricing -`). Strings, booleans, single-unit maps (`{"weight": {"kilogram": "12"}}`), arrays. A list is one key holding an array that replaces every source row: strings for a value list (`{"fares": ["89 eur", "120 eur"]}`), objects keyed by row data names for an instance list (`{"staff": [{"name": "Ada", "salary": "9000 eur"}]}`). `null` omits a key; a `null` list item is an error (`list item 2 is null`). JSON numbers are rejected (`pass as string: "84"`). Combines with `name=value`; a key given in both (case-insensitive) is an error. With `-i`, bound keys are skipped in prompts. Without `-`, stdin is not read.
+- `now=<datetime>`: the moment of the calculation, which `now` reads in a spec. Required, also as the `now` key of JSON data. Repeat the same moment to get the same results, for instance to explain more of them. With `-i` the current moment is used when you leave it out, and printed as `now=...` on stderr
+- `-`: read a JSON data object from stdin (`cat order.json | lemma evaluate pricing - now=2026-03-15`). Strings, booleans, single-unit maps (`{"weight": {"kilogram": "12"}}`), arrays. A list is one key holding an array that replaces every source row: strings for a value list (`{"fares": ["89 eur", "120 eur"]}`), objects keyed by row data names for an instance list (`{"staff": [{"name": "Ada", "salary": "9000 eur"}]}`). `null` omits a key; a `null` list item is an error (`list item 2 is null`). JSON numbers are rejected (`pass as string: "84"`). Combines with `name=value`; a key given in both (case-insensitive) is an error. With `-i`, bound keys are skipped in prompts. Without `-`, stdin is not read.
 - `spec --rules=rule`: evaluate one rule
 - `spec --rules=rule1,rule2`: evaluate specific rules (comma-separated)
 - No arguments with `-i`: interactive mode
 
 **Options:**
 - `--path <path>`: workspace directory or `.lemma` file (default: current directory)
-- `--rules <rules>`: comma-separated `x-lemma-rules` keys of `lemma show --json` (omit to evaluate this spec's outputs)
+- `--rules <rules>`: comma-separated `x-lemma-rules` keys of `lemma show --json` (omit to evaluate this spec's outputs). A rule of a used spec or a list row has a path, such as `staff.2.salary`
 - `--json`: output results as JSON (default: human-readable table). Each rule reports current `violations` separately from `missing_data`. The latter includes concrete inputs that later branches may need. `missing_data_options` lists available choices for those keys. Interactive prompts start with the inputs blocking the current result. Use `lemma show` for types, filled values and suggestions.
 - `-x, --explain`: include explanation trees (human: reasoning tables per rule; JSON: per-rule `explanation` objects matching [`api.v1.json`](../../../engine/schemas/api.v1.json)). Unbound inputs appear in those tables when a rule still awaits input (`MissingData` veto). JSON still carries raw per-rule `missing_data` from the engine.
+- `--explain-levels <levels>`: with `--explain`, stop after this number of levels of rules. A rule marked `(more)` (JSON: `"more": true`) has steps that are left out. Explain it with its path in `--rules`
 - `-i, --interactive`: guided spec/rule/data selection. Instance lists used by the selected rules are prompted: keep declared rows or enter new ones, then add rows and fill only the fields evaluation still needs. Nested lists on a new row are prompted the same way. Stdin/`name=value` keys stay bound.
 - `--effective <datetime>`: evaluate at effective datetime (e.g. `2025`, `2025-03`, `2025-03-04`, or ISO 8601). Date-only forms are the UTC midnight start of that period (`2025` → `2025-01-01T00:00:00Z`)
 
 **Examples:**
 
 ```bash
-lemma evaluate pricing
-lemma evaluate pricing --rules=total,tax
-lemma evaluate --path ./policies nl/tax/net_salary --rules=net_salary -x
-lemma evaluate pricing quantity=10 is_vip=true
-cat order.json | lemma evaluate pricing -
-lemma evaluate pricing --json
-lemma evaluate pricing -x
-lemma evaluate pricing --effective 2025-01-01
+lemma evaluate pricing now=2026-03-15
+lemma evaluate pricing now=2026-03-15 --rules=total,tax
+lemma evaluate --path ./policies nl/tax/net_salary now=2026-03-15 --rules=net_salary -x
+lemma evaluate pricing now=2026-03-15 quantity=10 is_vip=true
+cat order.json | lemma evaluate pricing - now=2026-03-15
+lemma evaluate pricing now=2026-03-15 --json
+lemma evaluate pricing now=2026-03-15 -x
+lemma evaluate payroll now=2026-03-15 -x --explain-levels 1
+lemma evaluate payroll now=2026-03-15 -x --rules=staff.2.salary
+lemma evaluate pricing now=2026-03-15 --effective 2025-01-01
 lemma evaluate -i
-lemma evaluate '@iso/countries' alpha2
+lemma evaluate '@iso/countries' alpha2 now=2026-03-15
 ```
 
 ### `lemma show`: declared data catalog and rules
@@ -135,7 +139,7 @@ lemma server [--path PATH] [--host <host>] [-p <port>] [--watch] [--explain] [--
 - `--host <host>`: bind address (default: `127.0.0.1`)
 - `-p, --port <port>`: port (default: `8012`)
 - `--watch`: live-reload on `.lemma` file changes
-- `--explain`: enable explanation generation (clients send `x-explain` header; JSON shape [`api.v1.json`](../../../engine/schemas/api.v1.json))
+- `--explain`: enable explanation generation (clients send `x-explain` header, and `x-explain-levels: 1` to stop after one level of rules; JSON shape [`api.v1.json`](../../../engine/schemas/api.v1.json))
 - `--eval-timeout <second>`: wall-clock timeout for a single evaluation request (default: `10`)
 - `--max-request-bytes <bytes>`: largest request body (default: `10485760`, 10 MB)
 - `--cors`: allow cross-origin browser requests from any origin (off by default)
@@ -162,11 +166,11 @@ curl http://localhost:8012/pricing
 
 curl -X POST http://localhost:8012/pricing \
   -H "Content-Type: application/json" \
-  -d '{"quantity": "10", "is_member": true}'
+  -d '{"now": "2026-03-15T12:00:00Z", "quantity": "10", "is_member": true}'
 
 curl -X POST http://localhost:8012/payroll \
   -H "Content-Type: application/json" \
-  -d '{"staff": [{"name": "Ada", "salary": "9000 eur"}, {"name": "Grace", "salary": "9500 eur"}]}'
+  -d '{"now": "2026-03-15T12:00:00Z", "staff": [{"name": "Ada", "salary": "9000 eur"}, {"name": "Grace", "salary": "9500 eur"}]}'
 ```
 
 ### `lemma lsp`: start language server
@@ -248,9 +252,11 @@ These are all the limits that Lemma has. There is no limit on the number of rows
 
 **Effective datetime**: when no `--effective` flag or `Accept-Datetime` header is provided, the engine uses the current instant to select the temporal version of the root spec.
 
+**Moment of the calculation**: `now` is a required input of `lemma evaluate`, HTTP and the SDKs, next to the business data. A request without it is an error. `lemma evaluate -i`, the forms in `/docs` and MCP `evaluate` use the current moment when you leave it out.
+
 **Accept-Datetime (HTTP)**: clients send `Accept-Datetime` with the same formats as `--effective`: `YYYY`, `YYYY-MM`, `YYYY-MM-DD`, or an ISO 8601 datetime. Date-only forms resolve to the UTC midnight start of that period (a precise evaluation instant). Empty or omitted → now. Invalid values are a bad request. Responses include `Vary: Accept-Datetime`. When the resolved spec row has an `effective_from`, the server also sets `Memento-Datetime` to that instant.
 
-**Explanations**: disabled by default in CLI (`lemma evaluate`), HTTP, and SDKs. Use `--explain` (CLI and server) + `x-explain` (HTTP client), or `explain: true` (SDK) to opt in. MCP `evaluate`/`evaluate` always return formatted ASCII explanation trees (no `explain` arg, no opt-out) plus a `Missing data` block when inputs are unbound. Evaluate JSON (CLI `--json`, HTTP, SDKs) has no top-level `data` array: unbound inputs are per-rule `missing_data`; types and suggestions come from `lemma show` / MCP `show`. When explanations are enabled on JSON surfaces, each `results.<rule>.explanation` is a root rule node (`"type":"rule"`, `"name"`, `"result"`, `"body"`, optional `"causes"` / `"children"`, plus a `"rules"` table of reachable narrated rules) per [`api.v1.json`](../../../engine/schemas/api.v1.json). Nested rule uses are `"type":"rule_ref"` (`id` into `rules`); bound data `"type":"data"`; unused cause paths `"type":"data_unused"`; list reads may include `"type":"row"` and `"type":"filter"`.
+**Explanations**: disabled by default in CLI (`lemma evaluate`), HTTP, and SDKs. Use `--explain` (CLI and server) + `x-explain` (HTTP client), or `explain: true` (SDK) to opt in. To shorten a long explanation, limit its levels of rules with `--explain-levels`, `x-explain-levels` or `explain_levels`, and request the `path` of a step with `more` in `rules` to continue from there, with the same data and the same `now`. MCP `evaluate`/`evaluate` always return formatted ASCII explanation trees (no `explain` arg, no opt-out) plus a `Missing data` block when inputs are unbound. Evaluate JSON (CLI `--json`, HTTP, SDKs) has no top-level `data` array: unbound inputs are per-rule `missing_data`; types and suggestions come from `lemma show` / MCP `show`. When explanations are enabled on JSON surfaces, each `results.<rule>.explanation` is a root rule node (`"type":"rule"`, `"name"`, `"result"`, `"body"`, optional `"causes"` / `"children"`, plus a `"rules"` table of reachable narrated rules) per [`api.v1.json`](../../../engine/schemas/api.v1.json). Nested rule uses are `"type":"rule_ref"` (`id` into `rules`); bound data `"type":"data"`; unused cause paths `"type":"data_unused"`; list reads may include `"type":"row"` and `"type":"filter"`.
 
 ## See Also
 

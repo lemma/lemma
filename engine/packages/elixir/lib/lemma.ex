@@ -4,7 +4,7 @@ defmodule Lemma do
 
       {:ok, engine} = Lemma.new()
       :ok = Lemma.load(engine, %{"order.lemma" => "spec order\\ndata quantity: number\\nrule cost: quantity * 5"})
-      {:ok, response} = Lemma.evaluate(engine, %{spec: "order"}, %{data: %{quantity: 3}})
+      {:ok, response} = Lemma.evaluate(engine, %{spec: "order"}, %{data: %{now: "2026-03-15", quantity: 3}})
       %{"number" => "15"} = response["results"]["cost"]
 
   Results and diagnostics use string keys. Use `Lemma.Response.from_map/1`,
@@ -87,9 +87,14 @@ defmodule Lemma do
 
   @doc """
   Evaluates a target such as `%{spec: "pricing", repository: "sales", effective: "2026-01-01"}`.
-  Only `:spec` is required. Options include `:data`, `:rules` and `:explain`.
+  Only `:spec` is required in the target. Options include `:data`, `:rules`, `:explain` and `:explain_levels`.
 
-  Data accepts strings, booleans, integers, single-unit maps and lists.
+  With `:explain_levels` an explanation stops after that number of levels of rules. A step with
+  `"more"` has steps that are left out: put its `"path"` in `:rules` to explain it.
+
+  Data needs `"now"`, the moment of the calculation. Use
+  `DateTime.to_iso8601(DateTime.utc_now())` for the current moment.
+  It accepts strings, booleans, integers, single-unit maps and lists.
   Use a string for a decimal. Omit an input or pass `nil` for missing data.
   Each result carries its own missing inputs and violations.
   """

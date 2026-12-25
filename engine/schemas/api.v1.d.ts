@@ -90,6 +90,7 @@ export interface Explanation {
   "positions": Array<number>;
   "origins": Array<[string, Span]>;
   "reads": Array<number>;
+  "more"?: true;
 }
 
 export interface ExplanationGraph {

@@ -1,45 +1,31 @@
 //! Exact numeric request strings reuse the declaration parser for unit spelling.
 //! A text field always receives the original bytes, including whitespace.
-use super::{Error, Format, Input, InputValue, RatioUnit, ReqVal, SuppliedStyle};
+use super::{Error, Format, Input, InputValue, Owner, RatioUnit, Receiver, ReqVal, SuppliedStyle};
 use crate::compiler::{
     api::Plan,
     parsing::{parser::input_literal, ParsedValue, PrimitiveKind},
 };
-use crate::runtime::{
-    eval::heap::Seg,
-    math::rationals::{divide, from_i64, multiply, Exact},
-};
+use crate::runtime::math::rationals::{divide, from_i64, multiply, Exact};
 use std::sync::Arc;
 
 impl Plan {
-    pub(super) fn input_target(&self, key: &[Seg]) -> Option<(usize, PrimitiveKind)> {
-        let (Seg::Label(label), prefix) = key.split_last()? else {
-            return None;
-        };
-        let site = if prefix.is_empty() {
-            0
-        } else {
-            self.execution.site_at(prefix)?
-        };
+    pub(super) fn input_target(&self, receiver: &Receiver<'_>) -> Option<(usize, PrimitiveKind)> {
+        let (site, label) = receiver.target?;
         self.formats
             .input_kinds
-            .get(&(site, *label))
+            .get(&(site, label))
             .map(|kind| (site, *kind))
     }
 
     pub(super) fn numeric_input(
         &self,
-        key: &[Seg],
-        path: &str,
+        receiver: &Receiver<'_>,
         text: &str,
     ) -> Result<Option<InputValue>, Error> {
-        let Some((_, kind)) = self.input_target(key) else {
+        let Some((_, kind)) = self.input_target(receiver) else {
             return Ok(None);
         };
-        let invalid = |message: String| Error::InvalidValue {
-            path: path.to_owned(),
-            message,
-        };
+        let invalid = |message: String| receiver.invalid(message);
         let raw = text.trim();
         if kind == PrimitiveKind::Number {
             return match raw.parse::<crate::Rational>() {
@@ -97,14 +83,11 @@ impl Plan {
         &self,
         input: &Input,
         site: usize,
-        path: &str,
+        receiver: &Receiver<'_>,
         magnitude: &crate::Rational,
         unit: &str,
     ) -> Result<(ReqVal, Option<SuppliedStyle>), Error> {
-        let invalid = |message: String| Error::InvalidValue {
-            path: path.into(),
-            message,
-        };
+        let invalid = |message: String| receiver.invalid(message);
         let unit = unit.to_ascii_lowercase();
         let builtin = match unit.as_str() {
             "percent" | "%" => Some(RatioUnit::Percent),
@@ -113,7 +96,7 @@ impl Plan {
         };
         if let Some(scale) = builtin {
             let value = ReqVal::Ratio(magnitude.clone(), scale);
-            let style = self.supplied_style(input, &value, None);
+            let style = self.supplied_style(input, &value, None, receiver);
             return Ok((value, style));
         }
         let (qualifier, name) = unit
@@ -144,7 +127,7 @@ impl Plan {
         Ok((
             ReqVal::Ratio(percent, RatioUnit::Percent),
             Some(SuppliedStyle {
-                owner: Vec::new(),
+                owner: Owner::Path(Vec::new()),
                 style: Arc::new(Format::Ratio(unit, factor.clone())),
             }),
         ))

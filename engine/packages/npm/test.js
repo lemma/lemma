@@ -24,11 +24,14 @@ function rational(numerator, denominator = '1') {
   return { negative: false, numerator, denominator };
 }
 
+// The moment of every calculation in these tests.
+const now = '2026-03-15';
+
 function runEx(engine, spec, rules, data, effective, explain = false) {
   try {
     return engine.evaluate({
       spec,
-      data,
+      data: { now, ...data },
       rules: rules ?? undefined,
       effective: effective ?? undefined,
       explain,
@@ -196,14 +199,14 @@ export async function test() {
         deepStrictEqual(error.source, { attribute: 'rate.lemma', line: 1, column: 6, start: 5, length: 257 });
         return true;
       });
-      assert(fresh.evaluate({ spec: name }).results.rate.number === '3');
+      assert(fresh.evaluate({ spec: name, data: { now } }).results.rate.number === '3');
     });
 
     await run('text literals have no length limit', () => {
       const fresh = new Engine();
       const text = 'a'.repeat(1025);
       fresh.load(`spec label\nrule title: "${text}"`);
-      assert(fresh.evaluate({ spec: 'label' }).results.title.text === text);
+      assert(fresh.evaluate({ spec: 'label', data: { now } }).results.title.text === text);
     });
 
     await run('embedded lemma std in list and source', () => {
@@ -369,7 +372,7 @@ rule r: 1
       assert(show.title === 'test');
       assert(show['x-lemma-effective-from'] === null && show['x-lemma-effective-to'] === null);
       assert(engine.source(null, 'test', null) === 'spec test\n\ndata x: 10\n\nrule double:\n  x * 2\n');
-      deepStrictEqual(Object.keys(show.properties), ['x']);
+      deepStrictEqual(Object.keys(show.properties), ['x', 'now']);
     });
 
     await run('show is a JSON Schema with ShowProperty + ShowRule', () => {
@@ -379,7 +382,7 @@ rule r: 1
       assert(show.type === 'object' && show.additionalProperties === false, 'closed input object');
       assert(show.properties && typeof show.properties === 'object');
       assert(show['x-lemma-rules'] && typeof show['x-lemma-rules'] === 'object');
-      deepStrictEqual(Object.keys(show.properties), ['x']);
+      deepStrictEqual(Object.keys(show.properties), ['x', 'now']);
       deepStrictEqual(Object.keys(show['x-lemma-rules']), ['double']);
       const x = show.properties.x;
       assert(x && typeof x === 'object' && !Array.isArray(x), 'ShowProperty is a named object');
@@ -442,7 +445,7 @@ rule rate_out: rate` });
       const amount = new RegExp(show.properties.money.pattern);
       assert(amount.test('1 usd') && amount.test('0.91 eur') && !amount.test('1 yen'));
       const { results } = engine.evaluate({
-        spec: 'units_contract', data: { money: '1 usd', rate: show.properties.rate.examples[0] },
+        spec: 'units_contract', data: { now, money: '1 usd', rate: show.properties.rate.examples[0] },
       });
       deepStrictEqual(results.total.measure, { eur: rational('91', '100'), usd: rational('1') });
       deepStrictEqual(results.rate_out.value, { type: 'ratio', value: rational('1', '20') });
@@ -505,7 +508,7 @@ rule doubled: n * 2`,
       engine.load({ 'num.lemma': 'spec num\ndata n: number\nrule r: n' });
       let err = null;
       try {
-        engine.evaluate({ spec: 'num', data: { n: 3 } });
+        engine.evaluate({ spec: 'num', data: { now, n: 3 } });
       } catch (e) {
         err = e;
       }
@@ -525,7 +528,7 @@ rule doubled: n * 2`,
       for (const hole of [null, undefined]) {
         let err = null;
         try {
-          engine.evaluate({ spec: 'fares', data: { fares: ['89 eur', hole, '120 eur'] } });
+          engine.evaluate({ spec: 'fares', data: { now, fares: ['89 eur', hole, '120 eur'] } });
         } catch (e) {
           err = e;
         }
@@ -548,7 +551,7 @@ rule doubled: n * 2`,
       for (const amount of [deepArray, deepObject]) {
         let err = null;
         try {
-          engine.evaluate({ spec: 'pricing', data: { amount } });
+          engine.evaluate({ spec: 'pricing', data: { now, amount } });
         } catch (e) {
           err = e;
         }
@@ -564,7 +567,7 @@ rule doubled: n * 2`,
       for (const item of [true, [['1 eur']]]) {
         let err = null;
         try {
-          engine.evaluate({ spec: 'nested_fares', data: { fares: [item] } });
+          engine.evaluate({ spec: 'nested_fares', data: { now, fares: [item] } });
         } catch (e) {
           err = e;
         }
@@ -579,7 +582,7 @@ rule doubled: n * 2`,
       });
       let err = null;
       try {
-        engine.evaluate({ spec: 'outer', data: { 'i.slot': '5' } });
+        engine.evaluate({ spec: 'outer', data: { now, 'i.slot': '5' } });
       } catch (e) {
         err = e;
       }
@@ -594,7 +597,7 @@ rule doubled: n * 2`,
       const menu = engine.show(null, 'cafe', null).properties.menu;
       deepStrictEqual(menu.default, [{ drink: 'espresso', size: '1' }, { drink: 'latte' }]);
       assert(!('x-lemma-value' in menu));
-      assert(engine.evaluate({ spec: 'cafe' }).results.drinks.number === '2');
+      assert(engine.evaluate({ spec: 'cafe', data: { now } }).results.drinks.number === '2');
     });
 
     await run('show preserves row references alongside literal fields', () => {
@@ -624,7 +627,7 @@ rule drinks: menu -> count`);
       });
       let nested = null;
       try {
-        engine.evaluate({ spec: 'nested', data: { price: { eur: 84 } } });
+        engine.evaluate({ spec: 'nested', data: { now, price: { eur: 84 } } });
       } catch (e) {
         nested = e;
       }
@@ -632,7 +635,7 @@ rule drinks: menu -> count`);
       assert(nested.related_data === 'price', `nested related_data: ${JSON.stringify(nested)}`);
       let dup = null;
       try {
-        engine.evaluate({ spec: 'nested', data: { price: { EUR: '1', eur: '2' } } });
+        engine.evaluate({ spec: 'nested', data: { now, price: { EUR: '1', eur: '2' } } });
       } catch (e) {
         dup = e;
       }
@@ -804,7 +807,7 @@ rule z: y`;
       engine.load({ 'workspace.lemma': `spec bridge
 data bridge_height: measure -> unit meter: 1.0
 rule span: bridge_height` });
-      throws(() => engine.evaluate({ spec: 'bridge', data: { bridge_height: '4 mete' } }), {
+      throws(() => engine.evaluate({ spec: 'bridge', data: { now, bridge_height: '4 mete' } }), {
         kind: 'request', request_kind: 'invalid_value', related_data: 'bridge_height',
         message: 'invalid input at bridge_height: unknown or ambiguous unit',
       });
@@ -846,7 +849,7 @@ rule span: bridge_height` });
     await run('negative square root input produces an InsideDomain violation', () => {
       const fresh = new Engine();
       fresh.load('spec roots\ndata x: number\nrule root: sqrt(x)');
-      const root = fresh.evaluate({ spec: 'roots', data: { x: '-1' } }).results.root;
+      const root = fresh.evaluate({ spec: 'roots', data: { now, x: '-1' } }).results.root;
       assert(root.vetoed === true && root.result === null);
       deepStrictEqual(root.violations, [{ path: 'root', positions: [], requirement: 'InsideDomain', message: null }]);
       deepStrictEqual(root.missing_data, []);
@@ -937,7 +940,7 @@ rule m: margin` });
       const show = engine.show(null, 'policy', null);
       deepStrictEqual(show.properties.margin.examples, ['15%']);
       assert(!('default' in show.properties.margin));
-      deepStrictEqual(engine.evaluate({ spec: 'policy' }).results.m.missing_data, ['margin']);
+      deepStrictEqual(engine.evaluate({ spec: 'policy', data: { now } }).results.m.missing_data, ['margin']);
       const r = runEx(engine, 'policy', null, { margin: '15%' }, null);
       assertResponseShape(r, 'policy');
       const { m } = JSON.parse(JSON.stringify(r)).results;

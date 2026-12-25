@@ -124,7 +124,7 @@ fn check_return(plan: ExecutionPlan) {
         let trace = answer.trace(result).unwrap().expect("named trace");
         for name in ["local_tax", "federal_tax"] {
             assert!(trace.iter().any(|entry| entry.identity.name == "tax"
-                && entry.instance == [Segment::Application(name.into())]
+                && trace.instance(entry) == [Segment::Application(name.into())]
                 && entry
                     .origins
                     .iter()
@@ -3766,7 +3766,7 @@ rule payroll: staff -> sum premium";
                 Segment::Application("allowance".into()),
             ];
             assert_eq!(
-                trace.iter().any(|step| step.instance == path
+                trace.iter().any(|step| trace.instance(step) == path
                     && step.origins.iter().any(|o| o.declaration == "amount")),
                 *flag
             );
@@ -4497,9 +4497,9 @@ fn root_explanations_keep_the_same_ordered_reads_after_dependency_queries() {
             .unwrap()
             .expect("trace after dependency query");
         assert_eq!(before.len(), after.len());
-        for (a, b) in before.iter().zip(&after) {
+        for (a, b) in before.iter().zip(after.iter()) {
             assert!(same_place(a.step.place, b.step.place));
-            assert_eq!(a.instance, b.instance);
+            assert_eq!(before.instance(a), after.instance(b));
             assert_eq!(a.positions, b.positions);
             assert!(std::ptr::eq(a.identity, b.identity));
             assert!(a

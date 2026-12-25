@@ -163,6 +163,10 @@ impl<M: Storage> PathBuffers for M {
     }
 }
 
+/// The caller path of a path, the key to which it leads and the definition there. The key is
+/// empty for the start of the path and for a qualified member of the root.
+type CallerKey = (Vec<Segment>, Vec<Seg>, usize);
+
 enum PathError {
     Invalid,
     Storage(Stop),
@@ -190,6 +194,10 @@ pub(crate) struct KeyResolution<'a> {
     instant: u64,
     choices: Vec<(usize, usize)>,
     finished: bool,
+    /// The definition of the row from which the path starts, or none for the root.
+    start: Option<usize>,
+    /// The definition that the last key leads to. A label at the end is a member of it.
+    pub(crate) site: usize,
 }
 
 impl KeyResolution<'_> {
@@ -212,6 +220,7 @@ impl KeyResolution<'_> {
         while !self.finished {
             if let Some(label) = plan
                 .definition_at(self.instant)
+                .filter(|_| self.start.is_none())
                 .and_then(|d| plan.names[d].shared(&plan.sources.definitions[d], self.path))
             {
                 let mut key = Vec::new();
@@ -220,63 +229,74 @@ impl KeyResolution<'_> {
                 }
                 host.put(&mut key, Seg::Label(label))?;
                 self.finished = true;
+                self.site = plan
+                    .definition_at(self.instant)
+                    .expect("BUG: a shared input belongs to the selected definition");
                 return Ok(Some(key));
             }
             let mut index = 0;
-            let root = plan.root_application(self.instant);
+            let root = plan
+                .root_application(self.instant)
+                .filter(|_| self.start.is_none());
             let parts = root
                 .map(|_| None)
                 .into_iter()
                 .chain(self.path.iter().map(Some));
-            let result = resolved(plan.translate(parts, false, host, |d, s, host| {
-                let names = &plan.names[d];
-                let Some(s) = s else {
-                    return Ok(Seg::Application(
-                        root.expect("BUG: family selection supplies a root application"),
-                    ));
-                };
-                Ok(match s {
-                    Segment::Member(name) => {
-                        Seg::Label(plan.public_member(d, name).ok_or(PathError::Invalid)?)
-                    }
-                    Segment::Position(i) => Seg::Position(*i),
-                    Segment::Application(name) => {
-                        if let Some((label, apps)) = names
-                            .member(&plan.sources.definitions[d], name)
-                            .and_then(|l| plan.rows.alternatives.get(&(d, l)).map(|apps| (l, apps)))
-                        {
-                            if let Some(app) = plan.inherited_application((d, label), self.instant)
+            let result = resolved(
+                plan.translate(self.start, parts, false, host, |d, s, host| {
+                    let names = &plan.names[d];
+                    let Some(s) = s else {
+                        return Ok(Seg::Application(
+                            root.expect("BUG: family selection supplies a root application"),
+                        ));
+                    };
+                    Ok(match s {
+                        Segment::Member(name) => {
+                            Seg::Label(plan.public_member(d, name).ok_or(PathError::Invalid)?)
+                        }
+                        Segment::Position(i) => Seg::Position(*i),
+                        Segment::Application(name) => {
+                            if let Some((label, apps)) = names
+                                .member(&plan.sources.definitions[d], name)
+                                .and_then(|l| {
+                                    plan.rows.alternatives.get(&(d, l)).map(|apps| (l, apps))
+                                })
                             {
-                                Seg::Application(app)
+                                if let Some(app) =
+                                    plan.inherited_application((d, label), self.instant)
+                                {
+                                    Seg::Application(app)
+                                } else {
+                                    if apps.is_empty() {
+                                        return Err(PathError::Invalid);
+                                    }
+                                    if index == self.choices.len() {
+                                        host.put(&mut self.choices, (0, apps.len()))?;
+                                    }
+                                    let app = apps[self.choices[index].0];
+                                    index += 1;
+                                    Seg::Application(app)
+                                }
                             } else {
-                                if apps.is_empty() {
+                                let l = names
+                                    .application(&plan.sources.definitions[d], name)
+                                    .ok_or(PathError::Invalid)?;
+                                if plan.rows.mapped.contains_key(&(d, l))
+                                    || plan.rows.reverse.contains_key(&(d, l))
+                                    || plan.rows.alias.contains_key(&(d, l))
+                                {
                                     return Err(PathError::Invalid);
                                 }
-                                if index == self.choices.len() {
-                                    host.put(&mut self.choices, (0, apps.len()))?;
-                                }
-                                let app = apps[self.choices[index].0];
-                                index += 1;
-                                Seg::Application(app)
+                                Seg::Application(l)
                             }
-                        } else {
-                            let l = names
-                                .application(&plan.sources.definitions[d], name)
-                                .ok_or(PathError::Invalid)?;
-                            if plan.rows.mapped.contains_key(&(d, l))
-                                || plan.rows.reverse.contains_key(&(d, l))
-                                || plan.rows.alias.contains_key(&(d, l))
-                            {
-                                return Err(PathError::Invalid);
-                            }
-                            Seg::Application(l)
                         }
-                    }
-                })
-            }))?;
+                    })
+                }),
+            )?;
             self.advance();
-            if result.is_some() {
-                return Ok(result);
+            if let Some((key, site)) = result {
+                self.site = site;
+                return Ok(Some(key));
             }
         }
         Ok(None)
@@ -291,6 +311,24 @@ impl Iterator for KeyResolution<'_> {
     }
 }
 
+/// The labels in the order of their names, which must differ.
+fn labels_by_name(
+    host: &mut impl Storage,
+    mut named: Vec<(&str, usize)>,
+    order: impl Fn(&str, &str) -> std::cmp::Ordering,
+) -> Result<Vec<usize>, LoadError> {
+    named.sort_unstable_by(|a, b| order(a.0, b.0));
+    if named
+        .windows(2)
+        .any(|w| w[0].0.eq_ignore_ascii_case(w[1].0))
+    {
+        return Err(LoadError::Representation("invalid source map"));
+    }
+    let mut labels = host.fresh(named.len())?;
+    labels.extend(named.iter().map(|&(_, label)| label));
+    Ok(labels)
+}
+
 impl Names {
     fn index(host: &mut impl Storage, src: &DefinitionSource) -> Result<Self, LoadError> {
         let shared = src
@@ -302,37 +340,23 @@ impl Names {
         let mut repository_inputs = host.fresh(shared)?;
         for (&id, member) in &src.members {
             if qualified(&member.name).is_some() {
-                repository_inputs.push(id);
+                repository_inputs.push((member.name.as_str(), id));
             } else {
-                members.push(id);
+                members.push((member.name.as_str(), id));
             }
         }
         let mut applications = host.fresh(src.applications.len())?;
-        applications.extend(src.applications.keys().copied());
-        members.sort_unstable_by(|a, b| compare_names(&src.members[a].name, &src.members[b].name));
-        applications
-            .sort_unstable_by(|a, b| compare_names(&src.applications[a], &src.applications[b]));
-        repository_inputs.sort_unstable_by(|a, b| {
-            compare_path(&src.members[a].name, src.members[b].name.split('.'))
-        });
-        if members
-            .windows(2)
-            .chain(repository_inputs.windows(2))
-            .any(|w| {
-                src.members[&w[0]]
-                    .name
-                    .eq_ignore_ascii_case(&src.members[&w[1]].name)
-            })
-            || applications
-                .windows(2)
-                .any(|w| src.applications[&w[0]].eq_ignore_ascii_case(&src.applications[&w[1]]))
-        {
-            return Err(LoadError::Representation("invalid source map"));
-        }
+        applications.extend(
+            src.applications
+                .iter()
+                .map(|(&id, name)| (name.as_str(), id)),
+        );
         Ok(Self {
-            members,
-            applications,
-            repository_inputs,
+            members: labels_by_name(host, members, compare_names)?,
+            applications: labels_by_name(host, applications, compare_names)?,
+            repository_inputs: labels_by_name(host, repository_inputs, |a, b| {
+                compare_path(a, b.split('.'))
+            })?,
         })
     }
 
@@ -807,40 +831,69 @@ impl ExecutionPlan {
         path: &'a [Segment],
         instant: u64,
     ) -> KeyResolution<'a> {
+        self.resolve_below(None, path, instant)
+    }
+
+    /// The keys of a path below a row of this definition, or from the root.
+    pub(crate) fn resolve_below<'a>(
+        &'a self,
+        start: Option<usize>,
+        path: &'a [Segment],
+        instant: u64,
+    ) -> KeyResolution<'a> {
         KeyResolution {
             plan: self,
             path,
             instant,
             choices: Vec::new(),
             finished: false,
+            start,
+            site: start.unwrap_or(self.prepared.program.root),
         }
     }
 
     pub fn caller_path(&self, path: &[Seg]) -> Option<Vec<Segment>> {
-        resolved(self.resolve_path(path, true, &mut Direct))
+        self.caller_path_below(None, path)
+    }
+
+    /// The caller path of a key below a row of this definition, or from the root.
+    pub(crate) fn caller_path_below(
+        &self,
+        start: Option<usize>,
+        path: &[Seg],
+    ) -> Option<Vec<Segment>> {
+        resolved(self.resolve_path(start, path, true, &mut Direct))
+            .map(|path| path.map(|(caller, ..)| caller))
             .unwrap_or_else(|_| unreachable!("BUG: a direct path buffer cannot refuse a write"))
     }
 
     pub(super) fn input_path(
         &self,
+        start: Option<usize>,
         path: &[Seg],
         host: &mut impl Storage,
-    ) -> Result<Option<Vec<Segment>>, Stop> {
-        resolved(self.resolve_path(path, false, host))
+    ) -> Result<Option<CallerKey>, Stop> {
+        resolved(self.resolve_path(start, path, false, host))
     }
 
     fn resolve_path(
         &self,
+        start: Option<usize>,
         path: &[Seg],
         public: bool,
         host: &mut impl PathBuffers,
-    ) -> Result<Vec<Segment>, PathError> {
+    ) -> Result<CallerKey, PathError> {
         let mut result = Vec::new();
         if path.is_empty() {
-            return Ok(result);
+            return Ok((
+                result,
+                Vec::new(),
+                start.unwrap_or(self.prepared.program.root),
+            ));
         }
         if let Some((Seg::Label(label), prefix)) = path
             .split_last()
+            .filter(|_| start.is_none())
             .filter(|(_, p)| p.is_empty() || self.rows.family.is_some() && p.len() == 1)
         {
             let d = if prefix.is_empty() {
@@ -857,10 +910,10 @@ impl ExecutionPlan {
                 }
                 let name = copy_name(field, host)?;
                 host.put(&mut result, Segment::Member(name))?;
-                return Ok(result);
+                return Ok((result, Vec::new(), d));
             }
         }
-        self.translate(path.iter(), public, host, |d, s, host| {
+        let (key, site) = self.translate(start, path.iter(), public, host, |d, s, host| {
             let src = &self.sources.definitions[d];
             if let Seg::Application(id) = s {
                 if let Some((l, _)) = self.rows.mapped.get(&(d, *id)) {
@@ -925,19 +978,20 @@ impl ExecutionPlan {
             host.put(&mut result, part)?;
             Ok(*s)
         })?;
-        Ok(result)
+        Ok((result, key, site))
     }
 
     fn translate<T, M: PathBuffers>(
         &self,
+        start: Option<usize>,
         path: impl Iterator<Item = T>,
         public: bool,
         host: &mut M,
         mut segment: impl FnMut(usize, T, &mut M) -> Result<Seg, PathError>,
-    ) -> Result<Vec<Seg>, PathError> {
+    ) -> Result<(Vec<Seg>, usize), PathError> {
         let request = Request::new();
         let ctx = Ctx::new(&self.prepared, &request);
-        let mut d = ctx.program.root;
+        let mut d = start.unwrap_or(ctx.program.root);
         let mut out = Vec::new();
         let mut mapped = false;
         let mut caller = d;
@@ -1005,7 +1059,7 @@ impl ExecutionPlan {
             }
             host.put(&mut out, s)?;
         }
-        (!mapped).then_some(out).ok_or(PathError::Invalid)
+        (!mapped).then_some((out, d)).ok_or(PathError::Invalid)
     }
 }
 
@@ -1084,7 +1138,7 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> crate::runtime::Response<P> {
             if let Some(l) = member {
                 host.put(&mut segments, Seg::Label(l))?;
             }
-            let mut path = resolved(self.plan.resolve_path(&segments, true, host))?
+            let (mut path, ..) = resolved(self.plan.resolve_path(None, &segments, true, host))?
                 .expect("BUG: admitted source path has a caller mapping");
             if let Some((prefix, _, subject)) = self.sources().calendar_caller(&path) {
                 path.truncate(prefix);
@@ -1137,8 +1191,55 @@ pub struct Origin<'a> {
     pub span: &'a Span,
 }
 
+/// The steps of a result in evaluation order. Steps of one instance share its place.
+pub struct Trace<'a> {
+    /// The instances, each after the instance that it is below.
+    pub instances: Vec<TraceInstance>,
+    pub steps: Vec<TraceStep<'a>>,
+}
+
+/// Where the caller finds an instance. It stores its own part of the path only, so the size of a
+/// trace does not grow with the length of its paths.
+pub struct TraceInstance {
+    /// The position in [`Trace::instances`] of the row that it is below, or none from the root.
+    pub above: Option<usize>,
+    /// The caller path from there.
+    pub parts: Vec<Segment>,
+}
+
+impl Trace<'_> {
+    /// The caller path of the instance that a step belongs to.
+    pub fn instance(&self, step: &TraceStep<'_>) -> Vec<Segment> {
+        let mut path = Vec::new();
+        let mut at = Some(step.instance);
+        while let Some(index) = at {
+            let TraceInstance { above, parts } = &self.instances[index];
+            path.extend(parts.iter().rev().cloned());
+            at = *above;
+        }
+        path.reverse();
+        path
+    }
+}
+
+/// The instances of a trace, found by their Core path.
+struct TracedInstances {
+    instances: Vec<TraceInstance>,
+    /// The definition that each caller path leads to.
+    sites: Vec<usize>,
+    /// The index of a path: 1 for a row that other paths can start from, and 0 otherwise.
+    known: KeyTable,
+}
+
+impl<'a> std::ops::Deref for Trace<'a> {
+    type Target = [TraceStep<'a>];
+    fn deref(&self) -> &Self::Target {
+        &self.steps
+    }
+}
+
 /// A step keeps Core's result and ordered reads together with the caller's
-/// instance path and list positions (nearest binder first).
+/// instance and list positions (nearest binder first).
 pub struct TraceStep<'a> {
     pub step: crate::verified::eval::outcome::Explained,
     pub node: &'a Node,
@@ -1147,13 +1248,14 @@ pub struct TraceStep<'a> {
     /// The step returns the value of its owning member.
     pub member_root: bool,
     pub identity: &'a Identity,
-    pub instance: Vec<Segment>,
+    /// Its position in [`Trace::instances`].
+    pub instance: usize,
     pub positions: Vec<usize>,
     pub origins: Vec<Origin<'a>>,
 }
 
 impl<'a> crate::runtime::Answer<'a> {
-    pub fn trace(&mut self, label: usize) -> Result<Option<Vec<TraceStep<'a>>>, RequestError> {
+    pub fn trace(&mut self, label: usize) -> Result<Option<Trace<'a>>, RequestError> {
         let mut host = Allocation::Growing;
         let Some(root) = self.root(label) else {
             return Ok(None);
@@ -1164,10 +1266,7 @@ impl<'a> crate::runtime::Answer<'a> {
 }
 
 impl crate::runtime::SharedAnswer {
-    pub fn trace_at(
-        &mut self,
-        path: &[Segment],
-    ) -> Result<Option<Vec<TraceStep<'_>>>, RequestError> {
+    pub fn trace_at(&mut self, path: &[Segment]) -> Result<Option<Trace<'_>>, RequestError> {
         self.trace_at_on(path, &mut Allocation::Growing)
     }
 
@@ -1175,7 +1274,7 @@ impl crate::runtime::SharedAnswer {
         &mut self,
         path: &[Segment],
         host: &mut impl Storage,
-    ) -> Result<Option<Vec<TraceStep<'_>>>, RequestError> {
+    ) -> Result<Option<Trace<'_>>, RequestError> {
         let steps = match self.resolve_on(path, host)? {
             Some((Some(target), _)) => self.explain_on(target, host)?,
             Some((None, _)) => Vec::new(),
@@ -1184,7 +1283,7 @@ impl crate::runtime::SharedAnswer {
         self.trace_steps(&self.plan, steps, host).map(Some)
     }
 
-    pub fn trace(&mut self, label: usize) -> Result<Option<Vec<TraceStep<'_>>>, RequestError> {
+    pub fn trace(&mut self, label: usize) -> Result<Option<Trace<'_>>, RequestError> {
         let mut host = Allocation::Growing;
         let Some(root) = self.root(label) else {
             return Ok(None);
@@ -1202,16 +1301,18 @@ impl<P> crate::runtime::Response<P> {
         plan: &'a ExecutionPlan,
         steps: Vec<crate::runtime::Explained>,
         host: &mut M,
-    ) -> Result<Vec<TraceStep<'a>>, RequestError> {
+    ) -> Result<Trace<'a>, RequestError> {
         use crate::verified::eval::cells::{
-            frame_instance, frame_owner, instance_definition, instance_path, try_path_segments,
-            try_positions,
+            frame_instance, frame_owner, instance_definition, instance_path, try_positions,
         };
         let ctx = Ctx::new(&plan.prepared, &self.request);
         // The literal one is interned with ordinary unit sizes. Attribute
         // it to a private basis only in frames that actually read the basis.
         if steps.is_empty() {
-            return Ok(Vec::new());
+            return Ok(Trace {
+                instances: Vec::new(),
+                steps: Vec::new(),
+            });
         }
         let mut used_bases = Vec::new();
         if !plan.bases.is_empty() {
@@ -1228,6 +1329,11 @@ impl<P> crate::runtime::Response<P> {
         let mut sites = KeyTable::try_new(host)?;
         let mut occurrences: Vec<Vec<Origin>> = Vec::new();
         let mut result = host.fresh(steps.len())?;
+        let mut traced = TracedInstances {
+            instances: Vec::new(),
+            sites: Vec::new(),
+            known: KeyTable::try_new(host)?,
+        };
         let mut stack = Vec::new();
         for step in steps {
             let frame = step.place.frame;
@@ -1310,7 +1416,8 @@ impl<P> crate::runtime::Response<P> {
                     origins
                 }
             };
-            let path = try_path_segments(&self.heap, instance_path(&self.heap, instance), host)?;
+            let caller =
+                self.traced(plan, instance_path(&self.heap, instance), &mut traced, host)?;
             result.push(TraceStep {
                 node: &plan.prepared.program.exprs.nodes[step.place.expr],
                 definition: d,
@@ -1319,13 +1426,81 @@ impl<P> crate::runtime::Response<P> {
                     .is_some_and(|label| ctx.member_expr(d, label) == Some(step.place.expr)),
                 step,
                 identity: &src.identity,
-                instance: resolved(plan.resolve_path(&path, true, host))?
-                    .expect("BUG: admitted instance has a caller path"),
+                instance: caller,
                 positions: try_positions(&self.heap, frame, host)?,
                 origins,
             });
         }
-        Ok(result)
+        Ok(Trace {
+            instances: traced.instances,
+            steps: result,
+        })
+    }
+
+    /// The instance of a Core path. A path is translated from the nearest row above it, so a
+    /// chain of rows costs one step for each row.
+    fn traced(
+        &self,
+        plan: &ExecutionPlan,
+        path: usize,
+        traced: &mut TracedInstances,
+        host: &mut impl Storage,
+    ) -> Result<usize, RequestError> {
+        use crate::verified::eval::cells::path_step;
+        let known = |kind| traced.known.get((path, kind, 0));
+        if let Some(known) = known(0).or_else(|| known(1)) {
+            return Ok(known);
+        }
+        // The parts from the last to the first, and for each row the number of parts after it.
+        let mut parts = Vec::new();
+        let mut rows = Vec::new();
+        let mut above = None;
+        append(host, &mut rows, (path, 0))?;
+        let mut at = path;
+        while let Some((before, part)) = path_step(&self.heap, at) {
+            if at != path && matches!(part, Seg::Position(_)) {
+                above = traced.known.get((at, 1, 0));
+                if above.is_some() {
+                    break;
+                }
+                append(host, &mut rows, (at, parts.len()))?;
+            }
+            append(host, &mut parts, part)?;
+            at = before;
+        }
+        parts.reverse();
+        let mut start = 0;
+        for &(path, after) in rows.iter().rev() {
+            let end = parts.len() - after;
+            let site = above.map(|row| traced.sites[row]);
+            let (caller, key, site) =
+                resolved(plan.resolve_path(site, &parts[start..end], true, host))?
+                    .expect("BUG: admitted instance has a caller path");
+            let index = append(
+                host,
+                &mut traced.instances,
+                TraceInstance {
+                    above,
+                    parts: caller,
+                },
+            )?;
+            append(host, &mut traced.sites, site)?;
+            // Only a plain row determines its fields by its definition alone.
+            let plain = matches!(key.last(), Some(Seg::Position(_)));
+            if plain || after == 0 {
+                traced
+                    .known
+                    .try_insert((path, usize::from(plain), 0), index, host)?;
+            }
+            if after == 0 {
+                return Ok(index);
+            }
+            if plain {
+                above = Some(index);
+                start = end;
+            }
+        }
+        unreachable!("BUG: the path itself has no parts after it")
     }
 }
 

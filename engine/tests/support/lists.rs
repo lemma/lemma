@@ -51,7 +51,7 @@ pub fn assert_instance(answer: &Answer, field: &str, spec: &str, instance: &str,
     assert_eq!(outcome.format(), Some(expected));
     let root = outcome.explain().root().expect("field origin");
     assert_eq!(root.spec, spec);
-    assert_eq!(root.instance, instance);
+    assert_eq!(root.instance(), instance);
 }
 
 pub fn load_with_dependency(repository: &str, dependency: &str, files: &[(&str, &str)]) -> Engine {

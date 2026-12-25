@@ -29,7 +29,7 @@ rule total: quantity * price
 {:ok, response} =
   Lemma.evaluate(engine, %{spec: "pricing"}, %{
     rules: ["total"],
-    data: %{quantity: 25},
+    data: %{now: "2026-03-15T12:00:00Z", quantity: 25},
     explain: true
   })
 
@@ -41,16 +41,16 @@ total = Lemma.Response.from_map(response).results["total"]
 %{"name" => "total", "graph" => graph} = total.explanation
 ```
 
-Each evaluation receives independent inputs. Use strings for decimals, integers for whole numbers, booleans for flags, single-unit maps such as `%{"eur" => "84.50"}` for amounts, and lists for repeated values or rows. A field set to `nil` is omitted. Floats and `nil` list items produce request errors.
+Each evaluation receives independent inputs. `now` is required: the moment of the calculation. Use strings for decimals, integers for whole numbers, booleans for flags, single-unit maps such as `%{"eur" => "84.50"}` for amounts, and lists for repeated values or rows. A field set to `nil` is omitted. Floats and `nil` list items produce request errors.
 
 A target can include `:repository` and `:effective` to select a version. Omitting `:rules` evaluates all rules. The result map uses string keys. Each rule has display text in `"result"`, a tagged `"value"` when available, and separate lists of violations and missing inputs. A row reference's zero-based `"index"` selects an entry in the response's `"rows"` array.
 
 ```elixir
-{:ok, incomplete} = Lemma.evaluate(engine, %{spec: "pricing"})
+{:ok, incomplete} = Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{now: "2026-03-15"}})
 ["quantity"] = incomplete["results"]["total"]["missing_data"]
 
 {:error, %{"kind" => "request", "path" => "quantity"}} =
-  Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{quantity: 1.5}})
+  Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{now: "2026-03-15", quantity: 1.5}})
 ```
 
 Use `Lemma.EngineError.from_map/1` for typed diagnostics. Loading and installation return a list of diagnostics on failure. Other operations return a single diagnostic.
@@ -62,7 +62,7 @@ Use `Lemma.EngineError.from_map/1` for typed diagnostics. Loading and installati
 ```elixir
 {:ok, groups} = Lemma.specs(engine)
 {:ok, schema} = Lemma.show(engine, nil, "pricing")
-["quantity"] = Lemma.Show.from_map(schema).required
+["quantity", "now"] = Lemma.Show.from_map(schema).required
 {:ok, source} = Lemma.source(engine, nil, "pricing")
 {:ok, formatted} = Lemma.format(source)
 {:ok, recommendations} = Lemma.quality(engine)

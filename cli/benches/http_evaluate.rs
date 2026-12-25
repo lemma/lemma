@@ -67,7 +67,7 @@ fn bench_evaluate(c: &mut Criterion) {
             let resp = client
                 .post(format!("{BASE}/coffee_order"))
                 .header("Content-Type", "application/x-www-form-urlencoded")
-                .body("product=latte&size=large&number_of_cups=3&has_loyalty_card=true&age=30")
+                .body("now=2026-03-15&product=latte&size=large&number_of_cups=3&has_loyalty_card=true&age=30")
                 .send()
                 .expect("POST coffee_order");
             assert!(resp.status().is_success());
@@ -80,7 +80,7 @@ fn bench_evaluate(c: &mut Criterion) {
             let resp = client
                 .post(format!("{BASE}/library_fees"))
                 .header("Content-Type", "application/x-www-form-urlencoded")
-                .body("book_type=reference&days_overdue=14&is_first_offense=false")
+                .body("now=2026-03-15&book_type=reference&days_overdue=14&is_first_offense=false")
                 .send()
                 .expect("POST library_fees");
             assert!(resp.status().is_success());
@@ -93,7 +93,7 @@ fn bench_evaluate(c: &mut Criterion) {
             let resp = client
                 .post(format!("{BASE}/net_salary"))
                 .header("Content-Type", "application/x-www-form-urlencoded")
-                .body("gross_salary=5000 eur&pay_period=month&income_source=employment&pension_contribution=150 eur&payroll_tax_credit=true")
+                .body("now=2026-03-15&gross_salary=5000 eur&pay_period=month&income_source=employment&pension_contribution=150 eur&payroll_tax_credit=true")
                 .send()
                 .expect("POST net_salary");
             assert!(resp.status().is_success());

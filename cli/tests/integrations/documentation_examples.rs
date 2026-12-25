@@ -17,7 +17,8 @@ fn get_rule_value(
     data: IndexMap<String, String>,
 ) -> Outcome {
     let target = lemma_cli::evaluation::Target::new(engine, spec, "2026-06-01T12:00:00Z").unwrap();
-    let input = lemma_cli::evaluation::bind(&target, serde_json::json!(data), &[]).unwrap();
+    let now = ["now=2026-06-01T12:00:00Z".to_string()];
+    let input = lemma_cli::evaluation::bind(&target, serde_json::json!(data), &now).unwrap();
     let answer = target
         .plan
         .evaluate(target.effective_at, &input.evaluation_at, input.data)

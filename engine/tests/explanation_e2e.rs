@@ -56,8 +56,8 @@ rule quadruple: doubled * 2
         panic!("reference to doubled")
     };
     assert_eq!(graph[reference].path(), "doubled");
-    assert_eq!(graph[reference].body(), Some("base_value * 2"));
-    assert_eq!(graph[literal].expression, "2");
+    assert_eq!(graph[reference].body().as_deref(), Some("base_value * 2"));
+    assert_eq!(graph[literal].expression(), "2");
     assert!(graph[literal].reads.is_empty());
     let json = serde_json::to_value(graph).unwrap();
     assert_eq!(json["steps"][reference]["body"], "base_value * 2");
@@ -84,7 +84,7 @@ rule out: 1 unless flag then 2
     let [condition, winner] = root.reads[..] else {
         panic!("one cause and one result")
     };
-    assert_eq!(graph[condition].expression, "flag");
+    assert_eq!(graph[condition].expression(), "flag");
     assert_eq!(graph[condition].format(), Some("false"));
     assert_eq!(graph[winner].format(), Some("1"));
     assert_eq!(graph.body(), "1");

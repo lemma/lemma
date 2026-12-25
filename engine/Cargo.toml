@@ -64,3 +64,8 @@ required-features = ["compiler"]
 name = "exact"
 harness = false
 required-features = ["compiler"]
+
+[[bench]]
+name = "growth"
+harness = false
+required-features = ["compiler"]

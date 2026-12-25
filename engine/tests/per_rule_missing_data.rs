@@ -890,7 +890,7 @@ rule z: x and y
             assert_eq!(
                 root.reads
                     .iter()
-                    .map(|&id| graph[id].expression.as_str())
+                    .map(|&id| graph[id].expression())
                     .collect::<Vec<_>>(),
                 ["x", "y"]
             );

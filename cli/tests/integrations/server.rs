@@ -94,7 +94,7 @@ rule result: x
         .post(&url)
         .header("x-explain", "true")
         .header("Content-Type", "application/json")
-        .body(r#"{"x":"42"}"#)
+        .body(r#"{"now":"2026-03-15","x":"42"}"#)
         .send()
         .expect("POST request");
     let status = resp.status();
@@ -471,7 +471,7 @@ fn evaluation_timeout_returns_503() {
     let resp = client
         .post(format!("http://127.0.0.1:{port}/slow_spec"))
         .header("Content-Type", "application/json")
-        .body(r#"{"x":"42"}"#)
+        .body(r#"{"now":"2026-03-15","x":"42"}"#)
         .send()
         .expect("POST request");
     let status = resp.status();
@@ -623,6 +623,8 @@ rule total: base
     let resp = client
         .post(&url)
         .header("Accept-Datetime", "2025-06-01")
+        .header("Content-Type", "application/json")
+        .body(r#"{"now":"2026-03-15"}"#)
         .send()
         .expect("POST request");
     let status = resp.status();
@@ -693,7 +695,7 @@ rule r: n
     let resp = client
         .post(&url)
         .header("Content-Type", "application/json")
-        .body("{}")
+        .body(r#"{"now":"2026-03-15"}"#)
         .send()
         .expect("POST request");
     let status = resp.status();
@@ -757,7 +759,7 @@ rule main: a + b
     let resp = client
         .post(&url)
         .header("Content-Type", "application/json")
-        .body("{}")
+        .body(r#"{"now":"2026-03-15"}"#)
         .send()
         .expect("POST request");
     let status = resp.status();
@@ -878,7 +880,7 @@ rule adviesprijs: x * 3
     let resp = client
         .post(&url)
         .header("Content-Type", "application/x-www-form-urlencoded")
-        .body("")
+        .body("now=2026-03-15")
         .send()
         .expect("POST request");
     let status = resp.status();
@@ -908,8 +910,11 @@ fn request_body_is_accepted_up_to_the_limit_and_rejected_above() {
     )
     .unwrap();
     let body = |bytes: usize| {
-        let empty = r#"{"note":""}"#.len();
-        format!(r#"{{"note":"{}"}}"#, "a".repeat(bytes - empty))
+        let empty = r#"{"now":"2026-03-15","note":""}"#.len();
+        format!(
+            r#"{{"now":"2026-03-15","note":"{}"}}"#,
+            "a".repeat(bytes - empty)
+        )
     };
     let default_limit = 10 * 1024 * 1024;
     for (offset, option, limit) in [(40, None, default_limit), (41, Some("1000"), 1000)] {
@@ -939,5 +944,125 @@ fn request_body_is_accepted_up_to_the_limit_and_rejected_above() {
         let (at, above) = answers.expect("server did not start within timeout");
         assert_eq!(at.expect("response at the limit"), 200);
         assert_eq!(above.expect("response above the limit"), 413);
+    }
+}
+
+#[test]
+fn x_explain_levels_stops_an_explanation_that_continues_from_a_rule_path() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        temp_dir.path().join("part.lemma"),
+        "spec part
+data own_cost: number
+data components: part list
+rule unit_cost: own_cost + (components -> sum components.unit_cost)
+",
+    )
+    .unwrap();
+    let port = SERVER_TEST_PORT + 15;
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_lemma"))
+        .args(["server", "--explain", "--port", &port.to_string(), "--path"])
+        .arg(temp_dir.path())
+        .spawn()
+        .unwrap();
+    if !wait_for_port(port, SERVER_STARTUP_TIMEOUT) {
+        stop_child(&mut child);
+        panic!("server did not start within timeout");
+    }
+    let client = reqwest::blocking::Client::new();
+    let post = |query: &str, headers: &[(&'static str, &str)]| {
+        let mut request = client
+            .post(format!("http://127.0.0.1:{port}/part{query}"))
+            .header("Content-Type", "application/json")
+            .body(r#"{"now":"2026-03-15","own_cost":"1","components":[{"own_cost":"2","components":[]}]}"#);
+        for &(name, value) in headers {
+            request = request.header(name, value);
+        }
+        let response = request.send().expect("POST request");
+        let status = response.status().as_u16();
+        let text = response.text().expect("response body");
+        let body: serde_json::Value = serde_json::from_str(&text).expect("JSON body");
+        (status, body)
+    };
+    let explain = ("x-explain", "true");
+    let first = post("", &[explain, ("x-explain-levels", "1")]);
+    let next = post("?rules=components.1.unit_cost", &[explain]);
+    let refused = [
+        post("", &[explain, ("x-explain-levels", "0")]),
+        post("", &[explain, ("x-explain-levels", "two")]),
+        post("", &[("x-explain-levels", "1")]),
+        post("?rules=components.2.unit_cost", &[explain]),
+    ];
+    stop_child(&mut child);
+
+    let steps = |body: &serde_json::Value, rule: &str| {
+        let graph = &body["results"][rule]["explanation"]["graph"];
+        graph["steps"].as_array().expect("steps").clone()
+    };
+    assert_eq!(first.0, 200, "{}", first.1);
+    let stops: Vec<_> = steps(&first.1, "unit_cost")
+        .into_iter()
+        .filter(|step| step["more"] == true)
+        .collect();
+    assert_eq!(stops.len(), 1);
+    assert_eq!(stops[0]["path"], "components.1.unit_cost");
+    assert_eq!(next.0, 200, "{}", next.1);
+    let steps = steps(&next.1, "components.1.unit_cost");
+    assert_eq!(steps.last().unwrap()["path"], "components.1.unit_cost");
+    for (status, body) in refused {
+        assert_eq!(status, 400, "{body}");
+    }
+}
+
+#[test]
+fn evaluation_requires_now_and_the_api_document_fills_it_in() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        temp_dir.path().join("fee.lemma"),
+        "spec fee\nrule amount: 10\n",
+    )
+    .unwrap();
+    let port = SERVER_TEST_PORT + 16;
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_lemma"))
+        .args(["server", "--port", &port.to_string(), "--path"])
+        .arg(temp_dir.path())
+        .spawn()
+        .unwrap();
+    if !wait_for_port(port, SERVER_STARTUP_TIMEOUT) {
+        stop_child(&mut child);
+        panic!("server did not start within timeout");
+    }
+    let client = reqwest::blocking::Client::new();
+    let url = |path: &str| format!("http://127.0.0.1:{port}/{path}");
+    let read = |request: reqwest::blocking::RequestBuilder| {
+        let response = request.send().expect("response");
+        let status = response.status().as_u16();
+        let text = response.text().expect("response body");
+        let body: serde_json::Value = serde_json::from_str(&text).expect("JSON body");
+        (status, body)
+    };
+    let json = |body: &'static str| {
+        let request = client.post(url("fee")).body(body);
+        read(request.header("Content-Type", "application/json"))
+    };
+    let missing = json("{}");
+    let supplied = json(r#"{"now":"2026-03-15"}"#);
+    let show = read(client.get(url("fee")));
+    let document = read(client.get(url("openapi.json")));
+    stop_child(&mut child);
+
+    assert_eq!(missing.0, 400, "{}", missing.1);
+    assert!(missing.1["error"]
+        .as_str()
+        .unwrap()
+        .starts_with("now: required"));
+    assert_eq!(supplied.0, 200, "{}", supplied.1);
+    assert_eq!(show.1["required"], serde_json::json!(["now"]));
+    for name in ["fee_request", "fee_form_request"] {
+        let now = &document.1["components"]["schemas"][name]["properties"]["now"];
+        assert!(
+            now["examples"][0].as_str().unwrap().starts_with("20"),
+            "{now}"
+        );
     }
 }

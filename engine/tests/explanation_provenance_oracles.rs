@@ -95,9 +95,9 @@ fn assert_choice<'a>(
     let &[condition, selected] = choice.reads.as_slice() else {
         panic!("choice must read one guard and one winner")
     };
-    assert_eq!(graph[condition].expression, guard);
+    assert_eq!(graph[condition].expression(), guard);
     assert_eq!(graph[condition].format(), Some(held));
-    assert_eq!(graph[selected].expression, winner);
+    assert_eq!(graph[selected].expression(), winner);
     assert_eq!(graph[selected].format(), choice.format());
     &graph[selected]
 }
@@ -160,7 +160,7 @@ rule c: b
     let mut node = graph.root().unwrap();
     for (name, target) in [("c", "b"), ("b", "a")] {
         assert_eq!(node.member.as_deref(), Some(name));
-        assert_eq!(node.expression, target);
+        assert_eq!(node.expression(), target);
         let &[read] = node.reads.as_slice() else {
             panic!("expected one rule link")
         };
@@ -298,17 +298,21 @@ fn operand_order_and_rule_references_hold_across_spec_instances() {
         assert_eq!(root.op, op, "{rule}");
         assert_eq!(root.member.as_deref(), Some(rule));
         assert_eq!(root.spec, "route");
-        assert_eq!(root.instance, "");
+        assert_eq!(root.instance(), "");
         assert_eq!(root.reads.len(), 2, "{rule}");
         for (&read, instance) in root.reads.iter().zip(order) {
             let reference = &graph[read];
-            assert_eq!(reference.expression, format!("{instance}.length"), "{rule}");
+            assert_eq!(
+                reference.expression(),
+                format!("{instance}.length"),
+                "{rule}"
+            );
             assert_eq!(reference.spec, "route");
             let length = defining(graph, read);
             assert_eq!(length.member.as_deref(), Some("length"), "{rule}");
             assert_eq!(length.op, "sqrt");
             assert_eq!(length.spec, "leg");
-            assert_eq!(length.instance, instance, "{rule}");
+            assert_eq!(length.instance(), instance, "{rule}");
             assert_eq!(length.path(), format!("{instance}.length"));
             let (supplied, root) = if instance == "outbound" {
                 (8, ROOT_EIGHT)
@@ -339,7 +343,7 @@ fn operand_order_and_rule_references_hold_across_spec_instances() {
                 graph
                     .iter()
                     .filter(|step| step.member.as_deref() == Some("length")
-                        && step.instance == instance)
+                        && step.instance() == instance)
                     .count(),
                 1,
                 "{rule}"
@@ -400,14 +404,14 @@ fn equal_rows_keep_their_own_steps_and_operand_order() {
         let mut defined = Vec::new();
         for (&read, row) in root.reads.iter().zip(rows) {
             assert_eq!(
-                graph[read].expression,
+                graph[read].expression(),
                 format!("(plots -> find {row}).side"),
                 "{rule}"
             );
             let side = defining(graph, read);
             assert_eq!(side.op, "sqrt");
             assert_eq!(side.spec, "plot");
-            assert_eq!(side.instance, format!("plots.{row}"), "{rule}");
+            assert_eq!(side.instance(), format!("plots.{row}"), "{rule}");
             assert_eq!(side.path(), format!("plots.{row}.side"));
             let &[argument] = side.reads.as_slice() else {
                 panic!("the root reads one argument")
@@ -431,7 +435,7 @@ fn equal_rows_keep_their_own_steps_and_operand_order() {
     let root = graph.root().unwrap();
     assert_eq!(root.op, "sum");
     let (&list, elements) = root.reads.split_first().expect("the list");
-    assert_eq!(graph[list].expression, "plots");
+    assert_eq!(graph[list].expression(), "plots");
     assert_eq!(elements.len(), 3);
     for (index, &element) in elements.iter().enumerate() {
         let row = index + 1;

@@ -96,30 +96,58 @@ impl Input {
         self.values.push(value);
     }
 
-    pub(super) fn expand_prefixes(
-        &mut self,
-        host: &mut impl storage::Storage,
-    ) -> Result<(), RequestError> {
+    /// Every prefix refers to an earlier path.
+    pub(super) fn check_prefixes(&self) -> Result<(), RequestError> {
         if self.prefixes.len() > self.paths.len() {
             return Err(RequestError::InvalidPath(self.paths.len()));
         }
-        for (i, parent) in self.prefixes.drain(..).enumerate() {
-            if let Some(parent) = parent {
-                if parent >= i {
-                    return Err(RequestError::InvalidPath(i));
-                }
-                let (prior, next) = self.paths.split_at_mut(i);
-                let count = prior[parent]
-                    .len()
-                    .checked_add(next[0].len())
-                    .ok_or(RequestError::IndexOverflow)?;
-                let mut path = host.fresh(count)?;
-                path.extend_from_slice(&prior[parent]);
-                path.append(&mut next[0]);
-                next[0] = path;
+        match (0..self.paths.len()).find(|&i| self.prefix(i).is_some_and(|prefix| prefix >= i)) {
+            Some(i) => Err(RequestError::InvalidPath(i)),
+            None => Ok(()),
+        }
+    }
+
+    pub(crate) fn prefix(&self, path: usize) -> Option<usize> {
+        self.prefixes.get(path).copied().flatten()
+    }
+
+    /// Set the prefix of the last path.
+    pub(super) fn try_prefix(
+        &mut self,
+        path: usize,
+        prefix: Option<usize>,
+        host: &mut impl storage::Storage,
+    ) -> Result<(), RequestError> {
+        if prefix.is_some() {
+            while self.prefixes.len() < path {
+                storage::append(host, &mut self.prefixes, None)?;
             }
+            storage::append(host, &mut self.prefixes, prefix)?;
         }
         Ok(())
+    }
+
+    #[cfg(feature = "compiler")]
+    pub(crate) fn path_from_root(&self, path: usize) -> Vec<Seg> {
+        self.full_path(path, &mut crate::verified::plan::occurrences::Direct)
+            .unwrap_or_else(|_| unreachable!("BUG: a direct path buffer cannot refuse a write"))
+    }
+
+    pub(super) fn full_path(
+        &self,
+        path: usize,
+        host: &mut impl super::source::PathBuffers,
+    ) -> Result<Vec<Seg>, storage::Stop> {
+        let mut full = Vec::new();
+        let mut at = Some(path);
+        while let Some(path) = at {
+            for &part in self.paths[path].iter().rev() {
+                host.put(&mut full, part)?;
+            }
+            at = self.prefix(path);
+        }
+        full.reverse();
+        Ok(full)
     }
 
     /// Bind a caller path such as `staff.2.salary` to a request-local value.

@@ -115,13 +115,25 @@ let root = graph.root().expect("result is a rule");
 assert_eq!(root.format(), Some("64"));
 for &index in &root.reads {
     let step = &graph[index];
-    println!("{} {:?}", step.expression, step.format());
+    println!("{} {:?}", step.expression(), step.format());
 }
 ```
 
 Each step records a result and the reads that produced it. An index in `reads` points to an earlier step. Two uses of the same result can point to the same index. A branch that the evaluator skipped has no read. The text view groups related steps, while `graph.steps()` retains every recorded read, including a failed operand whose value turned out to be unnecessary.
 
 Use `body()` for the selected formula, `value()` for the typed result and `violations()` for ordered causes. A supplied list element can already be a value, in which case there are no steps and `root()` returns `None`. Read the element's value directly from its outcome.
+
+An explanation of a deep chain of rules can be long. Use `explain_to(levels)` to stop after a number of levels of rules. A step with `more` is a rule whose own steps are left out. Continue from its path when you need them:
+
+```rust
+use std::num::NonZeroUsize;
+
+let graph = answer["result"].explain_to(NonZeroUsize::MIN);
+for step in graph.iter().filter(|step| step.more) {
+    let rule = answer.rule(&step.path()).expect("the path of a rule");
+    println!("{}", rule.explain_to(NonZeroUsize::MIN));
+}
+```
 
 Steps identify the repository, spec, effective date, instance, enclosing positions and source spans. For list formulas, `pipeline` records the written commands in order. `row_keys` maps each keyed row path to the steps that read its key fields.
 

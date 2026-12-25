@@ -71,8 +71,10 @@ lemma format
 
 ## Evaluate it
 
+Every evaluation names the moment of the calculation as `now`, which rules about dates read.
+
 ```bash
-lemma evaluate shipping
+lemma evaluate shipping now=2026-03-15
 ```
 
 Output:
@@ -90,7 +92,7 @@ Output:
 Override Data from the command line:
 
 ```bash
-lemma evaluate shipping is_express=false package_weight="6.0 kilogram"
+lemma evaluate shipping now=2026-03-15 is_express=false package_weight="6.0 kilogram"
 ```
 
 Output:
@@ -108,13 +110,13 @@ Output:
 Other useful flags:
 
 ```bash
-lemma evaluate shipping --json
+lemma evaluate shipping now=2026-03-15 --json
 ```
 
 Machine-readable output.
 
 ```bash
-lemma evaluate shipping -x
+lemma evaluate shipping now=2026-03-15 -x
 ```
 
 Show how each Rule was evaluated (human reasoning table; with `--json`, per-rule `explanation` objects per [api.v1.json](../../../engine/schemas/api.v1.json)).

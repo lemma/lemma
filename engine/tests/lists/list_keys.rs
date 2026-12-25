@@ -1247,7 +1247,7 @@ rule listed: items -> find wanted
         .get("listed.qty")
         .expect("quantity of the selected row");
     assert_eq!(qty, 1);
-    assert_eq!(qty.explain().root().unwrap().instance, "items.1");
+    assert_eq!(qty.explain().root().unwrap().instance(), "items.1");
 }
 
 #[test]

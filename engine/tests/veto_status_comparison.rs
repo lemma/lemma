@@ -129,7 +129,7 @@ rule total: validated_price * quantity
     let [condition, selected] = graph.root().expect("total").reads.as_slice() else {
         panic!("expected one guard and one selected result")
     };
-    assert_eq!(graph[*condition].expression, "validated_price is veto");
+    assert_eq!(graph[*condition].expression(), "validated_price is veto");
     assert_eq!(graph[*condition].op, "is_veto");
     let [read] = graph[*condition].reads.as_slice() else {
         panic!("inspection reads its operand once")
@@ -235,12 +235,15 @@ rule shipping_price: primary.price
     let [condition, selected] = explanation.root().unwrap().reads.as_slice() else {
         panic!("expected guard and selected branch")
     };
-    assert_eq!(explanation[*condition].expression, "primary.price is veto");
+    assert_eq!(
+        explanation[*condition].expression(),
+        "primary.price is veto"
+    );
     assert!(explanation[*condition]
         .origins
         .iter()
         .any(|(_, span)| &source[span.start..span.end] == "primary.price is veto"));
-    assert_eq!(explanation[*selected].expression, "secondary.price");
+    assert_eq!(explanation[*selected].expression(), "secondary.price");
     let failure = explanation
         .iter()
         .find(|step| step.spec == "carrier" && step.op == "violate")
@@ -577,7 +580,7 @@ rule amount: primary.charge unless primary.charge is veto then secondary.charge"
     assert!(valid["amount"]
         .explain()
         .iter()
-        .all(|step| step.instance != "secondary"));
+        .all(|step| step.instance() != "secondary"));
 }
 
 #[test]

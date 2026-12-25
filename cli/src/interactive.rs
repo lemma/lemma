@@ -847,12 +847,18 @@ fn prompt_decimal_input(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::evaluation::Inputs;
     use lemma_engine::{parsing::DateTimeValue, Requirement};
 
     fn plan(source: &str, name: &str) -> Target {
         let mut engine = Engine::new();
         engine.load(source).unwrap();
         Target::new(&engine, name, "2026").unwrap()
+    }
+    /// A request at a fixed moment.
+    fn bind(plan: &Target, mut input: Value, arguments: &[String]) -> Result<Inputs> {
+        input["now"] = "2026-03-15".into();
+        super::bind(plan, input, arguments)
     }
     fn eval<'a>(plan: &'a Target, input: Value, selected: &[&str]) -> Evaluation<'a> {
         Evaluation::run(
@@ -1014,9 +1020,9 @@ rule out: mass
         let p = plan("spec empty_lib", "empty_lib");
         assert_eq!(spec_picker_label(p.spec()), "empty_lib (0 data, 0 rules)");
         assert!(select_rules(&p).unwrap().is_empty());
-        let mut input = json!({});
+        let mut input = json!({"now":"2026-03-15"});
         prompt_data(&p, &[], &mut input).unwrap();
-        assert_eq!(input, json!({}));
+        assert_eq!(input, json!({"now":"2026-03-15"}));
         assert!(eval(&p, input, &[]).missing().is_empty());
     }
 
@@ -1031,9 +1037,9 @@ rule r: a + b
 "#,
             "bound",
         );
-        let mut input = json!({"a":"1","b":"2"});
+        let mut input = json!({"a":"1","b":"2","now":"2026-03-15"});
         prompt_data(&p, &[], &mut input).unwrap();
-        assert_eq!(input, json!({"a":"1","b":"2"}));
+        assert_eq!(input, json!({"a":"1","b":"2","now":"2026-03-15"}));
     }
 
     #[test]
@@ -1045,9 +1051,9 @@ rule r: a + b
             "@iso/countries alpha2 (1 data, 0 rules)"
         );
         assert!(select_rules(&p).unwrap().is_empty());
-        let mut input = json!({});
+        let mut input = json!({"now":"2026-03-15"});
         prompt_data(&p, &[], &mut input).unwrap();
-        assert_eq!(input, json!({}));
+        assert_eq!(input, json!({"now":"2026-03-15"}));
         assert!(eval(&p, input, &[]).missing().is_empty());
     }
 

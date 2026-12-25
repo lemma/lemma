@@ -37,9 +37,9 @@ cargo install lemma
 ## Common commands
 
 ```bash
-npx lemma evaluate shipping
-npx lemma evaluate tax_calculation --rules=tax_owed
-npx lemma evaluate tax_calculation income=75000 filing_status="married"
+npx lemma evaluate shipping now=2026-03-15
+npx lemma evaluate tax_calculation now=2026-03-15 --rules=tax_owed
+npx lemma evaluate tax_calculation now=2026-03-15 income=75000 filing_status="married"
 npx lemma specs
 npx lemma show pricing
 npx lemma server --path ./examples --port 8012

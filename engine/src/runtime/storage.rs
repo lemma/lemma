@@ -1102,7 +1102,7 @@ rule due: fee.tax",
             let trace = answer.trace_at_on(&path, host)?.unwrap();
             assert!(host.requests.len() > before);
             let result = trace.last().unwrap();
-            assert_eq!(result.instance, path[..2]);
+            assert_eq!(trace.instance(result), path[..2]);
             assert_eq!(result.origins.len(), 1);
             assert_eq!(result.origins[0].declaration, "income");
             assert!(result.positions.is_empty());

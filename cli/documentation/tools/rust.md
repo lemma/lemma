@@ -57,6 +57,8 @@ the second row.
 Read a typed result with `outcome.value()` and its ordered violation sources
 with `outcome.violations()`. Use `outcome.format()` for display.
 `outcome.needed()` and `outcome.explain()` compute their answers on demand.
+`outcome.explain_to(levels)` stops after a number of levels of rules. Look up the
+path of a step with `more` using `answer.rule(path)` to continue from there.
 
 ## Deploy compiled specifications
 

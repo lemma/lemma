@@ -30,7 +30,7 @@ const embedded = await entry('/iife');
 const engine = await embedded.Lemma();
 assert.equal(engine.constructor, (await entry('')).Engine);
 engine.load('spec payroll\ndata hours: number\nrule pay: hours * 20');
-assert.equal(engine.evaluate({ spec: 'payroll', effective: '2026', data: { hours: '7.5' } }).results.pay.number, '150');
+assert.equal(engine.evaluate({ spec: 'payroll', effective: '2026', data: { now: '2026-03-15', hours: '7.5' } }).results.pay.number, '150');
 engine.free();
 assert.equal(typeof (await entry('/lsp')).serve, 'function');
 assert.equal(typeof (await entry('/lsp-client')).LspClient, 'function');

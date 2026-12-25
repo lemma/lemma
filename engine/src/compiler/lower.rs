@@ -29,7 +29,7 @@ pub(crate) mod display;
 mod numbered;
 use display::Format;
 pub(super) mod evidence;
-mod formulas;
+pub(crate) mod formulas;
 mod globals;
 pub(super) mod history;
 mod keys;

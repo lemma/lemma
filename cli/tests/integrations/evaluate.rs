@@ -74,6 +74,7 @@ rule multiplied: x * y
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("run")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("simple_test");
@@ -101,6 +102,7 @@ rule doubled: base * 2
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("override_test")
@@ -117,6 +119,7 @@ fn test_cli_run_nonexistent_spec() {
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("nonexistent");
@@ -143,6 +146,7 @@ rule discount: 0
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("discount_test");
@@ -168,7 +172,7 @@ rule diagonal: factor * 1 meter
     .unwrap();
 
     let output = cargo_bin_cmd!("lemma")
-        .args(["evaluate", "--path"])
+        .args(["evaluate", "now=2026-03-15", "--path"])
         .arg(dir.path())
         .args(["square", "--json"])
         .assert()
@@ -259,7 +263,10 @@ rule label: name
         serde_json::json!(["Test"])
     );
     assert_eq!(document["properties"]["value"]["type"], "string");
-    assert_eq!(document["required"], serde_json::json!(["name", "value"]));
+    assert_eq!(
+        document["required"],
+        serde_json::json!(["name", "value", "now"])
+    );
     assert!(document["x-lemma-rules"]["doubled"].is_object());
 }
 
@@ -408,6 +415,7 @@ rule with_tax: price * 1.21
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("arithmetic_test");
@@ -431,6 +439,7 @@ this is not valid lemma syntax
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("invalid");
@@ -474,6 +483,7 @@ also invalid lemma syntax
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("valid_spec");
@@ -507,6 +517,7 @@ rule doubled: base_value * 2
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("data_section")
@@ -559,6 +570,7 @@ rule premium: (1 / denom) * loading
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("settle")
@@ -601,6 +613,7 @@ rule main: a + b
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("open")
@@ -651,6 +664,7 @@ rule total: a + b + c
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("nested_explanation")
@@ -705,6 +719,7 @@ rule out: true
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("explain_test")
@@ -748,6 +763,7 @@ rule result: mass as gram
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("test_cli_conversion_explain")
@@ -792,6 +808,7 @@ rule result: age as day
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("test_cli_date_conversion_explain")
@@ -841,6 +858,7 @@ rule result: (mass * 2) as gram
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("test_cli_nested_conversion_explain")
@@ -883,6 +901,7 @@ rule total: price
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("money")
@@ -915,6 +934,7 @@ rule multiplied: price * quantity
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("product_explanation")
@@ -956,6 +976,7 @@ rule multiplied: price * quantity
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("product_as_explanation")
@@ -1007,6 +1028,7 @@ rule total: subtotal + vat
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("calc")
@@ -1048,6 +1070,7 @@ rule r: n
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("suggest_demo")
@@ -1235,6 +1258,7 @@ rule main: a + b
 
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("incomplete")
@@ -1274,6 +1298,7 @@ fn evaluate_with_stdin_json(json: &str, extra: &[&str]) -> assert_cmd::assert::A
     fs::write(temp_dir.path().join("shipping.lemma"), SHIPPING_SPEC).unwrap();
     let mut cmd = cargo_bin_cmd!("lemma");
     cmd.arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("shipping")
@@ -1372,6 +1397,7 @@ fn evaluate_stdin_data_dash_twice_is_error() {
     fs::write(temp_dir.path().join("shipping.lemma"), SHIPPING_SPEC).unwrap();
     cargo_bin_cmd!("lemma")
         .arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("shipping")
@@ -1396,6 +1422,7 @@ fn evaluate_without_dash_ignores_piped_stdin() {
     fs::write(temp_dir.path().join("shipping.lemma"), SHIPPING_SPEC).unwrap();
     cargo_bin_cmd!("lemma")
         .arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("shipping")
@@ -1468,6 +1495,7 @@ fn test_cli_explain_stress_rush_and_cap_ok_ascii() {
     let temp_dir = copy_explain_fixture("stress_explain.lemma");
     let output = cargo_bin_cmd!("lemma")
         .arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("stress_test_extended")
@@ -1501,6 +1529,7 @@ fn test_cli_explain_stress_payment_express_noncredit_ascii() {
     let temp_dir = copy_explain_fixture("stress_explain.lemma");
     let output = cargo_bin_cmd!("lemma")
         .arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("stress_test")
@@ -1536,6 +1565,7 @@ fn test_cli_explain_shipping_hazardous_is_not_nl_ascii() {
     let temp_dir = copy_explain_fixture("shipping_explain.lemma");
     let output = cargo_bin_cmd!("lemma")
         .arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("shipping_policy")
@@ -1596,6 +1626,7 @@ fn test_cli_explain_lists_total_ascii() {
     let temp_dir = copy_explain_fixture("lists_explain.lemma");
     let output = cargo_bin_cmd!("lemma")
         .arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("coffee_order")
@@ -1620,6 +1651,7 @@ fn test_cli_explain_ranges_grade_b_ascii() {
     let temp_dir = copy_explain_fixture("ranges_explain.lemma");
     let output = cargo_bin_cmd!("lemma")
         .arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("grading")
@@ -1645,6 +1677,7 @@ fn test_cli_explain_compound_total_payment_ascii() {
     let temp_dir = copy_explain_fixture("compound_units_explain.lemma");
     let output = cargo_bin_cmd!("lemma")
         .arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("contractor")
@@ -1765,6 +1798,7 @@ fn test_cli_evaluate_nested_stored_row_references_json() {
     let temp_dir = nested_reference_workspace();
     let output = cargo_bin_cmd!("lemma")
         .arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("blend_order")
@@ -1789,6 +1823,7 @@ fn test_cli_explain_nested_stored_row_references() {
     let temp_dir = nested_reference_workspace();
     let output = cargo_bin_cmd!("lemma")
         .arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(temp_dir.path())
         .arg("blend_order")
@@ -1815,6 +1850,7 @@ fn calendar_rule_and_independent_number_input_share_a_plan() {
     fs::write(dir.path().join("membership.lemma"), "spec membership\nuses lemma std\ndata fee: number\nrule total: fee * 2\nrule term: 1 year\n").unwrap();
     cargo_bin_cmd!("lemma")
         .arg("evaluate")
+        .arg("now=2026-03-15")
         .arg("--path")
         .arg(dir.path())
         .args(["membership", "--rules=total", "fee=8"])
@@ -1846,7 +1882,7 @@ fn numbers_on_the_command_line_have_the_range_of_calculations() {
     .unwrap();
     let evaluate = |number: &str| {
         cargo_bin_cmd!("lemma")
-            .args(["evaluate", "--json", "--path"])
+            .args(["evaluate", "now=2026-03-15", "--json", "--path"])
             .arg(&source)
             .arg("stock")
             .arg(format!("stored={number}"))
@@ -1857,4 +1893,103 @@ fn numbers_on_the_command_line_have_the_range_of_calculations() {
     let answer: serde_json::Value = serde_json::from_slice(&answer.get_output().stdout).unwrap();
     assert_eq!(answer["results"]["total"]["number"], largest.as_str());
     evaluate(&format!("{largest}0")).failure();
+}
+
+const NESTED_PARTS: &str = r#"spec part
+data own_cost: number
+data components: part list
+rule unit_cost: own_cost + (components -> sum components.unit_cost)
+"#;
+
+const NESTED_REQUEST: &str = r#"{"own_cost":"1","components":[{"own_cost":"2","components":[{"own_cost":"3","components":[]}]}]}"#;
+
+fn evaluate_parts(arguments: &[&str]) -> assert_cmd::assert::Assert {
+    let temp_dir = TempDir::new().unwrap();
+    let file = temp_dir.path().join("part.lemma");
+    fs::write(&file, NESTED_PARTS).unwrap();
+    cargo_bin_cmd!("lemma")
+        .args(["evaluate", "part", "-", "now=2026-03-15", "--path"])
+        .arg(&file)
+        .args(arguments)
+        .write_stdin(NESTED_REQUEST)
+        .assert()
+}
+
+fn stdout(result: &assert_cmd::assert::Assert) -> String {
+    String::from_utf8(result.get_output().stdout.clone()).unwrap()
+}
+
+#[test]
+fn an_explanation_stops_after_the_levels_and_continues_from_the_path_it_names() {
+    let first = evaluate_parts(&["--explain", "--explain-levels", "1"]).success();
+    let text = stdout(&first);
+    assert!(text.contains("components.1.unit_cost: 5 (more)"), "{text}");
+    assert!(!text.contains("components.1.own_cost"), "{text}");
+
+    let next = evaluate_parts(&["--json", "--explain", "--rules", "Components.1.unit_cost"]);
+    let json: serde_json::Value = serde_json::from_str(&stdout(&next.success())).unwrap();
+    let results = json["results"].as_object().unwrap();
+    assert_eq!(results.len(), 1);
+    let result = &results["components.1.unit_cost"];
+    assert_eq!(result["number"], "5");
+    let steps = result["explanation"]["graph"]["steps"].as_array().unwrap();
+    assert_eq!(steps.last().unwrap()["path"], "components.1.unit_cost");
+    let inner = "components.1.components.1.own_cost";
+    assert!(steps.iter().any(|step| step["path"] == inner));
+}
+
+#[test]
+fn a_nested_name_that_is_no_rule_is_not_found() {
+    for name in [
+        "components.1.own_cost",
+        "components.2.unit_cost",
+        "own_cost",
+    ] {
+        let result = evaluate_parts(&["--rules", name]).failure();
+        let error = String::from_utf8(result.get_output().stderr.clone()).unwrap();
+        assert!(
+            error.contains(&format!("Rule '{name}' not found")),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn explanation_levels_need_an_explanation_and_at_least_one_level() {
+    evaluate_parts(&["--explain-levels", "1"]).failure();
+    evaluate_parts(&["--explain", "--explain-levels", "0"]).failure();
+}
+
+#[test]
+fn an_evaluation_needs_the_moment_of_the_calculation() {
+    let dir = TempDir::new().unwrap();
+    fs::write(
+        dir.path().join("warranty.lemma"),
+        "spec warranty\ndata sold: date\nrule expired: now > sold + 730 day\n",
+    )
+    .unwrap();
+    let evaluate = |arguments: &[&str]| {
+        cargo_bin_cmd!("lemma")
+            .args(["evaluate", "warranty", "sold=2024-01-10", "--path"])
+            .arg(dir.path())
+            .args(arguments)
+            .assert()
+    };
+    evaluate(&[])
+        .failure()
+        .stderr(predicate::str::contains("now: required"));
+    evaluate(&["now=2025-01-10"])
+        .success()
+        .stdout(predicate::str::contains("false"));
+    evaluate(&["now=2026-03-15"])
+        .success()
+        .stdout(predicate::str::contains("true"));
+
+    // The interactive command takes the current moment and names it for the next command.
+    let interactive = evaluate(&["--interactive", "--rules=expired"]).success();
+    let output = interactive.get_output();
+    let moment = String::from_utf8(output.stderr.clone()).unwrap();
+    assert!(moment.starts_with("now=20"), "{moment}");
+    let again = evaluate(&[moment.trim()]).success();
+    assert_eq!(again.get_output().stdout, output.stdout);
 }

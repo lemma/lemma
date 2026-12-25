@@ -100,7 +100,7 @@ rule unit_cost:
     let graph = response["unit_cost"].explain();
     let rows = graph
         .iter()
-        .filter(|step| step.member.as_deref() == Some("unit_cost") && !step.instance.is_empty())
+        .filter(|step| step.member.as_deref() == Some("unit_cost") && !step.instance().is_empty())
         .count();
     assert_eq!(rows, DEPTH, "one unit_cost per row");
     let text = graph.to_string();

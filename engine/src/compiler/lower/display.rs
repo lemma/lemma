@@ -73,6 +73,25 @@ pub(crate) enum Format {
     },
 }
 
+impl Format {
+    /// Whether the text depends on a rate of the instance that owns the unit.
+    pub(crate) fn reads_instance(&self) -> bool {
+        let settled = |format: &Format| {
+            matches!(
+                format,
+                Self::Amount {
+                    size: Size::Instance(..),
+                    ..
+                }
+            )
+        };
+        match self {
+            Self::Range(low, high) => [low, high].into_iter().flatten().any(|end| settled(end)),
+            other => settled(other),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) enum Size {
     Fixed(Rational),

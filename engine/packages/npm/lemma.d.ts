@@ -29,8 +29,11 @@ export interface EvaluationOptions {
   repository?: string | null;
   effective?: string | null;
   rules?: string | string[] | null;
-  data?: Record<string, Input | undefined | null> | null;
+  /** `now` is the moment of the calculation. */
+  data: { now: string; [field: string]: Input | undefined | null };
   explain?: boolean | null;
+  /** Explain this many levels of rules. A step with `more` has steps that are left out: request its `path` in `rules`. */
+  explain_levels?: number | null;
 }
 
 export interface RepositoryInstallResult {
@@ -177,6 +180,8 @@ export interface ExplanationStep {
   positions: number[];
   origins: [string, Span][];
   reads: number[];
+  /** The explanation stops at this rule. */
+  more?: true;
 }
 
 export interface Explanation {

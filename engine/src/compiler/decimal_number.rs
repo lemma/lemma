@@ -172,6 +172,10 @@ impl DecimalNumber {
         if digits.is_empty() {
             return rationals::zero();
         }
+        // A whole number of machine size needs no division by a common factor.
+        if let (0, Ok(whole)) = (scale, digits.parse::<i64>()) {
+            return rationals::from_i64(if self.negative { -whole } else { whole });
+        }
         let natural = |text: &str| {
             let values: Vec<u8> = text.bytes().map(|byte| byte - b'0').collect();
             from_decimal(&values)
@@ -455,5 +459,31 @@ mod tests {
         );
         // Zeros at the end are no part of the number.
         assert_eq!(number(&format!("0.5{}", "0".repeat(50_000))), number("0.5"));
+    }
+
+    #[test]
+    fn whole_numbers_around_the_machine_limit_have_the_reduced_fraction() {
+        for text in [
+            "1",
+            "-1",
+            "1200",
+            "-7.0",
+            "9223372036854775807",
+            "-9223372036854775807",
+            "9223372036854775808",
+            "-9223372036854775808",
+        ] {
+            let digits: Vec<u8> = text
+                .trim_start_matches('-')
+                .trim_end_matches(".0")
+                .bytes()
+                .map(|byte| byte - b'0')
+                .collect();
+            let reduced = ratio(text.starts_with('-'), from_decimal(&digits), one());
+            assert!(
+                rationals::same(&number(text).rational(), &reduced),
+                "{text}"
+            );
+        }
     }
 }

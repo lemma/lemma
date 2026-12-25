@@ -24,7 +24,7 @@ rule pay: hours * 20`,
     spec: 'payroll',
     effective: '2026-03-01',
     rules: 'pay',
-    data: { hours: '7.5' },
+    data: { now: '2026-03-15T12:00:00Z', hours: '7.5' },
     explain: true,
   });
   console.log(response.results.pay.number); // "150"
@@ -62,10 +62,12 @@ The `lemmaEngineEsbuildPlugin()` plugin from `@lemmabase/lemma-engine/esbuild` r
 Use `engine.evaluate(options)` or its alias `engine.run(options)`. Each call takes independent input data.
 
 - `spec` selects a specification by name. Supply `repository` for a named repository.
-- `effective` selects the version in force at that instant. An omitted instant uses the current UTC time. Supply an explicit instant for reproducible selection. Time used in a calculation is ordinary input data.
+- `effective` selects the version in force at that instant. An omitted instant uses the current UTC time. Supply an explicit instant for reproducible selection.
 - `rules` selects a single rule or an array of names. Omit it to evaluate all rules.
+- `data.now` is the moment of the calculation, which `now` reads in a spec. It is required. Use `new Date().toISOString()` for the current moment, and repeat the same moment to explain more of the same results.
 - `data` accepts strings, booleans, integers as `bigint`, lists and row objects. Use decimal strings for fractions. JavaScript numbers are rejected, including inside arrays. A top-level field set to `null` or `undefined` is omitted.
 - Set `explain: true` to include each rule's explanation graph. A step's `reads` are indexes into earlier steps.
+- Add `explain_levels` to stop after that number of levels of rules. A step with `more: true` has steps that are left out: request its `path`, such as `staff.2.salary`, in `rules` to explain it.
 
 Read `response.results[rule]` for the formatted `result`, typed `value`, `missing_data` paths and `violations`. A number's exact rational value has a sign flag and decimal strings for its numerator and denominator. A violated rule has `vetoed: true` and reports the requirements that prevented a value. A row result's `row.index` points into `response.rows`. Its `row.instance` uses one-based paths such as `menu.2`.
 

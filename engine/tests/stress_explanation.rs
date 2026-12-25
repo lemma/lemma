@@ -107,7 +107,7 @@ fn rush_and_cap_ok_import_rule_is_rule_ref() {
     let winning = graph
         .iter()
         .find(|step| {
-            step.expression == "order.is_rush and discount_within_cap"
+            step.expression() == "order.is_rush and discount_within_cap"
                 && step.format() == Some("true")
         })
         .expect("held import and cause");
@@ -118,9 +118,9 @@ fn rush_and_cap_ok_import_rule_is_rule_ref() {
             let reference = &graph[id];
             let target = match (reference.op.as_str(), reference.reads.as_slice()) {
                 ("name", &[target]) | ("project", &[_, target]) => &graph[target],
-                _ => panic!("expected a rule reference for {}", reference.expression),
+                _ => panic!("expected a rule reference for {}", reference.expression()),
             };
-            assert_eq!(target.path(), reference.expression);
+            assert_eq!(target.path(), reference.expression());
             assert!(target.body().is_some());
             target.path()
         })

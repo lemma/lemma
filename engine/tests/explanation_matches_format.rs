@@ -253,7 +253,7 @@ fn unless_condition_matches_format() {
     let reads = choice
         .reads
         .iter()
-        .map(|&id| graph[id].expression.as_str())
+        .map(|&id| graph[id].expression())
         .collect::<Vec<_>>();
     assert_eq!(reads, [condition.as_str(), "1"]);
 }
@@ -284,7 +284,7 @@ rule amount: order.total
         .find(|step| step.path() == "order.total")
         .expect("imported total");
     assert_eq!(
-        total.body(),
+        total.body().as_deref(),
         Some("order.items -> sum(qty * items.cost + order.surcharge)")
     );
 }

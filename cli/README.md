@@ -22,14 +22,14 @@ rule net:
 Run these commands from that directory. With an income of 100, `net` is 80.
 
 ```bash
-lemma evaluate tax income=100
-lemma evaluate tax income=100 --rules=net --explain
-lemma evaluate tax income=100 --json
+lemma evaluate tax now=2026-03-15 income=100
+lemma evaluate tax now=2026-03-15 income=100 --rules=net --explain
+lemma evaluate tax now=2026-03-15 income=100 --json
 lemma show tax --json
 lemma specs
 ```
 
-Use `lemma show tax --json` for the input schema. Use `lemma evaluate tax income=100 --json` for the result.
+Use `lemma show tax --json` for the input schema. Use `lemma evaluate tax now=2026-03-15 income=100 --json` for the result.
 
 ## Serve a directory
 

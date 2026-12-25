@@ -79,7 +79,7 @@ fn alpha2_analog_explanation_states_evaluated_conditions() {
     let [condition, selected] = graph.root().expect("layer choice").reads.as_slice() else {
         panic!("one condition and one result expected");
     };
-    assert_eq!(graph[*condition].expression, "code is \"L17\"");
+    assert_eq!(graph[*condition].expression(), "code is \"L17\"");
     assert_eq!(graph[*condition].format(), Some("true"));
     assert_eq!(graph[*selected].format(), Some("Layer 17"));
 
@@ -98,7 +98,7 @@ fn alpha2_analog_explanation_states_evaluated_conditions() {
     };
     assert_eq!(graph[*condition].format(), Some("false"));
     let code = &graph[graph[*condition].reads[0]];
-    assert_eq!(code.expression, "code");
+    assert_eq!(code.expression(), "code");
     assert_eq!(code.format(), Some("C042"));
     assert_eq!(graph[*selected].format(), Some("Name 042"));
     assert_eq!(graph.to_string().matches("code is not").count(), 0);

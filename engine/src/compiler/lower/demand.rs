@@ -2,6 +2,7 @@
 //! An application ranks all its arguments below the application, even those
 //! that the consumer never demands. Split such reads before ranking.
 use super::{Elem, Form, Graph, Scope};
+use crate::verified::plan::types::clone_elem;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Graph {
@@ -28,7 +29,8 @@ impl Graph {
             let Form::Name((caller, _)) = self.nodes[base].form else {
                 continue;
             };
-            let Form::Application(owner, _, _) = self.nodes[self.roots[&alias]].form else {
+            let configured = self.roots[&alias];
+            let Form::Application(owner, _, _) = self.nodes[configured].form else {
                 continue;
             };
             if matches!(self.display_size(unit), super::display::Size::Instance(..)) {
@@ -39,7 +41,13 @@ impl Graph {
                 let app = 2 * scopes[caller].labels.len() + names.len();
                 names.insert(app, format!("#units{app}"));
                 let at = self.nodes[input].at.clone();
-                let id = self.push(&at, Form::Application(owner, app, vec![]), vec![]);
+                // Every application gives a list argument its rows.
+                let (labels, args) = self
+                    .list_arguments(configured)
+                    .into_iter()
+                    .map(|(label, elem)| (label, self.push(&at, Form::Items(elem), vec![])))
+                    .unzip();
+                let id = self.push(&at, Form::Application(owner, app, labels), args);
                 let field = self.change_label(scopes, &[caller]);
                 self.member(caller, field, format!("#units{app}"), id);
                 self.push(&at, Form::Name((caller, field)), vec![])
@@ -47,6 +55,46 @@ impl Graph {
             self.nodes[i].parts[0] = receiver;
         }
         !receivers.is_empty()
+    }
+
+    /// The list ports that an application binds, with the type of their items.
+    fn list_arguments(&self, application: usize) -> Vec<(usize, Elem)> {
+        let Form::Application(owner, _, ref labels) = self.nodes[application].form else {
+            unreachable!("BUG: arguments belong to an application")
+        };
+        let mut lists = Vec::new();
+        for (&label, &arg) in labels.iter().zip(&self.nodes[application].parts) {
+            if !matches!(
+                self.nodes[self.roots[&(owner, label)]].form,
+                Form::Argument(_)
+            ) {
+                continue;
+            }
+            let mut seen = BTreeSet::new();
+            let mut id = arg;
+            while seen.insert(id) {
+                id = match &self.nodes[id].form {
+                    Form::Items(Elem::Row(d)) => {
+                        lists.push((label, Elem::Inst(vec![*d])));
+                        break;
+                    }
+                    Form::Items(elem) => {
+                        lists.push((label, clone_elem(elem)));
+                        break;
+                    }
+                    Form::Name(m) | Form::Projection(m) => self.roots[m],
+                    Form::Argument(m) => self.bindings[m],
+                    Form::Rows(_)
+                    | Form::Choose
+                    | Form::Append
+                    | Form::Filter
+                    | Form::Sort(_)
+                    | Form::Top => self.nodes[id].parts[0],
+                    _ => break,
+                };
+            }
+        }
+        lists
     }
 
     // A lookup followed by a scalar projection reads the keys and the selected

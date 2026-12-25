@@ -896,24 +896,33 @@ fn widen_projections(
         let first = || o.parts[0];
         let defs = match &o.form {
             Form::Items(Elem::Inst(ds)) => ds.clone(),
+            Form::Items(Elem::Row(d)) => vec![*d],
             Form::Application(d, ..) => vec![*d],
-            Form::Name(m) | Form::Projection(m) => {
-                let member = *m;
-                if matches!(o.form, Form::Projection(_)) {
-                    if let Some(ds) = receivers
-                        .get(&first())
-                        .filter(|ds| ds.len() > 1 && ds.contains(&member.0))
-                    {
-                        if ds.iter().all(|&d| g.roots.contains_key(&(d, member.1))) {
-                            o.form = Form::Across(ds.clone(), member.1);
-                            changed = true;
-                        }
-                    }
-                }
-                let Some(ds) = receivers.get(&g.roots[&member]) else {
+            Form::Name(m) => {
+                let Some(ds) = receivers.get(&g.roots[m]) else {
                     continue;
                 };
                 ds.clone()
+            }
+            Form::Projection(_) | Form::Across(..) => {
+                let (mut owners, label) = match &o.form {
+                    Form::Projection((d, label)) => (vec![*d], *label),
+                    Form::Across(ds, label) => (ds.clone(), *label),
+                    _ => unreachable!("BUG: matched a projection"),
+                };
+                if let Some(ds) = receivers.get(&first()).filter(|ds| {
+                    ds.len() > owners.len()
+                        && owners.iter().all(|d| ds.contains(d))
+                        && ds.iter().all(|&d| g.roots.contains_key(&(d, label)))
+                }) {
+                    owners = ds.clone();
+                    o.form = Form::Across(ds.clone(), label);
+                    changed = true;
+                }
+                owners
+                    .iter()
+                    .filter_map(|&d| receivers.get(&g.roots[&(d, label)]))
+                    .fold(Vec::new(), |set, ds| union_sets(&set, ds))
             }
             Form::Rows(m) => o
                 .parts
@@ -975,7 +984,9 @@ fn emit_nodes<'s>(
     for &(member, arg) in &g.arguments {
         arguments.entry(member).or_default().push(arg);
     }
-    if widen_projections(g, &ordering, &arguments) {
+    // A wider receiver reads members that were not ordered before it. Their
+    // own rows can widen the next projection.
+    while widen_projections(g, &ordering, &arguments) {
         ordering = order(g, scopes)?;
     }
     g.clock_offsets = g.clock_offsets(scopes, &ordering);
@@ -2000,11 +2011,29 @@ impl Emission<'_> {
             Form::Text(s) => (Node::Text(s.clone()), Elem::Text),
             Form::Across(ds, label) => {
                 let first = get(g.roots[&(ds[0], *label)]);
+                let mut elem = clone_elem(&first.elem);
+                // Sources with the same declaration can hold different
+                // definitions of their nested rows.
+                for &d in &ds[1..] {
+                    let other = &get(g.roots[&(d, *label)]).elem;
+                    if let (Some(left), Some(right)) =
+                        (inst_defs(clone_elem(&elem)), inst_defs(clone_elem(other)))
+                    {
+                        let defs = union_sets(left.as_slice(), right.as_slice());
+                        let declared = &self.scopes[defs[0]];
+                        if defs.iter().all(|&r| {
+                            std::ptr::eq(self.scopes[r].spec, declared.spec)
+                                && self.scopes[r].fields == declared.fields
+                        }) {
+                            elem = Elem::Inst(defs);
+                        }
+                    }
+                }
                 if let Some(index) = ds.iter().position(|&d| {
                     let t = get(g.roots[&(d, *label)]);
                     t.temporal != first.temporal
                         || t.list != first.list
-                        || !crate::runtime::ir::syntax::same_elem(&first.elem, &t.elem)
+                        || !elem_sub(&t.elem, &elem)
                 }) {
                     if let Some((caller, path, owners)) = g.inherited_reads.get(&i) {
                         let consumer = self.scopes[*caller].identity();
@@ -2019,10 +2048,12 @@ impl Emission<'_> {
                         "selected versions need one common result type",
                     ));
                 }
-                (
-                    Node::Project(children[0], *label, ds.clone(), first.ty()),
-                    clone_elem(&first.elem),
-                )
+                let ty = if first.list {
+                    Ty::List(clone_elem(&elem))
+                } else {
+                    Ty::Elem(clone_elem(&elem))
+                };
+                (Node::Project(children[0], *label, ds.clone(), ty), elem)
             }
             Form::Uncovered(ds) => (
                 Node::Violate(

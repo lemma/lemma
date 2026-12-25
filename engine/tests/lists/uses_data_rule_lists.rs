@@ -1673,3 +1673,193 @@ rule plans:
         "price",
     );
 }
+
+// `box` holds a list inside an import and a list of its own spec.
+const BOX: &str = r#"
+spec item
+data price: number
+rule cost: price * 2
+
+spec layer
+uses item
+data items: item list
+rule total: items -> sum items.cost
+
+spec box
+uses layer
+data fee: number
+data boxes: box list
+rule total: layer.total + fee + (boxes -> sum boxes.total)
+"#;
+
+#[test]
+fn list_inside_an_import_takes_a_use_bound_to_a_rule() {
+    let engine = load_ok(format!(
+        "{BOX}
+spec template
+uses inner: box
+  -> with fee: 0
+
+spec root
+uses i: item
+  -> with price: amount
+uses direct: box
+  -> with fee: 1
+  -> with layer.items: i, i
+uses t: template
+  -> with inner.layer.items: i
+rule amount: 3
+rule one_level: direct.total
+rule two_levels: t.inner.total
+"
+    ));
+    let response = evaluate(&engine, "root", Data::new());
+    assert_eq!(value(&response, "one_level"), "13");
+    assert_eq!(value(&response, "two_levels"), "6");
+}
+
+#[test]
+fn row_copy_keeps_a_list_bound_inside_an_import() {
+    // The second source leaves its nested list unbound, so it is empty.
+    let engine = load_ok(format!(
+        "{BOX}
+spec crate
+uses box
+data boxes: box list
+rule total: boxes -> sum boxes.total
+
+spec root
+uses i: item
+  -> with price: amount
+uses filled: box
+  -> with fee: 1
+  -> with layer.items: i
+uses empty: box
+  -> with fee: 10
+uses c: crate
+  -> with boxes: filled, empty
+uses nested: box
+  -> with fee: 100
+  -> with boxes: filled, empty
+rule amount: 3
+rule other_spec: c.total
+rule own_spec: nested.total
+"
+    ));
+    let response = evaluate(&engine, "root", Data::new());
+    assert_eq!(value(&response, "other_spec"), "17");
+    assert_eq!(value(&response, "own_spec"), "117");
+}
+
+#[test]
+fn row_copy_keeps_a_self_list_bound_through_a_template() {
+    let engine = load_ok(format!(
+        "{BOX}
+spec template
+uses inner: box
+  -> with fee: 0
+uses outer: box
+  -> with fee: 0
+  -> with boxes: inner
+
+spec root
+uses i: item
+  -> with price: 3
+uses own: box
+  -> with fee: 1
+  -> with layer.items: i
+uses plain: box
+  -> with fee: 5
+uses t: template
+  -> with inner.boxes: own
+uses p: template
+  -> with inner.boxes: plain
+rule source: own.total
+rule inner: t.inner.total
+rule outer: t.outer.total
+rule outer_plain: p.outer.total
+"
+    ));
+    let response = evaluate(&engine, "root", Data::new());
+    assert_eq!(value(&response, "source"), "7");
+    assert_eq!(value(&response, "inner"), "7");
+    assert_eq!(value(&response, "outer"), "7");
+    assert_eq!(value(&response, "outer_plain"), "5");
+}
+
+#[test]
+fn row_copy_reads_the_supplied_self_list_of_its_source() {
+    let engine = load_ok(
+        r#"
+spec node
+data amount: number
+data children: node list
+rule total: amount + (children -> sum children.total)
+
+spec root
+uses source: node
+uses copy: node
+  -> with amount: 100
+  -> with children: source
+rule original: source.total
+rule copied: copy.total
+"#,
+    );
+    let leaf = data([("amount", InputValue::Integer(10))]);
+    let child = data([
+        ("amount", InputValue::Integer(5)),
+        ("children", InputValue::Rows(vec![leaf])),
+    ]);
+    let response = evaluate(
+        &engine,
+        "root",
+        data([
+            ("source.amount", InputValue::Integer(1)),
+            ("source.children", InputValue::Rows(vec![child])),
+        ]),
+    );
+    assert_eq!(value(&response, "original"), "16");
+    assert_eq!(value(&response, "copied"), "116");
+}
+
+#[test]
+fn rows_copied_from_two_sources_keep_their_own_nested_lists() {
+    let engine = load_ok(format!(
+        "{BOX}
+spec crate
+uses box
+data boxes: box list
+rule total: boxes -> sum boxes.total
+
+spec root
+uses i: item
+  -> with price: 3
+uses open_a: box
+uses open_b: box
+uses bound: box
+  -> with fee: 0
+  -> with layer.items: i, i
+uses c: crate
+  -> with boxes: open_a, bound, open_b
+rule total: c.total
+"
+    ));
+    let priced = |price| InputValue::Rows(vec![data([("price", InputValue::Integer(price))])]);
+    let child = data([
+        ("fee", InputValue::Integer(1000)),
+        ("layer.items", InputValue::Rows(Vec::new())),
+    ]);
+    let response = evaluate(
+        &engine,
+        "root",
+        data([
+            ("open_a.fee", InputValue::Integer(1)),
+            ("open_a.layer.items", priced(5)),
+            ("open_b.fee", InputValue::Integer(100)),
+            ("open_b.layer.items", priced(50)),
+            ("open_b.boxes", InputValue::Rows(vec![child])),
+        ]),
+    );
+    // 1 + 10, then 12, then 100 + 100 + 1000.
+    assert_eq!(value(&response, "total"), "1223");
+}

@@ -1352,3 +1352,103 @@ fn where_or_skipping_sealed_field_explain() {
         .iter()
         .all(|step| step.path() != "holder.items.1.target"));
 }
+
+/// Two rows with 30 and 20 in a row with 100.
+fn nested_shares(rule: &str) -> String {
+    format!(
+        "spec part
+data share: number
+data parts: part list
+
+spec order
+uses part
+data share: number
+data lines: part list
+  -> with share: 30
+  -> with share: 20
+
+spec root
+uses part
+uses order
+uses a: part
+  -> with share: 30
+uses b: part
+  -> with share: 20
+uses whole: part
+  -> with share: 100
+  -> with parts: a, b
+data parts: part list
+  -> with whole
+data orders: order list
+  -> with share: 100
+rule r: {rule}
+"
+    )
+}
+
+#[test]
+fn a_list_name_with_one_valid_reading_names_its_row() {
+    for (rule, expected) in [
+        // The row has a list of the same name, which has no `share` itself.
+        ("parts -> sum parts.share", 100),
+        ("parts -> sum (parts.parts -> sum parts.parts.share)", 50),
+        (
+            "parts -> sum (parts.share * (parts.parts -> sum parts.parts.share))",
+            5000,
+        ),
+        ("orders -> sum (orders.lines -> sum lines.share)", 50),
+        ("orders -> sum (orders.lines -> sum orders.share)", 200),
+    ] {
+        let response = document::evaluate(&nested_shares(rule), "root");
+        assert_eq!(response["r"], expected, "{rule}");
+    }
+}
+
+#[test]
+fn a_list_name_with_two_valid_readings_is_planning_error() {
+    for (rule, path) in [
+        // The inner row by its short name, or the outer row by its full name.
+        (
+            "parts -> sum (parts.parts -> sum parts.share)",
+            "parts.share",
+        ),
+        // Both commands read the same list.
+        ("orders -> sum (orders -> sum orders.share)", "orders.share"),
+    ] {
+        let err = document::load_planning_err(&nested_shares(rule));
+        document::assert_contains(&err, &format!("qualify ambiguous row field {path}"));
+    }
+}
+
+#[test]
+fn a_list_name_shared_with_an_instance_of_the_row() {
+    let spec = |field: &str, read: &str| {
+        format!(
+            "spec detail
+data share: number
+
+spec part
+data {field}: number
+uses parts: detail
+  -> with share: 7
+
+spec root
+uses part
+data parts: part list
+  -> with {field}: 100
+rule r: parts -> sum {read}
+"
+        )
+    };
+    let err = document::load_planning_err(&spec("share", "parts.share"));
+    document::assert_contains(&err, "qualify ambiguous row field parts.share");
+    for (field, read, expected) in [
+        ("share", "share", 100),
+        ("share", "parts.parts.share", 7),
+        ("other", "parts.share", 7),
+        ("other", "parts.other", 100),
+    ] {
+        let response = document::evaluate(&spec(field, read), "root");
+        assert_eq!(response["r"], expected, "{field}: {read}");
+    }
+}

@@ -243,6 +243,107 @@ struct FieldRead {
     path: Reference,
 }
 
+/// Whether every name of the path exists, starting at a member of `owner`.
+fn resolves(scopes: &[Scope], owner: usize, path: &Reference) -> bool {
+    let mut owners = vec![owner];
+    for part in &path.segments {
+        let mut next = Vec::new();
+        for owner in owners {
+            let scope = &scopes[owner];
+            let Some(label) = scope.labels.get(part.as_str()) else {
+                continue;
+            };
+            if let Some(versions) = scope.alternatives.get(label) {
+                next.extend(versions.iter().map(|&(_, version)| version));
+            } else {
+                next.extend(
+                    scope
+                        .children
+                        .get(label)
+                        .or_else(|| scope.row_results.get(label)),
+                );
+            }
+        }
+        owners = next;
+    }
+    owners
+        .iter()
+        .any(|&owner| scopes[owner].labels.contains_key(path.name.as_str()))
+}
+
+/// Read a path that starts with the name of a list as a field of its row.
+/// The name can also be a member of a row or of the spec, or name the row of
+/// another list. The outer option is `None` when no list has the name.
+fn list_field(
+    scopes: &[Scope],
+    d: usize,
+    binders: &[ListBinder],
+    mut context: Option<usize>,
+    reference: &Reference,
+    at: &Span,
+) -> Result<Option<Option<FieldRead>>, Error> {
+    let Some(head) = reference.segments.first() else {
+        return Ok(None);
+    };
+    let mut named = Vec::new();
+    let mut members = Vec::new();
+    let mut inner = false;
+    let mut depth = 0;
+    while let Some(index) = context {
+        let binding = &binders[index];
+        if let Some((row, name)) = binding.row {
+            let field = |skip: usize| FieldRead {
+                operand: binding.operand,
+                depth,
+                row,
+                path: Reference {
+                    segments: reference.segments[skip..].to_vec(),
+                    name: reference.name.clone(),
+                },
+            };
+            let prefix = binding.qualifier.len();
+            let full = reference.segments.starts_with(binding.qualifier)
+                && reference
+                    .segments
+                    .get(prefix)
+                    .is_some_and(|part| part == name);
+            if full {
+                named.push(field(prefix + 1));
+            }
+            // An outer list can be written in full, so its short name gives
+            // way to the only name of an inner list.
+            if prefix != 0 && head == name && !inner {
+                named.push(field(1));
+            }
+            inner |= full;
+            members.push(field(0));
+        }
+        depth += 1;
+        context = binding.parent;
+    }
+    if named.is_empty() {
+        return Ok(None);
+    }
+    let valid = |field: &FieldRead| resolves(scopes, field.row, &field.path);
+    let first = named.iter().position(valid);
+    let member = members.iter().position(valid);
+    let count = named.iter().chain(&members).filter(|f| valid(f)).count()
+        + usize::from(resolves(scopes, d, reference));
+    if count > 1 {
+        return Err(error(
+            at,
+            format!("qualify ambiguous row field {reference}"),
+        ));
+    }
+    Ok(Some(match (first, member) {
+        (Some(i), _) => Some(named.swap_remove(i)),
+        (_, Some(i)) => Some(members.swap_remove(i)),
+        _ if count == 1 => None,
+        // Report what the row of the innermost list lacks.
+        _ => Some(named.swap_remove(0)),
+    }))
+}
+
 fn row_field(
     scopes: &[Scope],
     d: usize,
@@ -251,6 +352,9 @@ fn row_field(
     reference: &Reference,
     at: &Span,
 ) -> Result<Option<FieldRead>, Error> {
+    if let Some(field) = list_field(scopes, d, binders, context, reference, at)? {
+        return Ok(field);
+    }
     let head = reference
         .segments
         .first()
@@ -261,26 +365,7 @@ fn row_field(
     let mut ambiguous = false;
     while let Some(index) = context {
         let binding = &binders[index];
-        if let Some((row, name)) = binding.row {
-            let qualified = reference
-                .segments
-                .strip_prefix(binding.qualifier)
-                .is_some_and(|tail| tail.first().is_some_and(|first| first == name));
-            if qualified || (!reference.segments.is_empty() && head == name) {
-                let mut path = reference.clone();
-                let prefix = if qualified {
-                    binding.qualifier.len()
-                } else {
-                    0
-                };
-                path.segments.drain(..=prefix);
-                return Ok(Some(FieldRead {
-                    operand: binding.operand,
-                    depth,
-                    row,
-                    path,
-                }));
-            }
+        if let Some((row, _)) = binding.row {
             if scopes[row].labels.contains_key(head) {
                 // Inside its own row aggregate the rule itself can only mean
                 // the row member. Reading the enclosing rule would be a cycle.
@@ -332,11 +417,7 @@ fn inherited_inputs(
             }
             match &data.value {
                 DataValue::Definition { .. } => {
-                    if !scope
-                        .rows
-                        .get(&field)
-                        .is_some_and(|&child| std::ptr::eq(scopes[child].spec, scope.spec))
-                    {
+                    if scope.rows.get(&field) != Some(&owner) {
                         inputs.push(((owner, field), path));
                     }
                 }
@@ -1072,6 +1153,24 @@ impl Graph {
                     ),
                 ));
             }
+            // A named use bound to a list inside an import is a list of one.
+            // Its source already holds that list, so read it there.
+            let nested_list = path
+                .segments
+                .iter()
+                .try_fold(row, |owner, part| {
+                    let owner = &scopes[owner];
+                    owner
+                        .children
+                        .get(owner.labels.get(part.as_str())?)
+                        .copied()
+                })
+                .filter(|_| marker.is_some())
+                .and_then(|owner| Some((owner, *scopes[owner].labels.get(path.name.as_str())?)))
+                .filter(|target| {
+                    scopes[target.0].rows.contains_key(&target.1)
+                        && self.row_overrides.contains_key(target)
+                });
             if let Some(flag) = marker {
                 let yes = self.push(at, Form::Boolean(true), vec![]);
                 labels.push(flag);
@@ -1130,7 +1229,9 @@ impl Graph {
                         }
                     }
                     UsesBindingRhs::References { targets }
-                        if targets.len() == 1 && !scopes[definition].rows.contains_key(&label) =>
+                        if targets.len() == 1
+                            && nested_list.is_none()
+                            && !scopes[definition].rows.contains_key(&label) =>
                     {
                         let target = &targets[0];
                         if let Some((child, _)) = caller.filter(|(_, (_, host))| {
@@ -1161,6 +1262,12 @@ impl Graph {
                         false,
                     ),
                 }
+            };
+            let source = match nested_list {
+                Some(target) => {
+                    self.nested_list_source(scopes, target, (row, label), source, at)?
+                }
+                None => source,
             };
             if marker.is_none() {
                 for (port, value) in self.rebound_amount(scopes, (row, label), source, at)? {
@@ -1741,6 +1848,9 @@ impl Graph {
                                                 );
                                                 previous = next;
                                             }
+                                            // The ports so far carry the value through the
+                                            // imports. The receiver reads the last of them.
+                                            self.bindings.insert((destination.0, label), arg);
                                             self.forwards
                                                 .entry(previous)
                                                 .or_default()

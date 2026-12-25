@@ -1303,6 +1303,8 @@ pub(super) fn resolve_catalog<'a>(
         return Err(error(program, "root exceeds configured size limits"));
     }
     let mut configured = BTreeSet::new();
+    // Bindings of a use that name an input of one of its imports.
+    let mut nested_bindings = BTreeMap::<usize, Vec<(&[String], &str)>>::new();
     while i < scopes.len() {
         let spec = scopes[i].spec;
         let mut recursive_rows = None;
@@ -1631,12 +1633,42 @@ pub(super) fn resolve_catalog<'a>(
             } else {
                 // Only a bound list needs a distinct row definition. Other
                 // bindings on the use keep its ordinary recursive self-list.
-                let binds_list = matches!(&data.value, DataValue::Import { bindings,.. } if bindings.iter().any(|binding| {
-                    let child = &scopes[index];
-                    child.labels.get(binding.path.name.as_str())
-                        .and_then(|&field| child.spec.data.get(field))
-                        .is_some_and(|input| matches!(input.value, DataValue::Definition {base: Some(crate::compiler::parsing::ParentType::List {..}),..}))
-                }));
+                let mut bound = Vec::new();
+                if let DataValue::Import { bindings, .. } = &data.value {
+                    bound.extend(bindings.iter().map(|binding| {
+                        (binding.path.segments.as_slice(), binding.path.name.as_str())
+                    }));
+                }
+                for &(path, name) in nested_bindings.get(&i).into_iter().flatten() {
+                    if let Some((first, rest)) = path.split_first() {
+                        if first == &data.reference.name {
+                            bound.push((rest, name));
+                        }
+                    }
+                }
+                let child = &scopes[index];
+                let binds_list = bound.iter().any(|(path, name)| {
+                    path.is_empty()
+                        && child
+                            .labels
+                            .get(*name)
+                            .and_then(|&field| child.spec.data.get(field))
+                            .is_some_and(|input| {
+                                matches!(
+                                    input.value,
+                                    DataValue::Definition {
+                                        base: Some(
+                                            crate::compiler::parsing::ParentType::List { .. }
+                                        ),
+                                        ..
+                                    }
+                                )
+                            })
+                });
+                bound.retain(|(path, _)| !path.is_empty());
+                if !bound.is_empty() {
+                    nested_bindings.insert(index, bound);
+                }
                 if configured.contains(&i) || binds_list {
                     configured.insert(index);
                 }
@@ -2521,6 +2553,15 @@ fn link_list_arguments(
                 links
                     .entry((row, field))
                     .or_insert((target, Some((alias, field))));
+            } else if row != alias
+                && scopes[alias].rows[&field] == alias
+                && scopes[row].rows.get(&field) == Some(&row)
+            {
+                // The source fills its own self-list. The copy reads those
+                // rows, so its list has their definition.
+                links
+                    .entry((row, field))
+                    .or_insert((alias, Some((alias, field))));
             }
         }
     }

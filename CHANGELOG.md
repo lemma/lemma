@@ -21,6 +21,8 @@
 - Named rows inherit open inputs from their source. A row-specific input overrides that value. Configured templates retain their bindings.
 - JSON evaluation reports possible missing inputs and their options separately from current violations.
 - Quantities passed between instances retain their coefficient and unit name. The receiving instance applies its own rate.
+- A row copied from a named use keeps every list of that use: a list bound inside an import (`-> with layer.items: i`), a list of the row's own spec bound through a template, and rows supplied with the request. Some of these lists were read as empty, which gave a total that was too low without an error.
+- **[breaking] A list name in a row expression has one meaning.** Inside `parts.parts -> sum parts.share`, `parts.share` can be the inner or the outer row and is now a planning error. Write `parts.parts.share` for the inner row and read the outer row outside the inner command. The same holds when a row has an instance with the name of the list.
 - Date-to-time projections preserve the clock offset in scalar values, lists and ranges. Calendar boundaries follow the calculation clock.
 
 - **[breaking] Mathematical prefixes bind before arithmetic.** `sqrt amount + 2` now means `sqrt(amount) + 2`. Signed and nested operands such as `sqrt abs -amount` are accepted. For `lower` and `upper`, arithmetic after a bare range now applies to the selected endpoint. To keep the previous meaning of `lower a...b + 1`, write `lower (a...b + 1)`. The formatter and explanations use the new spelling.

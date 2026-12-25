@@ -873,6 +873,7 @@ impl Graph {
 // before assigning ranks. Ordinary single-definition reads need no change.
 fn widen_projections(
     g: &mut Graph,
+    scopes: &[Scope],
     order: &Ordering,
     arguments: &BTreeMap<super::MemberId, Vec<usize>>,
 ) -> bool {
@@ -900,6 +901,8 @@ fn widen_projections(
                 if let Some(ds) = receivers.get(&first()).filter(|ds| {
                     ds.len() > owners.len()
                         && owners.iter().all(|d| ds.contains(d))
+                        // A label names the same member only within one spec.
+                        && ds.iter().all(|&d| std::ptr::eq(scopes[d].spec, scopes[ds[0]].spec))
                         && ds.iter().all(|&d| g.roots.contains_key(&(d, label)))
                 }) {
                     owners = ds.clone();
@@ -937,7 +940,19 @@ fn widen_projections(
                     | Form::Filter
                     | Form::Index(..) => first(),
                     Form::Map => o.parts[1],
-                    Form::AddedItems(id) | Form::Binder(id) | Form::OuterBinder(id, _) => *id,
+                    Form::AddedItems(id) if o.parts.is_empty() => *id,
+                    Form::AddedItems(_) => {
+                        let ds = o
+                            .parts
+                            .iter()
+                            .filter_map(|p| receivers.get(p))
+                            .fold(Vec::new(), |set, ds| union_sets(&set, ds));
+                        if !ds.is_empty() {
+                            receivers.insert(i, ds);
+                        }
+                        continue;
+                    }
+                    Form::Binder(id) | Form::OuterBinder(id, _) => *id,
                     Form::Argument(m) => g.bindings[m],
                     _ => continue,
                 };
@@ -983,7 +998,7 @@ fn emit_nodes<'s>(
     }
     // A wider receiver reads members that were not ordered before it. Their
     // own rows can widen the next projection.
-    while widen_projections(g, &ordering, &arguments) {
+    while widen_projections(g, scopes, &ordering, &arguments) {
         ordering = order(g, scopes)?;
     }
     g.clock_offsets = g.clock_offsets(scopes, &ordering);
@@ -1510,6 +1525,18 @@ impl Emission<'_> {
             .as_ref()
             .expect("BUG: dependency precedes its consumer")
     }
+    /// Whether rows of the same spec have the same key fields. A list with rows
+    /// of several specs has no key.
+    fn one_key(&self, definitions: &[usize]) -> bool {
+        definitions.iter().all(|&d| {
+            let first = definitions
+                .iter()
+                .find(|&&other| std::ptr::eq(self.scopes[other].spec, self.scopes[d].spec))
+                .expect("BUG: a set holds its own definition");
+            self.scopes[d].fields == self.scopes[*first].fields
+        })
+    }
+
     fn date_difference(&self, i: usize) -> bool {
         let o = &self.g.nodes[i];
         matches!(o.form, Form::Primitive(Op::Sub)) && o.parts.iter().all(|&p| self.get(p).is_date())
@@ -1851,11 +1878,6 @@ impl Emission<'_> {
                 ) {
                     (Some(a), Some(b)) if a.as_slice() != b.as_slice() => {
                         let definitions = union_sets(a.as_slice(), b.as_slice());
-                        if !definitions.iter().all(|&d| {
-                            std::ptr::eq(self.scopes[d].spec, self.scopes[definitions[0]].spec)
-                        }) {
-                            return Err(error(&o.at, "list item has the wrong type"));
-                        }
                         Elem::Inst(definitions)
                     }
                     _ => clone_elem(&left.elem),
@@ -1874,9 +1896,23 @@ impl Emission<'_> {
                 (Node::Given(m.1, None), clone_elem(&arg.elem))
             }
             Form::Items(_) | Form::AddedItems(_) => {
+                let added;
                 let ty = match &o.form {
                     Form::Items(ty) => ty,
-                    Form::AddedItems(id) if get(*id).list => &get(*id).elem,
+                    Form::AddedItems(id) if get(*id).list => {
+                        // Instances that a list receives keep their own specs.
+                        added = inst_defs(clone_elem(&get(*id).elem)).and_then(|_| {
+                            let mut parts =
+                                o.parts.iter().map(|&p| inst_defs(clone_elem(&get(p).elem)));
+                            let first = parts.next()??;
+                            parts
+                                .try_fold(first.as_slice().to_vec(), |all, part| {
+                                    Some(union_sets(&all, part?.as_slice()))
+                                })
+                                .map(Elem::Inst)
+                        });
+                        added.as_ref().unwrap_or(&get(*id).elem)
+                    }
                     Form::AddedItems(_) => return Err(error(&o.at, "with requires a list")),
                     _ => unreachable!("BUG: list items"),
                 };
@@ -2022,11 +2058,7 @@ impl Emission<'_> {
                         (inst_defs(clone_elem(&elem)), inst_defs(clone_elem(other)))
                     {
                         let defs = union_sets(left.as_slice(), right.as_slice());
-                        let declared = &self.scopes[defs[0]];
-                        if defs.iter().all(|&r| {
-                            std::ptr::eq(self.scopes[r].spec, declared.spec)
-                                && self.scopes[r].fields == declared.fields
-                        }) {
+                        if self.one_key(&defs) {
                             elem = Elem::Inst(defs);
                         }
                     }
@@ -2044,6 +2076,21 @@ impl Emission<'_> {
                         return Err(error(&o.at, format!(
                             "{consumer} reads {path} from {first} and {conflict}. The selected versions need one common result type"
                         )));
+                    }
+                    if let Some((path, owners)) = g.shared_reads.get(&i) {
+                        let (a, b) = (ds[0], ds[index]);
+                        let kind = |d| get(g.roots[&(d, *label)]).type_name();
+                        let first = self.scopes[owners[0]].identity();
+                        let other = self.scopes[owners[index]].identity();
+                        let types = if kind(a) == kind(b) {
+                            format!("a different {} in {first} and {other}", kind(a))
+                        } else {
+                            format!("a {} in {first} and a {} in {other}", kind(a), kind(b))
+                        };
+                        return Err(error(
+                            &o.at,
+                            format!("{path} is {types}. Reading it from both needs one type"),
+                        ));
                     }
                     return Err(error(
                         &o.at,
@@ -2106,11 +2153,7 @@ impl Emission<'_> {
                     ) {
                         if a.as_slice() != b.as_slice() {
                             let defs = union_sets(a.as_slice(), b.as_slice());
-                            let first = &self.scopes[defs[0]];
-                            if defs.iter().all(|&d| {
-                                std::ptr::eq(first.spec, self.scopes[d].spec)
-                                    && (!default.list || self.scopes[d].fields == first.fields)
-                            }) {
+                            if !default.list || self.one_key(&defs) {
                                 elem = Elem::Inst(defs);
                             }
                         }

@@ -3,13 +3,13 @@
 //! depend on the precise member of the selected instance.
 use super::{
     error,
+    instances::{self, definitions, Instances},
     resolve::{inherited_fallback, span, Scope},
     Error,
 };
 use crate::compiler::parsing::{
-    arena::{ExprId, ExprTable},
-    ArithmeticComputation, DataValue, ExpressionKind, ParentType, ParsedValue, PrimitiveKind,
-    Reference, UsesBindingRhs,
+    arena::ExprId, ArithmeticComputation, DataValue, ExpressionKind, ParentType, ParsedValue,
+    PrimitiveKind, Reference, UsesBindingRhs,
 };
 use crate::runtime::{
     ir::syntax::{Elem, Meas, Op},
@@ -208,6 +208,8 @@ pub(super) struct Graph {
     selection_keys: BTreeMap<usize, usize>,
     selection_window: Option<(u64, u64)>,
     inherited_reads: BTreeMap<usize, (usize, String, Vec<usize>)>,
+    /// Reads of one member in rows of several specs, with its path and owners.
+    shared_reads: BTreeMap<usize, (String, Vec<usize>)>,
 }
 
 // A fallback can change the value supplied by an application. Only the
@@ -257,8 +259,75 @@ struct ListBinder<'a> {
     rule: &'a str,
     parent: Option<usize>,
     operand: usize,
-    row: Option<(usize, &'a str)>,
+    row: Option<(Vec<usize>, &'a str)>,
     qualifier: &'a [String],
+}
+
+impl<'a> ListBinder<'a> {
+    /// The row definition when all rows have one spec. A unit that a list names
+    /// belongs to the spec of its rows.
+    fn one_spec(&self, scopes: &[Scope]) -> Option<(usize, &'a str)> {
+        let (rows, name) = self.row.as_ref()?;
+        (!instances::mixed(scopes, rows)).then_some((rows[0], *name))
+    }
+}
+
+/// The names inside the list commands around an expression.
+struct RowNames<'a> {
+    scopes: &'a [Scope<'a>],
+    d: usize,
+    binders: &'a [ListBinder<'a>],
+    context: Option<usize>,
+    at: &'a Span,
+}
+
+impl instances::Names for RowNames<'_> {
+    fn field(&self, path: &Reference) -> Result<Option<instances::Field>, Error> {
+        let field = row_field(
+            self.scopes,
+            self.d,
+            self.binders,
+            self.context,
+            path,
+            self.at,
+        )?;
+        Ok(field.map(|FieldRead { rows, path, .. }| instances::Field { rows, path }))
+    }
+}
+
+/// The instances of an expression inside the list commands around it.
+fn known_instances(
+    lists: &mut instances::Expressions,
+    binders: &[ListBinder],
+    context: Option<usize>,
+    id: ExprId,
+    at: &Span,
+) -> Result<Option<Instances>, Error> {
+    let mut names = RowNames {
+        scopes: lists.scopes,
+        d: lists.d,
+        binders,
+        context,
+        at,
+    };
+    lists.at(id, at, &mut names)
+}
+
+/// The definitions that an instance can have.
+struct Versions {
+    definitions: Vec<usize>,
+    /// The spec that reads instances of several specs.
+    user: Option<usize>,
+}
+
+impl Versions {
+    /// The versions of one use.
+    fn of(definitions: Vec<usize>) -> Self {
+        Versions {
+            definitions,
+            user: None,
+        }
+    }
 }
 
 /// Where a named row is written.
@@ -301,7 +370,8 @@ struct Around {
 struct FieldRead {
     operand: usize,
     depth: usize,
-    row: usize,
+    /// The row definitions that the list can hold.
+    rows: Vec<usize>,
     path: Reference,
 }
 
@@ -322,7 +392,8 @@ fn resolves(scopes: &[Scope], owner: usize, path: &Reference) -> bool {
                     scope
                         .children
                         .get(label)
-                        .or_else(|| scope.row_results.get(label)),
+                        .into_iter()
+                        .chain(scope.row_results.get(label).into_iter().flatten()),
                 );
             }
         }
@@ -331,6 +402,13 @@ fn resolves(scopes: &[Scope], owner: usize, path: &Reference) -> bool {
     owners
         .iter()
         .any(|&owner| scopes[owner].labels.contains_key(path.name.as_str()))
+}
+
+/// Whether the path exists in every row that a list can hold.
+fn resolves_in(scopes: &[Scope], rows: &[usize], path: &Reference) -> bool {
+    definitions(scopes, rows)
+        .iter()
+        .all(|&row| resolves(scopes, row, path))
 }
 
 /// Read a path that starts with the name of a list as a field of its row.
@@ -353,11 +431,12 @@ fn list_field(
     let mut depth = 0;
     while let Some(index) = context {
         let binding = &binders[index];
-        if let Some((row, name)) = binding.row {
+        if let Some((rows, name)) = &binding.row {
+            let name = *name;
             let field = |skip: usize| FieldRead {
                 operand: binding.operand,
                 depth,
-                row,
+                rows: rows.clone(),
                 path: Reference {
                     segments: reference.segments[skip..].to_vec(),
                     name: reference.name.clone(),
@@ -386,7 +465,7 @@ fn list_field(
     if named.is_empty() {
         return Ok(None);
     }
-    let valid = |field: &FieldRead| resolves(scopes, field.row, &field.path);
+    let valid = |field: &FieldRead| resolves_in(scopes, &field.rows, &field.path);
     let first = named.iter().position(valid);
     let member = members.iter().position(valid);
     let count = named.iter().chain(&members).filter(|f| valid(f)).count()
@@ -404,6 +483,19 @@ fn list_field(
         // Report what the row of the innermost list lacks.
         _ => Some(named.swap_remove(0)),
     }))
+}
+
+/// The definitions of the instance that a member holds.
+fn instances_of(scope: &Scope, label: usize) -> Vec<usize> {
+    if let Some(versions) = scope.alternatives.get(&label) {
+        return versions.iter().map(|&(_, v)| v).collect();
+    }
+    scope
+        .children
+        .get(&label)
+        .map(|&child| vec![child])
+        .or_else(|| scope.row_results.get(&label).cloned())
+        .unwrap_or_default()
 }
 
 fn row_field(
@@ -427,8 +519,16 @@ fn row_field(
     let mut ambiguous = false;
     while let Some(index) = context {
         let binding = &binders[index];
-        if let Some((row, _)) = binding.row {
-            if scopes[row].labels.contains_key(head) {
+        if let Some((rows, _)) = &binding.row {
+            let rows_with = definitions(scopes, rows);
+            let mut has = rows_with
+                .iter()
+                .map(|&row| scopes[row].labels.contains_key(head));
+            // A name that only some rows have is a row member when nothing else
+            // has it. The read then reports the spec that lacks it.
+            if has.clone().all(|has| has)
+                || has.any(|has| has) && !scopes[d].labels.contains_key(head)
+            {
                 // Inside its own row aggregate the rule itself can only mean
                 // the row member. Reading the enclosing rule would be a cycle.
                 let recursive = reference.segments.is_empty() && head == binding.rule;
@@ -436,7 +536,7 @@ fn row_field(
                 found = Some(FieldRead {
                     operand: binding.operand,
                     depth,
-                    row,
+                    rows: rows.clone(),
                     path: reference.clone(),
                 });
             }
@@ -506,78 +606,6 @@ fn inherited_inputs(
     inputs
 }
 
-fn row_type(
-    scopes: &[Scope],
-    d: usize,
-    binders: &[ListBinder],
-    context: Option<usize>,
-    reference: &Reference,
-    at: &Span,
-) -> Result<Option<usize>, Error> {
-    Ok(row_declaration(scopes, d, binders, context, reference, at)?.map(|(row, _)| row))
-}
-
-fn row_declaration(
-    scopes: &[Scope],
-    d: usize,
-    binders: &[ListBinder],
-    context: Option<usize>,
-    reference: &Reference,
-    at: &Span,
-) -> Result<Option<(usize, bool)>, Error> {
-    let field = row_field(scopes, d, binders, context, reference, at)?;
-    let (owner, path) = match field.as_ref() {
-        Some(field) => (field.row, &field.path),
-        None => (d, reference),
-    };
-    declared_rows(scopes, owner, path, at)
-}
-
-/// Finds the declared rows behind the list expressions of one expression.
-struct ListOrigins<'a, C> {
-    scopes: &'a [Scope<'a>],
-    d: usize,
-    table: &'a ExprTable<ExpressionKind>,
-    /// The list that a chain of list commands starts from.
-    lists: &'a BTreeMap<ExprId, ExprId>,
-    catalog: C,
-}
-
-impl<C: Fn(ExprId) -> Option<usize>> ListOrigins<'_, C> {
-    /// The rows of a list by name, of a list type, or of a list read from a selected row,
-    /// and whether the declaration of a named list has a key.
-    fn rows(
-        &self,
-        binders: &[ListBinder],
-        context: Option<usize>,
-        mut origin: ExprId,
-        at: &Span,
-    ) -> Result<Option<(usize, bool)>, Error> {
-        let mut paths = Vec::new();
-        while let ExpressionKind::Member { base, path } = self.table.kind(origin) {
-            let Some(&list) = self.lists.get(base) else {
-                return Err(error(at, "expected a selected row"));
-            };
-            paths.push(path);
-            origin = list;
-        }
-        let mut rows = match self.table.kind(origin) {
-            ExpressionKind::Reference(r) => {
-                row_declaration(self.scopes, self.d, binders, context, r, at)?
-            }
-            ExpressionKind::ListType { .. } => (self.catalog)(origin).map(|row| (row, false)),
-            _ => None,
-        };
-        for path in paths.into_iter().rev() {
-            let Some((row, _)) = rows else {
-                return Err(error(at, "member access requires a list of instances"));
-            };
-            rows = declared_rows(self.scopes, row, path, at)?;
-        }
-        Ok(rows)
-    }
-}
-
 /// Whether a recursive spec fills its own rows with values of the row around them.
 fn reads_own_fields(scope: &Scope) -> bool {
     scope.recursive_template.is_some_and(|template| {
@@ -588,31 +616,6 @@ fn reads_own_fields(scope: &Scope) -> bool {
             .iter()
             .any(|binding| matches!(binding.rhs, UsesBindingRhs::References { .. }))
     })
-}
-
-/// The rows of a list that a path from `owner` names, and whether its declaration has a key.
-fn declared_rows(
-    scopes: &[Scope],
-    mut owner: usize,
-    path: &Reference,
-    at: &Span,
-) -> Result<Option<(usize, bool)>, Error> {
-    for part in &path.segments {
-        let scope = &scopes[owner];
-        owner = *scope
-            .labels
-            .get(part.as_str())
-            .and_then(|l| scope.children.get(l).or_else(|| scope.row_results.get(l)))
-            .ok_or_else(|| error(at, format!("expected an imported instance at {part}")))?;
-    }
-    let scope = &scopes[owner];
-    Ok(scope.labels.get(path.name.as_str()).and_then(|l| {
-        scope
-            .rows
-            .get(l)
-            .or_else(|| scope.catalogs.get(l))
-            .map(|&row| (row, scope.keyed_rows.contains(l)))
-    }))
 }
 
 fn input_type(base: &ParentType, at: &Span) -> Result<Elem, Error> {
@@ -768,72 +771,198 @@ impl Graph {
         self.path(scopes, d, r, at, None)
     }
 
+    /// Read a member by name in each definition that an instance can have.
     fn project_versions(
         &mut self,
         scopes: &[Scope],
-        defs: Vec<usize>,
-        id: usize,
+        instance: Versions,
+        mut id: usize,
         r: &Reference,
-        skip: usize,
+        mut skip: usize,
         at: &Span,
     ) -> Result<usize, Error> {
-        let export = self.change_label(scopes, &defs);
+        let Versions {
+            definitions: mut defs,
+            user,
+        } = instance;
         let inherited = match self.nodes[id].form {
             Form::Name((d, l)) if scopes[d].inherited(l) => Some(d),
             _ => None,
         };
-        let mut owners = Vec::new();
-        let mut first_input = None;
-        for &v in &defs {
-            let mut owner = v;
-            let mut value = None;
-            for (n, part) in r.segments.iter().chain([&r.name]).enumerate().skip(skip) {
-                let target = &scopes[owner];
-                let &field = target.labels.get(part.as_str()).ok_or_else(|| {
-                    target.missing(
-                        &scopes[scopes[v].parent.expect("BUG: selected use has a caller")],
-                        part,
-                        at,
-                    )
-                })?;
-                if let Some(caller) = inherited.filter(|_| n == r.segments.len()) {
-                    owners.push(owner);
-                    if matches!(
-                        target.spec.data.get(field).map(|d| &d.value),
-                        Some(DataValue::Definition { .. })
-                    ) {
-                        let first = *first_input.get_or_insert((owner, field));
-                        check_constraints(scopes, caller, first, (owner, field), at)?;
-                    }
-                }
-                value = Some(match value {
-                    None => self.push(at, Form::Name((owner, field)), vec![]),
-                    Some(receiver) => {
-                        self.push(at, Form::Projection((owner, field)), vec![receiver])
-                    }
-                });
-                if n < r.segments.len() {
-                    owner = *target.children.get(&field).ok_or_else(|| {
-                        error(
+        loop {
+            // Read up to the first member that can hold several definitions.
+            let mut last = r.segments.len();
+            for &v in &defs {
+                let mut owner = v;
+                for (n, part) in r.segments.iter().enumerate().take(last).skip(skip) {
+                    let target = &scopes[owner];
+                    let Some(field) = target.labels.get(part.as_str()) else {
+                        break;
+                    };
+                    if let Some(&child) = target.children.get(field) {
+                        owner = child;
+                    } else if target.row_results.contains_key(field)
+                        || target.alternatives.contains_key(field)
+                    {
+                        last = n;
+                        break;
+                    } else {
+                        return Err(error(
                             at,
                             format!("expected a statically selected import at {part}"),
-                        )
-                    })?;
+                        ));
+                    }
                 }
             }
-            self.member(
-                v,
-                export,
-                format!("#projection{export}"),
-                value.expect("BUG: a path has a final member"),
-            );
+            let export = self.change_label(scopes, &defs);
+            let mut owners = Vec::new();
+            let mut first_input = None;
+            let mut next = Vec::new();
+            for &v in &defs {
+                let mut owner = v;
+                let mut value = None;
+                for (n, part) in r
+                    .segments
+                    .iter()
+                    .chain([&r.name])
+                    .enumerate()
+                    .take(last + 1)
+                    .skip(skip)
+                {
+                    let target = &scopes[owner];
+                    let &field = target.labels.get(part.as_str()).ok_or_else(|| {
+                        let user = user.unwrap_or_else(|| {
+                            scopes[v].parent.expect("BUG: selected use has a caller")
+                        });
+                        target.missing(&scopes[user], part, at)
+                    })?;
+                    if n == r.segments.len() {
+                        owners.push(owner);
+                        if let Some(caller) = inherited.filter(|_| {
+                            matches!(
+                                target.spec.data.get(field).map(|d| &d.value),
+                                Some(DataValue::Definition { .. })
+                            )
+                        }) {
+                            let first = *first_input.get_or_insert((owner, field));
+                            check_constraints(scopes, caller, first, (owner, field), at)?;
+                        }
+                    }
+                    let (read, _) = self.member_of(scopes, owner, field, part, at, value)?;
+                    value = Some(read);
+                    if n == last {
+                        for row in instances_of(target, field) {
+                            if !next.contains(&row) {
+                                next.push(row);
+                            }
+                        }
+                    } else {
+                        owner = target.children[&field];
+                    }
+                }
+                self.member(
+                    v,
+                    export,
+                    format!("#projection{export}"),
+                    value.expect("BUG: a path has a final member"),
+                );
+            }
+            id = self.push(at, Form::Across(defs, export), vec![id]);
+            if last == r.segments.len() {
+                if let Some(caller) = inherited {
+                    self.inherited_reads
+                        .insert(id, (caller, r.to_string(), owners));
+                } else if user.is_some() {
+                    self.shared_reads.insert(id, (r.to_string(), owners));
+                }
+                return Ok(id);
+            }
+            defs = definitions(scopes, &next);
+            skip = last + 1;
         }
-        let read = self.push(at, Form::Across(defs, export), vec![id]);
-        if let Some(caller) = inherited {
-            self.inherited_reads
-                .insert(read, (caller, r.to_string(), owners));
+    }
+
+    /// Read a path from an instance that can have any of these definitions.
+    fn read(
+        &mut self,
+        scopes: &[Scope],
+        d: usize,
+        rows: &[usize],
+        path: &Reference,
+        at: &Span,
+        receiver: usize,
+    ) -> Result<usize, Error> {
+        let defs = definitions(scopes, rows);
+        match defs[..] {
+            [row] => self.path(scopes, row, path, at, Some(receiver)),
+            _ if instances::mixed(scopes, rows) => self.project_versions(
+                scopes,
+                Versions {
+                    definitions: defs,
+                    user: Some(d),
+                },
+                receiver,
+                path,
+                0,
+                at,
+            ),
+            _ => self.project_versions(scopes, Versions::of(defs), receiver, path, 0, at),
         }
-        Ok(read)
+    }
+
+    /// Read one member of an instance, and the label that holds the checked value.
+    fn member_of(
+        &mut self,
+        scopes: &[Scope],
+        d: usize,
+        label: usize,
+        name: &str,
+        at: &Span,
+        base: Option<usize>,
+    ) -> Result<(usize, usize), Error> {
+        let scope = &scopes[d];
+        if scope
+            .open_fields
+            .as_ref()
+            .is_some_and(|open| !open.contains(&label))
+        {
+            return Err(error(
+                at,
+                format!("the open row cannot read configured member {name}"),
+            ));
+        }
+        if scope.recursive_template == Some(label) {
+            return Err(error(
+                at,
+                format!("{name} configures recursive rows and is not an instance"),
+            ));
+        }
+        let keyed = scope.keyed_rows.contains(&label) && scope.rows.contains_key(&label);
+        let self_key = keyed && scope.rows[&label] == d;
+        let label = if scope.mapped_list(label) || keyed && !self_key {
+            scope.labels.len() + label
+        } else {
+            label
+        };
+        let id = match base {
+            None => self.push(at, Form::Name((d, label)), vec![]),
+            Some(receiver) => self.push(at, Form::Projection((d, label)), vec![receiver]),
+        };
+        if !self_key {
+            return Ok((id, label));
+        }
+        // The checked expression retains the row type for recursive reads.
+        // A second member would widen it to ordinary instances.
+        let check = (d, scope.labels.len() + label);
+        let valid = match base {
+            None => self.push(at, Form::Name(check), vec![]),
+            Some(receiver) => self.push(at, Form::Projection(check), vec![receiver]),
+        };
+        let checked = self.push(at, Form::Choose, vec![id, valid, id]);
+        if base.is_none() {
+            self.checked_self_lists.insert(checked, (d, label));
+        }
+        Ok((checked, label))
     }
 
     fn path(
@@ -845,8 +974,9 @@ impl Graph {
         mut base: Option<usize>,
     ) -> Result<usize, Error> {
         if let (Some(receiver), Some(defs)) = (base, self.row_versions.get(&d)) {
-            return self.project_versions(scopes, defs.clone(), receiver, r, 0, at);
+            return self.project_versions(scopes, Versions::of(defs.clone()), receiver, r, 0, at);
         }
+        let user = d;
         let caller = &scopes[d];
         for (position, name) in r.segments.iter().chain([&r.name]).enumerate() {
             let scope = &scopes[d];
@@ -854,49 +984,7 @@ impl Graph {
                 .labels
                 .get(name.as_str())
                 .ok_or_else(|| scope.missing(caller, name, at))?;
-            if scope
-                .open_fields
-                .as_ref()
-                .is_some_and(|open| !open.contains(&label))
-            {
-                return Err(error(
-                    at,
-                    format!("the open row cannot read configured member {name}"),
-                ));
-            }
-            if scope.recursive_template == Some(label) {
-                return Err(error(
-                    at,
-                    format!("{name} configures recursive rows and is not an instance"),
-                ));
-            }
-            let keyed = scope.keyed_rows.contains(&label) && scope.rows.contains_key(&label);
-            let self_key = keyed && scope.rows[&label] == d;
-            let label = if scope.mapped_list(label) || keyed && !self_key {
-                scope.labels.len() + label
-            } else {
-                label
-            };
-            let id = match base {
-                None => self.push(at, Form::Name((d, label)), vec![]),
-                Some(receiver) => self.push(at, Form::Projection((d, label)), vec![receiver]),
-            };
-            // The checked expression retains the row type for recursive reads.
-            // A second member would widen it to ordinary instances.
-            let id = if self_key {
-                let check = (d, scope.labels.len() + label);
-                let valid = match base {
-                    None => self.push(at, Form::Name(check), vec![]),
-                    Some(receiver) => self.push(at, Form::Projection(check), vec![receiver]),
-                };
-                let checked = self.push(at, Form::Choose, vec![id, valid, id]);
-                if base.is_none() {
-                    self.checked_self_lists.insert(checked, (d, label));
-                }
-                checked
-            } else {
-                id
-            };
+            let (id, label) = self.member_of(scopes, d, label, name, at, base)?;
             if let Some(versions) = scope.alternatives.get(&label) {
                 if position == r.segments.len() {
                     return Ok(id);
@@ -913,29 +1001,36 @@ impl Graph {
                     }
                 }
                 let defs: Vec<_> = versions.iter().map(|&(_, v)| v).collect();
-                return self.project_versions(scopes, defs, id, r, position + 1, at);
+                return self.project_versions(scopes, Versions::of(defs), id, r, position + 1, at);
             }
             base = Some(id);
-            if let Some(&next) = scope
-                .children
-                .get(&label)
-                .or_else(|| scope.row_results.get(&label))
-            {
-                if position < r.segments.len() {
-                    if let Some(defs) = self.row_versions.get(&next) {
-                        return self.project_versions(
-                            scopes,
-                            defs.clone(),
-                            id,
-                            r,
-                            position + 1,
-                            at,
-                        );
-                    }
-                }
-                d = next
-            } else if position < r.segments.len() {
+            if position == r.segments.len() {
+                break;
+            }
+            if let Some(&next) = scope.children.get(&label) {
+                d = next;
+                continue;
+            }
+            let Some(rows) = scope.row_results.get(&label) else {
                 return Err(error(at, format!("{name} is not a spec instance")));
+            };
+            match definitions(scopes, rows)[..] {
+                [next] => d = next,
+                ref defs => {
+                    let user = instances::mixed(scopes, rows).then_some(user);
+                    let defs = defs.to_vec();
+                    return self.project_versions(
+                        scopes,
+                        Versions {
+                            definitions: defs,
+                            user,
+                        },
+                        id,
+                        r,
+                        position + 1,
+                        at,
+                    );
+                }
             }
         }
         Ok(base.expect("BUG: reference has a final member"))
@@ -1521,7 +1616,7 @@ impl Graph {
                 let receiver = self.push(at, Form::Name((parent, alias)), vec![]);
                 let value = if let Some(versions) = versions {
                     let defs = versions.iter().map(|&(_, v)| v).collect();
-                    self.project_versions(scopes, defs, receiver, &path, 0, at)?
+                    self.project_versions(scopes, Versions::of(defs), receiver, &path, 0, at)?
                 } else {
                     self.path(scopes, definition, &path, at, Some(receiver))?
                 };
@@ -3109,24 +3204,13 @@ impl Graph {
         at: &Span,
     ) -> Result<usize, Error> {
         use crate::compiler::parsing::{ListCommand as List, ListPredicate::Instance};
-        let catalog = |origin| {
-            let ExpressionKind::ListType {
-                element: ParentType::List { inner },
-            } = e.table.kind(origin)
-            else {
-                return None;
-            };
-            let ParentType::Custom { name } = inner.as_ref() else {
-                return None;
-            };
-            scopes[d]
-                .catalogs
-                .get(&scopes[d].labels[rule])
-                .copied()
-                .or_else(|| {
-                    let label = scopes[d].labels.get(name.as_str())?;
-                    scopes[d].children.get(label).copied()
-                })
+        let label = scopes[d].labels[rule];
+        let mut lists = instances::Expressions {
+            scopes,
+            d,
+            rule: label,
+            table: &e.table,
+            known: BTreeMap::new(),
         };
         // Cast and rounding diagnostics share a table and render only on failure.
         let mut diagnostic_source = None;
@@ -3144,6 +3228,7 @@ impl Graph {
             .unwrap_or_default();
         let mut row_lists = BTreeMap::new();
         let mut last_row = BTreeMap::new();
+        let mut named_lists = BTreeMap::new();
         let mut shared_rows = std::collections::BTreeSet::new();
         for i in e.table.ids() {
             if let ExpressionKind::ListCommand { list, command } = e.table.kind(i) {
@@ -3151,6 +3236,7 @@ impl Graph {
                 row_lists.insert(i, origin);
                 match command {
                     List::With { .. } => {
+                        named_lists.entry(origin).or_insert(i);
                         last_row.insert(origin, i);
                     }
                     // Average reads the same rows for the total and the count.
@@ -3222,21 +3308,19 @@ impl Graph {
                 let origin = row_lists[&node.id];
                 let location = e.table.source(origin).map(span);
                 let at = location.as_ref().unwrap_or(at);
-                let (target, name) = match e.table.kind(origin) {
+                let name = match e.table.kind(origin) {
                     ExpressionKind::Reference(reference) => {
                         qualifier = &reference.segments;
-                        (
-                            row_type(scopes, d, &binders, context, reference, at)?,
-                            reference.name.as_str(),
-                        )
+                        reference.name.as_str()
                     }
-                    ExpressionKind::ListType { .. } => (catalog(origin), rule),
+                    ExpressionKind::ListType { .. } | ExpressionKind::List => rule,
                     _ => return Err(error(at, "expected a row list")),
                 };
-                Some((
-                    target.ok_or_else(|| error(at, "expected a list of instances"))?,
-                    name,
-                ))
+                let rows = known_instances(&mut lists, &binders, context, *list, at)?
+                    .filter(|found| found.list && !found.rows.is_empty())
+                    .ok_or_else(|| error(at, "expected a list of instances"))?
+                    .rows;
+                Some((rows, name))
             } else {
                 None
             };
@@ -3250,13 +3334,6 @@ impl Graph {
             });
         }
         let mut ids = Vec::new();
-        let origins = ListOrigins {
-            scopes,
-            d,
-            table: &e.table,
-            lists: &row_lists,
-            catalog: &catalog,
-        };
         for i in e.table.ids() {
             let location = e.table.source(i).map(span);
             let at = location.as_ref().unwrap_or(at);
@@ -3265,8 +3342,10 @@ impl Graph {
                     let ParentType::List { inner } = element else {
                         unreachable!("BUG: a list type has an element")
                     };
-                    let (ty, duration) = match catalog(i) {
-                        Some(row) if matches!(inner.as_ref(), ParentType::Custom { .. }) => (
+                    let row = instances::typed_list(element)
+                        .and_then(|name| scopes[d].typed_rows.get(&(label, name)));
+                    let (ty, duration) = match row {
+                        Some(&row) => (
                             Elem::Inst(
                                 self.row_versions
                                     .get(&row)
@@ -3275,13 +3354,33 @@ impl Graph {
                             ),
                             false,
                         ),
-                        _ => self.field_type(scopes, d, None, inner, at)?,
+                        None => self.field_type(scopes, d, None, inner, at)?,
                     };
                     let items = self.push(at, Form::Items(ty), vec![]);
                     if duration {
                         self.duration_items.insert(items);
                     }
                     items
+                }
+                ExpressionKind::List => {
+                    // The instances that the list starts with give its rows their type.
+                    let named = match named_lists.get(&i) {
+                        Some(&with) => {
+                            known_instances(&mut lists, &binders, contexts[i.index()], with, at)?
+                        }
+                        None => None,
+                    };
+                    let rows = named
+                        .map(|found| found.rows)
+                        .filter(|rows| !rows.is_empty())
+                        .ok_or_else(|| {
+                            error(
+                                at,
+                                "`list` holds the instances that it names, as in `list -> with alpha, beta`. Write the type for any other list, as in `number list`",
+                            )
+                        })?;
+                    let rows = definitions(scopes, &rows);
+                    self.push(at, Form::Items(Elem::Inst(rows)), vec![])
                 }
                 ExpressionKind::UnitConversion(arg, target) => {
                     let value = ids[arg.index()];
@@ -3292,7 +3391,7 @@ impl Graph {
                             let mut selected = None;
                             while let Some(index) = context {
                                 let binding = &binders[index];
-                                if let Some((row, alias)) = binding.row {
+                                if let Some((row, alias)) = binding.one_spec(scopes) {
                                     if let Some(path) = unit_name
                                         .strip_prefix(alias)
                                         .and_then(|tail| tail.strip_prefix('.'))
@@ -3316,7 +3415,7 @@ impl Graph {
                                 let mut depth = 0;
                                 while let Some(index) = context.filter(|_| selected.is_none()) {
                                     let binding = &binders[index];
-                                    selected = binding.row.and_then(|(row, _)| {
+                                    selected = binding.one_spec(scopes).and_then(|(row, _)| {
                                         let path = Self::row_unit(scopes, d, row, unit_name)?;
                                         Some((row, binding.operand, depth, path))
                                     });
@@ -3422,7 +3521,7 @@ impl Graph {
                     if let ParsedValue::NumberWithUnit(_, name) = v {
                         while let Some(index) = context {
                             let binding = &binders[index];
-                            if let Some((row, alias)) = binding.row {
+                            if let Some((row, alias)) = binding.one_spec(scopes) {
                                 if let Some(local) = self.local_amount(row, alias, v) {
                                     if receiver.is_some() {
                                         return Err(error(
@@ -3442,7 +3541,7 @@ impl Graph {
                         let mut depth = 0;
                         while let Some(index) = context.filter(|_| receiver.is_none()) {
                             let binding = &binders[index];
-                            receiver = binding.row.and_then(|(row, _)| {
+                            receiver = binding.one_spec(scopes).and_then(|(row, _)| {
                                 let local = self.row_literal(scopes, d, row, v, at)?;
                                 Some((row, binding.operand, depth, local))
                             });
@@ -3476,7 +3575,7 @@ impl Graph {
                             Form::OuterBinder(operand, field.depth)
                         };
                         let binder = self.push(at, form, vec![]);
-                        self.path(scopes, field.row, &field.path, at, Some(binder))?
+                        self.read(scopes, d, &field.rows, &field.path, at, binder)?
                     } else {
                         self.reference(scopes, d, r, at)?
                     }
@@ -3584,22 +3683,19 @@ impl Graph {
                         List::With {
                             rows: crate::compiler::parsing::ListWithRows::Values(values),
                         } => {
-                            let row = origins
-                                .rows(&binders, contexts[i.index()], row_lists[&i], at)?
-                                .map(|(row, _)| row);
+                            let context = contexts[i.index()];
+                            let rows = known_instances(&mut lists, &binders, context, *list, at)?
+                                .filter(|found| found.list)
+                                .map(|found| found.rows);
+                            let keyed = known_instances(&mut lists, &binders, context, i, at)?
+                                .is_some_and(|found| {
+                                    found.rows.iter().any(|&row| !scopes[row].fields.is_empty())
+                                });
                             if let [value] = values.as_slice() {
-                                if let ExpressionKind::Reference(r) = e.table.kind(*value) {
-                                    if row.is_some()
-                                        && row_type(
-                                            scopes,
-                                            d,
-                                            &binders,
-                                            contexts[i.index()],
-                                            r,
-                                            at,
-                                        )?
-                                        .is_some()
-                                    {
+                                if matches!(e.table.kind(*value), ExpressionKind::Reference(_)) {
+                                    let added =
+                                        known_instances(&mut lists, &binders, context, *value, at)?;
+                                    if rows.is_some() && added.is_some_and(|added| added.list) {
                                         ids.push(self.push(
                                             at,
                                             Form::Append,
@@ -3613,8 +3709,8 @@ impl Graph {
                             let mut extra = Vec::new();
                             for value in values {
                                 let arg = ids[value.index()];
-                                if let (Some(row), Form::Name((owner, alias))) =
-                                    (row, &self.nodes[arg].form)
+                                if let (Some(rows), Form::Name((owner, alias))) =
+                                    (&rows, &self.nodes[arg].form)
                                 {
                                     if *owner == d
                                         && (scopes[d].children.contains_key(alias)
@@ -3622,6 +3718,8 @@ impl Graph {
                                                 && scopes[d].alternatives.contains_key(alias)))
                                     {
                                         let alias = *alias;
+                                        let sources = instances_of(&scopes[d], alias);
+                                        let row = lists.row(rows, &sources);
                                         written += 1;
                                         extra.push(self.written_row(
                                             scopes,
@@ -3652,8 +3750,7 @@ impl Graph {
                             let extra = self.push(at, Form::AddedItems(operand), extra);
                             if written != before
                                 && contexts[i.index()].is_none()
-                                && (shared_rows.contains(&i)
-                                    || row.is_some_and(|r| !scopes[r].fields.is_empty()))
+                                && (shared_rows.contains(&i) || keyed)
                             {
                                 let joined = self.push(at, Form::Append, vec![operand, extra]);
                                 ids.push(self.shared_rows(
@@ -3669,12 +3766,19 @@ impl Graph {
                         }
                         List::Key { .. } => {
                             let row = match e.table.kind(row_lists[&i]) {
-                                ExpressionKind::Reference(r) if r.segments.is_empty() => {
-                                    row_type(scopes, d, &binders, contexts[i.index()], r, at)?
-                                }
-                                ExpressionKind::ListType { .. } => catalog(row_lists[&i]),
+                                ExpressionKind::Reference(r) if !r.segments.is_empty() => None,
+                                ExpressionKind::Reference(_)
+                                | ExpressionKind::ListType { .. }
+                                | ExpressionKind::List => known_instances(
+                                    &mut lists,
+                                    &binders,
+                                    contexts[i.index()],
+                                    i,
+                                    at,
+                                )?,
                                 _ => None,
                             }
+                            .and_then(|found| found.rows.first().copied())
                             .filter(|&row| !scopes[row].fields.is_empty())
                             .ok_or_else(|| {
                                 error(at, "expected a local list of instances for a key")
@@ -3687,14 +3791,26 @@ impl Graph {
                         List::With {
                             rows: crate::compiler::parsing::ListWithRows::FieldPairs(pairs),
                         } => {
-                            let (row, declared_key) = origins
-                                .rows(&binders, contexts[i.index()], row_lists[&i], at)?
-                                .ok_or_else(|| error(at, "expected a list of instances"))?;
+                            let (row, declared_key) = {
+                                let context = contexts[i.index()];
+                                let start = row_lists[&i];
+                                let Instances { rows, keyed, .. } =
+                                    known_instances(&mut lists, &binders, context, start, at)?
+                                        .filter(|found| found.list)
+                                        .ok_or_else(|| error(at, "expected a list of instances"))?;
+                                if rows.is_empty() || instances::mixed(scopes, &rows) {
+                                    return Err(error(
+                                        at,
+                                        "a row of values needs the spec that it fills. Start the list with that spec, as in `alpha list`, or name an instance",
+                                    ));
+                                }
+                                (rows[0], keyed)
+                            };
                             let target = &scopes[row];
                             written += 1;
                             let keyed = match e.table.kind(row_lists[&i]) {
                                 ExpressionKind::ListType { .. } => {
-                                    scopes[d].keyed_rows.contains(&scopes[d].labels[rule])
+                                    scopes[d].keyed_rows.contains(&label)
                                 }
                                 _ => is_view || declared_key,
                             };
@@ -3858,28 +3974,25 @@ impl Graph {
                             continue;
                         }
                         List::Find { keys } => {
-                            let (target, name) = match e.table.kind(row_lists[&i]) {
-                                ExpressionKind::Reference(r) => (
-                                    row_declaration(
-                                        scopes,
-                                        d,
-                                        &binders,
-                                        contexts[i.index()],
-                                        r,
-                                        at,
-                                    )?
-                                    .and_then(|(row, keyed)| (keyed || is_view).then_some(row)),
-                                    r.name.as_str(),
-                                ),
-                                ExpressionKind::ListType { .. } => (catalog(row_lists[&i]), rule),
-                                ExpressionKind::Member { path, .. } => (
-                                    origins
-                                        .rows(&binders, contexts[i.index()], row_lists[&i], at)?
-                                        .and_then(|(row, keyed)| (keyed || is_view).then_some(row)),
-                                    path.name.as_str(),
-                                ),
-                                _ => (None, rule),
+                            let context = contexts[i.index()];
+                            let start = row_lists[&i];
+                            let (declared, name) = match e.table.kind(start) {
+                                ExpressionKind::Reference(r) => (false, r.name.as_str()),
+                                ExpressionKind::ListType { .. } | ExpressionKind::List => {
+                                    (true, rule)
+                                }
+                                ExpressionKind::Member { path, .. } => (false, path.name.as_str()),
+                                _ => (false, rule),
                             };
+                            let from = known_instances(&mut lists, &binders, context, start, at)?;
+                            let keyed = is_view || declared || from.is_some_and(|from| from.keyed);
+                            let target = known_instances(&mut lists, &binders, context, *list, at)?
+                                .filter(|found| {
+                                    keyed
+                                        && !found.rows.is_empty()
+                                        && !instances::mixed(scopes, &found.rows)
+                                })
+                                .map(|found| found.rows[0]);
                             let Some(row) =
                                 target.filter(|&row| is_view || !scopes[row].fields.is_empty())
                             else {
@@ -3961,13 +4074,15 @@ impl Graph {
                     self.push(at, form, parts)
                 }
                 ExpressionKind::Member { base, path } => {
-                    let Some(&origin) = row_lists.get(base) else {
+                    if !row_lists.contains_key(base) {
                         return Err(error(at, "expected a selected row"));
-                    };
-                    let (row, _) = origins
-                        .rows(&binders, contexts[i.index()], origin, at)?
-                        .ok_or_else(|| error(at, "member access requires a list of instances"))?;
-                    self.path(scopes, row, path, at, Some(ids[base.index()]))?
+                    }
+                    let rows =
+                        known_instances(&mut lists, &binders, contexts[i.index()], *base, at)?
+                            .filter(|found| !found.list)
+                            .ok_or_else(|| error(at, "member access requires a list of instances"))?
+                            .rows;
+                    self.read(scopes, d, &rows, path, at, ids[base.index()])?
                 }
                 ExpressionKind::DateCalendar(kind, unit, x) => {
                     let now = self.clock(scopes, d, at);

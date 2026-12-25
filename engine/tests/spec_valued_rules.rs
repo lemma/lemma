@@ -371,53 +371,68 @@ rule total:
 }
 
 #[test]
-fn branches_of_different_spec_versions_are_a_planning_error() {
-    let message = document::load_err(
+fn branches_can_return_different_versions_of_a_spec() {
+    let engine = document::load_ok(
         r#"
-spec item
+spec item 2025-01-01
 data n: number
+rule fee: n
 
 spec item 2025-06-01
-data n: text
+data label: text
+data n: number
+rule fee: n * 2
 
 spec pick
 data flag: boolean
-uses early: item
+uses early: item 2025-01-01
+  -> with n: 3
 uses late: item 2025-06-01
+  -> with n: 5
 rule chosen:
   early
   unless flag then late
+rule fee: chosen.fee
 "#,
     );
-    assert_eq!(
-        message,
-        "source-1.lemma:175..179: branch result differs from the rule type"
-    );
+    for (flag, fee) in [(false, 3), (true, 10)] {
+        let answer = engine
+            .evaluate("pick", "2026", "2026", lemma_engine::data! {"flag": flag})
+            .expect("evaluate");
+        assert_eq!(answer["fee"], fee, "{flag}");
+    }
 }
 
 #[test]
-fn branches_of_different_specs_are_a_planning_error() {
-    let message = document::load_err(
+fn branches_can_return_different_specs() {
+    let engine = document::load_ok(
         r#"
 spec left
 data n: number
 
 spec right
+data note: text
 data n: number
 
 spec pick
 data flag: boolean
 uses a: left
+  -> with n: 1
 uses b: right
+  -> with n: 2
 rule chosen:
   a
   unless flag then b
+rule same: chosen
+rule n: same.n
 "#,
     );
-    assert_eq!(
-        message,
-        "source-1.lemma:146..147: branch result differs from the rule type"
-    );
+    for (flag, n) in [(false, 1), (true, 2)] {
+        let answer = engine
+            .evaluate("pick", "2026", "2026", lemma_engine::data! {"flag": flag})
+            .expect("evaluate");
+        assert_eq!(answer["n"], n, "{flag}");
+    }
 }
 
 #[test]

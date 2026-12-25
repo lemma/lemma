@@ -149,4 +149,5 @@ rule total:
 - A row reads only its own data. A value every row needs from the enclosing spec is bound once, under the `uses` the list names: `uses line -> with vat_rate: vat_rate` binds `vat_rate` in every row of `data lines: line list`, which then cannot set it. A value that differs per row is set in the row (`-> with band: 0 eur...38000 eur, rate: 36%`).
 - Inside `spec part` with `data components: part list`, `uses part -> with x: y` binds `x` in its own rows, at every level.
 - A spec may hold a list of its own rows (`data components: part list` inside `spec part`); rows come from evaluation data only.
+- A rule list may hold instances of different specs: `rule vehicles: list -> with transporter, courier` names `uses` instances. A member that is read (`vehicles -> sum cost`) must exist in every spec that the rows can have, with types that meet. `list` without a type takes named instances only; field pairs need a spec (`van list -> with payload: 900`). `-> key` needs rows of one spec.
 - List commands (`find`, `sum`, `where`, ...) are rule expressions, never `data` commands (see **Rules**).

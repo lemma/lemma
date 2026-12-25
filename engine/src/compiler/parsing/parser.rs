@@ -4520,6 +4520,10 @@ impl Parser {
                 ))
             }
             TokenKind::NumberLit => expr_step(self.parse_number_expression()),
+            TokenKind::List => {
+                let tok = self.next()?;
+                expr_step(self.new_expression(ExpressionKind::List, self.make_source(tok.span)))
+            }
             k if can_be_label(k) => {
                 let reference = self.parse_expression_reference()?;
                 let span = self.span_covering(&start_span, &self.last_span);

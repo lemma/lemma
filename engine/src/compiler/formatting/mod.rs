@@ -728,10 +728,17 @@ fn format_rule(rule: &LemmaRule, max_cols: usize) -> String {
 
 /// The expression within `max_cols` columns, wrapped at operators ([`display_wrapped`]).
 /// A sealed-catalog spine (`base`, optional `-> key`, then aligned `-> with` field rows)
-/// prints as a multi-line padded table instead.
+/// prints as a multi-line padded table instead. The commands on a `list` without a type each
+/// have a line of their own.
 fn format_expr_wrapped(expr: &Expression, column: usize, max_cols: usize, indent: &str) -> String {
-    format_list_catalog_table(expr, indent)
-        .unwrap_or_else(|| display_wrapped(expr.root(), column, max_cols, indent.len()))
+    format_list_catalog_table(expr, indent).unwrap_or_else(|| {
+        let mut start = expr.root;
+        while let ExpressionKind::ListCommand { list, .. } = expr.table.kind(start) {
+            start = *list;
+        }
+        let own_lines = matches!(expr.table.kind(start), ExpressionKind::List);
+        display_wrapped(expr.root(), column, max_cols, indent.len(), own_lines)
+    })
 }
 
 /// `base -> key? -> with field: … -> with …` when every `-> with` shares field order:

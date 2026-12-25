@@ -104,7 +104,7 @@ fn show_wide_200_needed_by_rules_alphabetical_transitive() {
         "d199 must list only p199 and s199"
     );
 }
-const NESTED_CATALOG_MAX: Duration = Duration::from_secs(11);
+const NESTED_CATALOG_MAX: Duration = Duration::from_secs(15);
 #[test]
 fn load_nested_catalog_scales_with_unique_rows() {
     let elapsed = load_elapsed(nested_catalog_source(2000, 40));

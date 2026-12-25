@@ -746,12 +746,13 @@ fn operand_widths(segments: &[Segment]) -> Vec<usize> {
 /// `node` within `max_cols` columns. A line that would be longer wraps at an operator,
 /// also within parentheses. The first line starts at `column`. Operators of `node` itself
 /// start a line at `indent`, operators of a node in it two further than the line that node
-/// starts on.
+/// starts on. With `own_lines`, every operator of `node` itself starts a line.
 pub(crate) fn display_wrapped<'a, N: SyntaxNode<'a>>(
     node: N,
     column: usize,
     max_cols: usize,
     indent: usize,
+    own_lines: bool,
 ) -> String {
     let root_is_operator = match node.view() {
         SyntaxView::Chain { .. }
@@ -792,7 +793,8 @@ pub(crate) fn display_wrapped<'a, N: SyntaxNode<'a>>(
                 Wrap::Stays => node_indent + operand_width > max_cols && fits(segment.text.len()),
             };
             // A line that starts deeper is the rest of an operand; this operator follows it.
-            if line_depth <= depth && (fits(operand_width) || stays) {
+            let own_line = own_lines && depth == 1;
+            if !own_line && line_depth <= depth && (fits(operand_width) || stays) {
                 out.push(' ');
                 line_width += 1;
             } else {
@@ -1307,7 +1309,10 @@ mod tests {
             product(vec![name("b"), name("c")]),
             name("d"),
         ]);
-        assert_eq!(display_wrapped(&tree, 2, 9, 2), "a\n  + b * c\n  + d");
+        assert_eq!(
+            display_wrapped(&tree, 2, 9, 2, false),
+            "a\n  + b * c\n  + d"
+        );
     }
 
     #[test]
@@ -1318,7 +1323,7 @@ mod tests {
             sum(vec![name("d"), name("e")]),
         ]);
         assert_eq!(
-            display_wrapped(&tree, 4, 13, 4),
+            display_wrapped(&tree, 4, 13, 4, false),
             "a and b\n    and c\n    and d + e"
         );
     }
@@ -1327,18 +1332,18 @@ mod tests {
     fn filled_chain_parenthesizes_same_precedence_right_operand() {
         let inner = Tree::Nary(ArithmeticComputation::Subtract, vec![name("b"), name("c")]);
         let tree = Tree::Nary(ArithmeticComputation::Subtract, vec![name("a"), inner]);
-        assert_eq!(display_wrapped(&tree, 2, 11, 2), "a\n  - (b - c)");
+        assert_eq!(display_wrapped(&tree, 2, 11, 2, false), "a\n  - (b - c)");
     }
 
     #[test]
     fn filled_power_parenthesizes_same_precedence_left_operand() {
         let tree = power(power(name("a"), name("b")), name("c"));
-        assert_eq!(display_wrapped(&tree, 2, 9, 2), "(a ^ b)\n  ^ c");
+        assert_eq!(display_wrapped(&tree, 2, 9, 2, false), "(a ^ b)\n  ^ c");
     }
 
     #[test]
     fn filled_chain_keeps_bare_math_prefix() {
         let tree = product(vec![name("n"), Tree::Abs(Box::new(name("x")))]);
-        assert_eq!(display_wrapped(&tree, 2, 9, 2), "n\n  * abs x");
+        assert_eq!(display_wrapped(&tree, 2, 9, 2, false), "n\n  * abs x");
     }
 }

@@ -1,7 +1,11 @@
 //! Index declarations by identity. Expand the selected use tree iteratively.
 //! Each occurrence gets a definition so argument ranks stay local to its caller.
+use super::instances::{self, copied_use, receiving_row, typed_list};
 use super::{error, Error, Selection, Spec};
-use crate::compiler::parsing::{DataValue, DateTimeValue, LemmaSpec, ParseResult, Source};
+use crate::compiler::parsing::arena::ExprId;
+use crate::compiler::parsing::{
+    DataValue, DateTimeValue, Expression, LemmaRule, LemmaSpec, ParseResult, Source,
+};
 use crate::runtime::Span;
 use chrono::NaiveDate;
 use std::collections::{BTreeMap, BTreeSet};
@@ -60,9 +64,14 @@ pub(super) struct Scope<'a> {
     pub forwarded_rows: BTreeMap<usize, usize>,
     // A written list uses its first row as the handle for the complete selection.
     pub catalog_versions: Vec<(Option<u64>, usize)>,
-    pub catalogs: BTreeMap<usize, usize>,
+    /// The row definitions of the lists that rules give.
+    pub catalogs: BTreeMap<usize, Vec<usize>>,
     // Instance-valued rules, resolved after list argument forwarding.
-    pub row_results: BTreeMap<usize, usize>,
+    pub row_results: BTreeMap<usize, Vec<usize>>,
+    /// The row definition of each list type (`tariff list`) in a rule, by the name it uses.
+    pub typed_rows: BTreeMap<(usize, &'a str), usize>,
+    /// The row definitions of the named instances that a rule adds to lists of other specs.
+    pub named_rows: BTreeMap<usize, Vec<usize>>,
     pub keyed_rows: BTreeSet<usize>,
     pub fallback: BTreeMap<usize, Vec<(Span, usize, Option<usize>)>>,
     pub fields: Vec<usize>,
@@ -266,6 +275,8 @@ impl<'a> Scope<'a> {
             catalog_versions: Vec::new(),
             catalogs: BTreeMap::new(),
             row_results: BTreeMap::new(),
+            typed_rows: BTreeMap::new(),
+            named_rows: BTreeMap::new(),
             keyed_rows: BTreeSet::new(),
             repository_rows: BTreeSet::new(),
             recursive_template: None,
@@ -370,8 +381,9 @@ impl<'a> Scope<'a> {
             .keys()
             .any(|&l| self.inherited(l) || self.templates.get(&l) == Some(&l))
             || self
-                .catalogs
+                .typed_rows
                 .values()
+                .chain(self.named_rows.values().flatten())
                 .any(|&row| !scopes[row].catalog_versions.is_empty())
     }
 
@@ -485,8 +497,10 @@ impl<'a> Scope<'a> {
             .chain(self.rows.values_mut())
             .chain(self.forwarded_rows.values_mut())
             .chain(self.mapped_children.values_mut())
-            .chain(self.catalogs.values_mut())
-            .chain(self.row_results.values_mut())
+            .chain(self.catalogs.values_mut().flatten())
+            .chain(self.row_results.values_mut().flatten())
+            .chain(self.typed_rows.values_mut())
+            .chain(self.named_rows.values_mut().flatten())
             .chain(self.storage.iter_mut())
             .chain(self.parent.iter_mut())
         {
@@ -584,12 +598,13 @@ fn slices<'a>(
                 }
             }
             for rule in &spec.rules {
-                let e = &rule.expression;
-                for id in e.table.ids() {
-                    if let crate::compiler::parsing::ExpressionKind::ListType { element } =
-                        e.table.kind(id)
-                    {
-                        visit_list(element, &rule.source_location)?;
+                for e in expressions(rule) {
+                    for id in e.table.ids() {
+                        if let crate::compiler::parsing::ExpressionKind::ListType { element } =
+                            e.table.kind(id)
+                        {
+                            visit_list(element, &rule.source_location)?;
+                        }
                     }
                 }
             }
@@ -1801,6 +1816,8 @@ pub(super) fn resolve_catalog<'a>(
             }
         }
         for rule in &spec.rules {
+            let at = span(&rule.source_location);
+            let label = scopes[i].labels[rule.name.as_str()];
             let e = &rule.expression;
             let mut cursor = e.root;
             let mut fields = None;
@@ -1809,75 +1826,155 @@ pub(super) fn resolve_catalog<'a>(
             {
                 if let crate::compiler::parsing::ListCommand::Key { fields: key } = command {
                     if fields.replace(key).is_some() {
-                        return Err(error(&span(&rule.source_location), "a list has one key"));
+                        return Err(error(&at, "a list has one key"));
                     }
                 }
                 cursor = *list;
             }
-            let crate::compiler::parsing::ExpressionKind::ListType {
-                element: crate::compiler::parsing::ParentType::List { inner },
-            } = e.table.kind(cursor)
-            else {
-                continue;
-            };
-            let crate::compiler::parsing::ParentType::Custom { name } = inner.as_ref() else {
-                continue;
-            };
-            let at = span(&rule.source_location);
-            let mut target = name.as_str();
-            let mut follows = scopes[i].follows;
-            let mut key = scopes[i].key;
-            let mut repo = scopes[i].repo.as_deref();
-            if let Some(data) = scopes[i].labels.get(target).and_then(|&l| spec.data.get(l)) {
-                let DataValue::Import {
-                    spec_ref,
-                    effective_ref,
-                    ..
-                } = &data.value
+            let start = e.table.kind(cursor);
+            // The list that the rule starts from comes first, because it can have a key.
+            let types = std::iter::once(start).chain(
+                expressions(rule).flat_map(|e| e.table.ids().map(move |id| e.table.kind(id))),
+            );
+            for (n, kind) in types.enumerate() {
+                let crate::compiler::parsing::ExpressionKind::ListType { element } = kind else {
+                    continue;
+                };
+                let Some(name) = typed_list(element) else {
+                    continue;
+                };
+                if scopes[i].typed_rows.contains_key(&(label, name)) {
+                    continue;
+                }
+                let mut target = name;
+                let mut follows = scopes[i].follows;
+                let mut key = scopes[i].key;
+                let mut repo = scopes[i].repo.as_deref();
+                if let Some(data) = scopes[i].labels.get(target).and_then(|&l| spec.data.get(l)) {
+                    let DataValue::Import {
+                        spec_ref,
+                        effective_ref,
+                        ..
+                    } = &data.value
+                    else {
+                        continue;
+                    };
+                    if effective_ref.is_some() {
+                        return Err(error(&at, "a sealed catalog needs a fixed row definition"));
+                    }
+                    target = &spec_ref.name;
+                    repo = spec_ref
+                        .repository
+                        .as_ref()
+                        .map(|r| r.name.as_str())
+                        .or(repo);
+                    if let Some(date) = &spec_ref.effective {
+                        follows = false;
+                        key = instant(date, &at)?;
+                    }
+                }
+                let candidates = if selection == RootSelection::Declaration
+                    && i == 0
+                    && follows
+                    && catalog.versions(repo, target).is_some()
+                {
+                    slices(catalog, repo, target, &at, i, Some(&scopes[i]))?
+                } else {
+                    let mut child = select(catalog, repo, target, key, &at, Some(i), None)?;
+                    child.inherit_selection(&scopes[i], follows);
+                    vec![(None, child)]
+                };
+                let fields = fields.filter(|_| n == 0);
+                let index = add_row(&mut scopes, &mut count, candidates, fields, &at, resources)?;
+                scopes[i].typed_rows.insert((label, name), index);
+                if n == 0 {
+                    scopes[i].catalogs.insert(label, vec![index]);
+                    if fields.is_some() {
+                        scopes[i].keyed_rows.insert(label);
+                    }
+                }
+            }
+            if fields.is_some() && matches!(start, crate::compiler::parsing::ExpressionKind::List) {
+                scopes[i].keyed_rows.insert(label);
+            }
+        }
+        // A named instance is copied to a row. A list of its own spec has a row
+        // definition for it. In any other list it gets one of its own.
+        for rule in &spec.rules {
+            let label = scopes[i].labels[rule.name.as_str()];
+            for (n, e) in expressions(rule).enumerate() {
+                for id in e.table.ids() {
+                    let Some((list, path)) = named_values(e, id) else {
+                        continue;
+                    };
+                    let mut rows = list_start(&scopes[i], rule, e, list);
+                    for path in path {
+                        let Some((_, sources)) = copied_use(&scopes[i], path) else {
+                            continue;
+                        };
+                        let named = scopes[i].named_rows.get(&label).into_iter().flatten();
+                        let row = match receiving_row(&scopes, rows.iter().chain(named), &sources) {
+                            Some(row) => row,
+                            None => {
+                                let versions = scopes[i]
+                                    .alternatives
+                                    .values()
+                                    .find(|versions| versions[0].1 == sources[0]);
+                                let versions = versions
+                                    .cloned()
+                                    .unwrap_or_else(|| vec![(None, sources[0])]);
+                                let candidates = versions
+                                    .into_iter()
+                                    .map(|(start, source)| {
+                                        let mut row = scopes[source].clone();
+                                        row.bound.clear();
+                                        (start, row)
+                                    })
+                                    .collect();
+                                let at = span(&rule.source_location);
+                                let row = add_row(
+                                    &mut scopes,
+                                    &mut count,
+                                    candidates,
+                                    None,
+                                    &at,
+                                    resources,
+                                )?;
+                                scopes[i].named_rows.entry(label).or_default().push(row);
+                                row
+                            }
+                        };
+                        if !rows.contains(&row) {
+                            rows.push(row);
+                        }
+                    }
+                    if n == 0 && spine(e).any(|command| command == id) {
+                        let known = scopes[i].catalogs.entry(label).or_default();
+                        for row in rows {
+                            if !known.contains(&row) {
+                                known.push(row);
+                            }
+                        }
+                    }
+                }
+            }
+            // A list without a type takes its key once its instances are known.
+            let e = &rule.expression;
+            for id in spine(e) {
+                let crate::compiler::parsing::ExpressionKind::ListCommand {
+                    list,
+                    command: crate::compiler::parsing::ListCommand::Key { fields },
+                } = e.table.kind(id)
                 else {
                     continue;
                 };
-                if effective_ref.is_some() {
-                    return Err(error(&at, "a sealed catalog needs a fixed row definition"));
+                if matches!(
+                    e.table.kind(list_origin(e, *list)),
+                    crate::compiler::parsing::ExpressionKind::List
+                ) {
+                    let rows = scopes[i].catalogs.get(&label).cloned().unwrap_or_default();
+                    set_key(&mut scopes, &rows, fields, &span(&rule.source_location))?;
                 }
-                target = &spec_ref.name;
-                repo = spec_ref
-                    .repository
-                    .as_ref()
-                    .map(|r| r.name.as_str())
-                    .or(repo);
-                if let Some(date) = &spec_ref.effective {
-                    follows = false;
-                    key = instant(date, &at)?;
-                }
-            }
-            let candidates = if selection == RootSelection::Declaration
-                && i == 0
-                && follows
-                && catalog.versions(repo, target).is_some()
-            {
-                slices(catalog, repo, target, &at, i, Some(&scopes[i]))?
-            } else {
-                let mut child = select(catalog, repo, target, key, &at, Some(i), None)?;
-                child.inherit_selection(&scopes[i], follows);
-                vec![(None, child)]
-            };
-            let mut versions = Vec::new();
-            for (start, mut child) in candidates {
-                if let Some(fields) = fields {
-                    assign_key(&mut child, fields, at.clone())?;
-                }
-                let index = add_scope(&mut scopes, &mut count, child, &at, resources)?;
-                versions.push((start, index));
-            }
-            let index = versions[0].1;
-            if versions.len() > 1 {
-                scopes[index].catalog_versions = versions;
-            }
-            let label = scopes[i].labels[rule.name.as_str()];
-            scopes[i].catalogs.insert(label, index);
-            if fields.is_some() {
-                scopes[i].keyed_rows.insert(label);
             }
         }
         // A list operation that retains its rows also retains their field and key declarations.
@@ -1915,8 +2012,8 @@ pub(super) fn resolve_catalog<'a>(
             if selects_row {
                 // An inline list has no source rule to follow in resolve_rule_results.
                 let label = scopes[i].labels[rule.name.as_str()];
-                if let Some(&row) = scopes[i].catalogs.get(&label) {
-                    scopes[i].row_results.insert(label, row);
+                if let Some(rows) = scopes[i].catalogs.get(&label).cloned() {
+                    scopes[i].row_results.insert(label, rows);
                 }
                 continue;
             }
@@ -1934,23 +2031,32 @@ pub(super) fn resolve_catalog<'a>(
         let mut ready = scopes[i]
             .rows
             .iter()
-            .chain(&scopes[i].catalogs)
-            .map(|(&l, &row)| (l, row))
+            .map(|(&l, &row)| (l, vec![row]))
+            .chain(
+                scopes[i]
+                    .catalogs
+                    .iter()
+                    .map(|(&l, rows)| (l, rows.clone())),
+            )
             .collect::<Vec<_>>();
-        while let Some((source, row)) = ready.pop() {
+        while let Some((source, rows)) = ready.pop() {
             for target in aliases.remove(&source).into_iter().flatten() {
-                if let Some((fields, at)) = keys.remove(&target) {
-                    for (_, other) in scopes[row].catalog_versions.clone().into_iter().skip(1) {
-                        assign_key(&mut scopes[other], fields, at.clone())?;
+                let mut rows = rows.clone();
+                // The rule can add instances of other specs to the rows it reads.
+                for &row in scopes[i].catalogs.get(&target).into_iter().flatten() {
+                    if !rows.contains(&row) {
+                        rows.push(row);
                     }
-                    assign_key(&mut scopes[row], fields, at)?;
+                }
+                if let Some((fields, at)) = keys.remove(&target) {
+                    set_key(&mut scopes, &rows, fields, &at)?;
                     scopes[i].keyed_rows.insert(target);
                 }
                 if scopes[i].keyed_rows.contains(&source) {
                     scopes[i].keyed_rows.insert(target);
                 }
-                scopes[i].catalogs.insert(target, row);
-                ready.push((target, row));
+                scopes[i].catalogs.insert(target, rows.clone());
+                ready.push((target, rows));
             }
         }
         for rule in &spec.rules {
@@ -1980,15 +2086,12 @@ pub(super) fn resolve_catalog<'a>(
                         continue;
                     };
                     if r.segments.is_empty() {
-                        if let Some(&row) =
-                            scopes[i].labels.get(r.name.as_str()).and_then(|label| {
-                                scopes[i]
-                                    .rows
-                                    .get(label)
-                                    .or_else(|| scopes[i].catalogs.get(label))
-                            })
+                        if let Some(rows) = scopes[i]
+                            .labels
+                            .get(r.name.as_str())
+                            .and_then(|&label| local_list(&scopes[i], label))
                         {
-                            assign_key(&mut scopes[row], fields, span(&rule.source_location))?;
+                            set_key(&mut scopes, &rows, fields, &span(&rule.source_location))?;
                         }
                     }
                 }
@@ -2348,99 +2451,272 @@ pub(super) fn resolve_catalog<'a>(
         }
     }
     link_list_arguments(&mut scopes, resources)?;
-    resolve_rule_results(&mut scopes);
+    resolve_instances(&mut scopes)?;
     Ok(scopes)
 }
 
-// Follow qualified references and selected rows through rule aliases. A path
-// waiting on a rule resumes when that rule's result definition is known.
-fn resolve_rule_results(scopes: &mut [Scope]) {
-    use crate::compiler::parsing::{ExpressionKind as Expr, ListCommand as List};
-    let mut pending = Vec::new();
-    for (owner, scope) in scopes.iter().enumerate() {
-        for rule in &scope.spec.rules {
-            let label = scope.labels[rule.name.as_str()];
-            let e = &rule.expression;
-            let mut cursor = e.root;
-            let mut path = Vec::new();
-            loop {
-                let (reference, last) = match e.table.kind(cursor) {
-                    Expr::Reference(r) => (r, true),
-                    Expr::Member { base, path } => {
-                        cursor = *base;
-                        (path, false)
-                    }
-                    Expr::ListCommand {
-                        list,
-                        command:
-                            List::First
-                            | List::Last
-                            | List::Find { .. }
-                            | List::Where { .. }
-                            | List::Sort { .. }
-                            | List::Top { .. }
-                            | List::With { .. }
-                            | List::Key { .. },
-                    } => {
-                        cursor = *list;
-                        continue;
-                    }
-                    _ => break,
-                };
-                path.push(reference.name.as_str());
-                path.extend(reference.segments.iter().rev().map(String::as_str));
-                if last {
-                    let selects = matches!(
-                        e.table.kind(e.root),
-                        Expr::ListCommand {
-                            command: List::First | List::Last | List::Find { .. },
-                            ..
-                        }
-                    );
-                    pending.push((owner, label, owner, path, selects));
+/// The expressions of a rule: its value, and the condition and value of each branch.
+fn expressions(rule: &LemmaRule) -> impl Iterator<Item = &Expression> {
+    std::iter::once(&rule.expression).chain(
+        rule.unless_clauses
+            .iter()
+            .flat_map(|clause| [&clause.condition, &clause.result]),
+    )
+}
+
+/// The named values that a list command adds, with the list that receives them.
+fn named_values(
+    e: &Expression,
+    id: ExprId,
+) -> Option<(
+    ExprId,
+    impl Iterator<Item = &crate::compiler::parsing::Reference>,
+)> {
+    use crate::compiler::parsing::{ExpressionKind as Expr, ListCommand, ListWithRows};
+    let Expr::ListCommand {
+        list,
+        command: ListCommand::With {
+            rows: ListWithRows::Values(values),
+        },
+    } = e.table.kind(id)
+    else {
+        return None;
+    };
+    let paths = values
+        .iter()
+        .filter_map(|&value| match e.table.kind(value) {
+            Expr::Reference(path) => Some(path),
+            _ => None,
+        });
+    Some((*list, paths))
+}
+
+/// The list commands of an expression, from the last to the first.
+fn spine(e: &Expression) -> impl Iterator<Item = ExprId> + '_ {
+    let next = |id: ExprId| match e.table.kind(id) {
+        crate::compiler::parsing::ExpressionKind::ListCommand { list, .. } => Some((id, *list)),
+        _ => None,
+    };
+    std::iter::successors(next(e.root), move |&(_, list)| next(list)).map(|(id, _)| id)
+}
+
+/// The expression that a chain of list commands starts from.
+fn list_origin(e: &Expression, mut id: ExprId) -> ExprId {
+    while let crate::compiler::parsing::ExpressionKind::ListCommand { list, .. } = e.table.kind(id)
+    {
+        id = *list;
+    }
+    id
+}
+
+/// The rows of a list that the spec itself declares or gives.
+fn local_list(scope: &Scope, label: usize) -> Option<Vec<usize>> {
+    scope
+        .rows
+        .get(&label)
+        .map(|&row| vec![row])
+        .or_else(|| scope.catalogs.get(&label).cloned())
+}
+
+/// The rows that a list in a rule starts from, as far as the spec itself shows them.
+fn list_start<'a>(
+    scope: &Scope<'a>,
+    rule: &'a LemmaRule,
+    e: &'a Expression,
+    list: ExprId,
+) -> Vec<usize> {
+    use crate::compiler::parsing::ExpressionKind as Expr;
+    let mut label = scope.labels[rule.name.as_str()];
+    let mut start = e.table.kind(list_origin(e, list));
+    // Each step reads another rule. A cycle is reported with the calculation.
+    for _ in 0..=scope.spec.rules.len() {
+        match start {
+            Expr::ListType { element } => {
+                return typed_list(element)
+                    .and_then(|name| scope.typed_rows.get(&(label, name)))
+                    .map(|&row| vec![row])
+                    .unwrap_or_default();
+            }
+            Expr::Reference(path) if path.segments.is_empty() => {
+                let Some(&source) = scope.labels.get(path.name.as_str()) else {
                     break;
+                };
+                if let Some(rows) = local_list(scope, source) {
+                    return rows;
                 }
+                let Some(rule) = source
+                    .checked_sub(scope.spec.data.len())
+                    .map(|index| &scope.spec.rules[index])
+                else {
+                    break;
+                };
+                label = source;
+                let e = &rule.expression;
+                start = e.table.kind(list_origin(e, e.root));
+            }
+            _ => break,
+        }
+    }
+    Vec::new()
+}
+
+/// Add one row definition, with a definition for each version that its spec can have.
+fn add_row<'a>(
+    scopes: &mut Vec<Scope<'a>>,
+    count: &mut usize,
+    candidates: Vec<(Option<u64>, Scope<'a>)>,
+    fields: Option<&Vec<crate::compiler::parsing::Reference>>,
+    at: &Span,
+    resources: &crate::compiler::ResourceLimits,
+) -> Result<usize, Error> {
+    let mut versions = Vec::new();
+    for (start, mut child) in candidates {
+        if let Some(fields) = fields {
+            assign_key(&mut child, fields, at.clone())?;
+        }
+        let index = add_scope(scopes, count, child, at, resources)?;
+        versions.push((start, index));
+    }
+    let index = versions[0].1;
+    if versions.len() > 1 {
+        scopes[index].catalog_versions = versions;
+    }
+    Ok(index)
+}
+
+/// Give the rows of a list their key. The fields are those of one spec.
+fn set_key(
+    scopes: &mut [Scope],
+    rows: &[usize],
+    fields: &[crate::compiler::parsing::Reference],
+    at: &Span,
+) -> Result<(), Error> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    if instances::mixed(scopes, rows) {
+        return Err(instances::mixed_key(scopes, rows, at));
+    }
+    for &row in rows {
+        for (_, other) in scopes[row].catalog_versions.clone().into_iter().skip(1) {
+            assign_key(&mut scopes[other], fields, at.clone())?;
+        }
+        assign_key(&mut scopes[row], fields, at.clone())?;
+    }
+    Ok(())
+}
+
+type Readers = BTreeMap<(usize, usize), BTreeSet<(usize, usize)>>;
+
+/// The names in the value of a rule. They read no row around them.
+struct RuleNames<'r> {
+    reader: (usize, usize),
+    readers: &'r mut Readers,
+}
+
+impl instances::Names for RuleNames<'_> {
+    fn field(
+        &self,
+        _path: &crate::compiler::parsing::Reference,
+    ) -> Result<Option<instances::Field>, Error> {
+        Ok(None)
+    }
+
+    fn read(&mut self, rule: (usize, usize)) {
+        self.readers.entry(rule).or_default().insert(self.reader);
+    }
+}
+
+/// Find the instances that every rule can give, in all of its branches. A rule
+/// is read again only when a rule that it reads turns out to give more.
+fn resolve_instances(scopes: &mut [Scope]) -> Result<(), Error> {
+    use crate::compiler::parsing::ExpressionKind as Expr;
+    let mut rules = Vec::new();
+    for (d, scope) in scopes.iter_mut().enumerate() {
+        scope.catalogs.clear();
+        scope.row_results.clear();
+        for (n, rule) in scope.spec.rules.iter().enumerate() {
+            let gives = |e: &Expression| {
+                matches!(
+                    e.root_kind(),
+                    Expr::Reference(_)
+                        | Expr::Member { .. }
+                        | Expr::List
+                        | Expr::ListType { .. }
+                        | Expr::ListCommand { .. }
+                )
+            };
+            if gives(&rule.expression) || rule.unless_clauses.iter().any(|c| gives(&c.result)) {
+                rules.push((d, scope.spec.data.len() + n));
             }
         }
     }
-    let mut waiting = BTreeMap::<_, Vec<_>>::new();
-    while let Some((owner, label, mut current, mut path, selects)) = pending.pop() {
-        while let Some(name) = path.pop() {
-            let scope = &scopes[current];
-            let Some(&member) = scope.labels.get(name) else {
-                break;
+    let mut readers = Readers::new();
+    let mut waiting = rules.iter().copied().collect::<BTreeSet<_>>();
+    let mut queue = std::collections::VecDeque::from(rules);
+    while let Some((d, label)) = queue.pop_front() {
+        waiting.remove(&(d, label));
+        let scope = &scopes[d];
+        let rule = &scope.spec.rules[label - scope.spec.data.len()];
+        let at = span(&rule.source_location);
+        let known = scope
+            .catalogs
+            .get(&label)
+            .or_else(|| scope.row_results.get(&label));
+        let mut result: Option<instances::Instances> = None;
+        for e in std::iter::once(&rule.expression)
+            .chain(rule.unless_clauses.iter().map(|clause| &clause.result))
+        {
+            let mut expressions = instances::Expressions {
+                scopes,
+                d,
+                rule: label,
+                table: &e.table,
+                known: BTreeMap::new(),
             };
-            let instance = scope
-                .children
-                .get(&member)
-                .or_else(|| scope.row_results.get(&member));
-            let list = scope
-                .rows
-                .get(&member)
-                .or_else(|| scope.catalogs.get(&member));
-            let Some(&next) = instance.or(list) else {
-                path.push(name);
-                waiting
-                    .entry((current, member))
-                    .or_default()
-                    .push((owner, label, current, path, selects));
-                break;
+            let mut names = RuleNames {
+                reader: (d, label),
+                readers: &mut readers,
             };
-            if path.is_empty() {
-                if instance.is_some() || selects {
-                    scopes[owner].row_results.insert(label, next);
-                } else {
-                    if scope.keyed_rows.contains(&member) {
-                        scopes[owner].keyed_rows.insert(label);
+            let found = expressions.at(e.root, &at, &mut names);
+            // A failing path is reported when the expression itself is lowered.
+            let Some(found) = found.ok().flatten() else {
+                continue;
+            };
+            match &mut result {
+                None => result = Some(found),
+                Some(result) if result.list == found.list => {
+                    let keyed = result.keyed || found.keyed;
+                    result.extend(&found.rows);
+                    if keyed && instances::mixed(scopes, &result.rows) {
+                        return Err(instances::mixed_key(scopes, &result.rows, &at));
                     }
-                    scopes[owner].catalogs.insert(label, next);
                 }
-                pending.extend(waiting.remove(&(owner, label)).into_iter().flatten());
-                break;
+                Some(_) => (),
             }
-            current = next;
+        }
+        let Some(result) = result.filter(|result| !result.rows.is_empty()) else {
+            continue;
+        };
+        if known.is_some_and(|known| known.len() == result.rows.len()) {
+            continue;
+        }
+        let scope = &mut scopes[d];
+        if result.list {
+            if result.keyed {
+                scope.keyed_rows.insert(label);
+            }
+            scope.catalogs.insert(label, result.rows);
+        } else {
+            scope.row_results.insert(label, result.rows);
+        }
+        for &reader in readers.get(&(d, label)).into_iter().flatten() {
+            if waiting.insert(reader) {
+                queue.push_back(reader);
+            }
         }
     }
+    Ok(())
 }
 
 fn link_list_arguments(
@@ -2519,7 +2795,7 @@ fn link_list_arguments(
                             ),
                         ));
                     }
-                    let row = if let Some(&target) = owner.children.get(&member) {
+                    let rows = if let Some(&target) = owner.children.get(&member) {
                         if !r.segments.is_empty() {
                             return Err(error(&at, "a row copy needs a local use"));
                         }
@@ -2532,11 +2808,7 @@ fn link_list_arguments(
                                 .1
                                 .push(target);
                         }
-                        if declared == child {
-                            target
-                        } else {
-                            declared
-                        }
+                        vec![if declared == child { target } else { declared }]
                     } else {
                         if targets.len() != 1 {
                             return Err(error(
@@ -2545,12 +2817,21 @@ fn link_list_arguments(
                             ));
                         }
                         forwarded = Some((origin, member));
-                        *owner
-                            .rows
-                            .get(&member)
-                            .or_else(|| owner.catalogs.get(&member))
+                        local_list(owner, member)
                             .ok_or_else(|| error(&at, "expected a list or named use"))?
                     };
+                    if instances::mixed(scopes, &rows) {
+                        return Err(error(
+                            &at,
+                            format!(
+                                "{} takes instances of {}. {r} holds instances of {}",
+                                b.path,
+                                scopes[declared].identity(),
+                                instances::names(scopes, &rows)
+                            ),
+                        ));
+                    }
+                    let row = rows[0];
                     let instance = owner.children.get(&member).copied().unwrap_or(row);
                     if !std::ptr::eq(scopes[declared].spec, scopes[instance].spec)
                         || scopes[child].keyed_rows.contains(&label)
@@ -2577,7 +2858,7 @@ fn link_list_arguments(
     for scope in scopes.iter() {
         for rule in &scope.spec.rules {
             let expression = &rule.expression;
-            let Some(&row) = scope.catalogs.get(&scope.labels[rule.name.as_str()]) else {
+            let Some(rows) = scope.catalogs.get(&scope.labels[rule.name.as_str()]) else {
                 continue;
             };
             let mut cursor = expression.root;
@@ -2593,13 +2874,12 @@ fn link_list_arguments(
                         if let crate::compiler::parsing::ExpressionKind::Reference(reference) =
                             expression.table.kind(value)
                         {
-                            if let Some(&source) = scope
-                                .labels
-                                .get(reference.name.as_str())
-                                .filter(|_| reference.segments.is_empty())
-                                .and_then(|l| scope.children.get(l))
-                            {
-                                placed.push((row, source));
+                            if let Some((_, sources)) = copied_use(scope, reference) {
+                                let row = receiving_row(scopes, rows, &sources);
+                                placed.extend(
+                                    row.filter(|_| sources.len() == 1)
+                                        .map(|row| (row, sources[0])),
+                                );
                             }
                         }
                     }
@@ -2624,13 +2904,14 @@ fn link_list_arguments(
                     let Some(member) = owner.labels.get(reference.name.as_str()) else {
                         continue;
                     };
-                    let Some(&target) = owner
-                        .rows
-                        .get(member)
-                        .or_else(|| owner.catalogs.get(member))
+                    let Some(targets) = local_list(owner, *member)
+                        .filter(|targets| !instances::mixed(scopes, targets))
                     else {
                         continue;
                     };
+                    let target = targets[0];
+                    // The type of the list says which spec builds a row of values.
+                    let row = rows[0];
                     let versions = &scopes[row].catalog_versions;
                     for row in std::iter::once(row).chain(versions.iter().skip(1).map(|&(_, v)| v))
                     {

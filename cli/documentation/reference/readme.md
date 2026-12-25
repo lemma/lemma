@@ -713,7 +713,7 @@ For duration quantities, import SI types with `uses lemma std` so literals like 
 
 ## Lists
 
-A list is an ordered sequence of rows of one type. See [Lists](../learn/lists.md) in the learn guide for a walkthrough.
+A list is an ordered sequence of rows. Its rows are values of one type, or spec instances, which may have different Specs. See [Lists](../learn/lists.md) in the learn guide for a walkthrough.
 
 ### Declarations
 
@@ -722,6 +722,7 @@ A list is an ordered sequence of rows of one type. See [Lists](../learn/lists.md
 | `data x: V list` | values of data type `V` (`money list`, `date range list`) | yes (whole list and/or dotted rows) |
 | `data x: spec list` | instances of `spec` | yes (whole list; dotted keys only for fields a row does not write) |
 | `rule x: V list -> with ...` | fixed values | no |
+| `rule x: list -> with ada, order` | the named instances, of any Spec | no |
 | `rule x: <list expression>` | computed / sealed catalog | no |
 
 - Import one Spec with `uses`, own a list with `data x: spec list`, or seal a catalog as a list-valued rule.
@@ -745,6 +746,8 @@ data fares: money list
 - On a value list, `-> with` takes comma-separated values: literals, or names of data and rules.
 - On an instance list, `-> with field: value, field: value` adds one inline row. Fields are paths relative to the row Spec (`product.price`). A row may also continue over several lines after each comma.
 - `-> with ada, grace` adds named instances, declared with `uses`, as rows. Open fields inherit inputs from the named instance. A row override such as `staff.1.salary` takes precedence over `ada.salary`. Bindings on the list template apply to every row. Writing the same field on both the template and the source is a planning error. One `-> with` cannot mix field pairs and references.
+- In a Rule, a named instance may have another Spec than the other rows, and `unless` branches may return lists of different Specs. Each row keeps its own Spec. A member that is read (`vehicles -> sum cost`) must exist in every Spec that the rows can have, with types that meet; otherwise planning fails and names the member and the Spec. Members are matched by name. A name that only some of the Specs have is not a row member when the enclosing Spec defines that name: it then means the enclosing value.
+- `list` without a type holds the named instances of its `-> with` lines and is an error without them. Field pairs need the Spec that they fill: `van list -> with payload: 900`.
 - `-> with` only appends; it never replaces a row. In a Rule, `fares -> with 64 eur` appends to the current value of `fares`.
 - A binding such as `uses order: cart -> with items.2.price: 7` sets the price on the second row written in the cart Spec. Requests may still supply open fields such as `order.items.1.price`. Replacing the list or overwriting the bound price is an error.
 - A Rule that constructs a row can omit fields its consumers never read. If a reader needs a field without a binding or default, planning fails.
@@ -752,7 +755,7 @@ data fares: money list
 
 ### Keys
 
-- `-> key field, field` (instance lists only; at most once, before the first `-> with`) identifies rows by those fields of the row Spec. Dotted key fields are an error.
+- `-> key field, field` (instance lists of one Spec only; at most once, before the first `-> with`) identifies rows by those fields of the row Spec. Dotted key fields are an error.
 - Without `-> key`, rows are numbered `1` to `n` in row order. Value lists are always numbered.
 - In source rows, a duplicate key, or overlapping ranges on a range key, is a planning error. When a key field has options, each row key must be one of those options; options need not all have a row.
 - In evaluation-data rows, a duplicate key, an invalid option or overlapping ranges vetoes the whole list.

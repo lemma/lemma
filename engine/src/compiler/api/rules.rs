@@ -182,6 +182,7 @@ fn expression(plan: &Schema, ratios: &BTreeSet<(usize, usize)>, expr: &Expressio
             Kind::ListType { element } => {
                 json!({"type":"literal","list":[],"result":element.to_string()})
             }
+            Kind::List => json!({"type":"literal","list":[],"result":"list"}),
             Kind::ListCommand { list, command: cmd } => command(take(*list), cmd, take),
             Kind::Logical {
                 connective,

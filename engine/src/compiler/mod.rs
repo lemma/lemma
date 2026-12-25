@@ -10,6 +10,7 @@ pub use api::{
     Requirement, Spec, SpecName, Value, Violation,
 };
 pub use decimal_number::{DecimalNumber, DecimalNumberError};
+mod instances;
 mod lower;
 mod resolve;
 

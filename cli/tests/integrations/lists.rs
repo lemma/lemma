@@ -616,3 +616,79 @@ rule first_team: teams -> first
         assert_eq!(line["rules"][badge]["result"]["text"], "Ada");
     }
 }
+
+#[test]
+fn rows_of_different_specs_report_their_own_spec() {
+    let temp = TempDir::new().unwrap();
+    write_spec(
+        temp.path(),
+        "fleet.lemma",
+        r#"
+spec van
+data payload: number
+rule cost: 95
+spec bicycle
+data electric: boolean
+rule cost: 12 unless electric then 20
+spec fleet
+uses transporter: van -> with payload: 900
+uses courier: bicycle
+rule vehicles: list -> with transporter, courier
+rule cheapest: vehicles -> sort cost -> first
+"#,
+    );
+    let output = cargo_bin_cmd!("lemma")
+        .args([
+            "evaluate",
+            "fleet",
+            "now=2026-03-15",
+            "courier.electric=true",
+            "--json",
+            "--path",
+        ])
+        .arg(temp.path())
+        .assert()
+        .success();
+    let body: serde_json::Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
+    let list = body["results"]["vehicles"]["list"].as_array().unwrap();
+    assert_eq!(list.len(), 2, "{body}");
+    for (item, (instance, spec, field, value, cost)) in list.iter().zip([
+        ("vehicles.1", "van", "payload", "900", "95"),
+        ("vehicles.2", "bicycle", "electric", "true", "20"),
+    ]) {
+        assert_eq!(item["row"]["instance"], instance);
+        assert_eq!(item["row"]["spec"], spec);
+        let row = &body["rows"][item["row"]["index"].as_u64().unwrap() as usize];
+        assert_eq!(row["spec"], spec);
+        assert_eq!(row["data"].as_object().unwrap().len(), 1, "{row}");
+        assert_eq!(row["data"][field]["result"]["result"], value);
+        assert_eq!(row["rules"]["cost"]["result"]["result"], cost);
+    }
+    assert_eq!(body["results"]["cheapest"]["row"], list[1]["row"]);
+
+    let shown = cargo_bin_cmd!("lemma")
+        .args(["show", "fleet", "--path"])
+        .arg(temp.path())
+        .assert()
+        .success();
+    let shown = String::from_utf8_lossy(&shown.get_output().stdout).into_owned();
+    assert!(
+        shown.contains("rule vehicles: list -> with transporter, courier\n"),
+        "{shown}"
+    );
+
+    let shown = cargo_bin_cmd!("lemma")
+        .args(["show", "fleet", "--json", "--path"])
+        .arg(temp.path())
+        .assert()
+        .success();
+    let shown: serde_json::Value = serde_json::from_slice(&shown.get_output().stdout).unwrap();
+    assert_eq!(
+        shown["properties"]["courier.electric"]["x-lemma-path"],
+        json!([{"uses": "courier", "spec": "bicycle"}])
+    );
+    assert_eq!(
+        shown["x-lemma-rules"]["vehicles"]["type"],
+        json!({"kind": "list", "element": {"kind": "instance"}})
+    );
+}

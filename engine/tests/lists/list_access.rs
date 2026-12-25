@@ -155,13 +155,16 @@ rule price:
 }
 
 #[test]
-fn row_valued_rule_wrong_spec_is_planning_error() {
-    let err = document::load_planning_err(
+fn a_rule_can_return_a_row_or_an_instance_of_another_spec() {
+    let engine = load_ok(
         r#"
 spec menu_item
 data drink: text
+rule label: drink
 spec employee
+data badge: number
 data name: text
+rule label: name
 spec coffee_order
 uses featured: employee
   -> with name: "Ada"
@@ -172,12 +175,17 @@ data special: boolean
 rule selected:
   menu -> find 1
   unless special then featured
+rule label: selected.label
 "#,
     );
-    assert_eq!(
-        &err,
-        "source-1.lemma:272..280: branch result differs from the rule type"
-    );
+    for (special, label) in [(false, "espresso"), (true, "Ada")] {
+        let response = evaluate(
+            &engine,
+            "coffee_order",
+            lemma_engine::data! {"special": special},
+        );
+        assert_eq!(value(&response, "label"), label);
+    }
 }
 
 #[test]

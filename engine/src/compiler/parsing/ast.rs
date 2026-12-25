@@ -491,6 +491,8 @@ pub enum ExpressionKind {
     ListType {
         element: ParentType,
     },
+    /// `list` without a type: a list of the instances that `-> with` names.
+    List,
     /// Postfix `->` list command: `fares -> sum`, `fares -> where >= 100 eur`.
     ListCommand {
         list: ExprId,
@@ -516,6 +518,7 @@ impl ExprKind for ExpressionKind {
             | ExpressionKind::ImplicitRowValue
             | ExpressionKind::Reference(_)
             | ExpressionKind::Veto(_)
+            | ExpressionKind::List
             | ExpressionKind::ListType { .. } => {}
             ExpressionKind::DateRelative(_, inner)
             | ExpressionKind::DateCalendar(_, _, inner)
@@ -559,6 +562,7 @@ impl ExprKind for ExpressionKind {
             | ExpressionKind::ImplicitRowValue
             | ExpressionKind::Reference(_)
             | ExpressionKind::Veto(_)
+            | ExpressionKind::List
             | ExpressionKind::ListType { .. } => Vec::new(),
             ExpressionKind::DateRelative(_, inner)
             | ExpressionKind::DateCalendar(_, _, inner)
@@ -1592,6 +1596,7 @@ pub(crate) enum AstAtom<'a> {
     Reference(&'a Reference),
     Veto(&'a VetoExpression),
     ListType(&'a ParentType),
+    List,
 }
 
 impl fmt::Display for AstAtom<'_> {
@@ -1601,6 +1606,7 @@ impl fmt::Display for AstAtom<'_> {
             AstAtom::Reference(reference) => write!(f, "{reference}"),
             AstAtom::Veto(veto) => write!(f, "{veto}"),
             AstAtom::ListType(element) => write!(f, "{element}"),
+            AstAtom::List => write!(f, "list"),
         }
     }
 }
@@ -1631,6 +1637,7 @@ impl<'a> SyntaxNode<'a> for ExprRef<'a, ExpressionKind> {
             ExpressionKind::Reference(reference) => atom(AstAtom::Reference(reference)),
             ExpressionKind::Veto(veto) => atom(AstAtom::Veto(veto)),
             ExpressionKind::ListType { element } => atom(AstAtom::ListType(element)),
+            ExpressionKind::List => atom(AstAtom::List),
             ExpressionKind::DateRelative(kind, date) => {
                 SyntaxView::DateRelative(kind, self.child(*date))
             }
@@ -2252,6 +2259,7 @@ fn canonicalize_expression_kind(kind: &mut ExpressionKind) {
         ExpressionKind::Member { path, .. } => canonicalize_reference(path),
         ExpressionKind::ListCommand { command, .. } => canonicalize_list_command(command),
         ExpressionKind::ImplicitRowValue
+        | ExpressionKind::List
         | ExpressionKind::DateRelative(..)
         | ExpressionKind::DateCalendar(..)
         | ExpressionKind::RangeLiteral(..)

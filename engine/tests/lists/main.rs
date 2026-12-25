@@ -20,6 +20,7 @@ mod list_rows_with;
 mod list_syntax;
 mod list_temporal;
 mod list_worked_examples;
+mod mixed_specs;
 mod nested_row_references;
 mod parent_bindings;
 mod qualified_dependencies;

@@ -633,6 +633,9 @@ impl Rows {
                                     },
                                 )?;
                                 rows.nested_rows(p, d, item, host)?;
+                            } else if let Node::Choose(..) = p.exprs.nodes[item] {
+                                // A row with a version for each date has a position too.
+                                position += 1;
                             }
                         }
                     }

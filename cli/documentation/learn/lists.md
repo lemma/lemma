@@ -5,7 +5,7 @@ nav_order: 65
 
 # Lists
 
-A list is an ordered sequence of rows of one type. A row is either a value (`money list`) or an instance of a Spec (`employee list`). A Spec describes the columns: each Data is a column, and each Rule is a computed column that is evaluated per row.
+A list is an ordered sequence of rows. A row is either a value (`money list`) or an instance of a Spec (`employee list`). A Spec describes the columns: each Data is a column, and each Rule is a computed column that is evaluated per row.
 
 Lists have no literal syntax. You build them line by line with `-> with`, like everything else in Lemma.
 
@@ -382,6 +382,61 @@ A row field bound to enclosing data (`income: income`) has no value before a run
 ## Named instances in a list
 
 `-> with ada` fills a row from the instance `ada`. A value bound or supplied on `ada` is the row's value too, and a value the row needs that nothing gives is asked as `ada.salary`. Evaluation data for the row's own key (`staff.1.salary`) replaces a value supplied for `ada`, or a default, for that row only; a value written on `ada` is copied as written and cannot be supplied again. A row put in from an instance that writes a field the list's `uses` also writes is a planning error.
+
+## Rows of different Specs
+
+A list in a Rule can hold instances of different Specs. Write `list` and name the instances:
+
+```lemma
+spec van
+
+data payload:    number
+data daily_rate: 95
+
+rule cost:
+  daily_rate
+
+
+spec bicycle
+
+data electric: boolean
+
+rule cost:
+  12
+  unless electric then 20
+
+
+spec fleet
+
+uses transporter: van
+  -> with payload: 900
+
+uses courier: bicycle
+  -> with electric: true
+
+rule vehicles:
+  list
+    -> with transporter, courier
+
+rule total_cost:
+  vehicles -> sum cost
+
+rule cheapest:
+  vehicles -> sort cost asc -> first
+
+rule cheapest_cost:
+  cheapest.cost
+```
+
+`total_cost` is 115: 95 for the van and 20 for the electric bicycle. Each row uses the `cost` of its own Spec, and `cheapest` is the row `courier`.
+
+- A member that you read must exist in every Spec that the rows can have, with types that meet. `vehicles -> sum payload` is a planning error, because `bicycle` has no `payload`. Members that you do not read may differ.
+- `van list -> with transporter, courier` gives the same rows. The type says which Spec a row of values fills, as in `van list -> with payload: 900`. `list` has no such Spec, so it takes named instances only.
+- `unless` branches may return lists of different Specs, and two versions of one Spec work the same way.
+- `-> key` needs rows of one Spec.
+- In the results, `spec` in the `row` reference and in `rows` is the Spec of that row.
+
+A data list (`data vans: van list`) takes rows of its own Spec from the evaluation data.
 
 ## Filling one row
 

@@ -245,7 +245,7 @@ rule has_discount:
 - Reference members: `alias.field` or `alias.rule_name`.
 - Imported types need the alias: `data country: iso.code`, not bare `code`. A bare name that an import declares is a planning error naming the qualified form(s). Prefer `std.mass` / `std.duration` after `uses lemma std` (see **Units**).
 - Under `uses`, `  -> with path: value` sets imported data (path relative to imported spec). Several pairs on one line are comma-separated (`-> with qty: 3, sku: "latte"`). Do not use `data alias.field`. Standalone `with alias.field: …` is a parse error; nest under `uses`. Local slots use `data`.
-- A rule may return a `uses` alias (`rule chosen: basic unless flag then higher`). Dot on that rule reads the chosen instance (`chosen.rate`). All `unless` branches must be the same spec and resolved version. Do not add, compare, or `with` a spec instance. `is veto` inspects the instance itself without reading its members. The result JSON includes `spec` (name, effective, instance path, `data` evaluation-data texts, `rules`). Feeding `data` back into that spec at the same effective instant reproduces the rules. A bare alias reads the whole imported spec for unpinned drift checks.
+- A rule may return a `uses` alias (`rule chosen: basic unless flag then higher`). Dot on that rule reads the chosen instance (`chosen.rate`). The branches may return instances of different specs or versions; a member that is read must exist in each of them, with types that meet. Do not add, compare, or `with` a spec instance. `is veto` inspects the instance itself without reading its members. The result JSON includes `spec` (name, effective, instance path, `data` evaluation-data texts, `rules`). Feeding `data` back into that spec at the same effective instant reproduces the rules. A bare alias reads the whole imported spec for unpinned drift checks.
 
 **LemmaBase: shared repositories**
 
@@ -434,6 +434,7 @@ rule total:
 - A row reads only its own data. A value every row needs from the enclosing spec is bound once, under the `uses` the list names: `uses line -> with vat_rate: vat_rate` binds `vat_rate` in every row of `data lines: line list`, which then cannot set it. A value that differs per row is set in the row (`-> with band: 0 eur...38000 eur, rate: 36%`).
 - Inside `spec part` with `data components: part list`, `uses part -> with x: y` binds `x` in its own rows, at every level.
 - A spec may hold a list of its own rows (`data components: part list` inside `spec part`); rows come from evaluation data only.
+- A rule list may hold instances of different specs: `rule vehicles: list -> with transporter, courier` names `uses` instances. A member that is read (`vehicles -> sum cost`) must exist in every spec that the rows can have, with types that meet. `list` without a type takes named instances only; field pairs need a spec (`van list -> with payload: 900`). `-> key` needs rows of one spec.
 - List commands (`find`, `sum`, `where`, ...) are rule expressions, never `data` commands (see **Rules**).
 
 

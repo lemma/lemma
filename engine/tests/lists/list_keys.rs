@@ -1627,3 +1627,92 @@ rule prijs_c: w.prijs_d - 2"#,
     );
     assert_eq!(found(&source), "5");
 }
+
+/// A tariff per zone and weight band with these written rows.
+fn zone_band_rates(rows: &[&str]) -> String {
+    let mut source = String::from(
+        "spec rate
+data zone: text
+  -> options \"domestic\", \"europe\"
+data charge: measure
+  -> unit eur: 1.00
+data limit: charge
+data band: number range
+data price: number
+spec parcel
+uses rate
+data rates: rate list
+  -> key zone, band, limit",
+    );
+    for row in rows {
+        source.push_str("\n  -> with ");
+        source.push_str(row);
+    }
+    source
+}
+
+/// The row of a planning error, as written, and its message.
+fn rejected_row(source: &str) -> (String, String) {
+    let error = document::load_planning_err(source);
+    let (at, message) = error.split_once(": ").expect("location and message");
+    let (start, end) = at
+        .strip_prefix("source-1.lemma:")
+        .and_then(|span| span.split_once(".."))
+        .expect("span");
+    let span = start.parse::<usize>().expect("start")..end.parse::<usize>().expect("end");
+    (source[span].to_string(), message.to_string())
+}
+
+#[test]
+fn overlapping_bands_are_allowed_under_different_literal_scalars() {
+    document::load_ok(zone_band_rates(&[
+        "zone: \"domestic\", band: 0...3, limit: 100 eur, price: 5",
+        "zone: \"europe\", band: 0...3, limit: 100 eur, price: 9",
+        "zone: \"domestic\", band: 0...3, limit: 200 eur, price: 6",
+        "zone: \"domestic\", band: 3...10, limit: 100 eur, price: 7",
+    ]));
+}
+
+#[test]
+fn overlapping_bands_under_equal_literal_scalars_name_the_later_row() {
+    let (row, message) = rejected_row(&zone_band_rates(&[
+        "zone: \"domestic\", band: 0...3, limit: 100 eur, price: 5",
+        "zone: \"europe\", band: 0...3, limit: 100 eur, price: 9",
+        "zone: \"europe\", band: 2...8, limit: 100 eur, price: 11",
+        "zone: \"domestic\", band: 1...2, limit: 100 eur, price: 7",
+    ]));
+    assert!(row.contains("price: 11"), "{row}");
+    assert_eq!(message, "duplicate or overlapping literal key");
+}
+
+#[test]
+fn bands_written_out_of_order_are_compared_with_every_earlier_row() {
+    let row = |band: &str, price: u32| {
+        format!("zone: \"domestic\", band: {band}, limit: 100 eur, price: {price}")
+    };
+    let apart = [row("20...30", 1), row("0...10", 2), row("10...20", 3)];
+    document::load_ok(zone_band_rates(&apart.each_ref().map(String::as_str)));
+    let nested = [
+        row("20...30", 1),
+        row("0...10", 2),
+        row("40...90", 3),
+        row("5...35", 4),
+        row("50...60", 5),
+    ];
+    let (at, message) = rejected_row(&zone_band_rates(&nested.each_ref().map(String::as_str)));
+    assert!(at.contains("price: 4"), "{at}");
+    assert_eq!(message, "duplicate or overlapping literal key");
+}
+
+#[test]
+fn the_first_invalid_row_of_a_written_list_is_reported() {
+    let duplicate = "zone: \"domestic\", band: 1...2, limit: 100 eur, price: 7";
+    let empty = "zone: \"europe\", band: 4...4, limit: 100 eur, price: 9";
+    let first = "zone: \"domestic\", band: 0...3, limit: 100 eur, price: 5";
+    let (row, message) = rejected_row(&zone_band_rates(&[first, duplicate, empty]));
+    assert!(row.contains("price: 7"), "{row}");
+    assert_eq!(message, "duplicate or overlapping literal key");
+    let (row, message) = rejected_row(&zone_band_rates(&[first, empty, duplicate]));
+    assert!(row.contains("price: 9"), "{row}");
+    assert_eq!(message, "a literal key range must contain a value");
+}

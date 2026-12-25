@@ -4,11 +4,13 @@ use crate::compiler::DecimalNumber;
 use crate::runtime::eval::{
     cells::{value_bool, value_num},
     heap::{Cell, Draft, Heap},
-    orders::{conflict, empty_part, ordered_range},
+    orders::{conflict, empty_part, of_one_kind, op_cmp, ordered_range},
 };
+use crate::runtime::math::orders::Order;
 use crate::runtime::math::rationals::{multiply, Exact};
 
-use std::collections::BTreeSet;
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
 
 struct Part {
     id: usize,
@@ -135,88 +137,156 @@ impl LiteralKeys {
         });
     }
 
+    /// The first row whose key is invalid or taken by an earlier row.
     pub(super) fn check(
         &self,
         graph: &Graph,
         inputs: &BTreeSet<super::MemberId>,
     ) -> Result<(), Error> {
         let mut heap = Heap::new();
-        let mut rows: Vec<Vec<Part>> = Vec::new();
-        let mut scalars = Some(BTreeSet::new());
+        let mut keys = Vec::new();
+        let mut invalid = None;
         for row in &self.rows {
-            let mut key = Vec::new();
-            for &(field, id) in &row.parts {
-                let Some(part) = literal(graph, &mut heap, bound(graph, inputs, id))? else {
-                    continue;
-                };
-                if empty_part(&heap, part.id) {
-                    return Err(error(&row.at, "a literal key range must contain a value"));
+            match row.key(graph, inputs, &mut heap) {
+                Ok(Some(key)) => keys.push((row, key)),
+                Ok(None) => {}
+                Err(error) => {
+                    // A conflict between the rows before this one comes first.
+                    invalid = Some(error);
+                    break;
                 }
-                if let Some(options) = graph.key_options.get(&field) {
-                    let mut excluded = true;
-                    for &option in options {
-                        if literal(graph, &mut heap, option)?
-                            .is_none_or(|c| c.size != part.size || c.id == part.id)
-                        {
-                            excluded = false;
-                            break;
-                        }
-                    }
-                    if excluded {
-                        return Err(error(
-                            &graph.nodes[id].at,
-                            "literal key is outside the declared options",
-                        ));
-                    }
-                }
-                key.push(part);
             }
-            if key.len() != row.arity {
+        }
+        distinct(&heap, &keys)?;
+        invalid.map_or(Ok(()), Err)
+    }
+}
+
+impl WrittenKey {
+    /// The key of a row, or `None` when a part of it is no literal.
+    fn key(
+        &self,
+        graph: &Graph,
+        inputs: &BTreeSet<super::MemberId>,
+        heap: &mut Heap,
+    ) -> Result<Option<Vec<Part>>, Error> {
+        let mut key = Vec::new();
+        for &(field, id) in &self.parts {
+            let Some(part) = literal(graph, heap, bound(graph, inputs, id))? else {
                 continue;
+            };
+            if empty_part(heap, part.id) {
+                return Err(error(&self.at, "a literal key range must contain a value"));
             }
-            // Interned scalar literals have canonical IDs. Intervals and keys
-            // with different unit scales need Core's overlap comparison.
-            if let Some(index) = &mut scalars {
-                if key
-                    .iter()
-                    .all(|p| !matches!(heap.cells[p.id], Cell::Range(..)))
-                    && rows.first().is_none_or(|first| {
-                        first.len() == key.len()
-                            && first.iter().zip(&key).all(|(a, b)| a.size == b.size)
-                    })
-                {
-                    if !index.insert(key.iter().map(|p| p.id).collect::<Vec<_>>()) {
-                        return Err(error(&row.at, "duplicate or overlapping literal key"));
+            if let Some(options) = graph.key_options.get(&field) {
+                let mut excluded = true;
+                for &option in options {
+                    if literal(graph, heap, option)?
+                        .is_none_or(|c| c.size != part.size || c.id == part.id)
+                    {
+                        excluded = false;
+                        break;
                     }
-                    rows.push(key);
-                    continue;
                 }
-                scalars = None;
-            }
-            for other in &rows {
-                let mut uncertain = false;
-                if key.iter().zip(other).all(|(a, b)| {
-                    if a.size != b.size {
-                        uncertain = true;
-                        true
-                    } else {
-                        conflict(&heap, &[a.id], &[b.id])
-                    }
-                }) {
+                if excluded {
                     return Err(error(
-                        &row.at,
-                        if uncertain {
-                            "literal keys may overlap for some unit sizes"
-                        } else {
-                            "duplicate or overlapping literal key"
-                        },
+                        &graph.nodes[id].at,
+                        "literal key is outside the declared options",
                     ));
                 }
             }
-            rows.push(key);
+            key.push(part);
         }
-        Ok(())
+        Ok((key.len() == self.arity).then_some(key))
     }
+}
+
+/// Rejects the first row whose key has a value in common with the key of an earlier row.
+fn distinct(heap: &Heap, keys: &[(&WrittenKey, Vec<Part>)]) -> Result<(), Error> {
+    let Some((first, sample)) = keys.first() else {
+        return Ok(());
+    };
+    // Interned scalar literals have canonical IDs. Rows that differ in such a part have no key in
+    // common, so only rows with equal ones need Core's overlap comparison.
+    let (scalars, others): (Vec<usize>, Vec<usize>) = (0..first.arity).partition(|&i| {
+        keys.iter().all(|(_, key)| {
+            key[i].size == sample[i].size && !matches!(heap.cells[key[i].id], Cell::Range(..))
+        })
+    });
+    let mut groups: BTreeMap<Vec<usize>, Vec<&[Part]>> = BTreeMap::new();
+    for (_, key) in keys {
+        groups
+            .entry(scalars.iter().map(|&i| key[i].id).collect())
+            .or_default()
+            .push(key);
+    }
+    if groups
+        .values()
+        .all(|rows| rows.len() == 1 || separate(heap, rows, &others))
+    {
+        return Ok(());
+    }
+    let mut earlier: BTreeMap<Vec<usize>, Vec<&[Part]>> = BTreeMap::new();
+    for (row, key) in keys {
+        let earlier = earlier
+            .entry(scalars.iter().map(|&i| key[i].id).collect())
+            .or_default();
+        for other in earlier.iter() {
+            let mut uncertain = false;
+            if key.iter().zip(*other).all(|(a, b)| {
+                if a.size != b.size {
+                    uncertain = true;
+                    true
+                } else {
+                    conflict(heap, &[a.id], &[b.id])
+                }
+            }) {
+                return Err(error(
+                    &row.at,
+                    if uncertain {
+                        "literal keys may overlap for some unit sizes"
+                    } else {
+                        "duplicate or overlapping literal key"
+                    },
+                ));
+            }
+        }
+        earlier.push(key);
+    }
+    Ok(())
+}
+
+/// Whether keys with equal scalars are ranges of one kind and unit size without a common value.
+/// Ranges that contain a value, sorted by start, are apart when each is apart from the next one.
+fn separate(heap: &Heap, keys: &[&[Part]], others: &[usize]) -> bool {
+    let &[i] = others else {
+        return false;
+    };
+    let mut ranges = Vec::new();
+    let mut ends = Vec::new();
+    for key in keys {
+        let Cell::Range(start, end) = heap.cells[key[i].id] else {
+            return false;
+        };
+        if key[i].size != keys[0][i].size {
+            return false;
+        }
+        ranges.push((start, key[i].id));
+        ends.extend([start, end]);
+    }
+    if !of_one_kind(heap, &ends) {
+        return false;
+    }
+    ranges.sort_by(|a, b| {
+        match op_cmp(heap, a.0, b.0).expect("BUG: scalars of one kind have an order") {
+            Order::Less => Ordering::Less,
+            Order::Equal => Ordering::Equal,
+            Order::Greater => Ordering::Greater,
+        }
+    });
+    ranges
+        .windows(2)
+        .all(|pair| !conflict(heap, &[pair[0].1], &[pair[1].1]))
 }
 
 /// A magnitude independent of any supplied rate. Keep clock literals in

@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Inspection
 
-open Lemma.eval PlanRoom query.inspection query.machine plan.occurrences.Direct.Insts QueryMust
+open Lemma.eval PlanRoom query.inspection query.machine plan.occurrences.Direct.Insts QueryRequired
 open QueryGraph QueryTable
 variable {ctx : eval.context.Ctx} {memo : outcome.Memo} {scan : Scan} {h : heap.Heap}
     {n : Usize} {es : List Entry} {c : Ctx} {keys : Set Key} {bound : Nat}
@@ -101,7 +101,7 @@ theorem direct_scan {root : Usize} {e : Entry} (answer : IsAnswer c es) (get : e
     try_scan Lemma_irEvalTableIndexBuffer Lemma_irEvalCellsFrameBuffer
       Lemma_irEvalStepsApplicationBuffer (Lemma_irPlanPremisesTableBuffer _)
       ctx h memo root () ⦃ ScanReturned ctx.program.exprs.nodes.val h amount
-        {k | InspectionMust c.prog e.place k} ⦄ := by
+        {k | InspectionRequired c.prog e.place k} ⦄ := by
   intro amount credit
   have within := (List.getElem?_eq_some_iff.mp get).1
   have cap : es.length ≤ Usize.max := rep.1.length_eq ▸ memo.entries.property
@@ -127,7 +127,7 @@ theorem direct {root : Usize} {e : Entry} (answer : IsAnswer c es) (get : es[roo
     try_inspection Lemma_irEvalTableIndexBuffer Lemma_irEvalCellsFrameBuffer
       Lemma_irEvalStepsApplicationBuffer (Lemma_irPlanPremisesTableBuffer _)
       ctx h memo root () ⦃ Returned ctx.program.exprs.nodes.val h amount
-        {k | InspectionMust c.prog e.place k} ⦄ := by
+        {k | InspectionRequired c.prog e.place k} ⦄ := by
   intro amount credit
   unfold try_inspection
   refine spec_bind (direct_scan answer get wf rep exprs prog tables small credit) ?_

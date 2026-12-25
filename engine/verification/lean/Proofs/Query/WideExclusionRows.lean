@@ -40,7 +40,7 @@ namespace Execution.Conditions
 open Lemma.eval
 
 variable [DecidableEq Place] {nodes : List ir.program.Node}
-    {W : query.world.World} {h : heap.Heap} {ms : query.machine.Musts}
+    {W : query.world.World} {h : heap.Heap} {ms : query.machine.Requireds}
     {ps : List Place} {has : Place → Bool} {facts : Facts} {b : Bool}
 
 theorem WideRows.exclusion_closure (rows : WideRows c nodes W h ms ps)

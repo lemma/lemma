@@ -3,11 +3,11 @@ public import Proofs.QueryFinitePatternReach
 public import Proofs.QueryBasic
 
 /-! The patterns of the query. `reach` and `known` are in `QueryFinitePatternReach`. Here
-`needed` is reduced to one fact about the world (`finPOpenRows`): the first row at the position `0`
+`open` is reduced to one fact about the world (`finPOpenRows`): the first row at the position `0`
 on the path of the instance of a `given` that a `present` source may come from is a row of a list
 that the request gives no rows of. Then no request key below it is supplied (`Ctx.Intake`), so a
 key of the world with a position `0` stands for keys none of which the request supplies, and the
-condition `c.req k = none` of `needed` takes nothing from it. -/
+condition `c.req k = none` of `open` takes nothing from it. -/
 
 @[expose] public section
 
@@ -124,15 +124,15 @@ theorem finP_rowsSited_move {c : Ctx} {k k' : Key} (hz : finPZero k = finPZero k
     rfl
   · exact fun hmem => h0' (List.mem_append_left _ hmem)
 
-/-- **The pattern of `needed`, from `finPOpenRows`**: when the answer for `π` reaches finitely many
+/-- **The pattern of `open`, from `finPOpenRows`**: when the answer for `π` reaches finitely many
 places and the first row at the position `0` on the path of every `given` with no fallback that a
 `present` source of it may come from is of a list that the request gives no rows of, the keys of
-`needed` are those that finitely many keys of the world match. -/
-theorem fin_needed_pattern_of_open {c : Ctx} {A : Annotations} (hS : Setup c A)
+`open` are those that finitely many keys of the world match. -/
+theorem fin_demand_pattern_of_open {c : Ctx} {A : Annotations} (hS : Setup c A)
     {π : Place} (hR : {ρ | Reaches (c.widening A) π ρ}.Finite)
     (hopen : ∀ Φ l, Pending (c.widening A) π ⟨Φ, .given l none⟩ →
       finPOpenRows c Φ.instance.path) :
-    ∃ P : Finset Key, ∀ k, Needed c A π k ↔ ∃ p ∈ P, Key.Matches p k := by
+    ∃ P : Finset Key, ∀ k, SourceDemand c A π k ↔ ∃ p ∈ P, Key.Matches p k := by
   let G : Set Key := {p | ∃ Φ l, Pending (c.widening A) π ⟨Φ, .given l none⟩ ∧
     Φ.instance.argument l = none ∧ p = Φ.keyOf l}
   have hG : G.Finite := by

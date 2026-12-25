@@ -8,36 +8,36 @@ public import Specification.Ir.Answering
 namespace Lemma.Ir
 
 variable {F : Functions} {W : Works} {c t : Ctx} {A : Annotations}
-  {es ts : List Entry} {e f : Entry} {g h : KeyGraph × KeyGraph} {mk : MustKeys}
+  {es ts : List Entry} {e f : Entry} {g h : KeyGraph × KeyGraph} {mk : RequiredKeys}
 
 /-- Membership includes the vacuous case where the result denotes every key. -/
-def MustKeys.Spells : MustKeys → Key → Prop
+def RequiredKeys.Spells : RequiredKeys → Key → Prop
   | .all, _ => True
   | .keys ks, k => k ∈ ks
 
 theorem Answering.mandatory_bounds (a : Answering F W) (precision : c.δ = F.precision)
     (fits : c.Representable) (setup : Setup c A) (total : F.total c A = .returned es)
-    (entry : e ∈ es) (must : F.must c A e.place = .returned mk) (k : Key) :
-    (Must c A e.place k → mk.Spells k) ∧ (mk.Spells k → SemanticMust c A e.place k) := by
+    (entry : e ∈ es) (required : F.required c A e.place = .returned mk) (k : Key) :
+    (RequiredByForm c A e.place k → mk.Spells k) ∧ (mk.Spells k → SemanticRequired c A e.place k) := by
   have keys := (a.2.2.2.2.2 c A es e.place precision fits setup total
-    ⟨e,entry,rfl⟩).2.2.sound mk must
-  have eq : RequiredKey c A e.place k ↔ mk.Spells k := by
+    ⟨e,entry,rfl⟩).2.2.sound mk required
+  have eq : Required c A e.place k ↔ mk.Spells k := by
     cases mk with
     | all => exact iff_of_true (keys k) trivial
     | keys ks => exact keys.2 k
-  have bounds := RequiredKey.bounds (π := e.place) (k := k) setup
+  have bounds := Required.bounds (π := e.place) (k := k) setup
   exact ⟨eq.mp ∘ bounds.1,bounds.2 ∘ eq.mpr⟩
 
 /-- A reported key is necessary across all accepted requests with the
 same program, precision and annotations, including fallback overrides. -/
 theorem Answering.mandatory_unavoidable (a : Answering F W) (precision : c.δ = F.precision)
     (fits : c.Representable) (setup : Setup c A) (total : F.total c A = .returned es)
-    (entry : e ∈ es) (must : F.must c A e.place = .returned mk)
+    (entry : e ∈ es) (required : F.required c A e.place = .returned mk)
     (valid : Setup t A) (law : TotalLaw t ts) (hp : t.prog = c.prog)
     (hd : t.δ = c.δ) (ha : t.ann = c.ann) (other : f ∈ ts) (same : f.place = e.place)
     {k : Key} (key : mk.Spells k) (missing : t.req k = none) : f.outcome.NoValue := by
   intro v value
-  exact (a.mandatory_bounds precision fits setup total entry must k).2 key t
+  exact (a.mandatory_bounds precision fits setup total entry required k).2 key t
     ⟨valid,hp,hd,ha,ts,law,f,other,same,v,value⟩ missing
 
 /-- Refinement on the keys clients actually receive, for arbitrary places
@@ -45,21 +45,21 @@ and requests. A missing explanation source need not be a relevant input. -/
 theorem Answering.dependency_bounds (a : Answering F W) (precision : c.δ = F.precision)
     (fits : c.Representable) (setup : Setup c A) (total : F.total c A = .returned es)
     (entry : e ∈ es) (query : F.query c A e.place = .returned g)
-    (must : F.must c A e.place = .returned mk) (k : Key) :
-    (SemanticNeeded c A e.place k → g.1.Spells k) ∧
+    (required : F.required c A e.place = .returned mk) (k : Key) :
+    (SemanticOpen c A e.place k → g.1.Spells k) ∧
     (g.1.Spells k → SourceDemand c A e.place k) ∧
-    (Must c A e.place k → mk.Spells k) ∧
-    (mk.Spells k → SemanticMust c A e.place k) := by
+    (RequiredByForm c A e.place k → mk.Spells k) ∧
+    (mk.Spells k → SemanticRequired c A e.place k) := by
   have needle := ((a.2.2.2.2.2 c A es e.place precision fits setup total
     ⟨e,entry,rfl⟩).2.1.sound g query).1 k
   exact ⟨fun h => needle.mp (GuardedDemand.cover setup h),fun h => (needle.mpr h).source,
-    a.mandatory_bounds precision fits setup total entry must k⟩
+    a.mandatory_bounds precision fits setup total entry required k⟩
 
 theorem Answering.graph_done (a : Answering F W) (precision : c.δ = F.precision)
     (fits : c.Representable) (setup : Setup c A) (total : F.total c A = .returned es)
     (entry : e ∈ es) (query : F.query c A e.place = .returned g) :
     (¬ e.outcome.HasPresent → ∀ k, ¬ g.1.Spells k) ∧
-    ((∀ k, ¬ g.1.Spells k) → ∀ k, ¬ SemanticNeeded c A e.place k) := by
+    ((∀ k, ¬ g.1.Spells k) → ∀ k, ¬ SemanticOpen c A e.place k) := by
   obtain ⟨_,_,contract⟩ := (a.2.2.2.2.1 c A precision fits setup).2.2.1
   have law := contract.sound es total
   have paths := ((a.2.2.2.2.2 c A es e.place precision fits setup total

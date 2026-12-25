@@ -11,7 +11,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Conditions
 
-open Lemma.eval query.conditions InspectionMarks QueryMust PatternWitness PatternWitness.Work
+open Lemma.eval query.conditions InspectionMarks QueryRequired PatternWitness PatternWitness.Work
 open plan.occurrences.Direct.Insts
 
 variable {ctx : context.Ctx} {h : heap.Heap} {memo : outcome.Memo}

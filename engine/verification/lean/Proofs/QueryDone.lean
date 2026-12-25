@@ -2,7 +2,7 @@ module
 public import Proofs.QueryPinned
 public import Proofs.ProvenanceTheorem
 
-/-! Helpers of Done (`needed` is empty exactly when the answer has no `present`
+/-! Helpers of Done (`open` is empty exactly when the answer has no `present`
 source). The theorem itself follows the answer into the world of the requests that widen the
 request through the simulation, after `QuerySim`.
 

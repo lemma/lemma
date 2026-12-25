@@ -10,10 +10,10 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Conditions
 
-open Lemma.eval query.conditions query.machine QueryMust QueryContract
+open Lemma.eval query.conditions query.machine QueryRequired QueryContract
 
 variable {c : Ctx} {d : Region c} {nodes : List ir.program.Node}
-  {W : query.world.World} {h out : heap.Heap} {ms : Musts} {ps : List Place}
+  {W : query.world.World} {h out : heap.Heap} {ms : Requireds} {ps : List Place}
   {π y : Place} {es : List Entry} {a : Answers} {i n : Nat} {id : Usize}
 
 /-- All unfinished places share a single extra slot. Finished places keep

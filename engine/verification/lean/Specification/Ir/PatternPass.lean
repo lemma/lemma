@@ -19,7 +19,7 @@ def Facts.Correct (facts : Facts) (c : Ctx) (A : Annotations)
     (∀ k, SourceDemand c A π k ↔ ∃ p ∈ facts.sources π, Key.Matches p k) ∧
     (facts.can π = true ↔ CanValue (c.accepting A).ctx A π) ∧
     ∀ g ∈ guards,
-      (∀ b, facts.blocked g b π = true ↔ SplitMust (c.accepting A).ctx A g (.decision b) π []) ∧
+      (∀ b, facts.blocked g b π = true ↔ SplitRequired (c.accepting A).ctx A g (.decision b) π []) ∧
       (facts.aligned g π = true ↔ ConditionAt c.prog g π)
 
 def Facts.support (facts : Facts) (es : List Entry) : List Key :=

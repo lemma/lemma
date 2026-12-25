@@ -15,7 +15,7 @@ variable {C : Caps} {ctx : eval.context.Ctx} {S : Start} {P b k : Nat} {rt : Rat
   {c : Ctx} {gl : Nat} {π : Place} {pi : eval.outcome.Place} {wd : eval.query.world.World}
   {heap heap' : eval.heap.Heap} {ps : List Place}
 
-open Lemma.Link.CloseLoop Lemma.Link.QueryTop Lemma.Link.MustLoop
+open Lemma.Link.CloseLoop Lemma.Link.QueryTop Lemma.Link.RequiredLoop
 
 variable {initial final : eval.query.world.World} {origin : eval.heap.Heap} {start last : List Place}
 
@@ -32,17 +32,17 @@ ID and the work of establishing the pending record. -/
 theorem accepting_peak {es : List Entry} {e : Entry} (hT : TotalLaw c es) (he : e ∈ es)
     (V : WideEnv C ctx wd.ctx.program.exprs.nodes.val c S P rt b)
     (prior : Goes C ctx wd.ctx.program.exprs.nodes.val c S P rt b gl k initial origin start wd heap ps)
-    {A : eval.query.world.World} (hc : A.ctx = mustCtx wd.ctx) (hk : A.kind = .Accepting)
+    {A : eval.query.world.World} (hc : A.ctx = requiredCtx wd.ctx) (hk : A.kind = .Accepting)
     (hA : WorldRep wd.ctx.program.exprs.nodes.val c (worldOf c .Accepting) A heap [])
     (ways : A.ways.ways.val.length = 1) (glob : A.global_sets.val = []) (prev : A.prev.val = [])
     (hp : PlaceRep wd.ctx.program.exprs.nodes.val heap pi e.place) :
-    Post (eval.query.machine.try_solve Lemma_irEvalQueryMachineMustBuffer A heap pi false ()) fun r =>
+    Post (eval.query.machine.try_solve Lemma_irEvalQueryMachineRequiredBuffer A heap pi false ()) fun r =>
       let budget := owes c S P rt b gl initial origin start + k
       let unused := budget - owes c S P rt b gl wd heap ps
       let growth := r.2.2.1.cells.val.length - heap.cells.val.length
-      OnErr r.1 (Full (heap.cells.val.length + mustCost c e.place)) ∧
+      OnErr r.1 (Full (heap.cells.val.length + requiredCost c e.place)) ∧
       ∀ u, r.1 = .Ok u →
-        growth + ((c.possible c.ann).places c.ann e.place.frame.start + 1) ≤ mustCost c e.place ∧
+        growth + ((c.possible c.ann).places c.ann e.place.frame.start + 1) ≤ requiredCost c e.place ∧
         ∀ extra, Goes C ctx wd.ctx.program.exprs.nodes.val c S P rt b gl (k + extra)
             initial origin start wd r.2.2.1 ps ↔ growth - unused ≤ extra := by
   have R := prior.rest
@@ -108,7 +108,7 @@ theorem stopped_under_widening {memo : eval.outcome.Memo}
     {s : eval.storage.Stop} (stop : eval.query ctx heap memo place = .ok (.Err s, heap')) :
     MayBePresent (c.widening c.ann) π ∧
       (2 ^ Usize.numBits - 64 * (totalWork c + wideningCost c π)) +
-        64 * (totalWork c - heap.cells.val.length + sharedReserve c π) ≤ 64 * mustCost c π := by
+        64 * (totalWork c - heap.cells.val.length + sharedReserve c π) ≤ 64 * requiredCost c π := by
   have inputs := inputs_of_total hrep hwf hinit hrepr hδ hS htot hmemo hplace hent
   have cells := total_cells hrep hwf hinit hrepr hδ hS htot
   have pending : MayBePresent (c.widening c.ann) π := by

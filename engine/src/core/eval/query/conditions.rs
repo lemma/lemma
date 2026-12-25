@@ -3,7 +3,7 @@
 //! only at initialization or when its last outstanding vote arrives.
 
 use super::inspection;
-use super::machine::{pending_place, try_strict_parts, GivenAt, KeySet, MustKeys};
+use super::machine::{pending_place, try_strict_parts, GivenAt, KeySet, RequiredKeys};
 use super::table::{IdSet, PlaceTable};
 use crate::eval::cells::{
     frame_binder, frame_instance, instance_argument, instance_definition, instance_path,
@@ -811,10 +811,10 @@ impl Answers {
         target: usize,
         guards: &[usize],
         host: &mut M,
-    ) -> Result<MustKeys, Stop> {
+    ) -> Result<RequiredKeys, Stop> {
         let empty = self.column(0, host)?;
         if mandatory(ctx, heap, memo, &empty, target, guards, host)? {
-            Ok(MustKeys::All)
+            Ok(RequiredKeys::All)
         } else {
             self.finite(ctx, heap, memo, target, guards, host)
         }
@@ -864,7 +864,7 @@ impl Answers {
         target: usize,
         guards: &[usize],
         host: &mut M,
-    ) -> Result<MustKeys, Stop> {
+    ) -> Result<RequiredKeys, Stop> {
         let keys = self.candidates(target, host)?;
         let mut chosen = Vec::new();
         let mut i = 0;
@@ -877,7 +877,7 @@ impl Answers {
             self.select(ctx, heap, &selection, keys[i], &mut chosen, host)?;
             i += 1;
         }
-        Ok(MustKeys::Keys(chosen))
+        Ok(RequiredKeys::Keys(chosen))
     }
 }
 

@@ -28,7 +28,7 @@ def DirectChecks {c : Ctx} (region : Region c) (es : List Entry) (ctx : eval.con
     ∃ b, query.conditions.mandatory Lemma_irEvalCellsFrameBuffer (Lemma_irPlanPremisesTableBuffer _)
       (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanTypingSlot _)
       ctx h memo seeds target ids () = ok (.Ok b,h,()) ∧
-      (b = true ↔ RefinedMust c c.ann π {g | g ∈ guards} k)
+      (b = true ↔ RefinedRequired c c.ann π {g | g ∈ guards} k)
 
 theorem DirectChecks.read (check : DirectChecks region es ctx h memo target ids π guards)
     (wf : WfHeap nodes h) (rep : Columns region h es answers) (key : PathRep h idx.val k) :
@@ -37,7 +37,7 @@ theorem DirectChecks.read (check : DirectChecks region es ctx h memo target ids 
       query.conditions.mandatory Lemma_irEvalCellsFrameBuffer (Lemma_irPlanPremisesTableBuffer _)
         (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanTypingSlot _)
         ctx h memo bits.deref target ids () = ok (.Ok b,h,()) ∧
-      (b = true ↔ RefinedMust c c.ann π {g | g ∈ guards} k) := by
+      (b = true ↔ RefinedRequired c c.ann π {g | g ∈ guards} k) := by
   classical
   let base := fun q => decide (region.seed q k)
   have meaning : ∀ q, HasEntry es q → (base q = true ↔ region.seed q k) :=
@@ -59,7 +59,7 @@ theorem DirectChecks.select (check : DirectChecks region es ctx h memo target id
     ∃ dst : Indices, answers.select Lemma_irEvalCellsFrameBuffer (Lemma_irPlanPremisesTableBuffer _)
       (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _) Lemma_irEvalTableIndexBuffer
       ctx h ⟨memo,target,ids⟩ idx chosen () = ok (.Ok (),h,dst,()) ∧
-      dst.val = chosen.val ++ [idx].filter (keep h (RefinedMust c c.ann π {g | g ∈ guards})) := by
+      dst.val = chosen.val ++ [idx].filter (keep h (RefinedRequired c c.ann π {g | g ∈ guards})) := by
   obtain ⟨bits,b,column,call,result⟩ := check.read wf rep key
   simp only [Answers.select,column,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   erw [call]
@@ -75,12 +75,12 @@ theorem DirectChecks.finite_loop {i : Usize} {chosen : Indices}
     (wf : WfHeap nodes h) (rep : Columns region h es answers)
     (paths : ∀ j ∈ keys.val, ∃ k, PathRep h j.val k)
     (seen : chosen.val = (keys.val.take i.val).filter
-      (keep h (RefinedMust c c.ann π {g | g ∈ guards}))) :
+      (keep h (RefinedRequired c c.ann π {g | g ∈ guards}))) :
     ∃ out : Indices, Answers.finite_loop Lemma_irEvalCellsFrameBuffer (Lemma_irPlanPremisesTableBuffer _)
       (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _) Lemma_irEvalTableIndexBuffer
       answers ctx.program ctx.annotations ctx.tables ctx.request h memo target ids () keys chosen i =
       ok (.Ok (.Keys out),h,()) ∧ out.val =
-        keys.val.filter (keep h (RefinedMust c c.ann π {g | g ∈ guards})) := by
+        keys.val.filter (keep h (RefinedRequired c c.ann π {g | g ∈ guards})) := by
   unfold Answers.finite_loop
   rw [loop.eq_1]
   dsimp only [uncurry]
@@ -115,8 +115,8 @@ theorem direct_collect_keys (within : region.active π) (input : QueryInputs ctx
     ∃ out, answers.collect Lemma_irEvalCellsFrameBuffer (Lemma_irPlanPremisesTableBuffer _)
       (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _) Lemma_irEvalTableIndexBuffer
       ctx h memo target ids () = ok (.Ok out,h,()) ∧
-      KeyFound (RefinedMust c c.ann π {g | g ∈ guards}) h out ∧
-      Ordered answers h target (RefinedMust c c.ann π {g | g ∈ guards}) out := by
+      KeyFound (RefinedRequired c c.ann π {g | g ∈ guards}) h out ∧
+      Ordered answers h target (RefinedRequired c c.ann π {g | g ∈ guards}) out := by
   have empty : PathRep h (0#usize).val [] := .nil input.wf.2.2.1.1
   obtain ⟨bits,b,column,call,result⟩ := check.read input.wf.2.2.1 rep empty
   simp only [Answers.collect,column,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
@@ -124,7 +124,7 @@ theorem direct_collect_keys (within : region.active π) (input : QueryInputs ctx
   simp only [uncurry,bind_ok]
   cases b
   case true => exact ⟨.All,rfl,(fun _ => (result.mp rfl).empty_all),result.mp rfl⟩
-  have finite : ¬ RefinedMust c c.ann π {g | g ∈ guards} [] := fun hit =>
+  have finite : ¬ RefinedRequired c c.ann π {g | g ∈ guards} [] := fun hit =>
     Bool.false_ne_true (result.mpr hit)
   obtain ⟨keys,picked,pool⟩ := direct_candidates rep atTarget
   obtain ⟨out,run,kept⟩ := check.finite_loop (chosen := alloc.vec.Vec.new Usize) (i := 0#usize)

@@ -11,12 +11,12 @@ open Lemma.eval query.conditions query.machine PlanRoom
 
 variable {c : Ctx} {d : Region c} {ctx : eval.context.Ctx} {memo : outcome.Memo}
   {root : outcome.Place} {π : Place} {es : List Entry} {h : heap.Heap}
-  {ms : Musts} {W : query.world.World} {ps : List Place}
+  {ms : Requireds} {W : query.world.World} {ps : List Place}
   {M : Type} {buf : ScanBuffers M} {m : Machine} {live : M → List Event → Prop}
   {state : M} {prior : List Event} {nodes : List ir.program.Node}
 
 structure BuiltColumns {c : Ctx} (d : Region c) (nodes : List ir.program.Node) (es : List Entry)
-    (ms : Musts) (h out : heap.Heap) (a : Answers) : Prop extends ScanHeap d nodes es h out es.length where
+    (ms : Requireds) (h out : heap.Heap) (a : Answers) : Prop extends ScanHeap d nodes es h out es.length where
   columns : Columns d out es a
   active : ∀ (i : Nat) (y : Place) (id : Usize), (es.map Entry.place)[i]? = some y → a.rows.val[i]? = some id →
     (id.val ≠ a.sets.val.length - 1 ↔ d.active y)
@@ -25,7 +25,7 @@ structure BuiltColumns {c : Ctx} (d : Region c) (nodes : List ir.program.Node) (
 abbrev BindOutput (M : Type) := core.result.Result Answers storage.Stop × heap.Heap × M
 
 def BindResult {c : Ctx} (m : Machine) (live : M → List Event → Prop) (prior : List Event)
-    (d : Region c) (nodes : List ir.program.Node) (es : List Entry) (ms : Musts) (h : heap.Heap)
+    (d : Region c) (nodes : List ir.program.Node) (es : List Entry) (ms : Requireds) (h : heap.Heap)
     (direct : Result (BindOutput Unit)) (r : BindOutput M) : Prop :=
   ∃ writes, Addressable m.bits writes ∧
     ((live r.2.2 (prior ++ writes) ∧ Passed m (prior ++ writes) ∧
@@ -40,7 +40,7 @@ theorem BindResult.prepend {r : BindOutput M} {writes : List Event} {direct : Re
   rw [List.append_assoc] at answer
   exact ⟨_,fit.append space,answer⟩
 
-abbrev ScanBuffers.loopCall (buf : ScanBuffers M) (W : query.world.World) (ms : Musts)
+abbrev ScanBuffers.loopCall (buf : ScanBuffers M) (W : query.world.World) (ms : Requireds)
     (ctx : eval.context.Ctx) (h : heap.Heap) (memo : outcome.Memo) (state : M) :=
   Answers.columns_loop buf.index buf.frame buf.app buf.flags W.table ms.finished.slice
     ctx.program ctx.annotations ctx.tables ctx.request h memo.entries memo.slots state ms.sets.len

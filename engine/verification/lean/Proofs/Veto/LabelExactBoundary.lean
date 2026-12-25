@@ -87,7 +87,7 @@ theorem supplied_zero_label {goal : Nat}
     let π : Place := ⟨c.rootInstance.frame owner,
       .choose (.prim .div [.number 1,.name i]) [(.name l,.violate goal [] ty)] ty⟩
     GuardedDemand c A π guards [.label l] ∧ NoCompletion c A π ∧
-      ∀ k, ¬ SemanticNeeded c A π k := by
+      ∀ k, ¬ SemanticOpen c A π k := by
   intro π
   obtain ⟨prior,_,fail,none⟩ :=
     supplied_zero_boundary setup empty root missing member input number zero target guards

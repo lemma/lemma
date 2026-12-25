@@ -15,7 +15,7 @@ theorem GuardedDemand.source (hit : GuardedDemand c A π guards k) : SourceDeman
   hit.1.1
 
 theorem GuardedDemand.bounds (setup : Setup c A) :
-    (SemanticNeeded c A π k → GuardedDemand c A π guards k) ∧
+    (SemanticOpen c A π k → GuardedDemand c A π guards k) ∧
     (GuardedDemand c A π guards k → SourceDemand c A π k) :=
   ⟨cover setup,source⟩
 
@@ -27,7 +27,7 @@ theorem GuardedDemand.shrinking (setup : Setup c A) (valid : Setup t A)
 
 theorem GuardedDemand.done (setup : Setup c A) (law : TotalLaw c es) (entry : e ∈ es) :
     (¬ e.outcome.HasPresent → ∀ k, ¬ GuardedDemand c A e.place guards k) ∧
-    ((∀ k, ¬ GuardedDemand c A e.place guards k) → ∀ k, ¬ SemanticNeeded c A e.place k) :=
+    ((∀ k, ¬ GuardedDemand c A e.place guards k) → ∀ k, ¬ SemanticOpen c A e.place k) :=
   ⟨fun final k hit => (WideDemand.done setup law entry).1 final k hit.1,
     fun empty k relevant => empty k (cover setup relevant)⟩
 
@@ -50,7 +50,7 @@ theorem GuardedDemand.permanent_failure (setup : Setup c A)
 
 /-- Exact widening fragments remain exact under every guard schedule. -/
 theorem GuardedDemand.preserves {p : Prop} (setup : Setup c A)
-    (wide : WideDemand c A π k ↔ p) (exactHere : SemanticNeeded c A π k ↔ p) :
+    (wide : WideDemand c A π k ↔ p) (exactHere : SemanticOpen c A π k ↔ p) :
     GuardedDemand c A π guards k ↔ p :=
   ⟨fun hit => wide.mp hit.1,fun relevant => cover setup (exactHere.mpr relevant)⟩
 

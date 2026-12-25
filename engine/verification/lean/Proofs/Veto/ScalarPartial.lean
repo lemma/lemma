@@ -104,7 +104,7 @@ private theorem partial_target {es : List Entry} (law : TotalLaw t es)
 theorem Supported.relevant (support : Supported c D x k)
     (setup : Setup c A) (definition : c.prog.definitions[c.prog.root]? = some D)
     (target : c.RootPlace ⟨c.rootInstance.frame owner,x⟩)
-    (absent : c.req k = none) : SemanticNeeded c A ⟨c.rootInstance.frame owner,x⟩ k := by
+    (absent : c.req k = none) : SemanticOpen c A ⟨c.rootInstance.frame owner,x⟩ k := by
   obtain ⟨a,r,uses,path,agree,j,hj,rfl⟩ := support
   have route := path.sound definition
   obtain ⟨w,valid,ext,given,keys⟩ := complete_except (j := j) setup definition route.legal agree

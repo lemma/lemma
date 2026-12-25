@@ -20,16 +20,16 @@ theorem RootGuard.aligned (root : RootGuard c D l m) :
   rw [root.input]
   exact .here
 
-theorem ForcesGuard.required (force : ForcesGuard D l expr) (root : RootGuard c D l m)
+theorem ForcesGuard.required_split (force : ForcesGuard D l expr) (root : RootGuard c D l m)
     (other : ∀ b, r = .decision b → False) :
-    SplitMust c.empty A (guardPlace c l) r ⟨c.rootInstance.frame out,expr⟩ k := by
+    SplitRequired c.empty A (guardPlace c l) r ⟨c.rootInstance.frame out,expr⟩ k := by
   induction force generalizing out with
   | choice => exact .branch root.aligned (fun e => (other _ e).elim) (fun e => (other _ e).elim)
   | strict part _ ih => exact .strict part ih
   | reference member _ ih => exact .name root.definition member ih
 
-theorem ForcesGuard.must (force : ForcesGuard D l expr) (root : RootGuard c D l m) :
-    Must c.empty A ⟨c.rootInstance.frame out,expr⟩ [.label l] := by
+theorem ForcesGuard.required (force : ForcesGuard D l expr) (root : RootGuard c D l m) :
+    RequiredByForm c.empty A ⟨c.rootInstance.frame out,expr⟩ [.label l] := by
   induction force generalizing out with
   | choice =>
     refine .choose (.cond (.name root.definition root.member ?_))
@@ -38,32 +38,32 @@ theorem ForcesGuard.must (force : ForcesGuard D l expr) (root : RootGuard c D l 
   | strict part _ ih => exact .strict part ih
   | reference member _ ih => exact .name root.definition member ih
 
-theorem FailsStrictly.must (failure : FailsStrictly D expr)
+theorem FailsStrictly.required (failure : FailsStrictly D expr)
     (definition : c.prog.definitions[c.prog.root]? = some D) :
-    Must c A ⟨c.rootInstance.frame out,expr⟩ k := by
+    RequiredByForm c A ⟨c.rootInstance.frame out,expr⟩ k := by
   induction failure generalizing out with
   | stated => exact .violate
   | strict part _ ih => exact .strict part ih
   | reference member _ ih => exact .name definition member ih
   | test _ ih =>
-    apply MustFor.choose
+    apply RequiredByFormFor.choose
     rw [List.reverse_append,List.reverse_singleton,List.singleton_append]
     exact .cond ih
 
-theorem GuardedFailure.must (failure : GuardedFailure D l b expr)
+theorem GuardedFailure.required (failure : GuardedFailure D l b expr)
     (root : RootGuard c D l m) :
-    SplitMust c.empty A (guardPlace c l) (.decision b) ⟨c.rootInstance.frame out,expr⟩ k := by
+    SplitRequired c.empty A (guardPlace c l) (.decision b) ⟨c.rootInstance.frame out,expr⟩ k := by
   induction failure generalizing out with
-  | failed h => exact .base (h.must (c := c.empty) root.definition)
+  | failed h => exact .base (h.required (c := c.empty) root.definition)
   | strict part _ ih => exact .strict part ih
   | reference member _ ih => exact .name root.definition member ih
   | choice _ ih =>
     refine .branch root.aligned ?_ ?_
     all_goals intro eq; cases eq; exact ih
 
-theorem GuardedTree.must (tree : GuardedTree c D l b assign expr uses v)
+theorem GuardedTree.required (tree : GuardedTree c D l b assign expr uses v)
     (root : RootGuard c D l m) (used : j ∈ uses) :
-    SplitMust c.empty A (guardPlace c l) (.decision b)
+    SplitRequired c.empty A (guardPlace c l) (.decision b)
       ⟨c.rootInstance.frame out,expr⟩ [.label j] := by
   induction tree generalizing out with
   | literal => cases used
@@ -75,7 +75,7 @@ theorem GuardedTree.must (tree : GuardedTree c D l b assign expr uses v)
   | reference member _ ih => exact .name root.definition member (ih used)
   | choice _ ih =>
     rcases List.mem_cons.mp used with rfl | tail
-    · exact .base (ForcesGuard.choice.must root)
+    · exact .base (ForcesGuard.choice.required root)
     refine .branch root.aligned ?_ ?_
     all_goals intro eq; cases eq; exact ih tail
   | @binary op a d _ _ _ _ _ _ _ _ left right =>

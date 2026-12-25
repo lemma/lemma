@@ -1,7 +1,7 @@
 module
 public import Proofs.RequiredInputs
 
-/-! The needed keys of a request are the keys of its pending reads themselves: the path of a read
+/-! The missing sources of a request are the keys of its pending reads themselves: the path of a read
 that stands for a legal key has no unknown row (`reaches_concrete`), so it stands for that key
 only. -/
 
@@ -81,8 +81,8 @@ theorem source_at_site (hs : Setup c A) (ht : TotalLaw c es) (he : e ∈ es)
   · rintro ⟨Φ,l,pend,hb,eq,missing⟩
     have matchKey : Key.Matches (Φ.keyOf l) (p ++ [.label r]) := by
       rw [eq]
-      exact Lemma.Ir.QueryFinitePattern.finP_matches_self (by simpa using NeededSited.site_no_zero hsit)
-    exact ⟨Φ,l,pend,hb,matchKey,missing,NeededSited.reached_rowsSited hs ht he
+      exact Lemma.Ir.QueryFinitePattern.finP_matches_self (by simpa using DemandSited.site_no_zero hsit)
+    exact ⟨Φ,l,pend,hb,matchKey,missing,DemandSited.reached_rowsSited hs ht he
       (Lemma.Ir.Pending.reaches pend) l matchKey⟩
 
 end Lemma.Ir

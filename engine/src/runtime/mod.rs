@@ -32,7 +32,7 @@ use crate::verified::eval::{
     context::{Ctx, Prepared},
     heap::Heap,
     outcome::{Explained, Memo, Outcome, Place},
-    query::{graph::KeyGraph, machine::MustKeys},
+    query::{graph::KeyGraph, machine::RequiredKeys},
     request::Request,
 };
 use crate::verified::ir::{annotations::Annotations, program::Program};
@@ -745,7 +745,7 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
         )?)
     }
 
-    /// Returns the Needed and Known graphs, in that order.
+    /// Returns the open and the known graph, in that order.
     pub fn query(&mut self, label: usize) -> Result<Option<(KeyGraph, KeyGraph)>, RequestError> {
         match self.root(label) {
             Some(root) => Ok(Some(self.query_place(root)?)),
@@ -754,7 +754,7 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
     }
 
     /// A ready element reads no additional data.
-    pub fn needed_at(&mut self, path: &[Segment]) -> Result<Option<KeyGraph>, RequestError> {
+    pub fn open_at(&mut self, path: &[Segment]) -> Result<Option<KeyGraph>, RequestError> {
         Ok(match self.resolve_outcome(path)? {
             Some((Some(target), _)) => Some(self.query_place(target)?.0),
             Some((None, _)) => Some(eval::query::graph::GraphBuilder::new().finish()),
@@ -783,21 +783,21 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
     }
 
     /// Compute the required keys for a root label. An unknown label gives None.
-    pub fn must(&mut self, label: usize) -> Result<Option<MustKeys>, RequestError> {
-        self.must_on(label, &mut storage::Allocation::Growing)
+    pub fn required(&mut self, label: usize) -> Result<Option<RequiredKeys>, RequestError> {
+        self.required_on(label, &mut storage::Allocation::Growing)
     }
 
-    fn must_on(
+    fn required_on(
         &mut self,
         label: usize,
         host: &mut impl eval::storage::Storage,
-    ) -> Result<Option<MustKeys>, RequestError> {
+    ) -> Result<Option<RequiredKeys>, RequestError> {
         let Some(root) = self.root(label) else {
             return Ok(None);
         };
         self.ensure_total_on(host)?;
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
-        Ok(Some(eval::query::try_must(
+        Ok(Some(eval::query::try_required(
             ctx,
             &mut self.heap,
             &self.memo,

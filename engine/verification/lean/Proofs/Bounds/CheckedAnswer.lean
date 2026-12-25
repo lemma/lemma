@@ -19,7 +19,7 @@ variable {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List 
 
 /-- Both byte tests use the input heap, before any evaluation. An intake
 or root refusal is a refusal after the original prefix. Success preserves
-the evaluation law and the continuation for query, must and explanation. -/
+the evaluation law and the continuation for query, required and explanation. -/
 theorem StrictVectors.checked_answer (v : StrictVectors host m live a) (tables : TableVectors v.strict t)
     (passes : ∀ {state xs}, live state xs → Passed m xs) (layout : ForwardLayout v.strict)
     (indices : IndexLive m live) (stack : QueryVector stacks.Pending host m live pending)

@@ -1229,7 +1229,7 @@ rule due: fee.tax",
     fn mandatory_inputs_keep_the_hosts_history_through_total_and_accepting_rounds() {
         use super::super::{
             tests::{earned, taxes, SECOND_NET},
-            MustKeys, Response, Segment,
+            RequiredKeys, Response, Segment,
         };
         use crate::verified::eval::cells::path_segments;
 
@@ -1239,7 +1239,7 @@ rule due: fee.tax",
                 Response::evaluate_on(&plan, plan.sources.selection, earned(100), host)?;
             answer.ensure_total_on(host)?;
             let previous = host.requests.len();
-            let Some(MustKeys::Keys(keys)) = answer.must_on(SECOND_NET, host)? else {
+            let Some(RequiredKeys::Keys(keys)) = answer.required_on(SECOND_NET, host)? else {
                 panic!("BUG: the second net amount has a finite set of mandatory inputs");
             };
             assert!(host.requests.len() > previous);

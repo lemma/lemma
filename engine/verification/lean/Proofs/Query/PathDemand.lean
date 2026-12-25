@@ -41,9 +41,9 @@ theorem ExcludesSources.pull (exclude : ExcludesSources c A g r dst π)
   intro q h
   rwa [same]
 
-theorem PatternNeeded.active (retain : PatternNeeded c A π guards p) :
+theorem PatternOpen.active (retain : PatternOpen c A π guards p) :
     PathActive c A π guards p := by
-  have decisions := PatternNeeded.decisions.mp retain
+  have decisions := PatternOpen.decisions.mp retain
   obtain ⟨j,hit,viable,_⟩ := decisions π (Set.mem_insert _ _)
   refine ⟨ViableSources.map viable rfl (fun _ src => ⟨j,hit,src⟩),?_⟩
   intro guard mem
@@ -54,7 +54,7 @@ theorem PatternNeeded.active (retain : PatternNeeded c A π guards p) :
 
 theorem PathActive.concrete (active : PathActive c A π guards p)
     (fixed : Segment.position 0 ∉ p) (hit : Key.Matches p k) :
-    PatternNeeded c A π guards p := by
+    PatternOpen c A π guards p := by
   have same : PathSource c A p = fun ρ => SourceDemand c A ρ k := by
     funext ρ
     apply propext
@@ -64,7 +64,7 @@ theorem PathActive.concrete (active : PathActive c A π guards p)
     · exact fun source => ⟨k,hit,source⟩
   unfold PathActive at active
   rw [same] at active
-  apply PatternNeeded.decisions.mpr
+  apply PatternOpen.decisions.mpr
   intro guard mem
   obtain ⟨b,keep⟩ := active.2 guard mem
   refine ⟨k,hit,active.1,?_⟩
@@ -72,7 +72,7 @@ theorem PathActive.concrete (active : PathActive c A π guards p)
   · exact .inl keep
   · exact .inr keep
 
-theorem RegionNeeded.path (need : RegionNeeded c A π guards k) : PathDemand c A π guards k := by
+theorem RegionOpen.path (need : RegionOpen c A π guards k) : PathDemand c A π guards k := by
   obtain ⟨Φ,l,pend,free,matched,missing,sited,retain⟩ := need
   exact ⟨Φ,l,pend,free,matched,missing,sited,retain.active⟩
 
@@ -80,8 +80,8 @@ theorem PathDemand.source (need : PathDemand c A π guards k) : SourceDemand c A
   obtain ⟨Φ,l,pend,free,matched,missing,sited,_⟩ := need
   exact ⟨Φ,l,pend,free,matched,missing,sited⟩
 
-theorem PathDemand.cover (setup : Setup c A) (semantic : SemanticNeeded c A π k) :
-    PathDemand c A π guards k := (RegionNeeded.cover setup semantic).path
+theorem PathDemand.cover (setup : Setup c A) (semantic : SemanticOpen c A π k) :
+    PathDemand c A π guards k := (RegionOpen.cover setup semantic).path
 
 theorem PathDemand.shrinks (setup : Setup c A) (valid : Setup t A) (ext : Extends c t)
     (later : PathDemand t A π guards k) : PathDemand c A π guards k := by
@@ -100,7 +100,7 @@ theorem PathDemand.shrinks (setup : Setup c A) (valid : Setup t A) (ext : Extend
       cases same
   · have move : ∀ ρ, PathSource t A (Φ.keyOf l) ρ → PathSource c A (Ψ.keyOf l) ρ := by
       rintro ρ ⟨j,hit,need⟩
-      have prior := QueryTheorems.needed_shrinks setup valid ext ρ j need
+      have prior := QueryTheorems.demand_shrinks setup valid ext ρ j need
       have rows : c.RowsSited j := by obtain ⟨_,_,_,_,_,_,sites⟩ := prior; exact sites
       exact ⟨j,gen.matches (fun h => h) hit rows,prior⟩
     have same := congrArg World.ctx (Ctx.accepting_congr (A := A) ext.1 ext.2.1 ext.2.2.1)
@@ -125,19 +125,19 @@ theorem PathDemand.irrelevance (setup : Setup c A) (valid : Setup t A)
     (entry : e ∈ es) (other : f ∈ ts) (eq : e.place = f.place)
     (agree : ∀ k, PathDemand c A e.place guards k ∨ Known c A e.place k → t.req k = c.req k) :
     f.outcome.value? = e.outcome.value? :=
-  RegionNeeded.irrelevance (guards := guards) setup valid law total hp hd ha
-    entry other eq (fun j h => agree j (h.imp_left RegionNeeded.path))
+  RegionOpen.irrelevance (guards := guards) setup valid law total hp hd ha
+    entry other eq (fun j h => agree j (h.imp_left RegionOpen.path))
 
 theorem PathDemand.done (setup : Setup c A) (law : TotalLaw c es) (entry : e ∈ es) :
     (¬ e.outcome.HasPresent → ∀ j, ¬ PathDemand c A e.place guards j) ∧
     ((∀ j, ¬ PathDemand c A e.place guards j) →
-      (∀ j, ¬ SemanticNeeded c A e.place j) ∧
+      (∀ j, ¬ SemanticOpen c A e.place j) ∧
       (e.outcome.NoValue → NoCompletion c A e.place)) := by
   constructor
   · intro final j need
     exact (sources_complete c A es setup law e entry).mpr final j need.source
   · intro empty
-    exact (RegionNeeded.done (guards := guards) setup law entry).2
+    exact (RegionOpen.done (guards := guards) setup law entry).2
       (fun j h => empty j h.path)
 
 theorem Key.Matches.same_label {l : Nat} (hit : Key.Matches p [.label l])
@@ -151,7 +151,7 @@ theorem Key.Matches.same_label {l : Nat} (hit : Key.Matches p [.label l])
   exact (Key.eq_of_matches fixed other).trans (Key.eq_of_matches fixed hit).symm
 
 theorem PathDemand.concrete (need : PathDemand c A π guards k)
-    (label : ∃ l, k = [.label l]) : RegionNeeded c A π guards k := by
+    (label : ∃ l, k = [.label l]) : RegionOpen c A π guards k := by
   obtain ⟨Φ,l,pend,free,matched,missing,sited,retain⟩ := need
   refine ⟨Φ,l,pend,free,matched,missing,sited,retain.concrete ?_ matched⟩
   intro wild

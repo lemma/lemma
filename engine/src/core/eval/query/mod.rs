@@ -1,4 +1,4 @@
-//! The query and must of the core: what the answer for a place may still need and
+//! `query` and `required` of the core: what the answer for a place may still need and
 //! what it knows.
 
 pub mod astep;
@@ -36,10 +36,10 @@ pub fn try_query<M: Storage>(
     let mut world = World::try_new(ctx, Kind::Widening, host)?;
     let pending = machine::try_viable_pending(&mut world, heap, place, host)?;
     let pending = machine::refine(&world, heap, memo, root, pending, host)?;
-    let needed = graph::try_needed_graph(heap, &pending, host)?;
+    let open = graph::try_open_graph(heap, &pending, host)?;
     let reaches = machine::try_close(&mut world, heap, place, machine::Closure::Reaches, host)?;
     let known = graph::try_known_graph(&mut world, heap, &reaches, host)?;
-    Ok((needed, known))
+    Ok((open, known))
 }
 
 pub(super) fn refine(
@@ -47,7 +47,7 @@ pub(super) fn refine(
     heap: &mut Heap,
     memo: &Memo,
     root: usize,
-    pending: (machine::Closed, Option<machine::Musts>),
+    pending: (machine::Closed, Option<machine::Requireds>),
 ) -> Result<machine::Closed, Stop> {
     machine::refine(
         world,
@@ -65,7 +65,7 @@ pub(super) fn dependencies(
     heap: &mut Heap,
     memo: &Memo,
     root: usize,
-) -> Result<machine::MustKeys, Stop> {
+) -> Result<machine::RequiredKeys, Stop> {
     machine::dependencies(
         ctx,
         world,
@@ -76,14 +76,14 @@ pub(super) fn dependencies(
     )
 }
 
-/// `must` with checked storage: the keys in ascending order (Lean `Key.Before`).
-pub fn try_must<M: Storage>(
+/// `required` with checked storage: the keys in ascending order (Lean `Key.Before`).
+pub fn try_required<M: Storage>(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
     place: Place,
     host: &mut M,
-) -> Result<machine::MustKeys, Stop> {
+) -> Result<machine::RequiredKeys, Stop> {
     let keys = try_required_keys(ctx, heap, memo, place, host);
     order::in_order(heap, keys)
 }
@@ -95,10 +95,10 @@ fn try_required_keys<M: Storage>(
     memo: &Memo,
     place: Place,
     host: &mut M,
-) -> Result<machine::MustKeys, Stop> {
+) -> Result<machine::RequiredKeys, Stop> {
     let root = match memo.index_of(place) {
         Some(i) => i,
-        None => panic!("BUG: a place of must has an entry"),
+        None => panic!("BUG: a place of `required` has an entry"),
     };
     if inspection::is_probe(ctx, place.expr) {
         return inspection::try_inspection(ctx, heap, memo, root, host);

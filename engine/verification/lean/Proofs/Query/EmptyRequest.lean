@@ -2,7 +2,7 @@ module
 
 public import Specification.Link.Query
 
-/-! The request that supplies nothing (`Request::new`), which `eval::must` reads: it stands for the
+/-! The request that supplies nothing (`Request::new`), which `eval::required` reads: it stands for the
 request of no key and it is well formed. -/
 
 @[expose] public section
@@ -21,8 +21,8 @@ def emptyRequest : eval.request.Request :=
     entries := alloc.vec.Vec.new (Usize × Usize),
     first := alloc.vec.Vec.new Usize }
 
-/-- The context of `must`: the context with the request that supplies nothing. -/
-def mustCtx (ctx : eval.context.Ctx) : eval.context.Ctx := { ctx with request := emptyRequest }
+/-- The context of `required`: the context with the request that supplies nothing. -/
+def requiredCtx (ctx : eval.context.Ctx) : eval.context.Ctx := { ctx with request := emptyRequest }
 
 theorem request_new_eq : eval.request.Request.new = ok emptyRequest := rfl
 

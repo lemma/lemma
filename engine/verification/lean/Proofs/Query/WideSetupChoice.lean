@@ -11,10 +11,10 @@ open Aeneas Aeneas.Std Result WP ControlFlow Lemma.Proofs Lemma.Link Lemma.Link.
 
 namespace Lemma.Ir.Execution.Conditions
 
-open Lemma.eval query.machine QueryContract MustLoop
+open Lemma.eval query.machine QueryContract RequiredLoop
 
 variable {c : Ctx} {ctx : context.Ctx} {W : query.world.World} {h : heap.Heap}
-  {ms : Musts} {ps : List Place} {p : outcome.Place} {y : Place} {i j id : Usize}
+  {ms : Requireds} {ps : List Place} {p : outcome.Place} {y : Place} {i j id : Usize}
 
 theorem choice_step {places : Slice outcome.Place} {made : Slice Usize}
     (seen : made.val[i.val]? = some id) (loc : places.val[id.val]? = some p)

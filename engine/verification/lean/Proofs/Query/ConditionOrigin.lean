@@ -14,7 +14,7 @@ variable {c : Ctx} {es : List Entry} {g π : Place} {k : Key}
 theorem pass [DecidableEq Place] (region : Region c) (setup : Setup c c.ann)
     (law : TotalLaw c es) (within : region.active π) (entry : HasEntry es π)
     (required : ∀ q, HasEntry es q → (base q = true ↔ region.seed q k)) :
-    π ∈ restrict c.prog es base g b ↔ SplitMust c c.ann g (.decision b) π k := by
+    π ∈ restrict c.prog es base g b ↔ SplitRequired c c.ann g (.decision b) π k := by
   let same := fun q => decide (q ∈ ConditionAt.flags es g)
   have aligned : ∀ q, HasEntry es q → (same q = true ↔ ConditionAt c.prog g q) := by
     intro q inside
@@ -28,8 +28,8 @@ theorem pass [DecidableEq Place] (region : Region c) (setup : Setup c c.ann)
 On the target's closed region, this column determines both answers. -/
 theorem origin (region : Region c) (setup : Setup c c.ann)
     (law : TotalLaw c es) (within : region.active π) (entry : HasEntry es π)
-    (finite : ¬ RefinedMust c c.ann π {g | g ∈ guards} [])
-    (hit : RefinedMust c c.ann π {g | g ∈ guards} k) :
+    (finite : ¬ RefinedRequired c c.ann π {g | g ∈ guards} [])
+    (hit : RefinedRequired c c.ann π {g | g ∈ guards} k) :
     ∃ y, HasEntry es y ∧ region.seed y k ∧ ¬ region.seed y [] := by
   classical
   by_contra absent
@@ -41,15 +41,15 @@ theorem origin (region : Region c) (setup : Setup c c.ann)
     rw [universal _ mem]
     constructor
     · intro yes active
-      have impossible := (ReportedMust.empty_iff setup).mp (yes active)
-      exact (ReportedMust.bounds setup).1 (.never fun can =>
+      have impossible := (ReportedRequired.empty_iff setup).mp (yes active)
+      exact (ReportedRequired.bounds setup).1 (.never fun can =>
         impossible (CanValueFor.program (c := c) (t := (c.accepting c.ann).ctx) rfl can))
     · exact fun need => Classical.byContradiction fun no => absent ⟨y,mem,need,no⟩
   apply finite
-  rcases RefinedMust.decisions.mp hit with old | ⟨guard,inside,yes,no⟩
-  · have bit := (same _ entry).mpr fun _ => (ReportedMust.bounds setup).1 old
+  rcases RefinedRequired.decisions.mp hit with old | ⟨guard,inside,yes,no⟩
+  · have bit := (same _ entry).mpr fun _ => (ReportedRequired.bounds setup).1 old
     exact ((universal _ entry).mp bit within).refined
-  · exact RefinedMust.decisions.mpr (.inr ⟨guard,inside,
+  · exact RefinedRequired.decisions.mpr (.inr ⟨guard,inside,
       (region.pass setup law within entry universal).mp ((region.pass setup law within entry same).mpr yes),
       (region.pass setup law within entry universal).mp ((region.pass setup law within entry same).mpr no)⟩)
 

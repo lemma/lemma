@@ -8,7 +8,7 @@ the global reads); an edge `(from, path, to)` is a region entered from a node, i
 `from` followed by `path`; the `given`s met (`GivenAt`) carry the path of their instance below the
 root of their node.
 
-The graph of `contexts`, `own_parts` and `needed_graph` of `graph.rs` (and the
+The graph of `contexts`, `own_parts` and `open_graph` of `graph.rs` (and the
 reach graph when the selection takes every `given`) has a node per context, the end node `nodes`, a
 chain for each edge between the nodes of its contexts, and a chain for each `given` selected from
 the node of its context to the end. It spells exactly the keys that a walk of

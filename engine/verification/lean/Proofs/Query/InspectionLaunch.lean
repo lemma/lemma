@@ -10,7 +10,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Inspection
 
-open Lemma.eval PlanRoom query.inspection query.machine plan.occurrences.Direct.Insts QueryMust
+open Lemma.eval PlanRoom query.inspection query.machine plan.occurrences.Direct.Insts QueryRequired
 open QueryGraph QueryTable
 
 variable {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List Event → Prop}

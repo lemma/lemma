@@ -22,7 +22,7 @@ theorem selected (law : TotalLaw c es) (scan : Execution.Conditions.Selected d e
 /-- Actual repeated-guard IDs are sufficient for both the executable
 selection and for the declarative demand, with no schedule fixed in
 advance across different requests. -/
-theorem scan_complete [DecidableEq Place] {sources : Place → List Key} {answers : Place → MustKeys}
+theorem scan_complete [DecidableEq Place] {sources : Place → List Key} {answers : Place → RequiredKeys}
     (setup : Setup c c.ann) (law : TotalLaw c es)
     (inside : d.active π) (entry : HasEntry es π) (scan : Execution.Conditions.Selected d es ids)
     (rows : ∀ q, HasEntry es q → d.active q → Lemma.Link.QueryContract.PendingKeys c es q (sources q))

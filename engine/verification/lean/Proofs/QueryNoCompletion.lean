@@ -127,13 +127,13 @@ end NoCompletion
 /-- A missing key which can enable a conditional comes from the guard
 or from an alternative which can succeed. The guard remains observable
 even when only one alternative is viable. -/
-theorem SemanticNeeded.choose_using {c : Ctx} {A : Annotations} {Φ : Frame}
+theorem SemanticOpen.choose_using {c : Ctx} {A : Annotations} {Φ : Frame}
     {test body d : Expr} {ty : Ty} {k : Key} (setup : Setup c A)
     {F : Place → Prop}
     (used : ∀ {r es} {i : Nat} {e : Entry} {ρ : Place}, Extends c r → Setup r A →
       TotalLaw r es → es[i]? = some e → e.place = ⟨Φ,.choose d [(test,body)] ty⟩ →
       ρ ∈ e.reads → SourceDemand c A ρ k → F ρ)
-    (needed : SemanticNeeded c A ⟨Φ,.choose d [(test,body)] ty⟩ k) :
+    (needed : SemanticOpen c A ⟨Φ,.choose d [(test,body)] ty⟩ k) :
     F ⟨Φ,test⟩ ∨
     (F ⟨Φ,body⟩ ∧ ¬ NoCompletion c A ⟨Φ,body⟩) ∨
     (F ⟨Φ,d⟩ ∧ ¬ NoCompletion c A ⟨Φ,d⟩) := by
@@ -169,9 +169,9 @@ theorem SemanticNeeded.choose_using {c : Ctx} {A : Annotations} {Φ : Frame}
       | default hd => exact .inr (.inr ⟨origin _ hd (by simp),viable false hc⟩)
     | other hc _ => exact .inl (origin _ hc (by simp))
 
-theorem SemanticNeeded.choose {c : Ctx} {A : Annotations} {Φ : Frame}
+theorem SemanticOpen.choose {c : Ctx} {A : Annotations} {Φ : Frame}
     {test body d : Expr} {ty : Ty} {k : Key} (setup : Setup c A)
-    (needed : SemanticNeeded c A ⟨Φ,.choose d [(test,body)] ty⟩ k) :
+    (needed : SemanticOpen c A ⟨Φ,.choose d [(test,body)] ty⟩ k) :
     SourceDemand c A ⟨Φ,test⟩ k ∨
     (SourceDemand c A ⟨Φ,body⟩ k ∧ ¬ NoCompletion c A ⟨Φ,body⟩) ∨
     (SourceDemand c A ⟨Φ,d⟩ k ∧ ¬ NoCompletion c A ⟨Φ,d⟩) := by

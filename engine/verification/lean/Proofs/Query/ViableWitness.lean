@@ -157,9 +157,9 @@ theorem literal_choice_exact (setup : Setup c.empty A)
       (body = .number 1 ∧ ¬ CanValue c.empty A ⟨c.rootInstance.frame out,d⟩)) :
     let π : Place := ⟨c.rootInstance.frame out,.choose d [(.name l,body)] ty⟩
     ∀ k, (ViableDemand c.empty A π k ↔ k = [.label l]) ∧
-      (SemanticNeeded c.empty A π k ↔ k = [.label l]) ∧
-      (Must c.empty A π k ↔ k = [.label l]) ∧
-      (SemanticMust c.empty A π k ↔ k = [.label l]) := by
+      (SemanticOpen c.empty A π k ↔ k = [.label l]) ∧
+      (RequiredByForm c.empty A π k ↔ k = [.label l]) ∧
+      (SemanticRequired c.empty A π k ↔ k = [.label l]) := by
   intro π k
   obtain ⟨b,lit⟩ : ∃ b : Bool, (if b then body else d) = .number 1 := by
     rcases arms with h | h
@@ -171,15 +171,15 @@ theorem literal_choice_exact (setup : Setup c.empty A)
     literal_choice_success valid ext definition member input boolean supplied root lit
   obtain ⟨entries,law⟩ := setup.structural.total
   obtain ⟨e,he,loc⟩ := law.2.1 π (.root root)
-  obtain ⟨_,must,exactness⟩ := viable_literal_choice (c := c.empty) (A := A)
+  obtain ⟨_,req,exactness⟩ := viable_literal_choice (c := c.empty) (A := A)
     (Φ := c.rootInstance.frame out) (ty := ty) (k := k) (d := d) (body := body)
     definition member input boolean rfl (by simp [Ctx.rootInstance,Instance.frame,
       Frame.instance,Instance.path]) rfl arms
   obtain ⟨viable,needed⟩ := exactness entries e w setup law he loc ext success
-  have lower : k = [.label l] → Must c.empty A π k := by
+  have lower : k = [.label l] → RequiredByForm c.empty A π k := by
     rintro rfl
-    exact must
-  have upper : SemanticMust c.empty A π k → k = [.label l] :=
+    exact req
+  have upper : SemanticRequired c.empty A π k → k = [.label l] :=
     fun required => unique k (required w success)
   exact ⟨viable,needed,⟨fun h => upper h.required,lower⟩,
     ⟨upper,fun eq => (lower eq).required⟩⟩

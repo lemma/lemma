@@ -41,16 +41,16 @@ theorem inspection_root_input (root : c.RootPlace ⟨Φ,.isVeto x⟩) (accept : 
   · rintro ⟨setup,prog,prec,ann,entries,law,ok⟩
     exact ⟨setup,prog,prec,ann,entries,law,(law.inspection_iff root prog accept).mpr ok⟩
 
-theorem inspection_root_must (root : c.RootPlace ⟨Φ,.isVeto x⟩) :
-    SemanticMust c A ⟨Φ,.isVeto x⟩ k ↔
+theorem inspection_root_required (root : c.RootPlace ⟨Φ,.isVeto x⟩) :
+    SemanticRequired c A ⟨Φ,.isVeto x⟩ k ↔
       RequiredInput (SuccessfulAfter Outcome.inspectVeto c A ⟨Φ,x⟩) k := by
-  unfold SemanticMust RequiredInput SuccessfulInput SuccessfulAfter
+  unfold SemanticRequired RequiredInput SuccessfulInput SuccessfulAfter
   exact forall_congr' fun _ => imp_congr_left (inspection_root_input root (fun o => ∃ v, o = .val v))
 
-theorem inspection_root_needed (root : c.RootPlace ⟨Φ,.isVeto x⟩) :
-    SemanticNeeded c A ⟨Φ,.isVeto x⟩ k ↔
-      NeededAfter Outcome.inspectVeto c A ⟨Φ,x⟩ k := by
-  unfold SemanticNeeded NeededAfter
+theorem inspection_root_open (root : c.RootPlace ⟨Φ,.isVeto x⟩) :
+    SemanticOpen c A ⟨Φ,.isVeto x⟩ k ↔
+      OpenAfter Outcome.inspectVeto c A ⟨Φ,x⟩ k := by
+  unfold SemanticOpen OpenAfter
   refine exists_congr fun r => exists_congr fun entries => and_congr_right fun ext =>
     and_congr_right fun _ => and_congr_right fun law => and_congr_right fun _ => ?_
   have other : r.RootPlace ⟨Φ,.isVeto x⟩ := by
@@ -71,9 +71,9 @@ theorem discontinued_inspection {D : Definition} {m price : MemberDecl}
     (root : c.RootPlace ⟨c.rootInstance.frame out,.isVeto (.prim .mul [.name l,.name p])⟩) :
     let Φ := c.rootInstance.frame out
     let x := Expr.prim .mul [.name l,.name p]
-    (∀ k, ¬ SemanticNeeded c.empty A ⟨Φ,x⟩ k) ∧
-    SemanticNeeded c.empty A ⟨Φ,.isVeto x⟩ [.label l] ∧
-    (∀ k, SemanticMust c.empty A ⟨Φ,.isVeto x⟩ k ↔ k = [.label l]) := by
+    (∀ k, ¬ SemanticOpen c.empty A ⟨Φ,x⟩ k) ∧
+    SemanticOpen c.empty A ⟨Φ,.isVeto x⟩ [.label l] ∧
+    (∀ k, SemanticRequired c.empty A ⟨Φ,.isVeto x⟩ k ↔ k = [.label l]) := by
   intro Φ x
   have access : ∀ (t : Ctx) ts, t.prog = c.prog → TotalLaw t ts → HasEntry ts ⟨Φ,x⟩ := by
     intro t ts prog law
@@ -85,7 +85,7 @@ theorem discontinued_inspection {D : Definition} {m price : MemberDecl}
   obtain ⟨empty,_,_,need,required,_⟩ :=
     discontinued_product_at_entry setup definition member input number named stop access
   have here : c.empty.RootPlace ⟨Φ,.isVeto x⟩ := root
-  exact ⟨fun k h => empty k (h.viable setup),(inspection_root_needed here).mpr need,
-    fun k => (inspection_root_must here).trans (required k)⟩
+  exact ⟨fun k h => empty k (h.viable setup),(inspection_root_open here).mpr need,
+    fun k => (inspection_root_required here).trans (required k)⟩
 
 end Lemma.Ir

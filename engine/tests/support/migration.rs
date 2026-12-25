@@ -1,5 +1,5 @@
 //! Replay migrated sources with the same selection and clock as the direct checks.
-use lemma_engine::core::eval::{cells::path_segments, query::machine::MustKeys};
+use lemma_engine::core::eval::{cells::path_segments, query::machine::RequiredKeys};
 use lemma_engine::runtime::{segments, ExecutionPlan, Input, Requirement, ResultValue};
 use lemma_engine::{compile, ResourceLimits, Selection};
 
@@ -48,7 +48,7 @@ pub fn pending(plan: &ExecutionPlan, rule: &str, path: &str, excluded: &[&str]) 
             assert!(!needed.spells(&other));
             assert!(!known.spells(&other));
         }
-        let MustKeys::Keys(keys) = answer.must(label).unwrap().unwrap() else {
+        let RequiredKeys::Keys(keys) = answer.required(label).unwrap().unwrap() else {
             panic!("{rule} has a successful completion")
         };
         assert!(keys.len() <= 1);

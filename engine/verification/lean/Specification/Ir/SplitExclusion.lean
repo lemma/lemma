@@ -29,7 +29,7 @@ inductive SourceExclusion (c : Ctx) (stop : Place → Prop) (g : Place) (r : Gua
 
 /-- The accepting world certifies impossibility independently of the current inputs. -/
 abbrev ExcludesSources (c : Ctx) (A : Annotations) (g : Place) (r : GuardResult) :=
-  SourceExclusion c (fun π => SplitMust (c.accepting A).ctx A g r π []) g r
+  SourceExclusion c (fun π => SplitRequired (c.accepting A).ctx A g r π []) g r
 
 abbrev SplitExclusion (c : Ctx) (A : Annotations) (g : Place) (r : GuardResult) (k : Key) :=
   ExcludesSources c A g r (fun ρ => SourceDemand c A ρ k)
@@ -38,6 +38,6 @@ abbrev SplitExclusion (c : Ctx) (A : Annotations) (g : Place) (r : GuardResult) 
 def splitQuery (c : Ctx) (A : Annotations) (π : Place) (guards : Set Place) : QuerySplit where
   conditions := guards
   needed g result k := ¬ SplitExclusion c A g result k π
-  must g result k := SplitMust c A g result π k
+  required g result k := SplitRequired c A g result π k
 
 end Lemma.Ir

@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.InspectionEdges
-public import Proofs.Query.RustMustParts
+public import Proofs.Query.RustRequiredParts
 
 @[expose] public section
 
@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Ir
 
 namespace Lemma.Link.InspectionMarks
 
-open eval.query.inspection QueryMust plan.occurrences.Direct.Insts
+open eval.query.inspection QueryRequired plan.occurrences.Direct.Insts
 
 variable {memo : eval.outcome.Memo} {marks : Slice Bool} {nodes : List ir.program.Node}
     {heap : eval.heap.Heap} {c : Ctx} {es : List Entry} {n : Nat} {e : Entry}

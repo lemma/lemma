@@ -21,7 +21,7 @@ theorem recovery_success (blocked : ¬ CanValue (c.accepting A).ctx A ⟨Φ,prim
   have ha := List.mem_of_getElem? found
   have no : a.outcome.NoValue := by
     intro w eq
-    have required : Must (c.accepting A).ctx A ⟨Φ,primary⟩ [] := .never blocked
+    have required : RequiredByForm (c.accepting A).ctx A ⟨Φ,primary⟩ [] := .never blocked
     exact required.required t ⟨setup,prog,prec,ann,es,law,a,ha,loc,w,eq⟩ setup.empty_path
   cases h : a.outcome.vetoStatus with
   | none =>
@@ -38,10 +38,10 @@ theorem recovery_success (blocked : ¬ CanValue (c.accepting A).ctx A ⟨Φ,prim
       exact ⟨⟨setup,prog,prec,ann,es,law,a,ha,loc,.bool true,Outcome.inspectVeto_bool.mpr h⟩,
         ⟨setup,prog,prec,ann,es,law,f,List.mem_of_getElem? hit,place,v,out.trans value⟩⟩
 
-theorem recovery_must (blocked : ¬ CanValue (c.accepting A).ctx A ⟨Φ,primary⟩)
+theorem recovery_required (blocked : ¬ CanValue (c.accepting A).ctx A ⟨Φ,primary⟩)
     (required : RequiredInput (SuccessfulAfter Outcome.inspectVeto c A ⟨Φ,primary⟩) k ∨
-      SemanticMust c A ⟨Φ,secondary⟩ k) :
-    SemanticMust c A ⟨Φ,.choose primary [(.isVeto primary,secondary)] ty⟩ k := by
+      SemanticRequired c A ⟨Φ,secondary⟩ k) :
+    SemanticRequired c A ⟨Φ,.choose primary [(.isVeto primary,secondary)] ty⟩ k := by
   intro t success
   have both := recovery_success blocked success
   exact required.elim (fun h => h t both.1) (fun h => h t both.2)
@@ -51,14 +51,14 @@ theorem secondary_price_required {D : Definition} {price replacement : MemberDec
     (definition : c.prog.definitions[c.prog.root]? = some D)
     (named : D.member p = some price) (stop : price.expr = .violate goal args ty)
     (member : D.member l = some replacement) (input : replacement.expr = .given l none) :
-    SemanticMust c A ⟨c.rootInstance.frame out,
+    SemanticRequired c A ⟨c.rootInstance.frame out,
       .choose (.name p) [(.isVeto (.name p),.name l)] ty⟩ [.label l] := by
-  apply recovery_must
+  apply recovery_required
   · exact stated_not_viable definition named stop
   right
-  apply Must.required
-  apply MustFor.name definition member
+  apply RequiredByForm.required
+  apply RequiredByFormFor.name definition member
   rw [input]
-  exact MustFor.given rfl (by change Segment.position 0 ∉ ([] : Key); simp)
+  exact RequiredByFormFor.given rfl (by change Segment.position 0 ∉ ([] : Key); simp)
 
 end Lemma.Ir

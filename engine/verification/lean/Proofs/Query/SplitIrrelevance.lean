@@ -120,7 +120,7 @@ theorem splitQuery_irrelevance {guards : Set Place} (setup : Setup c A) (valid :
     have read := Memo.ofEntries_of_mem total.1.1 other
     rw [value,← eq] at read
     refine failed v (SourceExclusion.preserve_success
-      (fun g q => SplitMust (c.accepting A).ctx A g (GuardResult.classify (Memo.ofEntries ts g)) q [])
+      (fun g q => SplitRequired (c.accepting A).ctx A g (GuardResult.classify (Memo.ofEntries ts g)) q [])
       (fun _ _ h x found => h.noValue valid total hp hd ha rfl valid.empty_path _ found x rfl)
       setup valid law total hp hd ha i e hi v read
       (fun key known => agree key (.inr known)) ?_)
@@ -149,7 +149,7 @@ theorem splitQuery_done (guards : Set Place) (setup : Setup c A)
     (law : TotalLaw c es) (entry : e ∈ es) :
     let query := (splitQuery c A e.place guards).needs (ViableDemand c A e.place)
     (¬ e.outcome.HasPresent → ∀ j, ¬ query j) ∧
-    ((∀ j, ¬ query j) → ∀ j, ¬ SemanticNeeded c A e.place j) :=
+    ((∀ j, ¬ query j) → ∀ j, ¬ SemanticOpen c A e.place j) :=
   ⟨fun complete j need => (ViableDemand.done setup law entry).1 complete j need.1,
     fun empty j h => empty j ((splitQuery_bounds setup guards).1 h)⟩
 
@@ -165,7 +165,7 @@ later relevant keys and the explanation graph covers all missing causes.
 For requests without fallback overrides this predecessor is empty. -/
 theorem EmptyQuery.split_base (setup : Setup c A) (guards : Set Place) :
     let b := EmptyQuery.base c
-    (SemanticNeeded c A π k → (splitQuery b A π guards).needs (ViableDemand b A π) k) ∧
+    (SemanticOpen c A π k → (splitQuery b A π guards).needs (ViableDemand b A π) k) ∧
     (SourceDemand c A π k → SourceDemand b A π k) :=
   ⟨fun h => splitQuery_shrinks (EmptyQuery.base_setup setup) setup
     (EmptyQuery.extends_base setup) ((splitQuery_bounds setup guards).1 h),

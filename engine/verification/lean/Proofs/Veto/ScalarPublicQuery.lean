@@ -12,21 +12,21 @@ open Lemma.Ir Lemma.Ir.ScalarRoutes
 /-- At this root the pending graph denotes exactly the keys that can
     affect a value. The known graph still denotes the supplied reads. -/
 structure ExactQuery (c : Ctx) (π : Place) : Prop where
-  needed : GuardedDemand c c.ann π Set.univ = SemanticNeeded c c.ann π
+  needed : Open c c.ann π = SemanticOpen c c.ann π
   rust : ∀ out, QueryGood c π out ↔
-    (∀ k, SemanticNeeded c c.ann π k ↔ (decodeGraph out.1).Spells k) ∧
+    (∀ k, SemanticOpen c c.ann π k ↔ (decodeGraph out.1).Spells k) ∧
     (∀ k, Known c c.ann π k ↔ (decodeGraph out.2).Spells k) ∧
     GraphWf out.1 ∧ GraphWf out.2 ∧
     (out.1.ends.val = [] ↔ ∀ k, ¬ (decodeGraph out.1).Spells k)
   call : ∀ {F : Functions} {W : Works} {es : List Entry} {reply : KeyGraph × KeyGraph},
     Answering F W → c.δ = F.precision → c.Representable →
     F.total c c.ann = .returned es → F.query c c.ann π = .returned reply →
-    ∀ k, (reply.1.Spells k ↔ SemanticNeeded c c.ann π k) ∧
+    ∀ k, (reply.1.Spells k ↔ SemanticOpen c c.ann π k) ∧
       (reply.2.Spells k ↔ Known c c.ann π k)
 
 theorem ExactQuery.of_root {c : Ctx} {π : Place} (setup : Setup c c.ann)
     (root : c.RootPlace π)
-    (exactKeys : ∀ k, GuardedDemand c c.ann π Set.univ k ↔ SemanticNeeded c c.ann π k) :
+    (exactKeys : ∀ k, Open c c.ann π k ↔ SemanticOpen c c.ann π k) :
     ExactQuery c π := by
   have needed := funext fun k => propext (exactKeys k)
   refine ⟨needed,?_,?_⟩

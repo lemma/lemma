@@ -11,11 +11,11 @@ open Lemma.eval query.conditions query.machine PlanRoom plan.occurrences.Direct.
 
 variable {c : Ctx} {d : Region c} {ctx : eval.context.Ctx} {memo : outcome.Memo}
   {root : outcome.Place} {π : Place} {es : List Entry} {h : heap.Heap}
-  {ms : Musts} {W : query.world.World} {ps : List Place}
+  {ms : Requireds} {W : query.world.World} {ps : List Place}
   {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List Event → Prop}
   {state : M} {prior : List Event} {word slot stride flag : Usize} {bound : Nat}
 
-abbrev directColumns (W : query.world.World) (ms : Musts) (ctx : eval.context.Ctx)
+abbrev directColumns (W : query.world.World) (ms : Requireds) (ctx : eval.context.Ctx)
     (h : heap.Heap) (memo : outcome.Memo) :=
   Answers.columns Lemma_irEvalTableIndexBuffer Lemma_irEvalCellsFrameBuffer
     Lemma_irEvalStepsApplicationBuffer (Lemma_irPlanPremisesTableBuffer _)

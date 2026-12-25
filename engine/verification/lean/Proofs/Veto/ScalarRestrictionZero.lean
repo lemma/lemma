@@ -108,8 +108,8 @@ theorem supplied_zero_restricted
       .choose (.prim .div [.number 1,.name i]) [(.name l,.violate goal [] ty)] ty⟩
     Blocked c π ∧ NoCompletion c A π ∧
     PathDemand c A π guards [.label l] ∧ WideDemand c A π [.label l] ∧
-    SourceDemand c A π [.label l] ∧ SemanticMust c A π [.label l] ∧
-    ∀ k, ¬ SemanticNeeded c A π k ∧ ¬ restrict WideDemand c A π k ∧
+    SourceDemand c A π [.label l] ∧ SemanticRequired c A π [.label l] ∧
+    ∀ k, ¬ SemanticOpen c A π k ∧ ¬ restrict WideDemand c A π k ∧
       ¬ restrict (fun w B ρ => PathDemand w B ρ guards) c A π k := by
   intro π
   obtain ⟨_,path,_,irrelevant⟩ := supplied_zero_boundary setup empty root missing member input
@@ -121,12 +121,12 @@ theorem supplied_zero_restricted
     intro a h
     cases List.mem_singleton.mp h
     exact .stated
-  have must : Must c A π [.label l] := by
+  have required : RequiredByForm c A π [.label l] := by
     refine .choose (.cond (.name root.definition root.member ?_))
     rw [root.input]
     exact .given rfl (by simp [Ctx.rootInstance,Instance.frame,Frame.instance,Instance.path])
   exact ⟨blocked,blocked.no_completion setup,path,wide_guard root member input path.source,
-    path.source,must.required,fun k =>
+    path.source,required.required,fun k =>
     ⟨irrelevant k,fun h => h.2 blocked,fun h => h.2 blocked⟩⟩
 
 end Lemma.Ir.ScalarRestriction

@@ -37,9 +37,9 @@ theorem forward {P : Program} (outer : ConditionAt P h g) (inner : ConditionAt P
   | argument binding _ ih => exact .argument binding ih
   | binder binding _ ih => exact .binder binding ih
 
-theorem rebase (same : ConditionAt c.prog h g) (must : SplitMust c A g r π k) :
-    SplitMust c A h r π k := by
-  induction must with
+theorem rebase (same : ConditionAt c.prog h g) (req : SplitRequired c A g r π k) :
+    SplitRequired c A h r π k := by
+  induction req with
   | base old => exact .base old
   | inspect old => exact .inspect old
   | strict part _ ih => exact .strict part ih
@@ -49,7 +49,7 @@ theorem rebase (same : ConditionAt c.prog h g) (must : SplitMust c A g r π k) :
   | branch aligned _ _ yes no => exact .branch (forward same aligned) yes no
 
 def Neutral (c : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
-  ∀ h r, SplitMust c A h r π k
+  ∀ h r, SplitRequired c A h r π k
 
 /-- The first genuinely decision-dependent step from the leaves.
 Its chosen arm already has a proof independent of the guard. -/
@@ -72,9 +72,9 @@ def BlockBoundary (d : Region c) (es : List Entry) (seed : Place → Prop)
 
 theorem block_boundary {base aligned : Place → Bool}
     (input : BlockedInputs c es g seed base aligned) (inside : d.active π) (entry : HasEntry es π)
-    (must : SplitBlocked c.prog seed g (.decision b) π) :
+    (req : SplitBlocked c.prog seed g (.decision b) π) :
     NeutralBlock c seed π ∨ BlockBoundary d es seed g b := by
-  induction must with
+  induction req with
   | base old => exact .inl fun _ _ => .base old
   | strict part _ ih =>
     exact (ih (d.closed inside (.strict part)) (input.strict_entry entry part)).imp_left
@@ -109,13 +109,13 @@ theorem block_boundary {base aligned : Place → Bool}
 
 theorem boundary {base aligned : Place → Bool}
     (input : Inputs c A es g k base aligned) (inside : d.active π) (entry : HasEntry es π)
-    (must : SplitMust c A g (.decision b) π k) :
+    (req : SplitRequired c A g (.decision b) π k) :
     Neutral c A π k ∨ Boundary d es A g b k := by
-  rcases block_boundary input.blocked inside entry (.of_must input.setup must) with neutral | hit
-  · exact .inl fun h r => (neutral h r).to_must
+  rcases block_boundary input.blocked inside entry (.of_required input.setup req) with neutral | hit
+  · exact .inl fun h r => (neutral h r).to_required
   obtain ⟨Φ,x,test,y,ty,active,mem,same,notBoth,arm⟩ := hit
   exact .inr ⟨Φ,x,test,y,ty,active,mem,same,
-    fun old => notBoth fun h r => .of_must input.setup (old h r),fun h r => (arm h r).to_must⟩
+    fun old => notBoth fun h r => .of_required input.setup (old h r),fun h r => (arm h r).to_required⟩
 
 private theorem distinct (no : Boundary d es A g false k) (yes : Boundary d es A g true k) :
     Repeated d es g := by
@@ -132,11 +132,11 @@ derivation proves, the common guard must influence two distinct choices.
 No well-foundedness assumption on the dependency graph is used. -/
 theorem repeated_or_unconditional (setup : Setup c A) (law : TotalLaw c es)
     (inside : d.active π) (entry : HasEntry es π)
-    (no : SplitMust c A g (.decision false) π k)
-    (yes : SplitMust c A g (.decision true) π k) :
-    Repeated d es g ∨ ∀ h r, SplitMust c A h r π k := by
+    (no : SplitRequired c A g (.decision false) π k)
+    (yes : SplitRequired c A g (.decision true) π k) :
+    Repeated d es g ∨ ∀ h r, SplitRequired c A h r π k := by
   classical
-  have input : Inputs c A es g k (fun y => decide (ReportedMust c A y k))
+  have input : Inputs c A es g k (fun y => decide (ReportedRequired c A y k))
       (fun y => decide (ConditionAt c.prog g y)) :=
     ⟨setup,law,fun _ _ => decide_eq_true_iff,fun _ _ => decide_eq_true_iff⟩
   rcases boundary input inside entry no with plain | left
@@ -149,8 +149,8 @@ theorem repeated_or_unconditional (setup : Setup c A) (law : TotalLaw c es)
 the empty key that denotes universal necessity. -/
 theorem complete {guards : Set Place} (setup : Setup c A) (law : TotalLaw c es)
     (inside : d.active π) (entry : HasEntry es π) (cover : Covers d es π guards) :
-    RefinedMust c A π guards k ↔ RefinedMust c A π Set.univ k := by
-  rw [RefinedMust.decisions,RefinedMust.decisions]
+    RefinedRequired c A π guards k ↔ RefinedRequired c A π Set.univ k := by
+  rw [RefinedRequired.decisions,RefinedRequired.decisions]
   apply or_congr_right
   constructor
   · rintro ⟨g,_,both⟩

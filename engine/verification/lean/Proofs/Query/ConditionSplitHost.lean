@@ -9,36 +9,36 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Conditions
 
-open Classical Lemma.eval query.machine MustLoop QueryTable Lemma.Size PlanRoom QueryContract
+open Classical Lemma.eval query.machine RequiredLoop QueryTable Lemma.Size PlanRoom QueryContract
 open Lemma.plan.occurrences.Direct.Insts
 
 variable {ctx : context.Ctx} {memo : outcome.Memo} {es : List Entry} {c : Ctx}
   {W A : query.world.World} {h g : heap.Heap} {π : Place} {e : outcome.Entry}
-  {ms : Musts} {i j : Usize} {M : Type} {host : storage.Storage M}
+  {ms : Requireds} {i j : Usize} {M : Type} {host : storage.Storage M}
   {m : Machine} {live : M → List Event → Prop} {state next : M}
   {word slot place flag record row stride header : Usize} {bound : Nat}
   {prior writes : List Event}
 
 set_option maxHeartbeats 1200000 in
-theorem checked_split (b : MustHost host m live word slot place flag record row stride bound)
+theorem checked_split (b : RequiredHost host m live word slot place flag record row stride bound)
     (runtime : StrictHost host m live) (items : 65536 * 8 < 2 ^ (m.bits - 1))
     (layout : GuardLayout host m live flag header es bound)
     (input : QueryInputs ctx h c memo es e.place π)
     (get : memo.entries.val[i.val]? = some e)
     (target : (es.map Entry.place)[i.val]? = some π)
-    (run : try_solve Lemma_irEvalQueryMachineMustBuffer W h e.place true () =
+    (run : try_solve Lemma_irEvalQueryMachineRequiredBuffer W h e.place true () =
       ok (.Ok (ms,j),A,g,()))
-    (checked : try_solve (MustBuffer.Blanket host) W h e.place true state =
+    (checked : try_solve (RequiredBuffer.Blanket host) W h e.place true state =
       ok (.Ok (ms,j),A,g,next))
     (sol : Solution ⟨W,h,[]⟩ true ctx.program.exprs.nodes.val c (some c.rowDepth) π A g (ms,j))
     (made : FinishedMade ctx.program.exprs.nodes.val c (some c.rowDepth) π.frame.start A g ms)
-    (used : g.cells.val.length + (ms.sets.val.length + 1) ≤ h.cells.val.length + mustCost c π)
+    (used : g.cells.val.length + (ms.sets.val.length + 1) ≤ h.cells.val.length + requiredCost c π)
     (on : can_split ctx A.table.places.deref ms.made.deref = ok true)
-    (space : 18 * (h.cells.val.length + mustCost c π + 1) + 1 ≤ bound)
-    (room : 64 * (h.cells.val.length + mustCost c π) < 2 ^ Usize.numBits)
+    (space : 18 * (h.cells.val.length + requiredCost c π + 1) + 1 ≤ bound)
+    (room : 64 * (h.cells.val.length + requiredCost c π) < 2 ^ Usize.numBits)
     (paid : Passed m prior) (fit : Addressable m.bits writes)
     (here : live next (prior ++ writes)) (pass : Passed m (prior ++ writes)) :
-    query.machine.dependencies (MustBuffer.Blanket host) (plan.premises.TableBuffer.Blanket _ host)
+    query.machine.dependencies (RequiredBuffer.Blanket host) (plan.premises.TableBuffer.Blanket _ host)
       (plan.premises.TableBuffer.Blanket _ host) (plan.premises.TableBuffer.Blanket _ host)
       (steps.ApplicationBuffer.Blanket host) ctx W h memo i state ⦃ r =>
         WorldEnded m live prior id (query.dependencies ctx W h memo i)

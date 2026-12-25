@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Conditions
 
-open Lemma.eval query.conditions InspectionMarks QueryMust PatternWitness ScalarSchedule PlanRoom QueryTable
+open Lemma.eval query.conditions InspectionMarks QueryRequired PatternWitness ScalarSchedule PlanRoom QueryTable
 
 variable {ctx : eval.context.Ctx} {h : heap.Heap} {memo : outcome.Memo}
   {c : Ctx} {es : List Entry} {root : outcome.Place} {π : Place} {d : Region c}

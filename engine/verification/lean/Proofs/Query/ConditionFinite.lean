@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.ConditionSelect
-public import Proofs.Query.MustLoop
+public import Proofs.Query.RequiredLoop
 
 @[expose] public section
 
@@ -19,16 +19,16 @@ variable {ctx : eval.context.Ctx} {h : heap.Heap} {memo : outcome.Memo}
 variable {answers : Answers} {target wordSize bit idx : Usize} {ids : Slice Usize}
   {guards : List Place} {chosen : Indices}
 
-abbrev ResultKeys (M : Type) := core.result.Result query.machine.MustKeys storage.Stop × heap.Heap × M
+abbrev ResultKeys (M : Type) := core.result.Result query.machine.RequiredKeys storage.Stop × heap.Heap × M
 
 def Delivered (m : Machine) (live : M → List Event → Prop) (prior : List Event)
-    (h : heap.Heap) (goal : query.machine.MustKeys → Prop) (r : ResultKeys M) :=
+    (h : heap.Heap) (goal : query.machine.RequiredKeys → Prop) (r : ResultKeys M) :=
   r.2.1 = h ∧ ∃ writes, Addressable m.bits writes ∧
     ((live r.2.2 (prior ++ writes) ∧ Passed m (prior ++ writes) ∧
       ∃ output, r.1 = .Ok output ∧ goal output) ∨
       (r.1 = .Err .Refused ∧ GrowthStop m (prior ++ writes) .Refused))
 
-theorem Delivered.prepend {goal : query.machine.MustKeys → Prop}
+theorem Delivered.prepend {goal : query.machine.RequiredKeys → Prop}
     {writes : List Event} {call : Result (ResultKeys M)}
     (fit : Addressable m.bits writes)
     (tail : call ⦃ r => Delivered m live (prior ++ writes) h goal r ⦄) :
@@ -55,11 +55,11 @@ theorem filtered_keys {goal : Key → Prop} {keys out : Indices} (once : (keys.v
     (cover : ∀ k, goal k → ∃ i ∈ keys.val, PathRep h i.val k)
     (eq : out.val = keys.val.filter (keep h goal)) :
     KeyFound goal h (.Keys out) := by
-  refine ⟨eq ▸ once.of_map.filter _,MustLoop.forall₂_exists ?_,fun xs reads k => ?_⟩
+  refine ⟨eq ▸ once.of_map.filter _,RequiredLoop.forall₂_exists ?_,fun xs reads k => ?_⟩
   · intro i mem
     rw [eq] at mem
     exact paths i (List.mem_filter.mp mem).1
-  rw [MustLoop.forall₂_mem reads k,eq]
+  rw [RequiredLoop.forall₂_mem reads k,eq]
   constructor
   · intro hit
     obtain ⟨i,mem,key⟩ := cover k hit
@@ -79,14 +79,14 @@ theorem finite_loop_active {i : Usize} {chosen : Indices} {state : M} {prior : L
     (small : keys.val.length ≤ bound)
     (paths : ∀ j ∈ keys.val, ∃ k, PathRep h j.val k)
     (seen : chosen.val = (keys.val.take i.val).filter
-      (keep h (RefinedMust c c.ann π {g | g ∈ guards})))
+      (keep h (RefinedRequired c c.ann π {g | g ∈ guards})))
     (active : live state prior) (paid : Passed m prior) :
     Answers.finite_loop (cells.FrameBuffer.Blanket host)
       (plan.premises.TableBuffer.Blanket _ host) (plan.premises.TableBuffer.Blanket _ host)
       (plan.premises.TableBuffer.Blanket _ host) (table.IndexBuffer.Blanket host)
       answers ctx.program ctx.annotations ctx.tables ctx.request h memo target ids state keys chosen i
       ⦃ r => Delivered m live prior h (fun output => ∃ out, output = .Keys out ∧
-        out.val = keys.val.filter (keep h (RefinedMust c c.ann π {g | g ∈ guards}))) r ⦄ := by
+        out.val = keys.val.filter (keep h (RefinedRequired c c.ann π {g | g ∈ guards}))) r ⦄ := by
   unfold Answers.finite_loop
   rw [loop.eq_1]
   dsimp only [uncurry]
@@ -136,14 +136,14 @@ theorem finite_loop {i : Usize} {chosen : Indices} {state : M} {prior : List Eve
     (small : keys.val.length ≤ bound)
     (paths : ∀ j ∈ keys.val, ∃ k, PathRep h j.val k)
     (seen : chosen.val = (keys.val.take i.val).filter
-      (keep h (RefinedMust c c.ann π {g | g ∈ guards})))
+      (keep h (RefinedRequired c c.ann π {g | g ∈ guards})))
     (active : live state prior) (paid : Passed m prior) :
     Answers.finite_loop (cells.FrameBuffer.Blanket host)
       (plan.premises.TableBuffer.Blanket _ host) (plan.premises.TableBuffer.Blanket _ host)
       (plan.premises.TableBuffer.Blanket _ host) (table.IndexBuffer.Blanket host)
       answers ctx.program ctx.annotations ctx.tables ctx.request h memo target ids state keys chosen i
       ⦃ r => Delivered m live prior h (fun output => ∃ out, output = .Keys out ∧
-        out.val = keys.val.filter (keep h (RefinedMust c c.ann π {g | g ∈ guards}))) r ⦄ := by
+        out.val = keys.val.filter (keep h (RefinedRequired c c.ann π {g | g ∈ guards}))) r ⦄ := by
   exact finite_loop_active within input rep atTarget mapped
     (ready.active region) small paths seen active paid
 

@@ -16,7 +16,7 @@ theorem active (setup : Setup c A) (law : TotalLaw c es)
   unfold PathActive
   refine and_congr_right (fun _ => ?_)
   simpa only [cut_iff setup] using cut_complete (src := PathSource c A p)
-    (seed := fun y => ReportedMust c A y []) law inside entry cover
+    (seed := fun y => ReportedRequired c A y []) law inside entry cover
 
 theorem demand (setup : Setup c A) (law : TotalLaw c es)
     (inside : d.active π) (entry : HasEntry es π) (cover : Covers d es π guards) :

@@ -23,11 +23,11 @@ theorem WidePass.map (pass : WidePass t A π guards src)
 theorem WideKey.shrinks (setup : Setup c A) (valid : Setup t A) (ext : Extends c t)
     (later : WideKey t A π guards k) : WideKey c A π guards k :=
   ⟨WideDemand.shrinks setup valid ext later.1,
-    later.2.map setup valid ext (fun q => QueryTheorems.needed_shrinks setup valid ext q k)⟩
+    later.2.map setup valid ext (fun q => QueryTheorems.demand_shrinks setup valid ext q k)⟩
 
 /-- Absence or a violation at the guard can only remove options from a
 successful run. A compatible Boolean decision is therefore sufficient. -/
-theorem WideKey.cover (setup : Setup c A) (semantic : SemanticNeeded c A π k) :
+theorem WideKey.cover (setup : Setup c A) (semantic : SemanticOpen c A π k) :
     WideKey c A π guards k := by
   refine ⟨semantic.wide setup,?_⟩
   intro g _

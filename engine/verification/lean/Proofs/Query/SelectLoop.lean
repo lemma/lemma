@@ -29,11 +29,11 @@ theorem select_loop_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {p
     (hok : ∀ ρ, MayRead' (c.widening c.ann) e.place ρ ↔ ∃ i, ps[i]? = some ρ ∧ i ∈ rs)
     (choice : OneChoice e.place) (pending : MayBePresent (c.widening c.ann) e.place)
     (admitted : WideCan c c.ann e.place)
-    {origin : MustLoop.SolveStart}
-    {sets : eval.query.machine.Musts} {root : Usize}
-    (solution : MustLoop.Solution origin false nodes c none
+    {origin : RequiredLoop.SolveStart}
+    {sets : eval.query.machine.Requireds} {root : Usize}
+    (solution : RequiredLoop.Solution origin false nodes c none
       e.place W heap (sets,root)) :
-    eval.query.machine.Machine.try_select_loop Lemma_irEvalQueryMachineMustBuffer M W heap () sets reads 0#usize ⦃ r => match r.1 with
+    eval.query.machine.Machine.try_select_loop Lemma_irEvalQueryMachineRequiredBuffer M W heap () sets reads 0#usize ⦃ r => match r.1 with
       | .Ok result => result = sets ∧ ∃ ps', WStep nodes c W heap ps r.2.2.1 r.2.2.2.1 ps' ∧
           ∃ xs', MInv c (Seeds c e.place) .Pending vals r.2.2.2.1 ps' r.2.2.1.ways xs' [] [] [] [] r.2.1 ∧
           ∀ i ∈ rs, ∀ ρ, ps[i]? = some ρ →
@@ -68,7 +68,7 @@ theorem select_loop_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {p
       obtain ⟨ρ, hρ⟩ : ∃ ρ, ps[rs[i.val]]? = some ρ :=
         ⟨_,List.getElem?_eq_getElem (hlt _ mem)⟩
       have read := (hok ρ).mpr ⟨_, hρ, mem⟩
-      have need : MustRule.Needs c (MustLoop.Rc c none) e.place ρ := by
+      have need : RequiredRule.Needs c (RequiredLoop.Rc c none) e.place ρ := by
         obtain ⟨Φ,d,test,body,ty,eq⟩ := choice
         rw [eq] at read ⊢
         rcases singleton_choice_read read with rfl | rfl | rfl <;> exact .choose (by simp)

@@ -4,7 +4,7 @@ use crate::runtime::{
         cells::{frame_instance, instance_path, num_of, path_segments},
         heap::{Cell, Req},
         outcome::Outcome,
-        query::machine::MustKeys,
+        query::machine::RequiredKeys,
         request::ReqVal,
     },
     math::rationals::{from_i64, small_integer},
@@ -163,7 +163,7 @@ fn check_return(plan: ExecutionPlan) {
     let (needed, known) = open.query(result).unwrap().expect("query");
     assert!(needed.spells(&key()));
     assert!(!known.spells(&key()));
-    let Some(MustKeys::Keys(keys)) = open.must(result).unwrap() else {
+    let Some(RequiredKeys::Keys(keys)) = open.required(result).unwrap() else {
         panic!("finite inputs")
     };
     assert_eq!(keys.len(), 1);
@@ -1925,9 +1925,9 @@ rule result: tariff.tax - credit";
             .unwrap();
         assert!(!needed.spells(&inactive));
         assert!(needed.spells(&p.key(&credit).unwrap()));
-        // Must ranges over every accepted request, including both selection dates.
+        // `required` ranges over every accepted request, including both selection dates.
 
-        let Some(MustKeys::Keys(keys)) = open.must(result).unwrap() else {
+        let Some(RequiredKeys::Keys(keys)) = open.required(result).unwrap() else {
             panic!("finite mandatory inputs")
         };
         assert_eq!(keys.len(), 1);
@@ -1977,7 +1977,7 @@ rule tax: income / 5";
         let (needed, known) = answer.query(tax).unwrap().unwrap();
         assert!(needed.spells(&key));
         assert!(!known.spells(&key));
-        let Some(MustKeys::Keys(keys)) = answer.must(tax).unwrap() else {
+        let Some(RequiredKeys::Keys(keys)) = answer.required(tax).unwrap() else {
             panic!("finite mandatory inputs")
         };
         assert_eq!(keys.len(), 1);
@@ -4556,7 +4556,7 @@ rule result: local_tax.due + federal_tax.due";
     let (needed, known) = open.query(result).unwrap().unwrap();
     assert!(needed.spells(&key));
     assert!(!known.spells(&key));
-    let Some(MustKeys::Keys(keys)) = open.must(result).unwrap() else {
+    let Some(RequiredKeys::Keys(keys)) = open.required(result).unwrap() else {
         panic!("finite inputs")
     };
     assert_eq!(keys.len(), 1);

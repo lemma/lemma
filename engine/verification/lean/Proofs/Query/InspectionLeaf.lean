@@ -11,7 +11,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution
 
-open Lemma.eval PlanRoom QueryTable eval.query.table QueryMust Lemma.Link.Lists
+open Lemma.eval PlanRoom QueryTable eval.query.table QueryRequired Lemma.Link.Lists
 
 variable {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List Event → Prop}
     {state : M} {prior : List Event} {word entry : Usize} {bound : Nat}

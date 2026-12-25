@@ -66,16 +66,16 @@ import all Proofs.Query.WorldEnsure
 import all Proofs.Query.WorldWide
 import all Proofs.Query.CloseCalls
 import all Proofs.Query.CloseLoop
-import all Proofs.Query.MustState
-import all Proofs.Query.MustSets
-import all Proofs.Query.MustChoice
-import all Proofs.Query.MustFolds
-import all Proofs.Query.MustProject
-import all Proofs.Query.MustForm
-import all Proofs.Query.MustAdvance
-import all Proofs.Query.MustNeedsPush
-import all Proofs.Query.MustLoop
-import all Proofs.Query.MustSpec
+import all Proofs.Query.RequiredState
+import all Proofs.Query.RequiredSets
+import all Proofs.Query.RequiredChoice
+import all Proofs.Query.RequiredFolds
+import all Proofs.Query.RequiredProject
+import all Proofs.Query.RequiredForm
+import all Proofs.Query.RequiredAdvance
+import all Proofs.Query.RequiredNeedsPush
+import all Proofs.Query.RequiredLoop
+import all Proofs.Query.RequiredSpec
 import all Proofs.Query.SelectEntry
 import all Proofs.Query.ClosureProjection
 import all Proofs.Query.SelectLoop
@@ -110,22 +110,22 @@ import all Proofs.Query.SizeRound
 import all Proofs.Query.SizeSpare
 import all Proofs.Query.SizeEnsure
 import all Proofs.Bounds.Round
-import all Proofs.Query.MustWork
-import all Proofs.Query.SizeMust
+import all Proofs.Query.RequiredWork
+import all Proofs.Query.SizeRequired
 import all Proofs.Query.SizeWide
-import all Proofs.Query.SizeMustRule
-import all Proofs.Query.SizeMustCalls
-import all Proofs.Query.SizeMustRead
-import all Proofs.Query.SizeMustChoice
-import all Proofs.Query.SizeMustForm
+import all Proofs.Query.SizeRequiredRule
+import all Proofs.Query.SizeRequiredCalls
+import all Proofs.Query.SizeRequiredRead
+import all Proofs.Query.SizeRequiredChoice
+import all Proofs.Query.SizeRequiredForm
 import all Proofs.Bounds.GuardSolution
 import all Proofs.Query.ConditionSolveCall
 import all Proofs.Query.ConditionStraight
 import all Proofs.Query.ConditionDependencies
-import all Proofs.Query.MustPublic
+import all Proofs.Query.RequiredPublic
 
 /-! The direct run of the query and of the mandatory analysis never reaches a guard that fails. The
-correctness of `query` and `must` is proven again for the direct run with the two guarded calls of
+correctness of `query` and `required` is proven again for the direct run with the two guarded calls of
 `Proofs/Simulation/Guard.lean`. Only the three theorems that look inside these calls, and the facts
 of a search, have a proof of their own here; the other proofs hold as they are. -/
 
@@ -133,8 +133,8 @@ of a search, have a proof of their own here; the other proofs hold as they are. 
 
 open Lemma.Simulation
 
-transfer Lemma.Link.QueryContract.queryCorrect_holds Lemma.Link.QueryContract.mustCorrect_holds
-    Lemma.Size.queryWork_holds Lemma.Size.mustWork_holds
+transfer Lemma.Link.QueryContract.queryCorrect_holds Lemma.Link.QueryContract.requiredCorrect_holds
+    Lemma.Size.queryWork_holds Lemma.Size.requiredWork_holds
     into Lemma.Simulation.Guarded
   | Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepSearchStep => searchStep
   | Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepSearchStep.resume => resume

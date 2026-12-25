@@ -12,7 +12,7 @@ namespace Lemma.Ir.Execution.Conditions
 open Lemma.eval query.conditions query.machine
 
 variable {c : Ctx} {d : Region c} {es : List Entry} {nodes : List ir.program.Node}
-  {W : query.world.World} {h : heap.Heap} {ms : Musts} {ps : List Place}
+  {W : query.world.World} {h : heap.Heap} {ms : Requireds} {ps : List Place}
   {i : Nat} {y : Place} {id : Usize} {v u : Indices}
   {sets : alloc.vec.Vec KeySet} {bits : alloc.vec.Vec Bool}
 

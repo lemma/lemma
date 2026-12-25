@@ -1,5 +1,5 @@
 module
-public import Proofs.Query.MustProject
+public import Proofs.Query.RequiredProject
 public import Proofs.Query.InspectionMarks
 public import Proofs.Query.InspectionScan
 public import Proofs.Steps.ListsSrcFun
@@ -91,7 +91,7 @@ theorem binding_read (wf : WfHeap nodes heap) (exprs : WfExprs nodes)
         (next.val[j]? = some true ↔ marks.val[j]? = some true ∨
           ∃ x Ψ, τ = .pending x Ψ ∧ a.place = ⟨Ψ,x⟩) ⦄ := by
   unfold binding
-  refine spec_bind (MustLoop.pending_place_spec thunk) ?_
+  refine spec_bind (RequiredLoop.pending_place_spec thunk) ?_
   intro o h
   cases τ with
   | ready v =>

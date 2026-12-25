@@ -11,7 +11,7 @@ An instance is the root, the row of a request, the instance that stands for the 
 may yet give, or what an application in a made frame makes. A frame is that of a member or of a size of
 a made instance, or a made frame with one binder more: bound to the list itself when the list may still
 change, or to an element of a list that may not change. The place that is asked about may be of a list that changes in the world that
-`must` follows, so what its frame is made of is given (`Frame.start`). There are finitely many
+`required` follows, so what its frame is made of is given (`Frame.start`). There are finitely many
 (`Proofs.WorksFinite`). -/
 
 @[expose] public section
@@ -104,7 +104,7 @@ def Bit.Within (x y : Bit) : Prop := Relation.ReflTransGen (fun a b => a ∈ b.p
 def Frame.start (Φ : Frame) : Start :=
   ⟨fun i => Bit.Within (.inst i) (.frame Φ), fun Ψ => Bit.Within (.frame Ψ) (.frame Φ)⟩
 
-/-- The world that `must` follows: the requests that a plan may accept, with the rows of the paths that
+/-- The world that `required` follows: the requests that a plan may accept, with the rows of the paths that
 the keys of `c` pass through. -/
 noncomputable def Ctx.possible (c : Ctx) (A : Annotations) : World := (c.accepting A).deeper c.rowDepth
 

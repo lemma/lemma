@@ -23,9 +23,9 @@ theorem InspectionTree.inputs (tree : InspectionTree D expr uses) :
     obtain ⟨a,ha,mem⟩ := List.mem_flatMap.mp hj
     exact ih a ha j mem
 
-theorem InspectionTree.must (tree : InspectionTree D expr uses)
+theorem InspectionTree.required (tree : InspectionTree D expr uses)
     (definition : c.prog.definitions[c.prog.root]? = some D) (used : i ∈ uses) :
-    InspectionMust c.prog ⟨c.rootInstance.frame out,expr⟩ [.label i] := by
+    InspectionRequired c.prog ⟨c.rootInstance.frame out,expr⟩ [.label i] := by
   induction tree generalizing out with
   | literal => cases used
   | input => cases List.mem_singleton.mp used; exact .given rfl

@@ -9,7 +9,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Link
 
-open Lemma.Ir Lemma.eval query.machine MustLoop
+open Lemma.Ir Lemma.eval query.machine RequiredLoop
 
 variable {ctx : eval.context.Ctx} {h g : heap.Heap} {memo : outcome.Memo}
   {c : Ctx} {es : List Entry} {root : outcome.Place} {π : Place}
@@ -26,7 +26,7 @@ theorem QueryInputs.grow (input : QueryInputs ctx h c memo es root π)
     input.entry⟩
 
 theorem QueryInputs.after_solve {origin : SolveStart} {W : query.world.World}
-    {ms : Musts} {id : Usize} {depth : Nat}
+    {ms : Requireds} {id : Usize} {depth : Nat}
     (input : QueryInputs ctx origin.heap c memo es root π)
     (sol : Solution origin true ctx.program.exprs.nodes.val c (some depth) π W g (ms,id)) :
     QueryInputs ctx g c memo es root π := by

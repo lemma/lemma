@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.KnownSem
 public import Proofs.Query.WorldRep
-public import Proofs.Query.NeededGraph
+public import Proofs.Query.OpenGraph
 public import Proofs.Query.KnownEntries
 public import Proofs.Query.SiteWalkLang
 public import Proofs.Query.GraphGivensLoop

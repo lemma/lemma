@@ -16,7 +16,7 @@ namespace Lemma.Link
 open Lemma.Ir
 
 /-- The world of a round of `kind` before any round found something: that of the requests that widen
-the request (`query`), or that of the first round of `must` (`Late.round`), at paths of as many rows
+the request (`query`), or that of the first round of `required` (`Late.round`), at paths of as many rows
 as the request makes, whose late reads give nothing. -/
 noncomputable def worldOf (c : Ctx) : eval.query.world.Kind → Late.World
   | .Widening => wide c

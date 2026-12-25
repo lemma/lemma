@@ -1,5 +1,5 @@
 module
-public import Proofs.Query.MustMerge
+public import Proofs.Query.RequiredMerge
 public import Proofs.Query.ClosureChecked
 public import Proofs.Query.FirstWay
 public import Proofs.Query.ChoiceReads
@@ -44,7 +44,7 @@ theorem RecordHost.choice_inputs (b : RecordHost host m live word entry place fl
     exact ⟨_,access,(Late.kept_of (stage_wide V.setup).fam.ranked V.table).read made
       ((Late.mayRead_whole _).mpr ((exactReads _).mpr ⟨_,access,mem⟩))⟩
   · obtain ⟨j,key,finished⟩ := done
-    obtain rfl := MustLoop.idx_uniq R.rep.table.2.1 hi key
+    obtain rfl := RequiredLoop.idx_uniq R.rep.table.2.1 hi key
     have len := R.rep.table.1.length_eq
     unfold held at space
     have checked := b.merge.reads_of b.width R.rep.toWorldCore hi finished

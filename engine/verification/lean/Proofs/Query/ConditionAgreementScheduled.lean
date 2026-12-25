@@ -13,7 +13,7 @@ open Lemma.eval query.conditions
 
 variable {ctx : eval.context.Ctx} {h before : heap.Heap} {memo : outcome.Memo}
   {c : Ctx} {d : Region c} {es : List Entry} {root : outcome.Place} {π : Place}
-  {initial : Nat} {ms : query.machine.Musts}
+  {initial : Nat} {ms : query.machine.Requireds}
   {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List Event → Prop}
   {state : M} {prior : List Event} {word slot stride bit target : Usize}
   {answers : Answers} {ids : Indices}
@@ -37,8 +37,8 @@ theorem GuardRoom.collect_selected [DecidableEq Place] (limit : GuardRoom initia
       (plan.premises.TableBuffer.Blanket _ host) (table.IndexBuffer.Blanket host)
       ctx h memo target ids.deref state ⦃ r =>
         Delivered m live prior h (fun out =>
-          KeyFound (RequiredKey c c.ann π) h out ∧
-          Ordered answers h target (RequiredKey c c.ann π) out) r ⦄ := by
+          KeyFound (Required c c.ann π) h out ∧
+          Ordered answers h target (Required c c.ann π) out) r ⦄ := by
   obtain ⟨guards,mapped,_,_,eq⟩ := picked.exact within input.setup input.total input.entry
   have row : Row (es.map Entry.place) ids.deref.val guards := by rwa [deref_val]
   rw [← eq]

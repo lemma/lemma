@@ -13,8 +13,8 @@ open Classical Lemma.eval query.conditions query.machine plan.occurrences.Direct
   ScalarSchedule CloseLoop
 
 variable {c : Ctx} {es : List Entry} {memo : outcome.Memo} {W : query.world.World}
-  {h : heap.Heap} {ms : Musts} {ps : List Place} {root : outcome.Place} {π : Place}
-  {target : Usize} {pending : Option Musts} {d : Region c} {a : Answers}
+  {h : heap.Heap} {ms : Requireds} {ps : List Place} {root : outcome.Place} {π : Place}
+  {target : Usize} {pending : Option Requireds} {d : Region c} {a : Answers}
   {bits : alloc.vec.Vec Bool} {ids : Indices} {guards : List Place} {before : Closed}
 
 theorem WideColumns.marks (built : WideColumns d es a bits) :
@@ -28,8 +28,8 @@ theorem RefinedClosed.skip (inside : d.active π)
   why.elim RefinedClosed.empty (fun plain => .plain d inside plain)
 
 abbrev pendingDirect (W : query.world.World) (h : heap.Heap) (memo : outcome.Memo) (target : Usize)
-    (before : Closed) (pending : Option Musts) :=
-  query.machine.refine Lemma_irEvalQueryMachineMustBuffer (Lemma_irPlanPremisesTableBuffer _)
+    (before : Closed) (pending : Option Requireds) :=
+  query.machine.refine Lemma_irEvalQueryMachineRequiredBuffer (Lemma_irPlanPremisesTableBuffer _)
     (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _) W h memo target (before,pending) ()
 
 /-- Guard order may differ across storage implementations. The set of

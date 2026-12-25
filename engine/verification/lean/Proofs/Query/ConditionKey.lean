@@ -10,9 +10,9 @@ variable {c : Ctx} {A : Annotations} {π : Place} {k : Key}
 
 /-- A successful alternative can require a real key only. The empty
 path distinguishes the universal result from every finite answer. -/
-theorem MustFor.nonempty_key (h : MustFor c R π k) :
+theorem RequiredByFormFor.nonempty_key (h : RequiredByFormFor c R π k) :
     CanValueFor c R π → k ≠ [] := by
-  induction h using MustFor.rec
+  induction h using RequiredByFormFor.rec
       (motive_2 := fun Φ bs d j _ => CanChooseFor c R Φ bs d → j ≠ []) with
   | given => simp [Frame.keyOf]
   | bound hb _ ih =>
@@ -81,19 +81,19 @@ theorem MustFor.nonempty_key (h : MustFor c R π k) :
     | body _ h => exact yes h
     | rest _ h => exact no h
 
-theorem InspectionMust.nonempty_key {P : Program} (h : InspectionMust P π k) : k ≠ [] := by
+theorem InspectionRequired.nonempty_key {P : Program} (h : InspectionRequired P π k) : k ≠ [] := by
   induction h with
   | given => simp [Frame.keyOf]
   | _ => assumption
 
-theorem ReportedMust.empty_iff (setup : Setup c A) :
-    ReportedMust c A π [] ↔ ¬ CanValue (c.accepting A).ctx A π := by
+theorem ReportedRequired.empty_iff (setup : Setup c A) :
+    ReportedRequired c A π [] ↔ ¬ CanValue (c.accepting A).ctx A π := by
   constructor
   · intro required can
     have canHere : CanValue c A π :=
       CanValueFor.program (c := (c.accepting A).ctx) (t := c) rfl can
     obtain ⟨Φ,e⟩ := π
-    unfold ReportedMust at required
+    unfold ReportedRequired at required
     dsimp only at required
     split at required
     · exact required.nonempty_key rfl
@@ -102,7 +102,7 @@ theorem ReportedMust.empty_iff (setup : Setup c A) :
       · exact required.nonempty_key canHere rfl
     · exact required.nonempty_key canHere rfl
   · intro no
-    apply (ReportedMust.bounds setup).1
+    apply (ReportedRequired.bounds setup).1
     exact .never fun can => no (CanValueFor.program (c := c) (t := (c.accepting A).ctx) rfl can)
 
 end Lemma.Ir

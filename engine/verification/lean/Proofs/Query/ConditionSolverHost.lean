@@ -9,31 +9,31 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Conditions
 
-open Classical Lemma.eval query.machine MustLoop QueryTable Lemma.Size PlanRoom QueryContract QueryTop
+open Classical Lemma.eval query.machine RequiredLoop QueryTable Lemma.Size PlanRoom QueryContract QueryTop
 open Lemma.plan.occurrences.Direct.Insts
 
 variable {ctx : context.Ctx} {memo : outcome.Memo} {es : List Entry} {c : Ctx}
   {W A : query.world.World} {h g : heap.Heap} {π : Place} {e : outcome.Entry}
-  {ms : Musts} {i j : Usize} {M : Type} {host : storage.Storage M}
+  {ms : Requireds} {i j : Usize} {M : Type} {host : storage.Storage M}
   {m : Machine} {live : M → List Event → Prop} {state next : M}
   {word slot place flag record row stride header : Usize} {bound : Nat}
   {prior writes : List Event}
 
 set_option maxHeartbeats 1200000 in
-theorem checked_dependencies (b : MustHost host m live word slot place flag record row stride bound)
+theorem checked_dependencies (b : RequiredHost host m live word slot place flag record row stride bound)
     (runtime : StrictHost host m live) (items : 65536 * 8 < 2 ^ (m.bits - 1))
     (layout : GuardLayout host m live flag header es bound)
     (input : QueryInputs ctx h c memo es e.place π)
     (get : memo.entries.val[i.val]? = some e)
     (target : (es.map Entry.place)[i.val]? = some π)
-    (hc : W.ctx = mustCtx ctx) (hk : W.kind = .Accepting)
+    (hc : W.ctx = requiredCtx ctx) (hk : W.kind = .Accepting)
     (world : WorldRep ctx.program.exprs.nodes.val c (worldOf c .Accepting) W h [])
     (ways : W.ways.ways.val.length = 1) (glob : W.global_sets.val = []) (prev : W.prev.val = [])
-    (space : 18 * (h.cells.val.length + mustCost c π + 1) + 1 ≤ bound)
-    (room : 64 * (h.cells.val.length + mustCost c π) < 2 ^ Usize.numBits)
+    (space : 18 * (h.cells.val.length + requiredCost c π + 1) + 1 ≤ bound)
+    (room : 64 * (h.cells.val.length + requiredCost c π) < 2 ^ Usize.numBits)
     (paid : Passed m prior)
     (solve : SolverRun host m live W h e.place true state prior) :
-    query.machine.dependencies (MustBuffer.Blanket host) (plan.premises.TableBuffer.Blanket _ host)
+    query.machine.dependencies (RequiredBuffer.Blanket host) (plan.premises.TableBuffer.Blanket _ host)
       (plan.premises.TableBuffer.Blanket _ host) (plan.premises.TableBuffer.Blanket _ host)
       (steps.ApplicationBuffer.Blanket host) ctx W h memo i state ⦃ r =>
         WorldEnded m live prior id (query.dependencies ctx W h memo i)

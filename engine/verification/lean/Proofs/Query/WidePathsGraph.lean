@@ -45,7 +45,7 @@ theorem wide_paths_graph_spec (guards : Set Place) {ctx : eval.context.Ctx}
     (retained : ∀ g ∈ cl.givens.val, ∀ path, PathRep heap g.instance.val path →
       (g ∈ selected.givens.val ↔ WidePass c c.ann π guards
         (PathSource c c.ann (path ++ [.label g.label.val])))) :
-    eval.query.graph.needed_graph heap selected ⦃ r => match r with
+    eval.query.graph.open_graph heap selected ⦃ r => match r with
       | .Ok g => ∀ k, WidePaths c c.ann π guards k ↔ (decodeGraph g).Spells k
       | .Err s => s = .Index ∧ heapRoom < max heap.cells.val.length selected.givens.val.length ⦄ :=
   selected_graph_spec (fun p => WidePass c c.ann π guards (PathSource c c.ann p))

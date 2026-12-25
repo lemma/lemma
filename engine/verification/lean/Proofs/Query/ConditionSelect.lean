@@ -51,7 +51,7 @@ theorem select_key_active (within : region.active π) (input : QueryInputs ctx h
       (plan.premises.TableBuffer.Blanket _ host) (plan.premises.TableBuffer.Blanket _ host)
       (plan.premises.TableBuffer.Blanket _ host) (table.IndexBuffer.Blanket host)
       ctx h ⟨memo,target,ids⟩ idx chosen state ⦃ r =>
-        Kept m live prior h chosen idx (RefinedMust c c.ann π {g | g ∈ guards} k) r ⦄ := by
+        Kept m live prior h chosen idx (RefinedRequired c c.ann π {g | g ∈ guards} k) r ⦄ := by
   classical
   let seed := fun q => decide (region.seed q k)
   have meaning : ∀ q, HasEntry es q → (seed q = true ↔ region.seed q k) :=
@@ -110,7 +110,7 @@ theorem select_key (within : region.active π) (input : QueryInputs ctx h c memo
       (plan.premises.TableBuffer.Blanket _ host) (plan.premises.TableBuffer.Blanket _ host)
       (plan.premises.TableBuffer.Blanket _ host) (table.IndexBuffer.Blanket host)
       ctx h ⟨memo,target,ids⟩ idx chosen state ⦃ r =>
-        Kept m live prior h chosen idx (RefinedMust c c.ann π {g | g ∈ guards} k) r ⦄ := by
+        Kept m live prior h chosen idx (RefinedRequired c c.ann π {g | g ∈ guards} k) r ⦄ := by
   exact select_key_active within input rep key atTarget mapped
     (ready.active region) small active paid
 

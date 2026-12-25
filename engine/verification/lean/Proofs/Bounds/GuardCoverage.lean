@@ -18,7 +18,7 @@ def Covered {c : Ctx} (d : Region c) (es : List Entry) (π : Place) : Prop :=
     MadeP (c.possible c.ann) c.ann π.frame.start e.place
 
 theorem solved_covered {nodes : List ir.program.Node} {W : query.world.World}
-    {h : heap.Heap} {ms : query.machine.Musts} {ps : List Place}
+    {h : heap.Heap} {ms : query.machine.Requireds} {ps : List Place}
     (setup : Setup c c.ann) (law : TotalLaw c es)
     (rows : SolvedRows d nodes W h ms ps)
     (finished : FinishedMade nodes c (some c.rowDepth) π.frame.start W h ms) :

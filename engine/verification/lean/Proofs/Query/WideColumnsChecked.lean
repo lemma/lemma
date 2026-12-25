@@ -14,7 +14,7 @@ namespace Lemma.Ir.Execution.Conditions
 open Lemma.eval query.conditions query.machine PlanRoom plan.occurrences.Direct.Insts
 
 variable {c : Ctx} {es : List Entry} {ctx : context.Ctx} {memo : outcome.Memo}
-  {W : query.world.World} {h : heap.Heap} {ms : Musts} {ps : List Place}
+  {W : query.world.World} {h : heap.Heap} {ms : Requireds} {ps : List Place}
   {root : outcome.Place} {π : Place} {M : Type} {host : storage.Storage M}
   {m : Machine} {live : M → List Event → Prop} {state : M} {prior : List Event}
   {stride word flag : Usize}

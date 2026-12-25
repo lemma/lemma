@@ -18,7 +18,7 @@ def restrict (query : Query) (c : Ctx) (A : Annotations) (π : Place) (k : Key) 
 the conditional path passes. Applying the restriction to either one
 preserves the same laws. -/
 structure Laws (query : Query) : Prop where
-  cover : ∀ {c A π k}, Setup c A → SemanticNeeded c A π k → query c A π k
+  cover : ∀ {c A π k}, Setup c A → SemanticOpen c A π k → query c A π k
   source : ∀ {c A π k}, query c A π k → SourceDemand c A π k
   shrinks : ∀ {c t A π k}, Setup c A → Setup t A → Extends c t →
     query t A π k → query c A π k
@@ -29,7 +29,7 @@ structure Laws (query : Query) : Prop where
     f.outcome.value? = e.outcome.value?
 
 theorem wide : Laws WideDemand where
-  cover := SemanticNeeded.wide
+  cover := SemanticOpen.wide
   source h := h.1
   shrinks := WideDemand.shrinks
   irrelevant := WideDemand.irrelevance
@@ -90,7 +90,7 @@ theorem Laws.done (base : Laws query) (setup : Setup c A) (law : TotalLaw c es)
     (entry : e ∈ es) :
     (¬ e.outcome.HasPresent → ∀ j, ¬ query c A e.place j) ∧
     ((∀ j, ¬ query c A e.place j) →
-      (∀ j, ¬ SemanticNeeded c A e.place j) ∧ (e.outcome.NoValue → NoCompletion c A e.place)) := by
+      (∀ j, ¬ SemanticOpen c A e.place j) ∧ (e.outcome.NoValue → NoCompletion c A e.place)) := by
   refine ⟨fun final j h => (sources_complete c A es setup law e entry).mpr final j
     (base.source h),?_⟩
   intro empty
@@ -104,8 +104,8 @@ theorem Laws.done (base : Laws query) (setup : Setup c A) (law : TotalLaw c es)
 
 /-- In a fragment already proved exact, restriction changes nothing. -/
 theorem Laws.preserves (base : Laws query) (setup : Setup c A)
-    (exactHere : query c A π k ↔ SemanticNeeded c A π k) :
-    restrict query c A π k ↔ SemanticNeeded c A π k :=
+    (exactHere : query c A π k ↔ SemanticOpen c A π k) :
+    restrict query c A π k ↔ SemanticOpen c A π k :=
   ⟨fun h => exactHere.mp h.1,base.restricted.cover setup⟩
 
 end Lemma.Ir.ScalarRestriction

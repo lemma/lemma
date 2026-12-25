@@ -55,11 +55,11 @@ abbrev CheckedFrom (b : DependencyMachine host m live) (abi : DependencyAbi) (wo
           r.2.cells.val.length ≤ answerBound c + retained ∧
           ∃ entries, TotalLaw c entries ∧ ∀ pi π,
             PlaceRep ctx.program.exprs.nodes.val r.2 pi π → HasEntry entries π →
-            (mustBytesBound abi c π retained < 2 ^ (m.bits - 1) →
-              eval.query.try_must host ctx r.2 memo pi next ⦃ u =>
+            (requiredBytesBound abi c π retained < 2 ^ (m.bits - 1) →
+              eval.query.try_required host ctx r.2 memo pi next ⦃ u =>
                 ∃ writes, Addressable m.bits writes ∧
                   ((live u.2.2 (history ++ writes) ∧ Passed m (history ++ writes) ∧
-                    ∃ keys, u.1 = .Ok keys ∧ MustGood c π u.2.1 keys) ∨
+                    ∃ keys, u.1 = .Ok keys ∧ RequiredGood c π u.2.1 keys) ∨
                    (u.1 = .Err .Refused ∧ GrowthStop m (history ++ writes) .Refused ∧
                     ∃ before bytes after, writes = before ++ .allocate bytes :: after ∧
                       m.grants (history ++ before) bytes = false)) ⦄) ∧
@@ -116,8 +116,8 @@ theorem StrictVectors.checked_with_retained (v : StrictVectors host m live a) (t
       upper.trans (Nat.add_le_add_right (inherited_bound setup) retained),entries,valid,?_⟩
     intro pi π rep found
     have input := inputs pi π rep found
-    refine ⟨fun fit => q.must_after_total v.idHeaders.fresh input upper
-      ((must_storage_bound setup abi π retained).trans_lt fit) alive paid,
+    refine ⟨fun fit => q.required_after_total v.idHeaders.fresh input upper
+      ((required_storage_bound setup abi π retained).trans_lt fit) alive paid,
       fun graph measure nat fit => q.query_after_total graph measure nat input upper
         ((query_storage_bound setup abi _ π retained).trans_lt fit) alive paid,?_⟩
     intro entry output size fit

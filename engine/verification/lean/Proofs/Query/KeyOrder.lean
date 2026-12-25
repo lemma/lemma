@@ -1,8 +1,8 @@
 module
-public import Specification.Ir.MustOrder
+public import Specification.Ir.RequiredOrder
 public import Mathlib.Data.List.Lex
 
-/-! **The order of keys** (`Key.Before`, `Specification/Ir/MustOrder.lean`) is a strict total order
+/-! **The order of keys** (`Key.Before`, `Specification/Ir/RequiredOrder.lean`) is a strict total order
 (`Key.before_order`), read from the ends of two keys (`before_snoc`, `before_shorter`), and an
 ascending list is determined by its keys (`ascending_unique`). -/
 

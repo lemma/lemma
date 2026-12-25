@@ -38,7 +38,7 @@ theorem graph {ctx : eval.context.Ctx} {initial heap : eval.heap.Heap}
       (g ∈ out.givens.val ↔ ((π :: guards).all fun guard =>
         !cut (path ++ [.label g.label.val]) guard false ||
         !cut (path ++ [.label g.label.val]) guard true) = true)) :
-    eval.query.graph.needed_graph heap out ⦃ r => match r with
+    eval.query.graph.open_graph heap out ⦃ r => match r with
       | .Ok g => ∀ k, WidePaths c c.ann π Set.univ k ↔ (decodeGraph g).Spells k
       | .Err s => s = .Index ∧ heapRoom < max heap.cells.val.length out.givens.val.length ⦄ :=
   wide_paths_graph_spec Set.univ input wf closed kind subset (fun g hg path rep =>

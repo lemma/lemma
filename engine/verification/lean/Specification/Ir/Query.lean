@@ -69,14 +69,11 @@ def SourceDemand (c : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
   ∃ Φ l, Pending (c.widening A) π ⟨Φ, .given l none⟩ ∧ Φ.instance.argument l = none ∧
     Key.Matches (Φ.keyOf l) k ∧ c.req k = none ∧ c.RowsSited k
 
-/-- The unrestricted analysis uses the whole source demand as its upper bound. -/
-abbrev Needed := SourceDemand
-
 /-- `known`: the keys of the reach that have a value, supplied by the request or by a fallback. -/
 def Known (c : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
   Reach c A π k ∧ c.HasValue k
 
-/-! ## Must (RFC §5) -/
+/-! ## The required keys (RFC §5) -/
 
 /-- The requests that a plan of the program of `c` may accept: the same program, precision and
 annotations, and keys of members that a request can supply. -/
@@ -90,7 +87,7 @@ def Ctx.MayInst (c : Ctx) (A : Annotations) (π : Place) (j : Instance) : Prop :
   MayOut (c.accepting A) π (.val (.inst j))
 
 /-- An expression whose outcome needs a value of each of its strict parts (`Expr.strictParts`) and of
-nothing else: every form but those that `MustFor` and `CanValueFor` have a rule of their own for. -/
+nothing else: every form but those that `RequiredByFormFor` and `CanValueFor` have a rule of their own for. -/
 def Expr.IsStrictForm : Expr → Prop
   | .given .. => False
   | .name _ => False
@@ -126,7 +123,7 @@ def Expr.strictParts (e : Expr) : List Expr :=
 mutual
 
 /-- A place may have a value, by its form alone: the least set that the rules below close. It is the
-complement of what gives a place every key in `MustFor`: a `given` that an argument binds as its
+complement of what gives a place every key in `RequiredByFormFor`: a `given` that an argument binds as its
 argument, a name as its member, a binder at a known position as its element, a strict operator when
 every operand may, `and` and `or` when some operand may or there is none, a `choose` when its first
 condition read may and its way or a way onward may, a projection when its operand may and the member
@@ -176,7 +173,7 @@ end
 
 mutual
 
-/-- `must` (RFC §5): the keys without which the place never has a value, in any request of the
+/-- `required` (RFC §5): the keys without which the place never has a value, in any request of the
 program of `c`. A `given` that no argument binds and that has no fallback must have its key, when its
 instance is at a path with no unknown position (an instance at an unknown position stands for many,
 and none of their keys is one that all of them must have); a bound one what its argument must have; a
@@ -188,56 +185,56 @@ the member must have in every instance the operand may be; `violate` every key, 
 value; and a place that may have no value (`CanValueFor`) every key. An instance that stands for the
 rows that a request may yet give is at a path with the position `0` (`rowPath`), so a place below it
 must have every key or none. -/
-inductive MustFor (c : Ctx) (receivers : Place → Instance → Prop) : Place → Key → Prop where
+inductive RequiredByFormFor (c : Ctx) (receivers : Place → Instance → Prop) : Place → Key → Prop where
   | given {Φ : Frame} {l : Nat} (hb : Φ.instance.argument l = none)
       (hp : Segment.position 0 ∉ Φ.instance.path) :
-      MustFor c receivers ⟨Φ, .given l none⟩ (Φ.keyOf l)
+      RequiredByFormFor c receivers ⟨Φ, .given l none⟩ (Φ.keyOf l)
   | bound {Φ Φ' : Frame} {l : Nat} {fb : Option Expr} {e : Expr} {k : Key}
-      (hb : Φ.instance.argument l = some (.pending e Φ')) (h : MustFor c receivers ⟨Φ', e⟩ k) :
-      MustFor c receivers ⟨Φ, .given l fb⟩ k
+      (hb : Φ.instance.argument l = some (.pending e Φ')) (h : RequiredByFormFor c receivers ⟨Φ', e⟩ k) :
+      RequiredByFormFor c receivers ⟨Φ, .given l fb⟩ k
   | name {Φ : Frame} {l : Nat} {D : Definition} {m : MemberDecl} {k : Key}
       (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
-      (h : MustFor c receivers ⟨Φ.instance.frame l, m.expr⟩ k) : MustFor c receivers ⟨Φ, .name l⟩ k
+      (h : RequiredByFormFor c receivers ⟨Φ.instance.frame l, m.expr⟩ k) : RequiredByFormFor c receivers ⟨Φ, .name l⟩ k
   | binder {Φ Φ' : Frame} {i : Nat} {e : Expr} {k : Key}
       (ht : Φ.binders[i]? = some (.pending e Φ')) (hj : Φ.positions[i]? ≠ some 0)
-      (h : MustFor c receivers ⟨Φ', e⟩ k) :
-      MustFor c receivers ⟨Φ, .binder i⟩ k
-  | strict {Φ : Frame} {e p : Expr} {k : Key} (hp : p ∈ e.strictParts) (h : MustFor c receivers ⟨Φ, p⟩ k) :
-      MustFor c receivers ⟨Φ, e⟩ k
+      (h : RequiredByFormFor c receivers ⟨Φ', e⟩ k) :
+      RequiredByFormFor c receivers ⟨Φ, .binder i⟩ k
+  | strict {Φ : Frame} {e p : Expr} {k : Key} (hp : p ∈ e.strictParts) (h : RequiredByFormFor c receivers ⟨Φ, p⟩ k) :
+      RequiredByFormFor c receivers ⟨Φ, e⟩ k
   | and {Φ : Frame} {es : List Expr} {k : Key} (hne : es ≠ [])
-      (h : ∀ p ∈ es, MustFor c receivers ⟨Φ, p⟩ k) :
-      MustFor c receivers ⟨Φ, .and es⟩ k
+      (h : ∀ p ∈ es, RequiredByFormFor c receivers ⟨Φ, p⟩ k) :
+      RequiredByFormFor c receivers ⟨Φ, .and es⟩ k
   | or {Φ : Frame} {es : List Expr} {k : Key} (hne : es ≠ [])
-      (h : ∀ p ∈ es, MustFor c receivers ⟨Φ, p⟩ k) :
-      MustFor c receivers ⟨Φ, .or es⟩ k
+      (h : ∀ p ∈ es, RequiredByFormFor c receivers ⟨Φ, p⟩ k) :
+      RequiredByFormFor c receivers ⟨Φ, .or es⟩ k
   | choose {Φ : Frame} {d : Expr} {bs : List (Expr × Expr)} {ty : Ty} {k : Key}
-      (h : MustChooseFor c receivers Φ bs.reverse d k) : MustFor c receivers ⟨Φ, .choose d bs ty⟩ k
+      (h : RequiredChooseFor c receivers Φ bs.reverse d k) : RequiredByFormFor c receivers ⟨Φ, .choose d bs ty⟩ k
   | operand {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} {k : Key}
-      (h : MustFor c receivers ⟨Φ, e⟩ k) : MustFor c receivers ⟨Φ, .project e l ds ty⟩ k
+      (h : RequiredByFormFor c receivers ⟨Φ, e⟩ k) : RequiredByFormFor c receivers ⟨Φ, .project e l ds ty⟩ k
   | member {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} {k : Key}
       (h : ∀ j, receivers ⟨Φ, e⟩ j → ∀ D m, c.prog.definitions[j.definition]? = some D →
-        D.member l = some m → MustFor c receivers ⟨j.frame l, m.expr⟩ k) :
-      MustFor c receivers ⟨Φ, .project e l ds ty⟩ k
+        D.member l = some m → RequiredByFormFor c receivers ⟨j.frame l, m.expr⟩ k) :
+      RequiredByFormFor c receivers ⟨Φ, .project e l ds ty⟩ k
   | violate {Φ : Frame} {g : Nat} {es : List Expr} {ty : Ty} {k : Key} :
-      MustFor c receivers ⟨Φ, .violate g es ty⟩ k
-  | never {π : Place} {k : Key} (h : ¬ CanValueFor c receivers π) : MustFor c receivers π k
+      RequiredByFormFor c receivers ⟨Φ, .violate g es ty⟩ k
+  | never {π : Place} {k : Key} (h : ¬ CanValueFor c receivers π) : RequiredByFormFor c receivers π k
 
 /-- What a `choose` must have, its branches in the order they are read: the default when there is no
 branch; otherwise what the first condition must have, or what both its body and the rest must have. -/
-inductive MustChooseFor (c : Ctx) (receivers : Place → Instance → Prop) :
+inductive RequiredChooseFor (c : Ctx) (receivers : Place → Instance → Prop) :
     Frame → List (Expr × Expr) → Expr → Key → Prop where
-  | default {Φ : Frame} {d : Expr} {k : Key} (h : MustFor c receivers ⟨Φ, d⟩ k) : MustChooseFor c receivers Φ [] d k
+  | default {Φ : Frame} {d : Expr} {k : Key} (h : RequiredByFormFor c receivers ⟨Φ, d⟩ k) : RequiredChooseFor c receivers Φ [] d k
   | cond {Φ : Frame} {cond body d : Expr} {rest : List (Expr × Expr)} {k : Key}
-      (h : MustFor c receivers ⟨Φ, cond⟩ k) : MustChooseFor c receivers Φ ((cond, body) :: rest) d k
+      (h : RequiredByFormFor c receivers ⟨Φ, cond⟩ k) : RequiredChooseFor c receivers Φ ((cond, body) :: rest) d k
   | ways {Φ : Frame} {cond body d : Expr} {rest : List (Expr × Expr)} {k : Key}
-      (hb : MustFor c receivers ⟨Φ, body⟩ k) (hr : MustChooseFor c receivers Φ rest d k) :
-      MustChooseFor c receivers Φ ((cond, body) :: rest) d k
+      (hb : RequiredByFormFor c receivers ⟨Φ, body⟩ k) (hr : RequiredChooseFor c receivers Φ rest d k) :
+      RequiredChooseFor c receivers Φ ((cond, body) :: rest) d k
 
 end
 
-abbrev Must (c : Ctx) (A : Annotations) := MustFor c (c.MayInst A)
+abbrev RequiredByForm (c : Ctx) (A : Annotations) := RequiredByFormFor c (c.MayInst A)
 
-abbrev MustChoose (c : Ctx) (A : Annotations) := MustChooseFor c (c.MayInst A)
+abbrev RequiredChoose (c : Ctx) (A : Annotations) := RequiredChooseFor c (c.MayInst A)
 
 /-- A place may have a value in some request of the program of `c`, by its form (`CanValueFor`). -/
 abbrev CanValue (c : Ctx) (A : Annotations) := CanValueFor c (c.MayInst A)
@@ -270,7 +267,7 @@ def RequiredInput (success : Ctx → Prop) (k : Key) : Prop :=
   ∀ w, success w → w.req k ≠ none
 
 /-- The semantic requirement is vacuous if the place has no successful input. -/
-abbrev SemanticMust (c : Ctx) (A : Annotations) (π : Place) :=
+abbrev SemanticRequired (c : Ctx) (A : Annotations) (π : Place) :=
   RequiredInput (SuccessfulInput c A π)
 
 /-- A completion succeeds and the key is indispensable to that success.
@@ -287,7 +284,7 @@ def EnablesValue (r : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
 /-- Use the same observation both for the missing source and for success
 on an extension. A source may enable inspection of a failed calculation
 even when it cannot enable the calculation itself. -/
-def NeededAfter (observe : Outcome → Outcome) (c : Ctx) (A : Annotations)
+def OpenAfter (observe : Outcome → Outcome) (c : Ctx) (A : Annotations)
     (π : Place) (k : Key) : Prop :=
   ∃ r es, Extends c r ∧ Setup r A ∧ TotalLaw r es ∧ r.req k = none ∧
     (∃ e ∈ es, e.place = π ∧ ∃ s ∈ (observe e.outcome).sources,
@@ -297,12 +294,12 @@ def NeededAfter (observe : Outcome → Outcome) (c : Ctx) (A : Annotations)
 /-- Some extension exposes the missing input on a path to a value.
 An operand of x - x qualifies even though its value cancels. An operand
 which can only explain an unavoidable final failure does not. -/
-def SemanticNeeded (c : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
-  NeededAfter id c A π k
+def SemanticOpen (c : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
+  OpenAfter id c A π k
 
 /-- The query covers every missing key that can enable a value. -/
 def Covering (c : Ctx) (A : Annotations) : Prop :=
-  Setup c A → ∀ π k, SemanticNeeded c A π k → Needed c A π k
+  Setup c A → ∀ π k, SemanticOpen c A π k → SourceDemand c A π k
 
 /-- Explanation dependencies cover all missing causes, including those
 that accompany a final violation. -/
@@ -311,21 +308,21 @@ def SourceCoverage (c c' : Ctx) (A : Annotations) (es' : List Entry) : Prop :=
     ∀ e' ∈ es', ∀ s ∈ e'.outcome.sources, s.requirement = .present →
       ∃ k, s.keyOf = some k ∧ SourceDemand c A e'.place k
 
-/-- Shrinking: under an extension `needed` gains nothing, and `needed ∪ known` gains only keys of the
+/-- Shrinking: under an extension `open` gains nothing, and `needed ∪ known` gains only keys of the
 reach that had no value and that the extension supplies. A row that the earlier request did not make
 stood for its row at every position, so it becoming concrete is no gain. -/
 def Shrinking (c c' : Ctx) (A : Annotations) : Prop :=
   Setup c A → Setup c' A → Extends c c' → ∀ π,
-    (∀ k, Needed c' A π k → Needed c A π k) ∧
-    ∀ k, Needed c' A π k ∨ Known c' A π k →
-      Needed c A π k ∨ Known c A π k ∨ (Reach c A π k ∧ ¬ c.HasValue k ∧ c'.req k ≠ none)
+    (∀ k, SourceDemand c' A π k → SourceDemand c A π k) ∧
+    ∀ k, SourceDemand c' A π k ∨ Known c' A π k →
+      SourceDemand c A π k ∨ Known c A π k ∨ (Reach c A π k ∧ ¬ c.HasValue k ∧ c'.req k ≠ none)
 
 /-- Agreement on query keys preserves the value or its absence. -/
 def Irrelevance (c τ : Ctx) (A : Annotations) (es esτ : List Entry) : Prop :=
   Setup c A → Setup τ A → TotalLaw c es →
     TotalLaw τ esτ → τ.prog = c.prog → τ.δ = c.δ → τ.ann = c.ann →
     ∀ e ∈ es, ∀ eτ ∈ esτ, e.place = eτ.place →
-    (∀ k, Needed c A e.place k ∨ Known c A e.place k → τ.req k = c.req k) →
+    (∀ k, SourceDemand c A e.place k ∨ Known c A e.place k → τ.req k = c.req k) →
     eτ.outcome.value? = e.outcome.value?
 
 /-- Agreement on explanation inputs also preserves every ordered source. -/
@@ -345,13 +342,13 @@ def SourcesComplete (c : Ctx) (A : Annotations) (es : List Entry) : Prop :=
 no missing input can enable a value, even if the explanation is incomplete. -/
 def Done (c : Ctx) (A : Annotations) (es : List Entry) : Prop :=
   Setup c A → TotalLaw c es → ∀ e ∈ es,
-    (¬ e.outcome.HasPresent → ∀ k, ¬ Needed c A e.place k) ∧
-    ((∀ k, ¬ Needed c A e.place k) → ∀ k, ¬ SemanticNeeded c A e.place k)
+    (¬ e.outcome.HasPresent → ∀ k, ¬ SourceDemand c A e.place k) ∧
+    ((∀ k, ¬ SourceDemand c A e.place k) → ∀ k, ¬ SemanticOpen c A e.place k)
 
-/-- Unavoidable: no accepted request of the program that leaves a `must` key of a place unsupplied
+/-- Unavoidable: no accepted request of the program that leaves a `required` key of a place unsupplied
 gives the place a value; so no extension that leaves it unsupplied does. -/
 def Unavoidable (c c' : Ctx) (A : Annotations) (es' : List Entry) : Prop :=
   Setup c' A → TotalLaw c' es' → c'.prog = c.prog → c'.δ = c.δ →
-    c'.ann = c.ann → ∀ e' ∈ es', ∀ k, Must c A e'.place k → c'.req k = none → e'.outcome.NoValue
+    c'.ann = c.ann → ∀ e' ∈ es', ∀ k, RequiredByForm c A e'.place k → c'.req k = none → e'.outcome.NoValue
 
 end Lemma.Ir

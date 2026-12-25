@@ -1,6 +1,6 @@
 //! The world of a query (design A, L.3; Lean `Specification/Ir/QueryWorld.lean`): the record of
 //! every place that a query computes, for the world of the requests that widen the request
-//! (`Ctx.widening`, for `query`) or of those that a plan may accept (`Ctx.accepting`, for `must`).
+//! (`Ctx.widening`, for `query`) or of those that a plan may accept (`Ctx.accepting`, for `required`).
 //!
 //! A row that a request may yet give is one instance for each definition (`row_path`), whatever list
 //! it is of and however deep that list nests: the instance of the rows of its definition at the path
@@ -496,7 +496,7 @@ fn try_give_reps<M: ReadBuffer>(
 }
 
 /// Which world: that of the requests that widen the request of the context (`query`), or that of
-/// the requests a plan may accept, of a context whose request supplies nothing (`must`).
+/// the requests a plan may accept, of a context whose request supplies nothing (`required`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Widening,

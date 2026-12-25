@@ -11,7 +11,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Inspection
 
-open Lemma.eval PlanRoom query.inspection query.machine plan.occurrences.Direct.Insts QueryMust
+open Lemma.eval PlanRoom query.inspection query.machine plan.occurrences.Direct.Insts QueryRequired
 open QueryGraph QueryTable
 
 variable {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List Event → Prop}
@@ -32,7 +32,7 @@ theorem checked_scan {c : Ctx} {es : List Entry} {e : Entry} {bound : Nat}
     (active : live state prior) (paid : Passed m prior) :
     try_scan (table.IndexBuffer.Blanket host) (cells.FrameBuffer.Blanket host)
       (steps.ApplicationBuffer.Blanket host) (plan.premises.TableBuffer.Blanket _ host)
-      ctx h memo root state ⦃ ScanComplete m live prior {k | InspectionMust c.prog e.place k}
+      ctx h memo root state ⦃ ScanComplete m live prior {k | InspectionRequired c.prog e.place k}
         (try_scan Lemma_irEvalTableIndexBuffer Lemma_irEvalCellsFrameBuffer
           Lemma_irEvalStepsApplicationBuffer (Lemma_irPlanPremisesTableBuffer _)
           ctx h memo root ()) ⦄ := by
@@ -55,7 +55,7 @@ theorem checked {c : Ctx} {es : List Entry} {e : Entry} {bound : Nat}
     (active : live state prior) (paid : Passed m prior) :
     try_inspection (table.IndexBuffer.Blanket host) (cells.FrameBuffer.Blanket host)
       (steps.ApplicationBuffer.Blanket host) (plan.premises.TableBuffer.Blanket _ host)
-      ctx h memo root state ⦃ Complete m live prior {k | InspectionMust c.prog e.place k}
+      ctx h memo root state ⦃ Complete m live prior {k | InspectionRequired c.prog e.place k}
         (try_inspection Lemma_irEvalTableIndexBuffer Lemma_irEvalCellsFrameBuffer
           Lemma_irEvalStepsApplicationBuffer (Lemma_irPlanPremisesTableBuffer _)
           ctx h memo root ()) ⦄ := by

@@ -10,14 +10,14 @@ solver. The total traffic and probe counts depend on the actual solve. -/
 
 namespace Lemma.Ir.Execution.Conditions
 
-open Classical Aeneas.Std Lemma.Link Lemma.eval MustLoop PatternWitness.Work QueryDepthW QueryDepthW.Rank
+open Classical Aeneas.Std Lemma.Link Lemma.eval RequiredLoop PatternWitness.Work QueryDepthW QueryDepthW.Rank
 
 variable {c : Ctx} {nodes : List ir.program.Node}
-  {W : query.world.World} {h : heap.Heap} {ms : query.machine.Musts}
+  {W : query.world.World} {h : heap.Heap} {ms : query.machine.Requireds}
   {ps : List Place} {π : Place} {origin : SolveStart} {id : Usize} {es : List Entry}
 
 def WideRows.region (rows : WideRows c nodes W h ms ps) : Region c :=
-  Region.of_receiver (MustLoop.Fin ms ps) rows.closed
+  Region.of_receiver (RequiredLoop.Fin ms ps) rows.closed
 
 theorem wide_solution_region (sol : Solution origin false nodes c none π W h (ms,id)) :
     ∃ ps, ps[id.val]? = some π ∧ ∃ rows : WideRows c nodes W h ms ps,
@@ -64,7 +64,7 @@ theorem probes (rows : WideRows c nodes W h ms ps) (law : TotalLaw c es) :
   apply le_trans _ count
   unfold probeCount
   have sub : es.filter (fun e => decide (inspected rows.region e)) =
-      (es.filter fun e => decide (MustLoop.Fin ms ps e.place)).filter
+      (es.filter fun e => decide (RequiredLoop.Fin ms ps e.place)).filter
         (fun e => QueryContract.probe e.place.expr) := by
     rw [List.filter_filter]
     congr 1

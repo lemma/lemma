@@ -45,9 +45,9 @@ simulate Lemma.eval.query.conditions.Votes.new
   Lemma.eval.query.graph.GraphBuilder.try_end
   Lemma.eval.query.graph.GraphBuilder.try_end_node
   Lemma.eval.query.graph.GraphBuilder.try_chain_part
-  Lemma.eval.query.graph.try_needed_keys_loop.body
-  Lemma.eval.query.graph.try_needed_keys_loop
-  Lemma.eval.query.graph.try_needed_keys
+  Lemma.eval.query.graph.try_open_keys_loop.body
+  Lemma.eval.query.graph.try_open_keys_loop
+  Lemma.eval.query.graph.try_open_keys
   Lemma.eval.query.graph.GraphBuilder.try_neighbors_loop.body
   Lemma.eval.query.graph.GraphBuilder.try_neighbors_loop
   Lemma.eval.query.graph.GraphBuilder.try_neighbors

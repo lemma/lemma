@@ -122,7 +122,7 @@ noncomputable def shapeCost (π : Place) : Nat :=
 /-! ## The memo and the place of a rule
 
 A rule is stepped on a memo of the entries of an answer (`total`, `explain`), or on a memo of the
-outcomes that the places it reads may have in a world (`query`, `must`: a memo of witnesses, whose
+outcomes that the places it reads may have in a world (`query`, `required`: a memo of witnesses, whose
 entries are not given by the rules of their places). What the rules need of the memo and of the
 place is stated here, and holds of both. -/
 

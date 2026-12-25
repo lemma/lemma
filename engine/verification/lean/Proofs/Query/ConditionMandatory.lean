@@ -110,7 +110,7 @@ theorem mandatory_checked_active {guards : List Place}
       (plan.premises.TableBuffer.Blanket _ host) (plan.premises.TableBuffer.Blanket _ host)
       (plan.premises.TableBuffer.Blanket _ host) (plan.typing.Slot.Blanket _ host)
       ctx h memo seeds target ids state ⦃ r =>
-        Verdict m live prior h (RefinedMust c c.ann π {g | g ∈ guards} k) r ⦄ := by
+        Verdict m live prior h (RefinedRequired c c.ann π {g | g ∈ guards} k) r ⦄ := by
   simp only [query.conditions.mandatory,slice_index_ok (initial _ _ atTarget),bind_ok]
   have first := required _ (entry_of_at atTarget)
   by_cases done : base π = true
@@ -124,10 +124,10 @@ theorem mandatory_checked_active {guards : List Place}
   rcases res with ⟨here,pass,out,rfl,answer⟩ | ⟨rfl,denied⟩
   · simp only [bind_ok]
     refine Verdict.prepend space ?_
-    have old : ¬ Must c c.ann π k := fun hit =>
-      done (first.mpr (fun _ => (ReportedMust.bounds input.setup).1 hit))
+    have old : ¬ RequiredByForm c c.ann π k := fun hit =>
+      done (first.mpr (fun _ => (ReportedRequired.bounds input.setup).1 hit))
     exact guard_loop_active within input required initial atTarget (gs := guards) (by simpa using mapped)
-      (by rw [RefinedMust.decisions,answer]; simp [old,Joint,or_and_right,exists_or])
+      (by rw [RefinedRequired.decisions,answer]; simp [old,Joint,or_and_right,exists_or])
       ready here pass
   · simp only [bind_ok,WorldId.from_err,spec_ok]
     exact ⟨rfl,_,space,.inr ⟨rfl,denied⟩⟩
@@ -144,7 +144,7 @@ theorem mandatory_checked {guards : List Place}
       (plan.premises.TableBuffer.Blanket _ host) (plan.premises.TableBuffer.Blanket _ host)
       (plan.premises.TableBuffer.Blanket _ host) (plan.typing.Slot.Blanket _ host)
       ctx h memo seeds target ids state ⦃ r =>
-        Verdict m live prior h (RefinedMust c c.ann π {g | g ∈ guards} k) r ⦄ := by
+        Verdict m live prior h (RefinedRequired c c.ann π {g | g ∈ guards} k) r ⦄ := by
   exact mandatory_checked_active within input required initial atTarget mapped
     (ready.active region) active paid
 

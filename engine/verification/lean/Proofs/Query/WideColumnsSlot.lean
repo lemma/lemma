@@ -12,10 +12,10 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Conditions
 
-open Lemma.eval query.conditions query.machine MustLoop
+open Lemma.eval query.conditions query.machine RequiredLoop
 
 variable {c : Ctx} {nodes : List ir.program.Node}
-  {W : query.world.World} {h : heap.Heap} {ms : Musts} {ps : List Place}
+  {W : query.world.World} {h : heap.Heap} {ms : Requireds} {ps : List Place}
   {y : Place} {id : Usize}
 
 theorem WideRows.slot (rows : WideRows c nodes W h ms ps)
@@ -44,7 +44,7 @@ theorem WideRows.bit (rows : WideRows c nodes W h ms ps)
   rw [List.getElem?_append_left lt]
   have read := List.getElem?_eq_getElem lt
   obtain ⟨v,run,okv⟩ := spec_imp_exists (rows.viable loc on)
-  unfold Musts.viable at run
+  unfold Requireds.viable at run
   rw [vec_index_ok ((rows.finished loc).mp on),bind_ok] at run
   simp only [massert,↓reduceIte,bind_ok,vec_index_ok read] at run
   refine ⟨_,read,?_⟩

@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.GraphSpelling
-public import Proofs.Query.NeededGraph
+public import Proofs.Query.OpenGraph
 
 @[expose] public section
 

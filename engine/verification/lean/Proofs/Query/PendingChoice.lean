@@ -30,14 +30,14 @@ theorem RecordHost.select_choice_run (b : RecordHost host m live word entry plac
     (R : Rest C ctx nodes c S W heap ps)
     (hi : ps[i.val]? = some π) (made : Late.MadeP (wide c) c.ann S π)
     (done : WorldEnsure.Done W ps π) (choice : OneChoice π)
-    {origin : MustLoop.SolveStart} {sets : query.machine.Musts} {root : Usize}
-    (solution : MustLoop.Solution origin false nodes c none π W heap (sets,root))
+    {origin : RequiredLoop.SolveStart} {sets : query.machine.Requireds} {root : Usize}
+    (solution : RequiredLoop.Solution origin false nodes c none π W heap (sets,root))
     (met : Lemma.Size.Met c S ps 0 mach) (seen : ClosureSeen mach W)
     (space : 18 * (owed c S P rt fee W heap ps + 1) + 1 ≤ bound)
     (active : live state prior) (pass : Passed m prior) :
-    choiceSelection (query.machine.MustBuffer.Blanket host) mach W heap i state sets ⦃
+    choiceSelection (query.machine.RequiredBuffer.Blanket host) mach W heap i state sets ⦃
       SelectionEnded m live prior
-        (dropClosureHost (choiceSelection Lemma_irEvalQueryMachineMustBuffer mach W heap i () sets)) ⦄ := by
+        (dropClosureHost (choiceSelection Lemma_irEvalQueryMachineRequiredBuffer mach W heap i () sets)) ⦄ := by
   obtain ⟨reads,run,ids,checked⟩ := b.choice_inputs layout V R hi made done choice
     (by have := held_le_owed (c := c) (S := S) (P := P) (rt := rt) (b := fee) W heap ps; omega)
     active pass
@@ -50,7 +50,7 @@ theorem RecordHost.select_choice_run (b : RecordHost host m live word entry plac
     have mem := List.mem_map_of_mem (f := fun x : Usize => x.val) hk
     obtain ⟨ρ,loc,-⟩ := ids k.val mem
     have read := (hok ρ).mpr ⟨_,loc, by rw [← hrs.1]; exact mem⟩
-    have need : MustRule.Needs c (MustLoop.Rc c none) π ρ := by
+    have need : RequiredRule.Needs c (RequiredLoop.Rc c none) π ρ := by
       obtain ⟨Φ,d,test,body,ty,eq⟩ := choice
       rw [eq] at read ⊢
       rcases singleton_choice_read read with rfl | rfl | rfl <;> exact .choose (by simp)

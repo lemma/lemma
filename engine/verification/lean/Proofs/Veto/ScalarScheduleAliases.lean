@@ -37,7 +37,7 @@ theorem Alias.aligned (spelling : Alias D l test) (root : RootGuard c D l m) :
   | reference member _ ih => exact .name root.definition member ih
 
 theorem Alias.required (spelling : Alias D l test) (root : RootGuard c D l m) :
-    Must c A ⟨c.rootInstance.frame owner,test⟩ [.label l] := by
+    RequiredByForm c A ⟨c.rootInstance.frame owner,test⟩ [.label l] := by
   induction spelling generalizing owner with
   | direct =>
     refine .name root.definition root.member ?_
@@ -121,9 +121,9 @@ theorem Aliased.witness (syntaxTree : Aliased c D l b x r paths)
 
 theorem Aliased.requires (syntaxTree : Aliased c D l b x r paths)
     (root : RootGuard c D l m) (required : ∀ xs ∈ paths, Reads xs k) :
-    SplitMust c A (guardPlace c l) (.decision b) ⟨c.rootInstance.frame owner,x⟩ k := by
+    SplitRequired c A (guardPlace c l) (.decision b) ⟨c.rootInstance.frame owner,x⟩ k := by
   induction syntaxTree generalizing owner with
-  | scalar region => exact SplitMust.accepting.mp (region.requires root required)
+  | scalar region => exact SplitRequired.accepting.mp (region.requires root required)
   | reference member _ ih => exact .name root.definition member (ih required)
   | choice spelling _ ih =>
     by_cases key : k = [.label l]
@@ -154,19 +154,19 @@ theorem aliased_mandatory [DecidableEq Place] {D : Definition} {m : MemberDecl}
     (required : ∀ q, HasEntry es q → (base q = true ↔ d.seed q k))
     (cover : ∀ g, Repeated d es g → Terminal c.prog g → g ∈ guards) :
     let π : Place := ⟨c.rootInstance.frame owner,x⟩
-    (mandatory c.prog es base π guards = true ↔ SemanticMust c c.ann π k) ∧
-    (SemanticMust c c.ann π k ↔ ∀ b xs, xs ∈ routes b → ScalarRoutes.Reads xs k) := by
+    (mandatory c.prog es base π guards = true ↔ SemanticRequired c c.ann π k) ∧
+    (SemanticRequired c c.ann π k ↔ ∀ b xs, xs ∈ routes b → ScalarRoutes.Reads xs k) := by
   intro π
   have entry := law.2.1 π (.root target)
   have empty := EmptyQuery.setup setup.planned setup.ann
   have answer := mandatory_complete setup law inside entry required cover
-  have necessary : SemanticMust c c.ann π k → ∀ b xs, xs ∈ routes b → Reads xs k := by
-    intro must decision labels path
+  have necessary : SemanticRequired c c.ann π k → ∀ b xs, xs ∈ routes b → Reads xs k := by
+    intro req decision labels path
     obtain ⟨assign,_,route⟩ := (regions decision).witness root path
     obtain ⟨w,valid,ext,given,keys⟩ := supply_inputs empty root.definition route.legal assign
-    exact keys k (must w (route.success target valid ext given))
-  have split : (∀ b xs, xs ∈ routes b → Reads xs k) → RefinedMust c c.ann π Set.univ k :=
-    fun all => RefinedMust.decisions.mpr (.inr ⟨_,Set.mem_insert_of_mem _ (Set.mem_univ _),
+    exact keys k (req w (route.success target valid ext given))
+  have split : (∀ b xs, xs ∈ routes b → Reads xs k) → RefinedRequired c c.ann π Set.univ k :=
+    fun all => RefinedRequired.decisions.mpr (.inr ⟨_,Set.mem_insert_of_mem _ (Set.mem_univ _),
       (regions false).requires root (all false),(regions true).requires root (all true)⟩)
   have sound := (conditional_bounds (π := π) (k := k) setup Set.univ).2.2.2
   exact ⟨answer.trans ⟨sound,split ∘ necessary⟩,⟨necessary,sound ∘ split⟩⟩
@@ -183,8 +183,8 @@ theorem scalar_mandatory [DecidableEq Place] {D : Definition} {m : MemberDecl}
     (required : ∀ q, HasEntry es q → (base q = true ↔ d.seed q k))
     (cover : ∀ g, Repeated d es g → Terminal c.prog g → g ∈ guards) :
     let π : Place := ⟨c.rootInstance.frame owner,x⟩
-    (mandatory c.prog es base π guards = true ↔ SemanticMust c c.ann π k) ∧
-    (SemanticMust c c.ann π k ↔ ∀ b xs, xs ∈ routes b → ScalarRoutes.Reads xs k) := by
+    (mandatory c.prog es base π guards = true ↔ SemanticRequired c c.ann π k) ∧
+    (SemanticRequired c c.ann π k ↔ ∀ b xs, xs ∈ routes b → ScalarRoutes.Reads xs k) := by
   exact aliased_mandatory setup law root target (fun b => .scalar (regions b)) inside required cover
 
 end Lemma.Ir.ScalarSchedule

@@ -20,7 +20,7 @@ theorem mandatory_complete [DecidableEq Place] (setup : Setup c c.ann)
     (law : TotalLaw c es) (inside : d.active π) (entry : HasEntry es π)
     (required : ∀ q, HasEntry es q → (base q = true ↔ d.seed q k))
     (cover : ∀ g, Repeated d es g → Terminal c.prog g → g ∈ guards) :
-    mandatory c.prog es base π guards = true ↔ RefinedMust c c.ann π Set.univ k := by
+    mandatory c.prog es base π guards = true ↔ RefinedRequired c c.ann π Set.univ k := by
   have complete := terminal_complete (guards := {g | g ∈ guards}) (k := k)
     setup law inside entry cover
   rw [← complete]
@@ -29,10 +29,10 @@ theorem mandatory_complete [DecidableEq Place] (setup : Setup c c.ann)
   constructor
   · rintro (reported | ⟨g,active,both⟩)
     · exact (reported inside).refined
-    · exact RefinedMust.decisions.mpr (.inr ⟨g,by simpa using active,both⟩)
+    · exact RefinedRequired.decisions.mpr (.inr ⟨g,by simpa using active,both⟩)
   · intro refined
-    rcases RefinedMust.decisions.mp refined with old | ⟨g,active,both⟩
-    · exact .inl fun _ => (ReportedMust.bounds setup).1 old
+    rcases RefinedRequired.decisions.mp refined with old | ⟨g,active,both⟩
+    · exact .inl fun _ => (ReportedRequired.bounds setup).1 old
     · exact .inr ⟨g,by simpa using active,both⟩
 
 end Lemma.Ir.ScalarSchedule

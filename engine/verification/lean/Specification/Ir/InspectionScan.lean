@@ -1,5 +1,5 @@
 module
-public import Specification.Ir.InspectionMust
+public import Specification.Ir.InspectionRequired
 
 @[expose] public section
 
@@ -53,11 +53,11 @@ def negativeProbe : Op → List Expr → Bool
 
 /-- At an inspection the answer has to settle the operand, even when it
 cannot give a value. Other roots use the accepting world's ordinary set. -/
-def ReportedMust (c : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
+def ReportedRequired (c : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
   match π.expr with
-  | .isVeto x => InspectionMust c.prog ⟨π.frame,x⟩ k
+  | .isVeto x => InspectionRequired c.prog ⟨π.frame,x⟩ k
   | .prim op args =>
-    if negativeProbe op args then InspectionMust c.prog π k else Must c A π k
-  | _ => Must c A π k
+    if negativeProbe op args then InspectionRequired c.prog π k else RequiredByForm c A π k
+  | _ => RequiredByForm c A π k
 
 end Lemma.Ir

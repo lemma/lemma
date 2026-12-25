@@ -23,16 +23,16 @@ theorem strict_failure_partial {stop goal : Nat} {args : List Expr} {st : Ty} {n
     (guards : Set Place) (k : Key) :
     let π : Place := ⟨c.rootInstance.frame out,.choose d [(.name l,body)] ty⟩
     (PathDemand c A π guards k ↔ k = [.label l] ∧ c.req k = none) ∧
-    (SemanticNeeded c A π k ↔ k = [.label l] ∧ c.req k = none) ∧
-    (RefinedMust c A π guards k ↔ k = [.label l]) ∧
-    (SemanticMust c A π k ↔ k = [.label l]) := by
+    (SemanticOpen c A π k ↔ k = [.label l] ∧ c.req k = none) ∧
+    (RefinedRequired c A π guards k ↔ k = [.label l]) ∧
+    (SemanticRequired c A π k ↔ k = [.label l]) := by
   intro π
   have empty := EmptyQuery.setup setup.planned setup.ann
   have atEmpty := strict_failure_path_exact empty root.definition root.member root.input
     root.boolean named stated target casesOf guards k
   have limits := strict_failure_exact empty root.definition root.member root.input
     root.boolean named stated target casesOf guards k
-  have guard : Must c A ⟨c.rootInstance.frame out,.name l⟩ [.label l] := by
+  have guard : RequiredByForm c A ⟨c.rootInstance.frame out,.name l⟩ [.label l] := by
     refine .name root.definition root.member ?_
     rw [root.input]
     exact .given rfl (by simp [Ctx.rootInstance,Instance.frame,Frame.instance,Instance.path])
@@ -40,7 +40,7 @@ theorem strict_failure_partial {stop goal : Nat} {args : List Expr} {st : Ty} {n
     intro keep
     obtain ⟨_,_,_,_,_,absent,_⟩ := keep.source
     exact ⟨atEmpty.mp (keep.shrinks empty setup widens),absent⟩
-  have lower : k = [.label l] ∧ c.req k = none → SemanticNeeded c A π k := by
+  have lower : k = [.label l] ∧ c.req k = none → SemanticOpen c A π k := by
     rintro ⟨rfl,missing⟩
     obtain ⟨b,lit⟩ : ∃ b : Bool, (if b then body else d) = .number 1 :=
       casesOf.elim (fun h => ⟨false,h.1⟩) (fun h => ⟨true,h.1⟩)
@@ -51,20 +51,20 @@ theorem strict_failure_partial {stop goal : Nat} {args : List Expr} {st : Ty} {n
     obtain ⟨es,law⟩ := setup.structural.total
     obtain ⟨e,he,loc⟩ := law.2.1 π (.root target)
     rw [← loc]
-    exact SemanticNeeded.required_guard (d := d) (body := body) (ty := ty)
+    exact SemanticOpen.required_guard (d := d) (body := body) (ty := ty)
       setup law he loc guard missing (fun _ need =>
         need.concrete_scalar root.definition root.member root.input (.inl root.boolean) rfl
           (by simp [Ctx.rootInstance,Instance.frame,Frame.instance,Instance.path]) missing)
       ext (by rw [loc]; exact success)
-  have required : k = [.label l] → Must c A π k := by
+  have required : k = [.label l] → RequiredByForm c A π k := by
     rintro rfl
     exact .choose (.cond guard)
-  have exactMust : SemanticMust c A π k → k = [.label l] := limits.2.2.2.1.mp
+  have exactRequired : SemanticRequired c A π k → k = [.label l] := limits.2.2.2.1.mp
   have bounds := conditional_bounds (π := π) (k := k) setup guards
   exact ⟨⟨upper,fun h => PathDemand.cover setup (lower h)⟩,
     ⟨fun h => upper (PathDemand.cover setup h),lower⟩,
-    ⟨fun h => exactMust (bounds.2.2.2 h),fun h => bounds.2.2.1 (required h)⟩,
-    ⟨exactMust,fun h => (required h).required⟩⟩
+    ⟨fun h => exactRequired (bounds.2.2.2 h),fun h => bounds.2.2.1 (required h)⟩,
+    ⟨exactRequired,fun h => (required h).required⟩⟩
 
 /-- Two distinct member frames read the same condition. The operand
 that uses x changes with the decision. Both b and x are indispensable
@@ -80,8 +80,8 @@ theorem complementary_references_exact {x i j : Nat} {n left right : MemberDecl}
     (active : guardPlace c l ∈ guards) (k : Key) :
     let π : Place := ⟨c.rootInstance.frame out,.prim .sub [.name i,.name j]⟩
     let used := k = [.label l] ∨ k = [.label x]
-    (PathDemand c.empty A π guards k ↔ used) ∧ (SemanticNeeded c.empty A π k ↔ used) ∧
-    (RefinedMust c.empty A π guards k ↔ used) ∧ (SemanticMust c.empty A π k ↔ used) := by
+    (PathDemand c.empty A π guards k ↔ used) ∧ (SemanticOpen c.empty A π k ↔ used) ∧
+    (RefinedRequired c.empty A π guards k ↔ used) ∧ (SemanticRequired c.empty A π k ↔ used) := by
   intro π used
   have different : x ≠ l := by
     rintro rfl
@@ -113,16 +113,16 @@ theorem complementary_references_exact {x i j : Nat} {n left right : MemberDecl}
         exact .choice (.literal 1)
       · rw [second]
         exact .choice read
-  obtain ⟨path,_,_,must,needed,required⟩ := guarded_exact setup root target force arms active k
-  have relevant : SemanticNeeded c.empty A π k ↔ used := by
+  obtain ⟨path,_,_,req,needed,required⟩ := guarded_exact setup root target force arms active k
+  have relevant : SemanticOpen c.empty A π k ↔ used := by
     rw [needed]
     simp [Bool.exists_bool,ArmReads,plan,used]
     exact fun h => h.elim Or.inl (fun j => j.symm)
-  have mandatory : SemanticMust c.empty A π k ↔ used := by
+  have mandatory : SemanticRequired c.empty A π k ↔ used := by
     rw [required]
     simp [Bool.forall_bool,ArmRequires,plan,used]
     exact fun h => h.imp_right Or.inl
-  exact ⟨path.trans relevant,relevant,must.trans mandatory,mandatory⟩
+  exact ⟨path.trans relevant,relevant,req.trans mandatory,mandatory⟩
 
 /-- Each operand has a successful arm. No single request can select
 both successes. Arbitrary sources in the other operands cannot make
@@ -134,8 +134,8 @@ theorem incompatible_choices_exact {op : Op} {x y stop : Expr}
     (active : guardPlace c l ∈ guards) (k : Key) :
     let π : Place := ⟨c.rootInstance.frame out,.prim op
       [.choose x [(.name l,stop)] ty,.choose stop [(.name l,y)] ty]⟩
-    ¬ PathDemand c.empty A π guards k ∧ ¬ SemanticNeeded c.empty A π k ∧
-      RefinedMust c.empty A π guards k ∧ SemanticMust c.empty A π k ∧
+    ¬ PathDemand c.empty A π guards k ∧ ¬ SemanticOpen c.empty A π k ∧
+      RefinedRequired c.empty A π guards k ∧ SemanticRequired c.empty A π k ∧
       ∀ w, ¬ SuccessfulInput c.empty A π w := by
   intro π
   have force : ForcesGuard D l π.expr :=
@@ -148,11 +148,11 @@ theorem incompatible_choices_exact {op : Op} {x y stop : Expr}
     · exact .failure (.strict (arg := .choose x [(.name l,stop)] ty)
         (by simp [π,Expr.strictParts]) (.choice (.failed blocked)))
   have exactness := guarded_exact (plan := fun _ => none) setup root target force arms active
-  obtain ⟨path,_,_,must,needed,required⟩ := exactness k
-  have absent : ¬ SemanticNeeded c.empty A π k := by rw [needed]; simp [ArmReads]
-  have all : ∀ j, SemanticMust c.empty A π j :=
+  obtain ⟨path,_,_,req,needed,required⟩ := exactness k
+  have absent : ¬ SemanticOpen c.empty A π k := by rw [needed]; simp [ArmReads]
+  have all : ∀ j, SemanticRequired c.empty A π j :=
     fun j => (exactness j).2.2.2.2.2.mpr (by simp [ArmRequires])
-  exact ⟨fun h => absent (path.mp h),absent,must.mpr (all k),all k,
+  exact ⟨fun h => absent (path.mp h),absent,req.mpr (all k),all k,
     fun w success => all [] w success success.1.empty_path⟩
 
 end Lemma.Ir

@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Conditions
 
-open Lemma.eval query.conditions query.machine QueryMust QueryContract PlanRoom
+open Lemma.eval query.conditions query.machine QueryRequired QueryContract PlanRoom
 
 variable {c : Ctx} {d : Region c} {ctx : eval.context.Ctx} {memo : outcome.Memo}
   {root : outcome.Place} {π : Place} {es : List Entry} {e : Entry} {h cur : heap.Heap}

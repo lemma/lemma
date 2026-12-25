@@ -1,5 +1,5 @@
 module
-public import Specification.Ir.InspectionMust
+public import Specification.Ir.InspectionRequired
 
 @[expose] public section
 

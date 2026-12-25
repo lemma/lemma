@@ -23,7 +23,7 @@ variable {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List 
     {abi : DependencyAbi} {ctx : context.Ctx} {h : heap.Heap} {c : Ctx}
     {start state : M} {prior from' : List Event} {retained : Nat}
 
-/-- `total` from the state `state` with the history `from'`, and then `must`, `query` or `explain`
+/-- `total` from the state `state` with the history `from'`, and then `required`, `query` or `explain`
 from the state that `total` leaves. `start` and `prior` are the state and the history from which
 the calls of the host are counted. Each call gives its result, or it stops at a call that the host
 answers with `false` (`RefusedCall`). -/
@@ -37,9 +37,9 @@ def AnswersOrRefused (b : DependencyMachine host m live) (abi : DependencyAbi) (
         from' <+: history ∧ Reached host m start prior next history ∧ live next history ∧
         ∃ entries, TotalLaw c entries ∧ ∀ pi π,
           PlaceRep ctx.program.exprs.nodes.val r.2 pi π → HasEntry entries π →
-          (mustBytesBound abi c π retained < 2 ^ (m.bits - 1) →
-            eval.query.try_must host ctx r.2 memo pi next ⦃ u =>
-              (∃ keys last, u.1 = .Ok keys ∧ MustGood c π u.2.1 keys ∧
+          (requiredBytesBound abi c π retained < 2 ^ (m.bits - 1) →
+            eval.query.try_required host ctx r.2 memo pi next ⦃ u =>
+              (∃ keys last, u.1 = .Ok keys ∧ RequiredGood c π u.2.1 keys ∧
                 Reached host m start prior u.2.2 last ∧ live u.2.2 last) ∨
               ∃ reason, u.1 = .Err reason ∧ RefusedCall host m live start prior reason ⦄) ∧
           (∀ {g : GraphAbi} {i : InferenceLayout},
@@ -59,7 +59,7 @@ def AnswersOrRefused (b : DependencyMachine host m live) (abi : DependencyAbi) (
                   List.Forall₂ (ExplainedRep ctx.program.exprs.nodes.val replay) xs.val explained ∧
                   ExplainLaw c π explained ∧ explained.Sublist entries) ⦄
 
-/-- A stop of `query` or `must` for the machine `asked` is a refused call of the host. -/
+/-- A stop of `query` or `required` for the machine `asked` is a refused call of the host. -/
 theorem refused_growth (passes : ∀ {s xs}, live s xs → Passed m xs)
     {history writes : List Event} {reason : storage.Stop} (paid : Passed m history)
     (kind : reason = .Refused)
@@ -91,8 +91,8 @@ theorem CheckedFrom.refused {v : StrictVectors host m live a} {tables : TableVec
     have paid := passes active.1
     refine ⟨answer,next,history,run,pre,active.2,active.1,entries,law,?_⟩
     intro pi π rep found
-    obtain ⟨must,query,explain⟩ := access pi π rep found
-    refine ⟨fun fit => spec_mono (must fit) ?_,
+    obtain ⟨required,query,explain⟩ := access pi π rep found
+    refine ⟨fun fit => spec_mono (required fit) ?_,
       fun graph measure native fit =>
         spec_mono (query (graph.asked rfl rfl rfl) (measure.asked rfl rfl) native fit) ?_,?_⟩
     · rintro u ⟨writes,_,⟨here,_,keys,eq,good⟩ | ⟨eq,stop,_⟩⟩
@@ -186,7 +186,7 @@ theorem RefusedCall.excluded {reason : storage.Stop}
   fun ⟨_,s,before,bytes,reached,here,_,call,_⟩ => grants s before bytes reached here call
 
 /-- **Completion of `total` and the calls after it.** When the host refuses no growth at a live
-state that its calls reach, `total`, `must`, `query` and `explain` return their results, within
+state that its calls reach, `total`, `required`, `query` and `explain` return their results, within
 the byte bounds of `AnswersOrRefused`. -/
 theorem AnswersOrRefused.completes {b : DependencyMachine host m live}
     (answers : AnswersOrRefused b abi start prior state from' ctx h c retained)
@@ -198,9 +198,9 @@ theorem AnswersOrRefused.completes {b : DependencyMachine host m live}
       from' <+: history ∧ live next history ∧
       ∃ entries, TotalLaw c entries ∧ ∀ pi π,
         PlaceRep ctx.program.exprs.nodes.val out pi π → HasEntry entries π →
-        (mustBytesBound abi c π retained < 2 ^ (m.bits - 1) →
-          ∃ keys heap last, eval.query.try_must host ctx out memo pi next = ok (.Ok keys,heap,last) ∧
-            MustGood c π heap keys) ∧
+        (requiredBytesBound abi c π retained < 2 ^ (m.bits - 1) →
+          ∃ keys heap last, eval.query.try_required host ctx out memo pi next = ok (.Ok keys,heap,last) ∧
+            RequiredGood c π heap keys) ∧
         (∀ {g : GraphAbi} {i : InferenceLayout},
           GraphVectors b g → MeasureVectors b g i → i.Native →
           queryBytesBound abi g c π retained < 2 ^ (m.bits - 1) →
@@ -218,9 +218,9 @@ theorem AnswersOrRefused.completes {b : DependencyMachine host m live}
     obtain ⟨answer,next,history,run,pre,_,active,entries,law,access⟩ := post
     refine ⟨memo,out,next,history,call,answer,run,pre,active,entries,law,?_⟩
     intro pi π rep found
-    obtain ⟨must,query,explain⟩ := access pi π rep found
+    obtain ⟨required,query,explain⟩ := access pi π rep found
     refine ⟨fun fit => ?_,fun graph measure native fit => ?_,fun output size fit => ?_⟩
-    · obtain ⟨⟨r,heap,last⟩,exec,⟨keys,_,eq,good,_⟩ | ⟨_,_,refused⟩⟩ := spec_imp_exists (must fit)
+    · obtain ⟨⟨r,heap,last⟩,exec,⟨keys,_,eq,good,_⟩ | ⟨_,_,refused⟩⟩ := spec_imp_exists (required fit)
       · change r = .Ok keys at eq
         exact ⟨keys,heap,last,eq ▸ exec,good⟩
       · exact absurd refused (RefusedCall.excluded grants)

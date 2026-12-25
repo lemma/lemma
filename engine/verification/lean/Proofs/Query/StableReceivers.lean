@@ -2,13 +2,13 @@ module
 public import Proofs.Query.SelectedClosure
 public import Proofs.Query.ViableRegressions
 public import Proofs.QueryPinned
-public import Proofs.QueryMust
+public import Proofs.QueryRequired
 
 @[expose] public section
 
 namespace Lemma.Ir
 
-open MustRule
+open RequiredRule
 
 variable {c t : Ctx} {A : Annotations} {π : Place} {R T : Place → Instance → Prop}
 

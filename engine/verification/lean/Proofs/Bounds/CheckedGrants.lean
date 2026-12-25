@@ -29,10 +29,10 @@ theorem CheckedFrom.granted_passed
       out.cells.val.length ≤ answerBound c + retained ∧
       ∃ entries, TotalLaw c entries ∧ ∀ pi π,
         PlaceRep ctx.program.exprs.nodes.val out pi π → HasEntry entries π →
-        (mustBytesBound abi c π retained < 2 ^ (m.bits - 1) →
-          ∃ keys heap last writes, eval.query.try_must host ctx out memo pi next = ok (.Ok keys,heap,last) ∧
+        (requiredBytesBound abi c π retained < 2 ^ (m.bits - 1) →
+          ∃ keys heap last writes, eval.query.try_required host ctx out memo pi next = ok (.Ok keys,heap,last) ∧
             Addressable m.bits writes ∧ live last (history ++ writes) ∧ Passed m (history ++ writes) ∧
-            MustGood c π heap keys) ∧
+            RequiredGood c π heap keys) ∧
         (∀ {g : GraphAbi} {i : InferenceLayout}, GraphVectors b g → MeasureVectors b g i → i.Native →
           queryBytesBound abi g c π retained < 2 ^ (m.bits - 1) →
           ∃ keys heap last writes, eval.query.try_query host ctx out memo pi next = ok (.Ok keys,heap,last) ∧
@@ -53,10 +53,10 @@ theorem CheckedFrom.granted_passed
     obtain ⟨answer,next,history,run,pre,active,paid,cells,entries,law,access⟩ := post
     refine ⟨memo,out,next,history,call,answer,run,pre,active,paid,cells,entries,law,?_⟩
     intro pi π rep found
-    obtain ⟨must,query,explain⟩ := access pi π rep found
+    obtain ⟨required,query,explain⟩ := access pi π rep found
     refine ⟨?_,?_,?_⟩
     · intro fit
-      obtain ⟨⟨r,heap,last⟩,exec,writes,valid,ok | denied⟩ := spec_imp_exists (must fit)
+      obtain ⟨⟨r,heap,last⟩,exec,writes,valid,ok | denied⟩ := spec_imp_exists (required fit)
       · obtain ⟨here,passed,keys,eq,good⟩ := ok
         change r = .Ok keys at eq
         exact ⟨keys,heap,last,writes,eq ▸ exec,valid,here,passed,good⟩
@@ -98,10 +98,10 @@ theorem CheckedFrom.granted
       out.cells.val.length ≤ answerBound c + retained ∧
       ∃ entries, TotalLaw c entries ∧ ∀ pi π,
         PlaceRep ctx.program.exprs.nodes.val out pi π → HasEntry entries π →
-        (mustBytesBound abi c π retained < 2 ^ (m.bits - 1) →
-          ∃ keys heap last writes, eval.query.try_must host ctx out memo pi next = ok (.Ok keys,heap,last) ∧
+        (requiredBytesBound abi c π retained < 2 ^ (m.bits - 1) →
+          ∃ keys heap last writes, eval.query.try_required host ctx out memo pi next = ok (.Ok keys,heap,last) ∧
             Addressable m.bits writes ∧ live last (history ++ writes) ∧ Passed m (history ++ writes) ∧
-            MustGood c π heap keys) ∧
+            RequiredGood c π heap keys) ∧
         (∀ {g : GraphAbi} {i : InferenceLayout}, GraphVectors b g → MeasureVectors b g i → i.Native →
           queryBytesBound abi g c π retained < 2 ^ (m.bits - 1) →
           ∃ keys heap last writes, eval.query.try_query host ctx out memo pi next = ok (.Ok keys,heap,last) ∧

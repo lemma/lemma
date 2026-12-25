@@ -37,8 +37,8 @@ pub mod units;
 use crate::eval::context::Ctx;
 use crate::eval::heap::Heap;
 use crate::eval::outcome::{Explained, Memo, Place};
-use crate::eval::query::graph::{known_graph, needed_graph, KeyGraph};
-use crate::eval::query::machine::{close, Closure, MustKeys};
+use crate::eval::query::graph::{known_graph, open_graph, KeyGraph};
+use crate::eval::query::machine::{close, Closure, RequiredKeys};
 use crate::eval::query::world::{Kind, World};
 use crate::eval::request::Request;
 use crate::eval::storage::Stop;
@@ -196,26 +196,36 @@ pub fn query(
     let mut world = World::new(ctx, Kind::Widening);
     let pending = query::machine::viable_pending(&mut world, heap, place)?;
     let pending = query::refine(&world, heap, memo, root, pending)?;
-    let needed = needed_graph(heap, &pending)?;
+    let open = open_graph(heap, &pending)?;
     let reaches = close(&mut world, heap, place, Closure::Reaches)?;
     let known = known_graph(&mut world, heap, &reaches)?;
-    Ok((needed, known))
+    Ok((open, known))
 }
 
-/// `must`: every key, or the keys without which a place of the memo of `total` never has a value
-/// in any request of the program (Lean `Functions.must`: `Must` in the world of the requests a
+/// `required`: every key, or the keys without which a place of the memo of `total` never has a value
+/// in any request of the program (Lean `Functions.required`: `Required` in the world of the requests a
 /// plan may accept, `Ctx.accepting`, whose request supplies nothing), in ascending order (Lean
 /// `Key.Before`).
-pub fn must(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place) -> Result<MustKeys, Stop> {
+pub fn required(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    place: Place,
+) -> Result<RequiredKeys, Stop> {
     let keys = required_keys(ctx, heap, memo, place);
     query::order::in_order(heap, keys)
 }
 
-/// The keys of `must` in the order in which they are found.
-fn required_keys(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place) -> Result<MustKeys, Stop> {
+/// The keys of `required` in the order in which they are found.
+fn required_keys(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    place: Place,
+) -> Result<RequiredKeys, Stop> {
     let root = match memo.index_of(place) {
         Some(i) => i,
-        None => panic!("BUG: a place of must has an entry"),
+        None => panic!("BUG: a place of `required` has an entry"),
     };
     if query::inspection::is_probe(ctx, place.expr) {
         return query::inspection::try_inspection(

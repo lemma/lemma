@@ -71,7 +71,7 @@ serialized bytes to these Rust values is not proven.
   `run_roots` calls. The orchestration of that sequence is trusted.
   [Session](lean/Proofs/Session.lean) proves that every finite sequence of
   returned calls of `try_frame`, `run_roots`, `try_family_places`, `try_total`,
-  `try_explain`, `try_query` and `try_must`, each on the heap and the memo that
+  `try_explain`, `try_query` and `try_required`, each on the heap and the memo that
   the call before leaves, keeps the invariant `ResponseInv`, which gives the
   next call the heap and memo premises of its theorem (`Session.holds`, and
   `admitted_session` from an admitted evaluation of the roots); the adapter
@@ -92,15 +92,15 @@ their hypotheses, including the host contracts above.
 
 ### Mandatory inputs and allocation
 
-The [checked entry](lean/Proofs/Query/MustEntryHost.lean) connects a place
+The [checked entry](lean/Proofs/Query/RequiredEntryHost.lean) connects a place
 in the total memo to the empty accepting world and its solver. Given the
-stated layout, storage and work bounds, `MustHost.public_must` and
-`WorldEnded.must_answer` give the mandatory keys or an allocation the
+stated layout, storage and work bounds, `RequiredHost.public_required` and
+`WorldEnded.required_answer` give the mandatory keys or an allocation the
 host refused after the preceding grants. The returned keys satisfy
-`MustGood`, which uses [`RequiredKey`](lean/Specification/Ir/ConditionalQuery.lean). [The public dependency laws](lean/Proofs/Query/PublicLaws.lean)
+`RequiredGood`, which uses [`Required`](lean/Specification/Ir/ConditionalQuery.lean). [The public dependency laws](lean/Proofs/Query/PublicLaws.lean)
 place the returned keys between the accepting set and semantic necessity.
 They prove coverage, shrinking, irrelevance and the empty-graph guarantee
-for the returned graphs. [Completeness](lean/Proofs/Veto/PublicInputs.lean) applies to the structural fragment. The runtime's `must_on`
+for the returned graphs. [Completeness](lean/Proofs/Veto/PublicInputs.lean) applies to the structural fragment. The runtime's `required_on`
 passes the same host through total evaluation and this Core call.
 [Pending selection](lean/Proofs/Query/PendingComplete.lean) has a separate
 closure proof.
@@ -119,7 +119,7 @@ entries, since graph node identifiers can differ from insertion positions.
 and Lean checks. Under its host and room hypotheses each refusal retains
 earlier grants, including a forward write before a refused reverse write.
 Successful pruning preserves the keys and the size bound.
-[Needed graph construction](lean/Proofs/Query/NeededGraphHost.lean) connects
+[Open graph construction](lean/Proofs/Query/OpenGraphHost.lean) connects
 this proof to the Pending scan. With the stated room, layout and host
 premises, the checked call preserves the caller's history and either agrees
 with the ordinary result or records a real refusal. The proof passed focused
@@ -150,7 +150,7 @@ root evaluation and dependency preparation. The continuation uses the
 actual host and history at the end of root evaluation. Both byte tests
 use the input heap. [The grant theorem](lean/Proofs/Bounds/CheckedGrants.lean)
 proves that when the host grants requests extending this prefix and the
-per-operation layouts fit, total evaluation, query, must and explanation
+per-operation layouts fit, total evaluation, query, required and explanation
 return their specified results. It makes no assumption about decisions
 on unrelated histories. `CheckedFrom.granted_passed` asks for these grants
 only at histories that passed and for sizes that the machine can lay out;
@@ -200,22 +200,22 @@ The base accepting analysis gives an empty mandatory set. The
 [inspection scan](lean/Proofs/Query/InspectionScan.lean) gives exactly the
 refined set at an inspection root and the semantic set on inspection trees.
 All its operands are earlier memo entries. The number of outstanding marks
-plus distinct keys never exceeds the memo length. [ReportedMust](lean/Specification/Ir/InspectionScan.lean)
+plus distinct keys never exceeds the memo length. [ReportedRequired](lean/Specification/Ir/InspectionScan.lean)
 selects that set for a direct inspection and its Boolean negation, and
 the accepting result elsewhere. This describes the inspection step. The full
 mandatory analysis also combines independent deductions about repeated
-guards. At a direct inspection root the dedicated scan suffices. [ReportedMust.negated](lean/Proofs/Query/InspectionReported.lean)
+guards. At a direct inspection root the dedicated scan suffices. [ReportedRequired.negated](lean/Proofs/Query/InspectionReported.lean)
 proves that both polarities have the same mandatory keys.
 [Public completeness](lean/Proofs/Veto/PublicDemand.lean) covers positive
 and negative roots independently. On scalar inspection trees, both report
-all input leaves as mandatory and exactly the unsupplied leaves as needed.
+all input leaves as `required` and exactly the unsupplied leaves as `open`.
 [Frame closure](lean/Proofs/Query/InspectionBound.lean) bounds the charged
 prefix by the number of places already counted by the accepting world.
 [Checked inspection](lean/Proofs/Query/InspectionChecked.lean) requires
 a fresh Boolean vector layout for the memo prefix. It preserves the
 prior history on success and locates the denied growth on refusal under
-the host and space hypotheses. Direct and checked dispatcher proofs
-passed focused checks. Full integration and kernel replay are pending.
+the host and space hypotheses. The full build and the kernel replay cover
+the direct and the checked dispatcher proofs.
 Ordered evaluation sources and explanations are unchanged.
 
 The [Rust source loop](lean/Proofs/Steps/Veto.lean) visits at most one entry
@@ -254,8 +254,8 @@ It is composed by `answering_of_refines` (proven) from these parts:
 | `Encode.intakeRefines` | `intake` takes exactly the requests of the plan, or stops for the work of the request; it takes the empty request when preparation fits (`intake_empty`), always on 64 bits (`intake_empty64`) | proven |
 | `machineOfStep` | `eval`, `sweep`, `total` and `explain` return the answers of their laws, or stop for the work of the answer | proven (step 4) |
 | `stepRefines`, `stepCursor_proof` | the rule of every place | proven |
-| `queryCorrect`, `mustCorrect` | the graphs spell `GuardedDemand` and `Known`, the edges and the ends of both graphs are between their nodes, the needed graph has no end exactly when it spells no key, and the mandatory keys spell `RequiredKey` in ascending order, or the call stops for lack of index space | integrated checks pending |
-| `queryWork`, `mustWork` | `query` and `must` do not stop when the machine has the indices of their work, `queryCost` and `mustCost` | proven (2026-12-20, `Proofs/Query/QueryWork.lean`, `Proofs/Query/MustWork.lean`) |
+| `queryCorrect`, `requiredCorrect` | the graphs spell `Open` and `Known`, the edges and the ends of both graphs are between their nodes, the open graph has no end exactly when it spells no key, and the mandatory keys spell `Required` in ascending order, or the call stops for lack of index space | proven (`Proofs/Query/Contracts.lean`, `Proofs/Query/RequiredPublic.lean`) |
+| `queryWork`, `requiredWork` | `query` and `required` do not stop when the machine has the indices of their work, `queryCost` and `requiredCost` | proven (2026-12-20, `Proofs/Query/QueryWork.lean`, `Proofs/Query/RequiredWork.lean`) |
 | `Encode.encodeExists` | every representable request has Rust data | proven |
 | `faithful_δRust` | the working precision is faithful | proven |
 | `determinism` | two answers agree | proven |
@@ -269,8 +269,8 @@ It is composed by `answering_of_refines` (proven) from these parts:
 | Reports of `plan` | `Report.Before` ([`Specification/Ir/Reports.lean`](lean/Specification/Ir/Reports.lean)): by the spot in the order of `Program.spots`, then scope, typing, ranking, then by clause, row, path and reason |
 | Missing list | the list check names one list, `Program.firstMissingList` ([`Specification/Ir/MissingList.lean`](lean/Specification/Ir/MissingList.lean)): the root, then the definitions that have a site by index, their steps in the order of `Program.siteSteps`, and the members in their order |
 | Steps of an explanation | the order of the memo of the call. The order of the memo is stated only as far as a place comes after its reads |
-| Keys of `must` | ascending by their paths at every place (`Key.Before`, [`Specification/Ir/MustOrder.lean`](lean/Specification/Ir/MustOrder.lean)): segment by segment from the root, labels before applications before positions, then by number, and a key before its extensions. The order is strict, so with the keys it determines the list ([`must_list_unique`](lean/Proofs/Query/MustOrder.lean)). It is part of `MustCorrect` and of `Answering` |
-| Edges and ends of the graphs of `query` | not stated: the theorems say which keys the graphs spell. `Needed::paths`, which lists them, is outside the extraction |
+| Keys of `required` | ascending by their paths at every place (`Key.Before`, [`Specification/Ir/RequiredOrder.lean`](lean/Specification/Ir/RequiredOrder.lean)): segment by segment from the root, labels before applications before positions, then by number, and a key before its extensions. The order is strict, so with the keys it determines the list ([`required_list_unique`](lean/Proofs/Query/RequiredOrder.lean)). It is part of `RequiredCorrect` and of `Answering` |
+| Edges and ends of the graphs of `query` | no meaning: each graph is a set of keys, and the theorems say which keys it spells (`QueryGood`). `Needed::paths`, which lists them, is outside the extraction |
 
 ## When a run completes
 
@@ -291,20 +291,20 @@ place with an entry: `Lemma.Unbounded.explain_ends` and `try_explain_ends`
 ([`Proofs/Unbounded/Explain.lean`](lean/Proofs/Unbounded/Explain.lean)). `admitted_explain` states
 it after a root evaluation of an admitted request.
 
-The direct `query` and `must` return the specified graphs or keys, or a stop for the indices, also
+The direct `query` and `required` return the specified graphs or keys, or a stop for the indices, also
 without a premise on the work of the call: `queryCorrect_holds`
-([`Proofs/Query/Contracts.lean`](lean/Proofs/Query/Contracts.lean)) and `mustCorrect_holds`
-([`Proofs/Query/MustPublic.lean`](lean/Proofs/Query/MustPublic.lean)).
+([`Proofs/Query/Contracts.lean`](lean/Proofs/Query/Contracts.lean)) and `requiredCorrect_holds`
+([`Proofs/Query/RequiredPublic.lean`](lean/Proofs/Query/RequiredPublic.lean)).
 
-The checked `try_query` and `try_must` return at every size as well:
-`Lemma.Unbounded.try_query_ends` and `try_must_ends`
+The checked `try_query` and `try_required` return at every size as well:
+`Lemma.Unbounded.try_query_ends` and `try_required_ends`
 ([`Proofs/Unbounded/Query.lean`](lean/Proofs/Unbounded/Query.lean)). The host contracts are their
 premises (`QueryHost`); there is no premise on the work, the cells or the bytes of a buffer. The
 call gives the specified graphs or keys, or it stops. A stop for the indices leaves the host live and
 occurs only when the machine word does not hold 64 times the cells of the heap with `queryCost` or
-`mustCost`. A stop for a layout is an allocation of the call of at least half of the address space.
+`requiredCost`. A stop for a layout is an allocation of the call of at least half of the address space.
 A stop for a refusal is an allocation below that size which the machine denied, and a call of
-`grow` that the host answers with `false` (`try_query_refused_call`, `try_must_refused_call`).
+`grow` that the host answers with `false` (`try_query_refused_call`, `try_required_refused_call`).
 The proof ([`Proofs/Simulation`](lean/Proofs/Simulation)) relates the checked and the direct run of
 the same generic functions, function by function.
 
@@ -319,7 +319,7 @@ A larger bound alone does not imply a stop.
   take the larger of `planWork` and `answerWork`. The two stages reuse the index space.
   [`preparation_room64`](lean/Proofs/Theorems.lean) proves that the resulting 64-bit criteria
   are equivalent to checking request or answer work alone.
-- Query and must charge the work of the total answer they inherit, plus `queryCost` or `mustCost`.
+- Query and required charge the work of the total answer they inherit, plus `queryCost` or `requiredCost`.
   The planner does not occupy space in that heap.
 
 ### Allocation failure
@@ -734,10 +734,10 @@ unit origins in the answer. Under those hypotheses and the storage
 contracts, `checkedTotal_space` traces a stop to a refusal of the machine
 after the response prefix: a request of a size that a layout holds, at a
 history that extends the prefix and whose events the machine all met
-(`TotalRefused`). That statement and the stop condition of `query` and `must` between the contracts
+(`TotalRefused`). That statement and the stop condition of `query` and `required` between the contracts
 and the public calls name a history and a size, not a call.
 [`Proofs/Asked/Answer.lean`](lean/Proofs/Asked/Answer.lean) names the call, for intake, evaluation,
-`total`, `must`, `query` and `explain` under the vector contracts of `StrictVectors.checked_answer`:
+`total`, `required`, `query` and `explain` under the vector contracts of `StrictVectors.checked_answer`:
 a stop is a `RefusedCall`. Calls of the host reach a live state from the state of the caller, each
 after the ones before it were granted, and there the host answers `grow` with `false` for more
 elements than the capacity it reports
@@ -1196,12 +1196,12 @@ The checked calls require the stated vector and layout contracts. The
 proofs do not cover the host allocator itself, artifact deserialization
 or arbitrary Rust allocations outside the checked Core calls.
 
-### Query and must
+### Query and required
 
 [Query semantics](lean/Specification/Ir/Query.lean) separate the inputs that can
 enable a value from the inputs that can appear in an explanation. A witness for
-`SemanticNeeded` exposes the missing key and has a successful completion for which
-the key is indispensable. `SemanticMust` quantifies over all successful inputs.
+`SemanticOpen` exposes the missing key and has a successful completion for which
+the key is indispensable. `SemanticRequired` quantifies over all successful inputs.
 
 [Strict coverage](lean/Proofs/StrictCoverage.lean) concerns explanation inputs.
 A strict operation retains both a missing input and a final cause. Agreement on
@@ -1229,7 +1229,7 @@ Rust caller computes the decisions.
 [intersection](lean/Proofs/Query/DecisionMeet.lean) preserve the incoming
 allocation history. Under the stated layout and count bounds they give
 the direct result or a justified stop. A duplicate leaves the host
-unchanged. The public query and must traversals still use the direct host.
+unchanged. The public query and required traversals still use the direct host.
 
 The [lookup candidate proof](lean/Proofs/Query/LookupWrites.lean) covers
 the scan of already represented tables and keys. Under its heap and
@@ -1319,7 +1319,7 @@ bounds from entry limits, including the actual memo and witness pool.
 decision's allocation history into that search. Only a pinned table
 needs a row bound. The shared rule budget supplies it. The caller still
 owes the entry byte limits and host storage invariants. Public query
-and must still use the direct entry.
+and required still use the direct entry.
 
 [Strict folds](lean/Proofs/Query/FoldBudget.lean) carry the same history through
 the initial indexes, optional value search, join and distinct operand reads.
@@ -1534,7 +1534,7 @@ and empty selections. The public calls pass their host through the traversal.
 The unit walk preserves the host history through frame creation, size
 reads, place insertion and the ordered traversal of unit factors.
 The separate path traversal proof covers copying the initial set and
-growing both visited ways and result places. The checked query and must
+growing both visited ways and result places. The checked query and required
 callers preserve refusal through the traversal.
 
 [Composite keys](lean/Proofs/ListRestorationKeys.lean)
@@ -1577,9 +1577,9 @@ allocation decisions. [The schedule bound](lean/Proofs/Bounds/ConditionStorage.l
 allows at most `2 × (C + 1) × (G + 1)` passes for C candidate keys and
 G guard identities. Each pass visits at most the registered reverse edges.
 Both public Rust mandatory calls use the finished rows and split on
-repeated conditions. `must_call` proves the direct result represents
-`RequiredKey` and preserves the earlier 64-bit completion bound.
-`MustHost.public_must` and `must_after_total` also cover the checked call.
+repeated conditions. `required_call` proves the direct result represents
+`Required` and preserves the earlier 64-bit completion bound.
+`RequiredHost.public_required` and `required_after_total` also cover the checked call.
 The host supplies fresh bitmaps and vectors of reverse row headers.
 The proof derives their capacity from the existing memo and solver bounds.
 It preserves the exact key order on success and the prefix of host requests
@@ -1587,9 +1587,9 @@ through the first denied allocation on refusal. The checked continuation starts 
 Both Rust query entries retain the widening solution from Pending. They
 exclude a label only when the solution rules out its contribution, with
 separate cache entries for root inputs and row inputs. The filter keeps
-the order of the surviving graph paths. Focused correspondence checks
-cover the guard passes, cache and in-place compaction. Integrated checks
-of the public callers and their space guarantees are pending.
+the order of the surviving graph paths. The full build and the kernel
+replay cover the guard passes, cache and in-place compaction, the public
+callers and their space guarantees.
 
 [Entry selection](lean/Proofs/Query/SelectEntry.lean) starts at the entry
 for an ordinary viable expression. For a single choice it starts at reachable,
@@ -1599,7 +1599,7 @@ concrete key, semantic relevance implies membership in the returned graph.
 Membership implies an unsupplied input at a pending site. Agreement on
 the empty query's dependencies preserves the value or absence of a value.
 
-`queryCost` and `mustCost` are formulas of finite numbers of the call: the places, frames and
+`queryCost` and `requiredCost` are formulas of finite numbers of the call: the places, frames and
 instances that the rules can make, the runs of a rule, and what a run costs
 ([`Specification/Link/Works.lean`](lean/Specification/Link/Works.lean)). That a place or an element
 counts only when the rules can make it is part of their definition (`MadeP`, `MadeF`, `Element`).
@@ -1608,13 +1608,13 @@ They are upper bounds, not what a run really uses.
 [Checked dependency space](lean/Proofs/Query/DependencySpace.lean)
 gives two per-vector slot bounds after total evaluation. `querySlots`
 covers unit rows, expression arity, the walk and its edges, the heap and
-the extra global read reserve. `mustSlots` also covers one inspection
+the extra global read reserve. `requiredSlots` also covers one inspection
 mark per entry. The count is independent of memo order. For an existing
 response, add the cells retained above the initial request allowance.
 [TotalResult.cells](lean/Proofs/Machine/TotalRun.lean) bounds the actual
 checked traversal. `checked_dependencies` supplies its memo, heap bound
 and host history to either dependency call. Under the host
-and layout contracts, `query_after_total` and `must_after_total` carry the
+and layout contracts, `query_after_total` and `required_after_total` carry the
 caller's history to a specified answer or an actual refusal. These are
 bounds for individual vectors. They do not predict peak process memory.
 
@@ -1642,7 +1642,7 @@ no premise on a size either. The reservation stops for the indices only when the
 request with the members of the root have no index left (`root_space_ends`,
 [`Proofs/Unbounded/RootSpace.lean`](lean/Proofs/Unbounded/RootSpace.lean)). The figures of this
 section are bounds for the statements with a premise (`completes`, `Returns`): below them the proofs
-guarantee the answer. Above them `eval`, `sweep`, `total`, `explain`, `query` and `must` still
+guarantee the answer. Above them `eval`, `sweep`, `total`, `explain`, `query` and `required` still
 return the answer or a stop.
 
 The following figures use the widening allowance. Pending selection reuses
@@ -1660,12 +1660,12 @@ from the formulas outside Lean.
 The [retry proof](lean/Proofs/Bounds/Retry.lean) bounds the number of
 instances a lookup can ask for. The [cost comparison](lean/Proofs/Query/StableWideQueryCost.lean)
 proves that the weighted bounds are no larger than the previous bounds.
-`queryCost_saving` and `mustCost_saving` quantify the reduction from the
+`queryCost_saving` and `requiredCost_saving` quantify the reduction from the
 candidate count at a place. Widening pays this charge once across the
 two closures. The accepting solver accounts for restarts. The invoice
 figures above do not establish the bounds for arbitrary keyed tables.
 
-With one price missing the numbers are the same. `must` follows the empty request, so `mustCost` is
+With one price missing the numbers are the same. `required` follows the empty request, so `requiredCost` is
 about 2.8 * 10^8 for any number of lines; the work of `total` is added to it.
 
 With a declared key, `unique` or `lookup` the rules read more places. The number of lines up to which
@@ -1711,12 +1711,12 @@ All in [`Proofs/Theorems.lean`](lean/Proofs/Theorems.lean), for any functions th
 | `Answering.eval_law`, `Answering.sweep_law`, `Answering.total_law` | proven |
 | `Answering.evaluation_entries`, `Answering.sweep_entries`, `Answering.total_entries` | proven |
 | `Answering.explain_placed`, `Answering.explain_swept` | proven |
-| `Answering.query_exact`, `Answering.must_exact` | proven |
-| `Answering.mandatory_inputs`: every key that `must` returns is supplied in every request that gives the place a value | proven (2026-12-20) |
+| `Answering.query_exact`, `Answering.required_exact` | proven |
+| `Answering.mandatory_inputs`: every key that `required` returns is supplied in every request that gives the place a value | proven (2026-12-20) |
 | `Answering.empty_request`, `Answering.empty_query`, `Answering.empty_unchanged` | proven |
 | `Answering.optional_row` | proven |
 | `Answering.list_dependencies` | proven (2026-12-19, `Proofs/RequiredInputs.lean`) |
-| `Answering.needed_at_key` | proven (2026-12-19, `Proofs/ConcreteDemand.lean`); holds also when a list may be missing, so that premise is gone |
+| `Answering.open_at_key` | proven (2026-12-19, `Proofs/ConcreteDemand.lean`); holds also when a list may be missing, so that premise is gone |
 
 These are restated on 2026-12-18 for runs that may stop: where the earlier statement spoke of the
 value of a function, the new one speaks of what the run returned.
@@ -1732,7 +1732,7 @@ In [`Proofs/Runtime.lean`](lean/Proofs/Runtime.lean), without limits:
 | `checkedRoots`, `checkedRoots_growth`, `admitted_fits` | proven |
 | `admitted_setup`, `admitted_runtime`, `admitted_total` | proven (2026-12-19) |
 | `admitted_completion` | proven (2026-12-20) |
-| `rootDependencies` (`query` and `must` at the roots, on the heap that the runtime keeps) | proven (2026-12-20) |
+| `rootDependencies` (`query` and `required` at the roots, on the heap that the runtime keeps) | proven (2026-12-20) |
 
 `total` and `explain` on the heap that an evaluation leaves are proven in
 [`Proofs/Machine/Extend.lean`](lean/Proofs/Machine/Extend.lean) (`total_from`, `explain_eval`).
@@ -1744,7 +1744,7 @@ Dropped because they only spoke about a limit or a size: `finite_answers_of_repo
 `admitted_root_stop`, `admitted_roots` (stack bound `2^30`), `admitted_restart`,
 `mandatory_preservation`, `recursive_known`, `query_graph_weight`, `query_graph_weight_with_paths`,
 `query_graph_sizes`, `key_graphs_with_paths`, `numericCapacity`, `heapBytes`, `queryBytes`,
-`mustBytes`, `queryStateBytes`, `answerWithinBound`, and `lengthSoundness` (the planned lengths of
+`requiredBytes`, `queryStateBytes`, `answerWithinBound`, and `lengthSoundness` (the planned lengths of
 lists, which the program no longer has; its part about types is `frameSoundness`). The bound on the size of a key graph and the byte bounds
 per vector are the two public guarantees that
 [the plan to remove the limits](../../archive/REMOVE_LIMITS_PLAN.md) gives up.
@@ -1768,10 +1768,10 @@ Proven, and in the axiom report with Lean's axioms only:
 | 10 | A final violation is final | `finalIsFinal` |
 | 11 | The empty request | `EmptyQuery.widens_iff`, `EmptyQuery.bounds`, `EmptyQuery.missed_iff`, `EmptyQuery.reads`, `EmptyQuery.all_requests`, `EmptyQuery.static_union` |
 | 11 | Querying a partial request | `covering`, `shrinking`, `irrelevance`, `done` |
-| 11 | A `must` key left unsupplied gives no value | `unavoidable`, `optional_row`, `QueryDepthW.Fix.fix_existsA` |
+| 11 | A `required` key left unsupplied gives no value | `unavoidable`, `optional_row`, `QueryDepthW.Fix.fix_existsA` |
 
 Narrowed on 2026-12-18 and kept (2026-12-19): the reach part of `EmptyQuery.bounds`,
 `EmptyQuery.all_requests` and `EmptyQuery.static_union` holds for keys whose rows are on paths of
-sites (`Ctx.RowsSited`). No other key is a key of a request (`Ctx.Intake`), and `Needed` and `Known`
-hold no other key, so the parts of these theorems about `Needed` and `Known` have no such
+sites (`Ctx.RowsSited`). No other key is a key of a request (`Ctx.Intake`), and `SourceDemand` and `Known`
+hold no other key, so the parts of these theorems about `SourceDemand` and `Known` have no such
 premise.

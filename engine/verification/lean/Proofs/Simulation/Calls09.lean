@@ -51,10 +51,10 @@ simulate Lemma.eval.query.world.World.late_pending
   Lemma.eval.query.world.World.try_record
   Lemma.eval.query.world.World.changes
   Lemma.eval.query.machine.Machine.try_follows
-  Lemma.eval.query.machine.Musts.try_hold_loop.body
-  Lemma.eval.query.machine.Musts.try_hold_loop
-  Lemma.eval.query.machine.Musts.try_hold
+  Lemma.eval.query.machine.Requireds.try_hold_loop.body
+  Lemma.eval.query.machine.Requireds.try_hold_loop
+  Lemma.eval.query.machine.Requireds.try_hold
   Lemma.eval.query.machine.KeySet.try_none
   Lemma.eval.query.machine.KeySet.try_copy
-  Lemma.eval.query.machine.Musts.try_get
+  Lemma.eval.query.machine.Requireds.try_get
   Lemma.eval.cells.try_positions_loop.body

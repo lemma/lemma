@@ -85,8 +85,8 @@ theorem inspection_enables :
 /-- Inspection retains every key that can enable an operand value.
 Its additional keys have a concrete witness leading to an all-final
 violation. A missing source by itself is insufficient. -/
-theorem inspection_needed :
-    NeededAfter Outcome.inspectVeto c A π k ↔ SemanticNeeded c A π k ∨
+theorem inspection_open :
+    OpenAfter Outcome.inspectVeto c A π k ↔ SemanticOpen c A π k ∨
       ∃ r es, Extends c r ∧ Setup r A ∧ TotalLaw r es ∧ r.req k = none ∧
         (∃ e ∈ es, e.place = π ∧ ∃ s ∈ e.outcome.sources,
           s.requirement = .present ∧ s.keyOf = some k) ∧
@@ -106,9 +106,9 @@ theorem inspection_needed :
 
 /-- This statement concerns the semantic query. Shrinking of its
 representation needs a separate proof for the graph construction. -/
-theorem NeededAfter.shrinks {observe : Outcome → Outcome}
-    (ext : Extends c t) (needed : NeededAfter observe t A π k) :
-    NeededAfter observe c A π k := by
+theorem OpenAfter.shrinks {observe : Outcome → Outcome}
+    (ext : Extends c t) (needed : OpenAfter observe t A π k) :
+    OpenAfter observe c A π k := by
   obtain ⟨r, es, tr, rest⟩ := needed
   exact ⟨r, es, ext.trans tr, rest⟩
 
@@ -136,7 +136,7 @@ theorem inspection_irrelevance {es xs : List Entry} {e x : Entry}
 operand or an established violation without it. -/
 theorem inspection_required :
     RequiredInput (SuccessfulAfter Outcome.inspectVeto c A π) k ↔
-      SemanticMust c A π k ∧
+      SemanticRequired c A π k ∧
         ∀ w, Setup w A → w.prog = c.prog → w.δ = c.δ → w.ann = c.ann →
           ∀ es, TotalLaw w es → ∀ e ∈ es, e.place = π → e.outcome.NoValue →
             e.outcome.AllFinal → w.req k ≠ none := by
@@ -159,7 +159,7 @@ theorem inspection_required :
 /-- Use the broader source graph to cover a comparison, including keys
 that affect a final failure's explanation but cannot produce a value. -/
 theorem inspection_covered (setup : Setup c A)
-    (needed : NeededAfter Outcome.inspectVeto c A π k) : SourceDemand c A π k := by
+    (needed : OpenAfter Outcome.inspectVeto c A π k) : SourceDemand c A π k := by
   obtain ⟨r, es, ext, valid, law, _, ⟨e, he, rfl, s, hs, present, key⟩, _⟩ := needed
   obtain ⟨j, hj, covered⟩ := source_coverage c r A es setup valid law ext e he s
     ((Outcome.inspectVeto_present present).mp hs) present
@@ -167,21 +167,21 @@ theorem inspection_covered (setup : Setup c A)
 
 /-- If a key has to be present for inspection to settle, an extension
 that settles it witnesses relevance, even if the operand can never succeed. -/
-theorem inspection_needed_of_blocked {es : List Entry} {e : Entry} {s : Source}
+theorem inspection_open_of_blocked {es : List Entry} {e : Entry} {s : Source}
     (setup : Setup c A) (law : TotalLaw c es) (entry : e ∈ es) (absent : c.req k = none)
     (source : s ∈ e.outcome.sources) (present : s.requirement = .present)
     (key : s.keyOf = some k) (blocked : NoCompletion c A e.place)
     (ext : Extends c t) (settled : SuccessfulAfter Outcome.inspectVeto c A e.place t)
-    (must : ∀ u, Extends c u → Extends u t →
+    (req : ∀ u, Extends c u → Extends u t →
       SuccessfulAfter Outcome.inspectVeto c A e.place u → u.req k ≠ none) :
-    ¬ SemanticNeeded c A e.place k ∧ NeededAfter Outcome.inspectVeto c A e.place k := by
+    ¬ SemanticOpen c A e.place k ∧ OpenAfter Outcome.inspectVeto c A e.place k := by
   constructor
   · rintro ⟨r, _, cr, _, _, _, _, w, rw', success, _⟩
     have cw := cr.trans rw'
     exact blocked w cw ⟨success.1, cw.1, cw.2.1, cw.2.2.1, success.2.2.2.2⟩
   · exact ⟨c, es, QueryTheorems.extends_refl c, setup, law, absent,
       ⟨e, entry, rfl, s, (Outcome.inspectVeto_present present).mpr source, present, key⟩,
-      t, ext, settled, must⟩
+      t, ext, settled, req⟩
 
 section Strict
 
@@ -248,10 +248,10 @@ theorem inspection_strict_distinction
     (place : e.place = ⟨Φ, .prim op args⟩) (absent : c.req (Φ.keyOf l) = none)
     {p : Expr} (other : p ∈ args) (stop : NoCompletion c A ⟨Φ,p⟩)
     (ext : Extends c t) (settled : SuccessfulAfter Outcome.inspectVeto c A e.place t) :
-    ¬ SemanticNeeded c A e.place (Φ.keyOf l) ∧
-      NeededAfter Outcome.inspectVeto c A e.place (Φ.keyOf l) := by
+    ¬ SemanticOpen c A e.place (Φ.keyOf l) ∧
+      OpenAfter Outcome.inspectVeto c A e.place (Φ.keyOf l) := by
   have source := inspection_strict_source definition member input free part law entry place absent
-  apply inspection_needed_of_blocked setup law entry absent source rfl _ _ ext settled
+  apply inspection_open_of_blocked setup law entry absent source rfl _ _ ext settled
   · rw [place]
     exact fun u _ _ => inspection_strict_required definition member input free part u
   · have legal := (setup.definitionOk definition).2.1 m (member_mem_label member).1

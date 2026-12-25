@@ -6,14 +6,14 @@ public import Proofs.Machine.FamilySelect
 public import Proofs.ExecutionPath
 public import Proofs.Memo.Checked
 public import Proofs.Query.Contracts
-public import Proofs.Query.MustPublic
+public import Proofs.Query.RequiredPublic
 public import Proofs.Query.PublicQueryHost
-public import Proofs.Query.MustEntryHost
+public import Proofs.Query.RequiredEntryHost
 
 /-! The calls of Core that a response makes on the heap and the memo that it keeps between them
 (`Response`, `engine/src/runtime/mod.rs`): `try_root` and `Memo::try_with_capacity` or the checked
 evaluation of the roots at the start, then in any order `try_frame`, `reads::get`, `run_roots`,
-`try_family_places`, `try_total`, `try_explain`, `try_query` and `try_must`.
+`try_family_places`, `try_total`, `try_explain`, `try_query` and `try_required`.
 
 `ResponseInv` is what the heap and the memo keep between two calls. The theorems `ResponseInv.*`
 give, for each call, the premises about the heap and the memo that the theorem of the call needs,
@@ -365,7 +365,7 @@ theorem ResponseInv.family_places {M : Type} {host : eval.storage.Storage M}
       frames.ordered,events,alive,pass⟩
 
 
-/-- A response that holds the memo of `total` gives `query` and `must` their inputs at every place
+/-- A response that holds the memo of `total` gives `query` and `required` their inputs at every place
 that has an entry. -/
 theorem ResponseInv.inputs {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} (inv : ResponseInv ctx heap c memo es)
@@ -375,20 +375,20 @@ theorem ResponseInv.inputs {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c :
   ⟨inv.1.1,inv.1.2.1,inv.1.2.2.2.2.2.2.2.1,inv.1.2.2.1,inv.1.2.2.2.1,inv.1.2.2.2.2.1,
     inv.1.2.2.2.2.2.1,total,hp,entry⟩
 
-/-- The checked `must` of a response on the memo of `total`: when it returns, the keys are those
-of `RequiredKey` and the response continues in the heap that it returns. -/
-theorem ResponseInv.must {M : Type} {m : Execution.Machine} {live : M → List Event → Prop}
+/-- The checked `required` of a response on the memo of `total`: when it returns, the keys are those
+of `Required` and the response continues in the heap that it returns. -/
+theorem ResponseInv.required {M : Type} {m : Execution.Machine} {live : M → List Event → Prop}
     {prior : List Event} {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} (inv : ResponseInv ctx heap c memo es)
     (total : TotalLaw c es) {place : eval.outcome.Place} {π : Place}
     (hp : PlaceRep ctx.program.exprs.nodes.val heap place π) (entry : HasEntry es π)
-    {r : core.result.Result eval.query.machine.MustKeys eval.storage.Stop × eval.heap.Heap × M}
-    {keys : eval.query.machine.MustKeys} (returned : r.1 = .Ok keys)
-    (done : WorldEnded m live prior id (eval.must ctx heap memo place) r) :
-    MustGood c π r.2.1 keys ∧ HeapExtends heap r.2.1 ∧ ResponseInv ctx r.2.1 c memo es ∧
+    {r : core.result.Result eval.query.machine.RequiredKeys eval.storage.Stop × eval.heap.Heap × M}
+    {keys : eval.query.machine.RequiredKeys} (returned : r.1 = .Ok keys)
+    (done : WorldEnded m live prior id (eval.required ctx heap memo place) r) :
+    RequiredGood c π r.2.1 keys ∧ HeapExtends heap r.2.1 ∧ ResponseInv ctx r.2.1 c memo es ∧
       ∃ writes, live r.2.2 (prior ++ writes) ∧ Passed m (prior ++ writes) := by
   obtain ⟨writes,-,⟨alive,pass,direct⟩ | ⟨reason,stop,-⟩⟩ := done
-  · have answer := (post_spec (QueryContract.must_call (inv.inputs total hp entry))).out direct
+  · have answer := (post_spec (QueryContract.required_call (inv.inputs total hp entry))).out direct
     rw [returned] at answer
     obtain ⟨good,ext,wf,small⟩ := answer
     exact ⟨good,ext,inv.grow ext wf small,writes,alive,pass⟩
@@ -397,7 +397,7 @@ theorem ResponseInv.must {M : Type} {m : Execution.Machine} {live : M → List E
 
 
 /-- The checked `query` of a response on the memo of `total`: when it returns, the graphs are
-those of `GuardedDemand` and `Known` and the response continues in the heap that it returns. -/
+those of `Open` and `Known` and the response continues in the heap that it returns. -/
 theorem ResponseInv.query {M : Type} {m : Execution.Machine} {live : M → List Event → Prop}
     {prior : List Event} {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} (inv : ResponseInv ctx heap c memo es)
@@ -544,20 +544,20 @@ def QueryCall (ctx : eval.context.Ctx) (c : Ctx) (known : Place → Prop)
     WorldEnded m live prior id (eval.query ctx σ.heap σ.memo place) r ∧
     r.1 = .Ok graphs ∧ σ' = ⟨r.2.1,σ.memo,true⟩
 
-/-- A returned `try_must` on the memo of `try_total`, at a place that has an entry
-(`Response::must_on`). `WorldEnded` relates the checked call to `eval.must`; it is what
-`MustHost.public_must` (`Proofs/Query/MustEntryHost.lean`) gives for the call. -/
-def MustCall (ctx : eval.context.Ctx) (c : Ctx) (known : Place → Prop)
+/-- A returned `try_required` on the memo of `try_total`, at a place that has an entry
+(`Response::required_on`). `WorldEnded` relates the checked call to `eval.required`; it is what
+`RequiredHost.public_required` (`Proofs/Query/RequiredEntryHost.lean`) gives for the call. -/
+def RequiredCall (ctx : eval.context.Ctx) (c : Ctx) (known : Place → Prop)
     (σ σ' : ResponseState) : Prop :=
   ∃ (M : Type) (host : eval.storage.Storage M) (m : Execution.Machine)
     (live : M → List Event → Prop) (state : M) (prior : List Event)
     (place : eval.outcome.Place) (π : Place)
-    (r : core.result.Result eval.query.machine.MustKeys eval.storage.Stop × eval.heap.Heap × M)
-    (keys : eval.query.machine.MustKeys),
+    (r : core.result.Result eval.query.machine.RequiredKeys eval.storage.Stop × eval.heap.Heap × M)
+    (keys : eval.query.machine.RequiredKeys),
     σ.total = true ∧ PlaceRep ctx.program.exprs.nodes.val σ.heap place π ∧
     (∀ es, σ.Means ctx c known es → HasEntry es π) ∧
-    eval.query.try_must host ctx σ.heap σ.memo place state = ok r ∧
-    WorldEnded m live prior id (eval.must ctx σ.heap σ.memo place) r ∧
+    eval.query.try_required host ctx σ.heap σ.memo place state = ok r ∧
+    WorldEnded m live prior id (eval.required ctx σ.heap σ.memo place) r ∧
     r.1 = .Ok keys ∧ σ' = ⟨r.2.1,σ.memo,true⟩
 
 /-- The sequences of returned calls of Core on the state that a response retains, from the state
@@ -579,8 +579,8 @@ inductive Session (ctx : eval.context.Ctx) (c : Ctx) (σ₀ : ResponseState)
       (call : ExplainCall ctx c k s t) : Session ctx c σ₀ known₀ t k
   | query {s t : ResponseState} {k : Place → Prop} (before : Session ctx c σ₀ known₀ s k)
       (call : QueryCall ctx c k s t) : Session ctx c σ₀ known₀ t k
-  | must {s t : ResponseState} {k : Place → Prop} (before : Session ctx c σ₀ known₀ s k)
-      (call : MustCall ctx c k s t) : Session ctx c σ₀ known₀ t k
+  | required {s t : ResponseState} {k : Place → Prop} (before : Session ctx c σ₀ known₀ s k)
+      (call : RequiredCall ctx c k s t) : Session ctx c σ₀ known₀ t k
 
 variable {ctx : eval.context.Ctx} {c : Ctx} {σ σ' : ResponseState} {known : Place → Prop}
 
@@ -689,20 +689,20 @@ theorem QueryCall.preserves (call : QueryCall ctx c known σ σ') (inv : σ.Hold
   obtain ⟨-,-,inv',-⟩ := inv.query (total flag) hp (has es ⟨inv,total,entries⟩) returned done
   exact ⟨es,inv',fun _ => total flag,entries⟩
 
-/-- A returned `try_must` keeps the invariant. -/
-theorem MustCall.preserves (call : MustCall ctx c known σ σ') (inv : σ.Holds ctx c known) :
+/-- A returned `try_required` keeps the invariant. -/
+theorem RequiredCall.preserves (call : RequiredCall ctx c known σ σ') (inv : σ.Holds ctx c known) :
     σ'.Holds ctx c known := by
   obtain ⟨es,inv,total,entries⟩ := inv
   obtain ⟨M,host,m,live,state,prior,place,π,r,keys,flag,hp,has,-,done,returned,rfl⟩ := call
-  obtain ⟨-,-,inv',-⟩ := inv.must (total flag) hp (has es ⟨inv,total,entries⟩) returned done
+  obtain ⟨-,-,inv',-⟩ := inv.required (total flag) hp (has es ⟨inv,total,entries⟩) returned done
   exact ⟨es,inv',fun _ => total flag,entries⟩
 
 /-- **Sequences of calls keep the invariant.** After any finite sequence of returned calls of
 `try_frame`, `run_roots`, `try_family_places`, `try_total`, `try_explain`, `try_query` and
-`try_must`, each on the heap and the memo that the call before leaves, the invariant holds. So
+`try_required`, each on the heap and the memo that the call before leaves, the invariant holds. So
 the next call has the premises about heap and memo of its theorem (`ResponseInv.try_frame`,
 `ResponseInv.run_checked`, `ResponseInv.family_places`, `ResponseInv.try_total`,
-`ResponseInv.explain`, `ResponseInv.query`, `ResponseInv.must`, `ResponseInv.read`). -/
+`ResponseInv.explain`, `ResponseInv.query`, `ResponseInv.required`, `ResponseInv.read`). -/
 theorem Session.holds {σ₀ σ : ResponseState} {known₀ known : Place → Prop}
     (calls : Session ctx c σ₀ known₀ σ known) (first : σ₀.Holds ctx c known₀) :
     σ.Holds ctx c known := by
@@ -714,7 +714,7 @@ theorem Session.holds {σ₀ σ : ResponseState} {known₀ known : Place → Pro
   | total _ call ih => exact call.preserves ih
   | explain _ call ih => exact call.preserves ih
   | query _ call ih => exact call.preserves ih
-  | must _ call ih => exact call.preserves ih
+  | required _ call ih => exact call.preserves ih
 
 /-- A read of the memo at a state that holds: a known place has an entry, and the outcome read
 is the outcome that every answer of the context gives the place. -/
@@ -759,19 +759,19 @@ theorem ResponseState.Holds.query {M : Type} {m : Execution.Machine}
   obtain ⟨es,inv,total,entries⟩ := inv
   exact (inv.query (total flag) hp (has es ⟨inv,total,entries⟩) returned done).1
 
-/-- A returned `try_must` at a state that holds and has the memo of `try_total`: the keys are
-those of `MustGood`. -/
-theorem ResponseState.Holds.must {M : Type} {m : Execution.Machine}
+/-- A returned `try_required` at a state that holds and has the memo of `try_total`: the keys are
+those of `RequiredGood`. -/
+theorem ResponseState.Holds.required {M : Type} {m : Execution.Machine}
     {live : M → List Event → Prop} {prior : List Event} (inv : σ.Holds ctx c known)
     (flag : σ.total = true) {place : eval.outcome.Place} {π : Place}
     (hp : PlaceRep ctx.program.exprs.nodes.val σ.heap place π)
     (has : ∀ es, σ.Means ctx c known es → HasEntry es π)
-    {r : core.result.Result eval.query.machine.MustKeys eval.storage.Stop × eval.heap.Heap × M}
-    {keys : eval.query.machine.MustKeys} (returned : r.1 = .Ok keys)
-    (done : WorldEnded m live prior id (eval.must ctx σ.heap σ.memo place) r) :
-    MustGood c π r.2.1 keys := by
+    {r : core.result.Result eval.query.machine.RequiredKeys eval.storage.Stop × eval.heap.Heap × M}
+    {keys : eval.query.machine.RequiredKeys} (returned : r.1 = .Ok keys)
+    (done : WorldEnded m live prior id (eval.required ctx σ.heap σ.memo place) r) :
+    RequiredGood c π r.2.1 keys := by
   obtain ⟨es,inv,total,entries⟩ := inv
-  exact (inv.must (total flag) hp (has es ⟨inv,total,entries⟩) returned done).1
+  exact (inv.required (total flag) hp (has es ⟨inv,total,entries⟩) returned done).1
 
 end Lemma.Machine
 

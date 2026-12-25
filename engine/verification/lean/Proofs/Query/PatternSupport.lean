@@ -17,7 +17,7 @@ including arms not taken. A nominally inactive arm can still occur
 in an exclusion proof and needs its own pattern coverage. -/
 theorem finite_support (setup : Setup c A) (law : TotalLaw c es) :
     ∃ support, Supports c A es support := by
-  choose paths spec using fun e (he : e ∈ es) => QueryFinite.needed_pattern setup law he
+  choose paths spec using fun e (he : e ∈ es) => QueryFinite.demand_pattern setup law he
   refine ⟨es.attach.flatMap (fun e => (paths e.val e.property).toList),?_⟩
   rintro π ⟨e,he,rfl⟩ k source
   obtain ⟨p,hp,matched⟩ := (spec e he k).mp source

@@ -6,28 +6,28 @@ public import Proofs.Query.SelectEntry
 public import Proofs.Query.WorldRep
 public import Proofs.Query.EmptyRequest
 public import Proofs.Query.RustWorldNew
-public import Proofs.Query.MustSpec
+public import Proofs.Query.RequiredSpec
 public import Proofs.Query.InspectionSwitch
 public import Proofs.Machine.Extend
 public import Proofs.StepRefinesAll
 public import Proofs.Steps.CursorFinal
 public import Proofs.Determinism
-public import Proofs.Query.NeededGraph
-public import Proofs.Query.NeededSited
+public import Proofs.Query.OpenGraph
+public import Proofs.Query.DemandSited
 public import Proofs.Query.KnownGraph
 public import Proofs.Query.CloseLoop
-public import Proofs.QueryFiniteNeeded
+public import Proofs.QueryFiniteDemand
 public import Proofs.Machine.Top
 public import Proofs.FiniteAnswers
 
-/-! The contracts of the functions that `eval::query` and `eval::must` call, each on the state of
+/-! The contracts of the functions that `eval::query` and `eval::required` call, each on the state of
 the Rust as the Lean (`WorldRep`, `ClosedRep`), with the work bound for the input memo.
 
 - `world_new_proof`: `World::new` is the empty world of its kind.
 - `close_spec`: `close` gives the places of `Pending` or `Reaches` from the place, and the `given`s
   among them, or stops for the indices.
 - `viable_graph_spec` and `known_graph_spec` identify `WideDemand` and `Known`.
-- `must_spec`: `must` gives the keys of `Must`, or stops for the indices. -/
+- `required_spec`: `required` gives the keys of `RequiredByForm`, or stops for the indices. -/
 
 @[expose] public section
 
@@ -37,7 +37,7 @@ namespace Lemma.Link.QueryContract
 
 open Lemma.Link Lemma.Ir Lemma.Link.QueryTop Lemma.Link.HeapSpec
 
-/-- **What `total` leaves** are inputs of `query` and `must`: the heap it returns extends the one it
+/-- **What `total` leaves** are inputs of `query` and `required`: the heap it returns extends the one it
 starts from, the context stands for `c` and is well formed there, and the memo it returns is that of an
 answer of its law (`Machine.total_from`, `Machine.memoRep_fun`). -/
 theorem inputs_of_total {ctx : eval.context.Ctx} {heap0 heap1 : eval.heap.Heap} {c : Ctx}
@@ -138,20 +138,20 @@ theorem known_graph_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : 
     · exact Or.inl (hbwd _ h)
     · exact Or.inr ⟨hq, hbwd _ h⟩
 
-/-- **`must`** at the place of an entry of `total`, in the world of the requests that a plan may
-accept: the keys of `Must`, or a stop for the indices. -/
-theorem must_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
+/-- **`required`** at the place of an entry of `total`, in the world of the requests that a plan may
+accept: the keys of `RequiredByForm`, or a stop for the indices. -/
+theorem required_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {π : Place}
     (hin : QueryInputs ctx heap1 c memo es place π) {W : eval.query.world.World}
     (hW : WorldRep ctx.program.exprs.nodes.val c (worldOf c .Accepting) W heap1 [])
     (hkind : W.kind = .Accepting) :
-    eval.query.machine.must W heap1 place ⦃ r =>
+    eval.query.machine.required W heap1 place ⦃ r =>
       match r.1 with
-      | .Ok mk => KeyFound (Must c c.ann π) r.2.2 mk
+      | .Ok mk => KeyFound (RequiredByForm c c.ann π) r.2.2 mk
       | .Err s => s = .Index ⦄ := by
   have hT := hin.total
   obtain ⟨e, he, rfl⟩ := hin.entry
-  exact MustLoop.must_entry_spec hin.setup hT he hin.representable hin.precision hW hkind
+  exact RequiredLoop.required_entry_spec hin.setup hT he hin.representable hin.precision hW hkind
     hin.wf.2.2.1 hin.place
 
 open Classical in

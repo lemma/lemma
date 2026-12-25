@@ -36,9 +36,9 @@ theorem OutputStorage.refined_graph (buffers : OutputStorage host m live bound)
     (closed : ClosedOver c ctx.request.values.val heap ps .Pending visited before)
     (refined : RefinedClosed c π es before after)
     (here : live state prior) (paid : Passed m prior) :
-    try_needed_graph (graphOps host) (paths.PathBuffer.Blanket host) (pruneOps host)
+    try_open_graph (graphOps host) (paths.PathBuffer.Blanket host) (pruneOps host)
       heap after state ⦃ r => WorldEnded m live prior id
-        (do let ans ← eval.query.graph.needed_graph heap after; ok (ans,())) (r.1,(),r.2) ⦄ := by
+        (do let ans ← eval.query.graph.open_graph heap after; ok (ans,())) (r.1,(),r.2) ⦄ := by
   have limit : querySlots c π retained ≤ bound :=
     (query_slots_bound hin.setup π retained).trans space
   simp only [querySlots,max_le_iff] at limit

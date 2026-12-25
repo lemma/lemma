@@ -67,8 +67,8 @@ theorem agrees {es : List Entry}
   · exact same
   have active : c.PathMade k ∧ Reach c A π k := by
     rcases used with missing | seen
-    · have prior := QueryTheorems.needed_shrinks setup ok ext π k missing
-      exact ⟨SourceDemand.made setup law entry prior,EmptyQuery.needed_reach prior⟩
+    · have prior := QueryTheorems.demand_shrinks setup ok ext π k missing
+      exact ⟨SourceDemand.made setup law entry prior,EmptyQuery.demand_reach prior⟩
     · rcases Known.earlier setup ok ext seen with h | ⟨reached,_,present⟩
       · exact (same (old h.2 h.1)).elim
       · exact ⟨path present,reached⟩

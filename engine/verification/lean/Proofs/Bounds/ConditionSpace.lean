@@ -49,7 +49,7 @@ theorem structural_schedule (setup : Setup c c.ann) (law : TotalLaw c es)
       (Nat.add_le_add_right ((guard_count mapped once).trans (entries_bound setup law)) _))
 
 theorem structural_traffic [DecidableEq Place] (setup : Setup c c.ann) (law : TotalLaw c es)
-    (seeds : Place → MustKeys) {visits : List (Key × Place × Bool)}
+    (seeds : Place → RequiredKeys) {visits : List (Key × Place × Bool)}
     (sub : visits.Sublist (schedule π guards keys))
     (limit : (schedule π guards keys).length ≤ passLimit c retained) :
     (visits.map fun p => passTraffic c.prog es (fun y => (seeds y).test p.1) p.2).sum ≤

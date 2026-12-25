@@ -14,14 +14,14 @@ namespace Lemma.Ir.Execution.Conditions
 open Classical Lemma.eval query.conditions query.machine PlanRoom CloseLoop
 
 variable {c : Ctx} {es : List Entry} {memo : outcome.Memo} {W : query.world.World}
-  {h : heap.Heap} {ms : Musts} {ps : List Place} {root : outcome.Place} {π : Place}
-  {target : Usize} {pending : Option Musts} {before : Closed}
+  {h : heap.Heap} {ms : Requireds} {ps : List Place} {root : outcome.Place} {π : Place}
+  {target : Usize} {pending : Option Requireds} {before : Closed}
   {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List Event → Prop}
   {state : M} {prior : List Event} {stride word slot bit size : Usize} {bound : Nat}
 
 abbrev pendingChecked (host : storage.Storage M) (W : query.world.World) (h : heap.Heap)
-    (memo : outcome.Memo) (target : Usize) (before : Closed) (pending : Option Musts) (state : M) :=
-  query.machine.refine (MustBuffer.Blanket host) (plan.premises.TableBuffer.Blanket _ host)
+    (memo : outcome.Memo) (target : Usize) (before : Closed) (pending : Option Requireds) (state : M) :=
+  query.machine.refine (RequiredBuffer.Blanket host) (plan.premises.TableBuffer.Blanket _ host)
     (plan.premises.TableBuffer.Blanket _ host) (plan.premises.TableBuffer.Blanket _ host)
     W h memo target (before,pending) state
 

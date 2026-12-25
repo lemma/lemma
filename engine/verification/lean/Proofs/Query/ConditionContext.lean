@@ -26,10 +26,10 @@ theorem CanValueFor.program (eq : c.prog = t.prog) (h : CanValueFor c R π) :
   | body _ _ a b => exact .body a b
   | rest _ _ a b => exact .rest a b
 
-theorem MustFor.program (eq : c.prog = t.prog) (h : MustFor c R π k) :
-    MustFor t R π k := by
-  induction h using MustFor.rec
-      (motive_2 := fun Φ bs d j _ => MustChooseFor t R Φ bs d j) with
+theorem RequiredByFormFor.program (eq : c.prog = t.prog) (h : RequiredByFormFor c R π k) :
+    RequiredByFormFor t R π k := by
+  induction h using RequiredByFormFor.rec
+      (motive_2 := fun Φ bs d j _ => RequiredChooseFor t R Φ bs d j) with
   | given arg path => exact .given arg path
   | bound arg _ ih => exact .bound arg ih
   | «name» hd hm _ ih => exact .name (eq ▸ hd) hm ih
@@ -46,12 +46,12 @@ theorem MustFor.program (eq : c.prog = t.prog) (h : MustFor c R π k) :
   | cond _ ih => exact .cond ih
   | ways _ _ yes no => exact .ways yes no
 
-theorem SplitMust.program (eq : c.prog = t.prog) (same : c.MayInst A = t.MayInst A)
-    (h : SplitMust c A g r π k) : SplitMust t A g r π k := by
+theorem SplitRequired.program (eq : c.prog = t.prog) (same : c.MayInst A = t.MayInst A)
+    (h : SplitRequired c A g r π k) : SplitRequired t A g r π k := by
   induction h with
   | base old =>
-    apply SplitMust.base
-    unfold Must
+    apply SplitRequired.base
+    unfold RequiredByForm
     rw [← same]
     exact old.program eq
   | strict part _ ih => exact .strict part ih
@@ -61,8 +61,8 @@ theorem SplitMust.program (eq : c.prog = t.prog) (same : c.MayInst A = t.MayInst
   | ways _ _ yes no => exact .ways yes no
   | branch aligned _ _ yes no => exact .branch (eq ▸ aligned) yes no
 
-theorem SplitMust.accepting :
-    SplitMust (c.accepting A).ctx A g r π k ↔ SplitMust c A g r π k :=
+theorem SplitRequired.accepting :
+    SplitRequired (c.accepting A).ctx A g r π k ↔ SplitRequired c A g r π k :=
   ⟨fun h => h.program (c := (c.accepting A).ctx) (t := c) rfl rfl,
     fun h => h.program (c := c) (t := (c.accepting A).ctx) rfl rfl⟩
 

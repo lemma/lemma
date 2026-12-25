@@ -1,5 +1,5 @@
 module
-public import Proofs.Query.NeededSited
+public import Proofs.Query.DemandSited
 public import Proofs.QueryFamilyBase
 public import Proofs.QueryOptionalRows
 
@@ -12,8 +12,8 @@ namespace Lemma.Ir
 
 variable {success : Ctx → Prop} {c : Ctx} {A : Annotations} {π : Place}
 
-theorem Must.required {k : Key} (hm : Must c A π k) :
-    SemanticMust c A π k := by
+theorem RequiredByForm.required {k : Key} (hm : RequiredByForm c A π k) :
+    SemanticRequired c A π k := by
   rintro w ⟨hs,hp,hd,ha,es,ht,e,he,rfl,v,hv⟩ hk
   exact unavoidable c w A es hs ht hp hd ha e he k hm hk v hv
 
@@ -180,9 +180,9 @@ theorem reaches_concrete {es : List Entry} {e : Entry} {ρ : Place} (hS : Setup 
     exact ⟨(hR.read ih.1 hr).1, hold_mayRead (worldCheck_concrete hS _) hR hr ih.1 ih.2⟩
 
 /-- A pending unbound read cannot match a member with a fallback. -/
-theorem Needed.no_fallback {es : List Entry} {e : Entry} {k : Key}
+theorem SourceDemand.no_fallback {es : List Entry} {e : Entry} {k : Key}
     (hs : Setup c A) (ht : TotalLaw c es)
-    (he : e ∈ es) (hn : Needed c A e.place k) : ¬ c.evidence.KeyOfFallback c.prog k := by
+    (he : e ∈ es) (hn : SourceDemand c A e.place k) : ¬ c.evidence.KeyOfFallback c.prog k := by
   obtain ⟨Φ,l,pend,_,matchesKey,_⟩ := hn
   obtain ⟨good,atSite,_⟩ := reaches_concrete hs ht he (Lemma.Ir.Pending.reaches pend)
   obtain ⟨⟨_,_,d,Γ,_,a,_,occ,frame,_⟩,_⟩ := good
@@ -206,10 +206,10 @@ theorem Needed.no_fallback {es : List Entry} {e : Entry} {k : Key}
   rw [hgiven] at hf
   cases hf
 
-theorem ListsNeverMissing.not_needed (lists : ListsNeverMissing c.prog c.ann)
+theorem ListsNeverMissing.not_open (lists : ListsNeverMissing c.prog c.ann)
     {es : List Entry} {e : Entry} {k : Key} (hs : Setup c A)
     (ht : TotalLaw c es) (he : e ∈ es)
-    (key : c.evidence.ListInput c.prog k) : ¬ Needed c A e.place k :=
+    (key : c.evidence.ListInput c.prog k) : ¬ SourceDemand c A e.place k :=
   fun hn => hn.no_fallback hs ht he (lists k key)
 
 end Concrete

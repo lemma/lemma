@@ -12,7 +12,7 @@ namespace Lemma.Ir.Execution.Conditions
 open PatternWitness PatternWitness.Work
 
 variable [DecidableEq Place] {c : Ctx} {es : List Entry} {π : Place} {guards : List Place}
-  {base : Place → Bool} {keys : List Key} {answers : Place → MustKeys} {P : Program}
+  {base : Place → Bool} {keys : List Key} {answers : Place → RequiredKeys} {P : Program}
 
 /-- Position of the first guard that settles the key, or the number of
 guards including the target if all guard pairs fail. -/
@@ -60,7 +60,7 @@ theorem decisions_count :
 
 /-- The empty-path decision precedes the finite keys. It can eliminate
 the entire finite search, including candidate enumeration. -/
-def columnsScanned (P : Program) (es : List Entry) (answers : Place → MustKeys)
+def columnsScanned (P : Program) (es : List Entry) (answers : Place → RequiredKeys)
     (π : Place) (guards : List Place) (keys : List Key) : List Key :=
   [] :: if Work.mandatory P es (fun y => (answers y).test []) π guards then [] else keys
 
@@ -70,7 +70,7 @@ theorem universal_column :
   simp only [collect,columnsScanned]
   split <;> simp
 
-def visitedPasses (P : Program) (es : List Entry) (answers : Place → MustKeys)
+def visitedPasses (P : Program) (es : List Entry) (answers : Place → RequiredKeys)
     (π : Place) (guards : List Place) (keys : List Key) :=
   (columnsScanned P es answers π guards keys).flatMap fun k =>
     (decisions P es (fun y => (answers y).test k) π guards).map fun pass => (k,pass)
@@ -87,7 +87,7 @@ theorem visited_sublist :
   intro k _
   exact List.Sublist.map _ decisions_sublist
 
-theorem visited_work (law : TotalLaw c es) (answers : Place → MustKeys)
+theorem visited_work (law : TotalLaw c es) (answers : Place → RequiredKeys)
     (π : Place) (guards : List Place) (keys : List Key) :
     let visits := visitedPasses c.prog es answers π guards keys
     let seeds := fun (k : Key) y => (answers y).test k

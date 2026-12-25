@@ -45,9 +45,9 @@ theorem Authentic.length_le (law : TotalLaw c es) (auth : Authentic d es n log) 
   rw [← eq,List.length_map]
   exact bound
 
-theorem GuardRoom.log_capacity {initial : Nat} {π : Place} {h : heap.Heap} {ms : query.machine.Musts}
+theorem GuardRoom.log_capacity {initial : Nat} {π : Place} {h : heap.Heap} {ms : query.machine.Requireds}
     (room : GuardRoom initial d es π h ms) (law : TotalLaw c es)
-    (cost : mustCost c π ≤ Usize.max / 64) (n : Nat) (log : List Nat)
+    (cost : requiredCost c π ≤ Usize.max / 64) (n : Nat) (log : List Nat)
     (auth : Authentic d es n log) : log.length + 2 ≤ Usize.max := by
   have charge : ∀ l : List Place, l.length ≤ Conditions.traffic l := by
     intro l

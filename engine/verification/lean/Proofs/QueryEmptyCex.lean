@@ -39,7 +39,7 @@ theorem read_decided (hS : Setup c A) {D : Definition} {m : MemberDecl}
     (ha : Φ.instance.argument l = none) (hz : Segment.position 0 ∉ Φ.instance.path)
     (hp : c.RootPlace ⟨Φ, .and [.name l, .boolean false]⟩) :
     Reach c A ⟨Φ, .and [.name l, .boolean false]⟩ (Φ.keyOf l) ∧
-    ∀ k, ¬ Needed c A ⟨Φ, .and [.name l, .boolean false]⟩ k := by
+    ∀ k, ¬ SourceDemand c A ⟨Φ, .and [.name l, .boolean false]⟩ k := by
   obtain ⟨es, ht⟩ := totalExists_final _ _ hS
   obtain ⟨e, he, heq⟩ := ht.2.1 _ (.root hp)
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
@@ -83,7 +83,7 @@ theorem newly_known (hS : Setup c A) {D : Definition} {m : MemberDecl} {out : Na
     (hs : ∀ k, c.req k ≠ none ↔ k = [.label l]) :
     let π : Place := ⟨c.rootInstance.frame out, .and [.name l, .boolean false]⟩
     Widens c.empty c ∧ Known c A π [.label l] ∧ Reach c.empty A π [.label l] ∧
-      ¬ (Needed c.empty A π [.label l] ∨ Known c.empty A π [.label l]) := by
+      ¬ (SourceDemand c.empty A π [.label l] ∨ Known c.empty A π [.label l]) := by
   have hf : ¬ c.evidence.KeyOfFallback c.prog [.label l] :=
     disjoint ⟨[], l, c.prog.root, D, m, rfl, (Ctx.sitesRight c _ _).mpr .root, hd, hm, hg⟩
   have hw : Widens c.empty c := by

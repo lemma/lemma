@@ -7,22 +7,22 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Size
 open plan.occurrences.Direct.Insts
 open Lemma.Link.QueryTable Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.WorldEnsure
-open Lemma.Link.MustLoop Lemma.Ir.MustRule Lemma.Ir.Possible Classical
+open Lemma.Link.RequiredLoop Lemma.Ir.RequiredRule Lemma.Ir.Possible Classical
 
 theorem wide_advance {nodes : List ir.program.Node} {c : Ctx} {z : Sizes}
     {P b gl k : Nat} {rt : Rate} (V : WideEnv z.C z.ctx nodes c z.S P rt b)
     (E : CutEnv nodes c none z P k) (world : z.w₀ = c.widening c.ann)
      {S : Place → Set Key}
-    {origin : SolveStart} {ms : eval.query.machine.Musts}
+    {origin : SolveStart} {ms : eval.query.machine.Requireds}
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {S0 : Place → Set Key} (I : Rnd origin false (some z) nodes c none S0 S ms W heap ps)
     (hroom : heap.cells.val.length ≤ heapRoom)
     {id : Usize} {π : Place} (hi : ps[id.val]? = some π) (hg : Gd c none π) (hm : z.G π)
     (hs : Sorted π.frame) (hw : ∀ σ, NG c none π σ → Wait ms ps σ ∨ σ = π → AtRow σ)
     {wanted : alloc.vec.Vec eval.outcome.Place} (hwanted : wanted.val = []) :
-    Post (eval.query.machine.Musts.try_advance Lemma_irEvalQueryMachineMustBuffer ms W heap id wanted ()) fun r =>
+    Post (eval.query.machine.Requireds.try_advance Lemma_irEvalQueryMachineRequiredBuffer ms W heap id wanted ()) fun r =>
       Visit z.C z.ctx nodes c z.S P rt b gl W heap ps r.1 r.2.2.1 r.2.2.2.1 r.2.2.2.2.1 := by
   have hidl := (List.getElem?_eq_some_iff.mp hi).1
-  unfold eval.query.machine.Musts.try_advance
+  unfold eval.query.machine.Requireds.try_advance
   refine post_bind (post_spec (placeTable_place_spec I.st.world.table hi)) ?_
   rintro p ⟨hp, -⟩
   refine post_bind (post_spec (gv_frame_instance hp.1)) fun i hinst => ?_
@@ -37,7 +37,7 @@ theorem wide_advance {nodes : List ir.program.Node} {c : Ctx} {z : Sizes}
   rw [world] at R1
   have g : Goes z.C z.ctx nodes c z.S P rt b gl 0 W heap ps W1 heap ps := by
     exact ⟨R1,Nat.le_refl _,hst1,fun h => h⟩
-  refine post_bind (post_spec (try_hold_spec I.st.musts I.st.world.room id hidl)) ?_
+  refine post_bind (post_spec (try_hold_spec I.st.requireds I.st.world.room id hidl)) ?_
   rintro ⟨status,ms1,⟨⟩⟩ ⟨eq,M1,hpad,hlt⟩
   dsimp only at eq M1 hpad hlt
   subst status
@@ -95,7 +95,7 @@ theorem wide_visit {nodes : List ir.program.Node} {c : Ctx} {z : Sizes}
   have hsl : stack.val.length = st.length + 1 := by simpa using I.ids.length_eq
   have hheld : held W heap ≤ owes c z.S P rt b gl W heap ps := held_le_owes _ _ _
   have hcells : heap.cells.val.length ≤ held W heap := by unfold held; omega
-  unfold eval.query.machine.try_must_step
+  unfold eval.query.machine.try_required_step
   dsimp only
   refine post_bind (post_and (post_spec (Machine.room_spec _)) (eval_storage_room _)) ?_
   rintro r ⟨hr, h1⟩
@@ -134,7 +134,7 @@ theorem wide_visit {nodes : List ir.program.Node} {c : Ctx} {z : Sizes}
         rw [h3, hi3', ← h2.length_eq]
         simp
   rw [vec_index_ok htop, bind_ok]
-  refine post_bind (post_spec (try_hold_spec I.rnd.st.musts I.rnd.st.world.room top
+  refine post_bind (post_spec (try_hold_spec I.rnd.st.requireds I.rnd.st.world.room top
     (List.getElem?_eq_some_iff.mp htopπ).1)) ?_
   rintro ⟨status,ms1,⟨⟩⟩ ⟨eq,M1,hpad,hlt⟩
   dsimp only at eq M1 hpad hlt
@@ -163,7 +163,7 @@ theorem wide_visit {nodes : List ir.program.Node} {c : Ctx} {z : Sizes}
   have hnf : ¬ Fin ms ps π := fun h => hnf1 ((hs1.fin I.rnd.st π).mpr h)
   simp only [activeCost,exists_on_top,hnf,↓reduceIte,Nat.one_mul,visitAllowance]
   have hrows : ∀ σ, NG c none π σ → Wait ms1 ps σ ∨ σ = π → AtRow σ := fun σ h h' =>
-    must_rows I h (h'.imp_left (hs1.wait I.rnd.st σ).mp)
+    required_rows I h (h'.imp_left (hs1.wait I.rnd.st σ).mp)
   have hnew : (alloc.vec.Vec.new eval.outcome.Place).val = [] := by simp
   refine post_bind (post_and (post_spec (advance_spec V.rep V.step hZ I1 hroom htopπ hgd
     (fun _ h => by cases h; exact hmd) hsrt hnf1 hrows hnew))

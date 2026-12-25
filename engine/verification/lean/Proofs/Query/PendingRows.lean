@@ -6,17 +6,17 @@ public import Proofs.Bounds.WideGuardRows
 @[expose] public section
 
 open Aeneas.Std Lemma.Link Lemma.Ir Lemma.Ir.Execution.Conditions
-  Lemma.Link.CloseCalls Lemma.Link.MustLoop
+  Lemma.Link.CloseCalls Lemma.Link.RequiredLoop
 
 variable {nodes : List Lemma.ir.program.Node} {c : Ctx} {π : Place}
   {W W' : Lemma.eval.query.world.World} {h h' : Lemma.eval.heap.Heap}
-  {ps ps' : List Place} {ms : Lemma.eval.query.machine.Musts}
+  {ps ps' : List Place} {ms : Lemma.eval.query.machine.Requireds}
 
 namespace Lemma.Ir.Execution.Conditions
 
 theorem WideRows.fin_after (rows : WideRows c nodes W h ms ps)
     (step : WStep nodes c W h ps W' h' ps') (y : Place) :
-    MustLoop.Fin ms ps' y ↔ MustLoop.Fin ms ps y :=
+    RequiredLoop.Fin ms ps' y ↔ RequiredLoop.Fin ms ps y :=
   flag_pad (n := 0) (by simp) (rows.finishedLen.le.trans rows.slots) step.places y
 
 /-- Extending the pending world cannot activate any new solver row.
@@ -40,20 +40,20 @@ end Lemma.Ir.Execution.Conditions
 namespace Lemma.Link.CloseLoop
 
 theorem Saved.rows (saved : Saved nodes c π W h ps ms) :
-    WideRows c nodes W h ms ps ∧ MustLoop.Fin ms ps π := by
+    WideRows c nodes W h ms ps ∧ RequiredLoop.Fin ms ps π := by
   obtain ⟨origin,W₀,h₀,qs,id,sol,table,step,_⟩ := saved
   obtain ⟨qs',_,active,rows⟩ := wide_solution_rows sol
   obtain rfl := Lemma.Size.places_unique table rows.table
   exact ⟨rows.advance step,(rows.fin_after step π).mpr active⟩
 
 theorem Retained.rows (retained : Retained nodes c π W h ps (some ms)) :
-    WideRows c nodes W h ms ps ∧ MustLoop.Fin ms ps π :=
+    WideRows c nodes W h ms ps ∧ RequiredLoop.Fin ms ps π :=
   Saved.rows retained.2
 
 open Classical in
 theorem Retained.active_bound {es : List Entry}
     (retained : Retained nodes c π W h ps (some ms)) (law : TotalLaw c es) :
-    (es.filter fun e => decide (MustLoop.Fin ms ps e.place)).length ≤ heapRoom + 1 :=
+    (es.filter fun e => decide (RequiredLoop.Fin ms ps e.place)).length ≤ heapRoom + 1 :=
   (retained.rows.1.active_count law).trans retained.rows.1.made_room
 
 end Lemma.Link.CloseLoop

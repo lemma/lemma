@@ -22,7 +22,7 @@ theorem independent_arm (setup : Setup c.empty A)
     (root : c.RootPlace ⟨c.rootInstance.frame out,.choose d [(.name l,body)] ty⟩)
     (selected : (if b then body else d) = .name j) :
     let π : Place := ⟨c.rootInstance.frame out,.choose d [(.name l,body)] ty⟩
-    SemanticNeeded c.empty A π [.label j] ∧
+    SemanticOpen c.empty A π [.label j] ∧
     ∃ t, Extends c.empty t ∧ SuccessfulInput c.empty A π t ∧
       ∀ key, t.req key ≠ none → key = [.label l] ∨ key = [.label j] := by
   intro π
@@ -105,21 +105,21 @@ theorem independent_choice_exact {x y : Nat} {left right : MemberDecl}
     let split := splitQuery c.empty A π guards
     let inputs := k = [.label l] ∨ k = [.label x] ∨ k = [.label y]
     (split.needs (ViableDemand c.empty A π) k ↔ inputs) ∧
-    (SemanticNeeded c.empty A π k ↔ inputs) ∧
-    (split.requires (Must c.empty A π) k ↔ k = [.label l]) ∧
-    (SemanticMust c.empty A π k ↔ k = [.label l]) ∧
-    (RegionNeeded c.empty A π guards k ↔ SemanticNeeded c.empty A π k) ∧
-    (RefinedMust c.empty A π guards k ↔ SemanticMust c.empty A π k) := by
+    (SemanticOpen c.empty A π k ↔ inputs) ∧
+    (split.requires (RequiredByForm c.empty A π) k ↔ k = [.label l]) ∧
+    (SemanticRequired c.empty A π k ↔ k = [.label l]) ∧
+    (RegionOpen c.empty A π guards k ↔ SemanticOpen c.empty A π k) ∧
+    (RefinedRequired c.empty A π guards k ↔ SemanticRequired c.empty A π k) := by
   intro π split inputs
   obtain ⟨needX,w,ext,success,keysX⟩ := independent_arm (b := false) setup definition
     member input boolean hx gx tx xl root rfl
   obtain ⟨needY,t,_,other,keysY⟩ := independent_arm (b := true) setup definition
     member input boolean hy gy tyy yl root rfl
-  have required : Must c.empty A ⟨c.rootInstance.frame out,.name l⟩ [.label l] := by
+  have required : RequiredByForm c.empty A ⟨c.rootInstance.frame out,.name l⟩ [.label l] := by
     refine .name definition member ?_
     rw [input]
     exact .given rfl (by simp [Ctx.rootInstance,Instance.frame,Frame.instance,Instance.path])
-  have must : Must c.empty A π [.label l] := .choose (.cond required)
+  have req : RequiredByForm c.empty A π [.label l] := .choose (.cond required)
   have scalar : ∀ i decl, D.member i = some decl → decl.expr = .given i none →
       (decl.ty = .elem .boolean ∨ decl.ty = .elem .number) →
       ∀ key, SourceDemand c.empty A ⟨c.rootInstance.frame out,.name i⟩ key → key = [.label i] := by
@@ -127,13 +127,13 @@ theorem independent_choice_exact {x y : Nat} {left right : MemberDecl}
     exact need.concrete_scalar definition named data kind rfl (by
       simp [Ctx.rootInstance,Instance.frame,Frame.instance,Instance.path]) rfl
   have guard := scalar l m member input (.inl boolean)
-  have needGuard : SemanticNeeded c.empty A π [.label l] := by
+  have needGuard : SemanticOpen c.empty A π [.label l] := by
     obtain ⟨es,law⟩ := setup.structural.total
     obtain ⟨e,he,loc⟩ := law.2.1 π (.root root)
     rw [← loc]
-    exact SemanticNeeded.required_guard (d := .name x) (body := .name y) (ty := ty)
+    exact SemanticOpen.required_guard (d := .name x) (body := .name y) (ty := ty)
       setup law he loc required rfl guard ext (by rw [loc]; exact success)
-  have lower : inputs → SemanticNeeded c.empty A π k := by
+  have lower : inputs → SemanticOpen c.empty A π k := by
     rintro (rfl | rfl | rfl)
     · exact needGuard
     · exact needX
@@ -145,14 +145,14 @@ theorem independent_choice_exact {x y : Nat} {left right : MemberDecl}
     · exact .inl (guard k cond)
     · exact .inr (.inr (scalar y right hy gy (.inr tyy) k yes.1))
     · exact .inr (.inl (scalar x left hx gx (.inr tx) k no.1))
-  have unavoidableKey : SemanticMust c.empty A π k → k = [.label l] := by
+  have unavoidableKey : SemanticRequired c.empty A π k → k = [.label l] := by
     intro h
     rcases keysX k (h w success) with hit | first
     · exact hit
     rcases keysY k (h t other) with hit | second
     · exact hit
     exact absurd (by simpa using first.symm.trans second) xy
-  have requiredKey : k = [.label l] → Must c.empty A π k := fun eq => eq.symm ▸ must
+  have requiredKey : k = [.label l] → RequiredByForm c.empty A π k := fun eq => eq.symm ▸ req
   have bounds := splitQuery_bounds (π := π) (k := k) setup guards
   have labels : ∀ j, ViableDemand c.empty A π j → ∃ l, j = [.label l] := by
     intro j h
@@ -162,7 +162,7 @@ theorem independent_choice_exact {x y : Nat} {left right : MemberDecl}
     ⟨fun h => upper k (h.viable setup),lower⟩,
     ⟨fun h => unavoidableKey (bounds.2.2.2 h),fun eq => bounds.2.2.1 (requiredKey eq)⟩,
     ⟨unavoidableKey,fun eq => (requiredKey eq).required⟩,
-    ⟨fun h => lower (upper k ((RegionNeeded.scalar labels).mp h).1),RegionNeeded.cover setup⟩,
+    ⟨fun h => lower (upper k ((RegionOpen.scalar labels).mp h).1),RegionOpen.cover setup⟩,
     ⟨final.2.2.2,fun h => final.2.2.1 (requiredKey (unavoidableKey h))⟩⟩
 
 private theorem strict_failure_arms {stop goal : Nat} {args : List Expr} {st : Ty}
@@ -198,14 +198,14 @@ theorem strict_failure_exact {stop goal : Nat} {args : List Expr} {st : Ty}
     let π : Place := ⟨c.rootInstance.frame out,.choose d [(.name l,body)] ty⟩
     let split := splitQuery c.empty A π guards
     (split.needs (ViableDemand c.empty A π) k ↔ k = [.label l]) ∧
-    (SemanticNeeded c.empty A π k ↔ k = [.label l]) ∧
-    (split.requires (Must c.empty A π) k ↔ k = [.label l]) ∧
-    (SemanticMust c.empty A π k ↔ k = [.label l]) ∧
-    (RegionNeeded c.empty A π guards k ↔ SemanticNeeded c.empty A π k) ∧
-    (RefinedMust c.empty A π guards k ↔ SemanticMust c.empty A π k) := by
+    (SemanticOpen c.empty A π k ↔ k = [.label l]) ∧
+    (split.requires (RequiredByForm c.empty A π) k ↔ k = [.label l]) ∧
+    (SemanticRequired c.empty A π k ↔ k = [.label l]) ∧
+    (RegionOpen c.empty A π guards k ↔ SemanticOpen c.empty A π k) ∧
+    (RefinedRequired c.empty A π guards k ↔ SemanticRequired c.empty A π k) := by
   intro π split
   have arms := strict_failure_arms (A := A) (out := out) definition named stated casesOf
-  obtain ⟨viable,needed,must,required⟩ := literal_choice_exact setup definition member
+  obtain ⟨viable,needed,req,required⟩ := literal_choice_exact setup definition member
     input boolean root arms k
   have bounds := splitQuery_bounds (π := π) (k := k) setup guards
   have labels : ∀ j, ViableDemand c.empty A π j → ∃ l, j = [.label l] := by
@@ -213,9 +213,9 @@ theorem strict_failure_exact {stop goal : Nat} {args : List Expr} {st : Ty}
     exact ⟨l,(literal_choice_exact setup definition member input boolean root arms j).1.mp h⟩
   have final := conditional_bounds (π := π) (k := k) setup guards
   exact ⟨⟨fun h => viable.mp h.1,fun h => bounds.1 (needed.mpr h)⟩,needed,
-    ⟨fun h => required.mp (bounds.2.2.2 h),fun h => bounds.2.2.1 (must.mpr h)⟩,required,
-    ⟨fun h => needed.mpr (viable.mp ((RegionNeeded.scalar labels).mp h).1),RegionNeeded.cover setup⟩,
-    ⟨final.2.2.2,fun h => final.2.2.1 (must.mpr (required.mp h))⟩⟩
+    ⟨fun h => required.mp (bounds.2.2.2 h),fun h => bounds.2.2.1 (req.mpr h)⟩,required,
+    ⟨fun h => needed.mpr (viable.mp ((RegionOpen.scalar labels).mp h).1),RegionOpen.cover setup⟩,
+    ⟨final.2.2.2,fun h => final.2.2.1 (req.mpr (required.mp h))⟩⟩
 
 theorem strict_failure_path_exact {stop goal : Nat} {args : List Expr} {st : Ty}
     (setup : Setup c.empty A) (definition : c.prog.definitions[c.prog.root]? = some D)

@@ -121,7 +121,7 @@ There is no fourth option. Do not invent one.
 - **Violation** = there is no value. It holds non-empty sources, each a subject (the instance path, the member it is about, the list elements) and a requirement. A requirement that is not `present` is final: whatever reads it is a violation that holds it, unless its answer does not depend on it. `present` means nothing is supplied and there is no fallback; more data may still give a value. Nothing catches a violation. A violation has every type.
 - **Error** and **panic/unreachable** are as above.
 
-Evaluation of the core has a value or a violation. Do not invent another outcome, and do not bring back `veto` or `open`.
+Evaluation of the core has a value or a violation. Do not invent another outcome, and do not bring back `veto` or `open`. `open` as the set of the data without a value that can still give a value (`query`) is not an outcome and is allowed.
 
 ### 4. No silent defaults, heuristics, or guesses
 

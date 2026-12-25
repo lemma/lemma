@@ -31,7 +31,7 @@ theorem WidePaths.demand (setup : Setup c A) (need : WidePaths c A π guards k) 
   obtain ⟨Φ,l,visit,free,hit,missing,sited,_⟩ := need
   exact (WideVisited.demand setup).mpr ⟨Φ,l,visit,free,hit,missing,sited⟩
 
-theorem WidePaths.cover (setup : Setup c A) (semantic : SemanticNeeded c A π k) :
+theorem WidePaths.cover (setup : Setup c A) (semantic : SemanticOpen c A π k) :
     WidePaths c A π guards k := WideKey.paths setup (WideKey.cover setup semantic)
 
 /-- A top-level label cannot be a wildcard. Every decision retaining
@@ -56,7 +56,7 @@ theorem WidePaths.irrelevance (setup : Setup c A) (valid : Setup t A)
 
 theorem WidePaths.done (setup : Setup c A) (law : TotalLaw c es) (entry : e ∈ es) :
     (¬ e.outcome.HasPresent → ∀ k, ¬ WidePaths c A e.place guards k) ∧
-    ((∀ k, ¬ WidePaths c A e.place guards k) → ∀ k, ¬ SemanticNeeded c A e.place k) :=
+    ((∀ k, ¬ WidePaths c A e.place guards k) → ∀ k, ¬ SemanticOpen c A e.place k) :=
   ⟨fun complete k h => (WideDemand.done setup law entry).1 complete k (h.demand setup),
     fun empty k h => empty k (cover setup h)⟩
 

@@ -23,10 +23,10 @@ theorem supplied_choice {c : Ctx} {A : Annotations} {D : Definition} {ty : Ty}
     let used := c.req k = none ∧ k = [.label (if b then y else x)]
     (SourceDemand c A π k ↔ used) ∧
     (PathDemand c A π guards k ↔ used) ∧
-    (SemanticNeeded c A π k ↔ used) ∧
-    (RefinedMust c A π guards k ↔ k = [.label l]) ∧
-    (SemanticMust c A π k ↔ k = [.label l]) ∧
-    (SemanticNeeded c.empty A π k ↔ k = [.label l] ∨ k = [.label x] ∨ k = [.label y]) := by
+    (SemanticOpen c A π k ↔ used) ∧
+    (RefinedRequired c A π guards k ↔ k = [.label l]) ∧
+    (SemanticRequired c A π k ↔ k = [.label l]) ∧
+    (SemanticOpen c.empty A π k ↔ k = [.label l] ∨ k = [.label x] ∨ k = [.label y]) := by
   intro π used
   have xl : x ≠ l := by
     rintro rfl
@@ -56,7 +56,7 @@ theorem supplied_choice {c : Ctx} {A : Annotations} {D : Definition} {ty : Ty}
     cases List.mem_singleton.mp hi
     obtain ⟨_,_,_,_,_,missing,_⟩ := source
     exact ⟨missing,eq⟩
-  have lower : used → SemanticNeeded c A π k := by
+  have lower : used → SemanticOpen c A π k := by
     rintro ⟨missing,eq⟩
     let a := fun i => if i = l then ReqVal.bool b else .num 1
     have h : a l = .bool b := by simp [a]
@@ -73,10 +73,10 @@ theorem supplied_choice {c : Ctx} {A : Annotations} {D : Definition} {ty : Ty}
     have hit : Supported c D π.expr k := ⟨_,_,_,route,agree,j,by simp,eq⟩
     exact hit.relevant setup guard.definition target missing
   have path : used → PathDemand c A π guards k := fun h => PathDemand.cover setup (lower h)
-  have required : SemanticMust c A π k ↔ k = [.label l] := global.2.2.2.1
-  have mandatory : k = [.label l] → RefinedMust c A π guards k := by
+  have required : SemanticRequired c A π k ↔ k = [.label l] := global.2.2.2.1
+  have mandatory : k = [.label l] → RefinedRequired c A π guards k := by
     rintro rfl
-    refine RefinedMust.decisions.mpr (.inl (.choose (.cond (.name guard.definition guard.member ?_))))
+    refine RefinedRequired.decisions.mpr (.inl (.choose (.cond (.name guard.definition guard.member ?_))))
     rw [guard.input]
     exact .given rfl (by simp [Ctx.rootInstance,Instance.frame,Frame.instance,Instance.path])
   exact ⟨⟨upper,fun h => (path h).source⟩,⟨fun h => upper h.source,path⟩,

@@ -93,17 +93,17 @@ theorem SourceDemand.concrete_scalar
 /-- A missing required guard is exposed before either arm. A successful
 extension establishes its relevance even if it always returns the same
 value. -/
-theorem SemanticNeeded.required_guard {es : List Entry} {e : Entry} {t : Ctx}
+theorem SemanticOpen.required_guard {es : List Entry} {e : Entry} {t : Ctx}
     {d body test : Expr} {ty : Ty}
     (setup : Setup c A) (law : TotalLaw c es) (entry : e ∈ es)
     (place : e.place = ⟨Φ,.choose d [(test,body)] ty⟩)
-    (must : Must c A ⟨Φ,test⟩ k) (missing : c.req k = none)
+    (req : RequiredByForm c A ⟨Φ,test⟩ k) (missing : c.req k = none)
     (unique : ∀ j, SourceDemand c A ⟨Φ,test⟩ j → j = k)
     (ext : Extends c t) (success : SuccessfulInput c A e.place t) :
-    SemanticNeeded c A e.place k := by
-  have required : Must c A e.place k := by
+    SemanticOpen c A e.place k := by
+  have required : RequiredByForm c A e.place k := by
     rw [place]
-    exact .choose (.cond must)
+    exact .choose (.cond req)
   have no := unavoidable c c A es setup law rfl rfl rfl e entry k required missing
   have pending : e.outcome.HasPresent := by
     obtain ⟨valid,_,_,_,after,total,x,hx,loc,v,value⟩ := success
@@ -122,7 +122,7 @@ theorem SemanticNeeded.required_guard {es : List Entry} {e : Entry} {t : Ctx}
     obtain ⟨j,a,_,found,eq,out⟩ := Memo.ofEntries_take read
     have mem := List.mem_of_getElem? found
     refine ⟨out ▸ unavoidable c c A es setup law rfl rfl rfl a mem k
-      (eq.symm ▸ must) missing, ?_⟩
+      (eq.symm ▸ req) missing, ?_⟩
     intro same
     rw [← same, ← out] at source
     obtain ⟨key,hkey,demand⟩ := source_coverage c c A es setup setup law

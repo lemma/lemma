@@ -62,7 +62,7 @@ theorem ClosureHost.pending (b : ClosureHost host m live word entry place flag r
       pendingCost c e.place P C.insts + unitAdds C (walkAdds C U) + 1) + 1 ≤ bound)
     (active : live state prior) (pass : Passed m prior) :
     query.machine.try_viable_pending (query.machine.ClosureBuffer.Blanket host)
-      (query.machine.MustBuffer.Blanket host) W heap pi state ⦃ r =>
+      (query.machine.RequiredBuffer.Blanket host) W heap pi state ⦃ r =>
       WorldEnded m live prior id (query.machine.viable_pending W heap pi)
         (r.1,(r.2.1,r.2.2.1),r.2.2.2) ⦄ := by
   have V' := V.mono (Nat.le_add_right fee (walkAdds C U))

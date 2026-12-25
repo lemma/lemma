@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Inspection
 
-open Lemma.eval query.inspection QueryMust InspectionScan InspectionMarks Lemma.Link.Lists
+open Lemma.eval query.inspection QueryRequired InspectionScan InspectionMarks Lemma.Link.Lists
 
 variable {memo : outcome.Memo} {nodes : List ir.program.Node} {c : Ctx} {es : List Entry}
     {bound n : Nat} {keys : Set Key} {scan dst : query.inspection.Scan} {h out : heap.Heap} {e : Entry}

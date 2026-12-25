@@ -31,7 +31,7 @@ theorem GuardedDemand.tree_exact {plan : Bool → Option (List Nat)}
     (target : c.RootPlace ⟨c.rootInstance.frame owner,x⟩) (force : ForcesGuard D l x)
     (arms : ∀ b, GuardedArm c D l b x (plan b)) (active : guardPlace c l ∈ guards) :
     GuardedDemand c.empty A ⟨c.rootInstance.frame owner,x⟩ guards k ↔
-      SemanticNeeded c.empty A ⟨c.rootInstance.frame owner,x⟩ k := by
+      SemanticOpen c.empty A ⟨c.rootInstance.frame owner,x⟩ k := by
   refine ⟨fun need => ?_,cover setup⟩
   obtain ⟨b,field,unique,keep⟩ := need.survives active
   have guard : RootGuard c.empty D l m := ⟨root.definition,root.member,root.input,root.boolean⟩
@@ -68,7 +68,7 @@ theorem GuardedDemand.scalar_exact (setup : Setup c.empty A) (root : RootGuard c
     (regions : ∀ d, Region c D l d x (ranges d) (routes d))
     (active : guardPlace c l ∈ guards) :
     GuardedDemand c.empty A ⟨c.rootInstance.frame owner,x⟩ guards k ↔
-      SemanticNeeded c.empty A ⟨c.rootInstance.frame owner,x⟩ k := by
+      SemanticOpen c.empty A ⟨c.rootInstance.frame owner,x⟩ k := by
   refine ⟨fun need => ?_,cover setup⟩
   have guard : RootGuard c.empty D l m := ⟨root.definition,root.member,root.input,root.boolean⟩
   exact (exact_inputs setup root target regions active k).2.2.2.2.1.mpr

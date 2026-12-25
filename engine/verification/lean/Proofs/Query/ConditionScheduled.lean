@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.ConditionDirectKeys
-public import Proofs.Query.ConditionDirectMust
+public import Proofs.Query.ConditionDirectRequired
 public import Proofs.Query.ConditionDirectGuards
 public import Proofs.Query.ConditionRequired
 public import Proofs.Veto.ScalarScheduleLogResult
@@ -24,7 +24,7 @@ theorem Selected.exact (picked : Selected d es ids) (within : d.active π)
     (setup : Setup c c.ann) (law : TotalLaw c es) (present : HasEntry es π) :
     ∃ guards, Row (es.map Entry.place) ids.val guards ∧ guards.Nodup ∧
       2 * guards.length ≤ es.length ∧
-      RefinedMust c c.ann π {g | g ∈ guards} = RequiredKey c c.ann π := by
+      RefinedRequired c c.ann π {g | g ∈ guards} = Required c c.ann π := by
   obtain ⟨v,log,rfl,scan,auth,tracks⟩ := picked
   obtain ⟨guards,mapped⟩ := scan.row tracks
   obtain ⟨nd,_,cover,bound⟩ := Authentic.schedule law scan auth tracks mapped
@@ -48,8 +48,8 @@ theorem direct_scheduled (within : d.active π) (input : QueryInputs ctx h c mem
       answers.collect Lemma_irEvalCellsFrameBuffer (Lemma_irPlanPremisesTableBuffer _)
         (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _) directIds
         ctx h memo target ids.deref () = ok (.Ok keys,h,()) ∧
-      KeyFound (RequiredKey c c.ann π) h keys ∧
-      Ordered answers h target (RequiredKey c c.ann π) keys := by
+      KeyFound (Required c c.ann π) h keys ∧
+      Ordered answers h target (Required c c.ann π) keys := by
   obtain ⟨guards,run,picked⟩ := direct_guards input rep current capacity
   obtain ⟨ps,mapped,_,_,eq⟩ := picked.exact within input.setup input.total input.entry
   have row : Row (es.map Entry.place) guards.deref.val ps := by rwa [deref_val]

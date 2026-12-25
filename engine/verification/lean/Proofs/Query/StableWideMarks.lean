@@ -6,7 +6,7 @@ can retain every previous bit and mark a place when its rule no longer
 requires every key. Every nonterminal pass adds at least one mark. -/
 
 @[expose] public section
-namespace Lemma.Ir.MustRule
+namespace Lemma.Ir.RequiredRule
 open Classical
 
 /-- Encode a Boolean mark with the two key-set states of the viability pass. -/
@@ -76,10 +76,10 @@ theorem markPass_exact (finite : F.Finite)
     exact Nat.not_lt_of_ge ((Set.ncard_le_ncard (sub (limit+1)) finite).trans room)
       (progress limit absent)
 
-end Lemma.Ir.MustRule
+end Lemma.Ir.RequiredRule
 
 namespace Lemma.Ir.WideCan
-open MustRule
+open RequiredRule
 
 theorem exact_at_budget {c : Ctx} {es : List Entry} {π ρ : Place}
     (setup : Setup c c.ann) (law : TotalLaw c es) (entry : HasEntry es π)

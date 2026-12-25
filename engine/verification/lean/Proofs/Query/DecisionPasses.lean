@@ -16,9 +16,9 @@ theorem GuardResult.compatible (s : GuardResult) :
   | decision b => exact ⟨b,fun _ h => h⟩
   | _ => exact ⟨false,fun _ h => by cases h⟩
 
-theorem SplitMust.restrict (required : SplitMust c A g r π k)
+theorem SplitRequired.restrict (required : SplitRequired c A g r π k)
     (compatible : ∀ b, s = .decision b → r = .decision b) :
-    SplitMust c A g s π k := by
+    SplitRequired c A g s π k := by
   induction required with
   | base h => exact .base h
   | strict part _ ih => exact .strict part ih
@@ -43,9 +43,9 @@ theorem SplitExclusion.restrict (drop : SplitExclusion c A g r k π)
 
 /-- The non-decision outcomes remain in the semantics. Intersecting the
 two mandatory sets already accounts for all of them. -/
-theorem SplitMust.both :
-    (∀ result, SplitMust c A g result π k) ↔
-      SplitMust c A g (.decision false) π k ∧ SplitMust c A g (.decision true) π k := by
+theorem SplitRequired.both :
+    (∀ result, SplitRequired c A g result π k) ↔
+      SplitRequired c A g (.decision false) π k ∧ SplitRequired c A g (.decision true) π k := by
   refine ⟨fun h => ⟨h _,h _⟩,?_⟩
   rintro ⟨no,yes⟩ result
   obtain ⟨b,compat⟩ := result.compatible
@@ -67,19 +67,19 @@ theorem SplitExclusion.either :
     · exact .inr fun h => keep (h.restrict compat)
   · exact fun h => h.elim (fun h => ⟨_,h⟩) (fun h => ⟨_,h⟩)
 
-theorem RefinedMust.decisions {guards : Set Place} :
-    RefinedMust c A π guards k ↔ Must c A π k ∨ ∃ guard ∈ insert π guards,
-      SplitMust c A guard (.decision false) π k ∧
-      SplitMust c A guard (.decision true) π k := by
-  unfold RefinedMust QuerySplit.requires splitQuery
-  simp only [SplitMust.both]
+theorem RefinedRequired.decisions {guards : Set Place} :
+    RefinedRequired c A π guards k ↔ RequiredByForm c A π k ∨ ∃ guard ∈ insert π guards,
+      SplitRequired c A guard (.decision false) π k ∧
+      SplitRequired c A guard (.decision true) π k := by
+  unfold RefinedRequired QuerySplit.requires splitQuery
+  simp only [SplitRequired.both]
 
-theorem PatternNeeded.decisions {guards : Set Place} {p : Key} :
-    PatternNeeded c A π guards p ↔
+theorem PatternOpen.decisions {guards : Set Place} {p : Key} :
+    PatternOpen c A π guards p ↔
       ∀ guard ∈ insert π guards, ∃ j, Key.Matches p j ∧ ViableDemand c A π j ∧
         (¬ SplitExclusion c A guard (.decision false) j π ∨
          ¬ SplitExclusion c A guard (.decision true) j π) := by
-  unfold PatternNeeded QuerySplit.needs splitQuery
+  unfold PatternOpen QuerySplit.needs splitQuery
   simp only [Set.mem_singleton_iff, forall_eq, SplitExclusion.either]
 
 end Lemma.Ir

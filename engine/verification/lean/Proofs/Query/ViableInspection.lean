@@ -71,9 +71,9 @@ theorem discontinued_product_at_entry (setup : Setup c.empty A)
       HasEntry ts ⟨c.rootInstance.frame out,.prim .mul [.name l,.name p]⟩) :
     let π : Place := ⟨c.rootInstance.frame out,.prim .mul [.name l,.name p]⟩
     (∀ k, ¬ ViableDemand c.empty A π k) ∧
-    (∀ k, SemanticMust c.empty A π k) ∧
+    (∀ k, SemanticRequired c.empty A π k) ∧
     SourceDemand c.empty A π [.label l] ∧
-    NeededAfter Outcome.inspectVeto c.empty A π [.label l] ∧
+    OpenAfter Outcome.inspectVeto c.empty A π [.label l] ∧
     (∀ k, RequiredInput (SuccessfulAfter Outcome.inspectVeto c.empty A π) k ↔
       k = [.label l]) ∧
     ∃ t, Setup t A ∧ Extends c.empty t ∧
@@ -112,7 +112,7 @@ theorem discontinued_product_at_entry (setup : Setup c.empty A)
       simp [Outcome.AllFinal,after,Source.IsFinal]⟩)
   have success : SuccessfulAfter Outcome.inspectVeto c.empty A π t :=
     ⟨valid,ext.1,ext.2.1,ext.2.2.1,ts,total,f,hf,pos,.bool true,decided⟩
-  have needed : NeededAfter Outcome.inspectVeto c.empty A π [.label l] := by
+  have needed : OpenAfter Outcome.inspectVeto c.empty A π [.label l] := by
     have result := inspection_strict_distinction (c := c.empty) (A := A) (Φ := c.rootInstance.frame out)
       (args := [.name l,.name p]) (op := .mul) (p := .name p)
       definition member input rfl (by simp) setup law he loc rfl (by simp)
@@ -123,7 +123,7 @@ theorem discontinued_product_at_entry (setup : Setup c.empty A)
   have complete : ∀ k, ¬ SourceDemand t A π k := by
     rw [← pos]
     exact (inspection_decided valid total hf).mpr ⟨true,decided⟩
-  refine ⟨empty,fun k => Must.required (.never impossible),inspection_covered setup needed,
+  refine ⟨empty,fun k => RequiredByForm.required (.never impossible),inspection_covered setup needed,
     needed,?_,t,valid,ext,?_,?_,complete,es,ts,e,f,law,total,he,hf,loc,pos,
     unresolved,pending,decided⟩
   · intro k
@@ -154,9 +154,9 @@ theorem discontinued_product_query (setup : Setup c.empty A)
     (root : c.RootPlace ⟨c.rootInstance.frame out,.prim .mul [.name l,.name p]⟩) :
     let π : Place := ⟨c.rootInstance.frame out,.prim .mul [.name l,.name p]⟩
     (∀ k, ¬ ViableDemand c.empty A π k) ∧
-    (∀ k, SemanticMust c.empty A π k) ∧
+    (∀ k, SemanticRequired c.empty A π k) ∧
     SourceDemand c.empty A π [.label l] ∧
-    NeededAfter Outcome.inspectVeto c.empty A π [.label l] ∧
+    OpenAfter Outcome.inspectVeto c.empty A π [.label l] ∧
     (∀ k, RequiredInput (SuccessfulAfter Outcome.inspectVeto c.empty A π) k ↔
       k = [.label l]) ∧
     ∃ t, Setup t A ∧ Extends c.empty t ∧

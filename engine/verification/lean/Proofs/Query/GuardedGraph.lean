@@ -50,7 +50,7 @@ theorem guarded_graph_spec (guards : Set Place) {ctx : eval.context.Ctx}
     (subset : ∀ g ∈ selected.givens.val, g ∈ cl.givens.val)
     (retained : ∀ g ∈ cl.givens.val, g ∈ selected.givens.val ↔
       LabelPass c c.ann π guards (g.label.val,decide (g.instance.val = 0))) :
-    eval.query.graph.needed_graph heap selected ⦃ r => match r with
+    eval.query.graph.open_graph heap selected ⦃ r => match r with
       | .Ok g => ∀ k, GuardedDemand c c.ann π guards k ↔ (decodeGraph g).Spells k
       | .Err s => s = .Index ∧ heapRoom < max heap.cells.val.length selected.givens.val.length ⦄ := by
   simp only [guarded_fields]

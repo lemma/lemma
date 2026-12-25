@@ -19,7 +19,7 @@ The extracted Vec model permits growth up to `usize::MAX` items. The direct call
 assume that allocations succeed. Checked calls ask the storage host for growth and propagate
 refusal. The runtime theorems in `Proofs/Runtime.lean` link these calls to the same answer
 laws and track their allocation histories. The Rust is proven to meet these
-propositions in `Proofs`; `rustFunctions` (`Query.lean`, after `query` and `must`) is the
+propositions in `Proofs`; `rustFunctions` (`Query.lean`, after `query` and `required`) is the
 `Functions` that they give, and `answering_of_refines` is that `Answering` follows from them.
 
 The Rust data of a plan are a program and annotations (`PlanData`); of a context, a

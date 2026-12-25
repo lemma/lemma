@@ -1,7 +1,7 @@
 module
 public import Proofs.Bounds.WorkLimit
 public import Proofs.Query.HostSpaceQuery
-public import Proofs.Query.HostSpaceMust
+public import Proofs.Query.HostSpaceRequired
 
 /-! Individual allocation bounds for evaluation and dependency traversal.
 The caller supplies only the machine layout and the number of cells it
@@ -76,11 +76,11 @@ noncomputable def queryBytesBound (a : DependencyAbi) (g : GraphAbi) (c : Ctx) (
   let bound := dependencySlots w c.ann S (querySlotsBound c π retained)
   max (dependencyBytes a w c.ann S bound) (graphBytes g bound)
 
-noncomputable def mustBytesBound (a : DependencyAbi) (c : Ctx) (π : Place)
+noncomputable def requiredBytesBound (a : DependencyAbi) (c : Ctx) (π : Place)
     (retained : Nat := 0) : Nat :=
   let w := c.possible c.ann
   let S := π.frame.start
-  dependencyBytes a w c.ann S (dependencySlots w c.ann S (mustSlotsBound c π retained))
+  dependencyBytes a w c.ann S (dependencySlots w c.ann S (requiredSlotsBound c π retained))
 
 theorem query_storage_bound (setup : Setup c c.ann) (a : DependencyAbi) (g : GraphAbi)
     (π : Place) (retained : Nat) :
@@ -89,9 +89,9 @@ theorem query_storage_bound (setup : Setup c c.ann) (a : DependencyAbi) (g : Gra
     (query_slots_bound setup π retained)
   exact max_le_max (dependencyBytes_mono a slots) (Nat.mul_le_mul_right _ (Nat.add_le_add_right slots _))
 
-theorem must_storage_bound (setup : Setup c c.ann) (a : DependencyAbi) (π : Place) (retained : Nat) :
-    mustStorageBytes a c π retained ≤ mustBytesBound a c π retained :=
-  dependencyBytes_mono a (slots_mono (must_slots_bound setup π retained))
+theorem required_storage_bound (setup : Setup c c.ann) (a : DependencyAbi) (π : Place) (retained : Nat) :
+    requiredStorageBytes a c π retained ≤ requiredBytesBound a c π retained :=
+  dependencyBytes_mono a (slots_mono (required_slots_bound setup π retained))
 
 /-- For a program whose arity fits in its work allowance the append
 buffer determines the 64-bit cutoff after checking the payload. -/
@@ -118,9 +118,9 @@ theorem query_capacity64 {a : DependencyAbi} {g : GraphAbi} {π : Place} {retain
     answerBound c + retained + Lemma.Size.queryCost c π + queryReserve c π ≤ 1067519911673005 :=
   dependency_capacity64 (le_max_of_le_right (le_max_right _ _)) (max_lt_iff.mp room).1
 
-theorem must_capacity64 {a : DependencyAbi} {π : Place} {retained : Nat}
-    (room : mustBytesBound a c π retained < 2 ^ 63) :
-    answerBound c + retained + Lemma.Size.mustCost c π ≤ 1067519911673005 :=
+theorem required_capacity64 {a : DependencyAbi} {π : Place} {retained : Nat}
+    (room : requiredBytesBound a c π retained < 2 ^ 63) :
+    answerBound c + retained + Lemma.Size.requiredCost c π ≤ 1067519911673005 :=
   dependency_capacity64 le_rfl room
 
 end Lemma.Ir.Execution

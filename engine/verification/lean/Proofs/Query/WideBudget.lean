@@ -32,7 +32,7 @@ variable {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List 
     {word entry place flag record row stride keySize : Usize} {bound cells P fee U : Nat}
     {C : Caps} {ctx : context.Ctx} {nodes : List ir.program.Node} {c : Ctx} {S : Start} {rt : Rate}
     {pi : outcome.Place} {π : Place} {W : query.world.World} {h : heap.Heap} {ps : List Place}
-    {es : List Entry} {before : query.machine.Closed} {pending : Option query.machine.Musts}
+    {es : List Entry} {before : query.machine.Closed} {pending : Option query.machine.Requireds}
 
 theorem ClosureHost.wide_budget
     (b : ClosureHost host m live word entry place flag record row stride bound)

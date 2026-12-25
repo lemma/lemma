@@ -42,7 +42,7 @@ theorem candidate_of_selected (empty : Setup c.empty A) (setup : Setup c A)
   obtain ⟨d,pass⟩ := selected.2 _ (Set.mem_insert_of_mem _ active)
   have move : ∀ ρ, PathSource c A p ρ → PathSource c.empty A p ρ := by
     rintro ρ ⟨j,hit,need⟩
-    exact ⟨j,hit,QueryTheorems.needed_shrinks empty setup ext ρ j need⟩
+    exact ⟨j,hit,QueryTheorems.demand_shrinks empty setup ext ρ j need⟩
   refine ⟨?_,residual.bound setup root.definition source,d,(regions d).retained (A := A) (owner := owner) root matched ?_⟩
   · obtain ⟨_,_,_,_,_,missing,_⟩ := source
     exact missing
@@ -57,29 +57,29 @@ theorem partial_inputs (empty : Setup c.empty A) (setup : Setup c A)
     (residual : Remaining c D x r) (cover : Covered c D x routes r)
     (active : guardPlace c l ∈ guards) (k : Key) :
     let π : Place := ⟨c.rootInstance.frame owner,x⟩
-    (PathDemand c A π guards k ↔ SemanticNeeded c A π k) ∧
-    (RegionNeeded c A π guards k ↔ SemanticNeeded c A π k) ∧
-    (RefinedNeeded c A π guards k ↔ SemanticNeeded c A π k) ∧
-    (RefinedMust c A π guards k ↔ SemanticMust c A π k) ∧
-    (SemanticNeeded c A π k ↔ Candidate c routes r k) ∧
-    (SemanticMust c A π k ↔ ∀ d xs, xs ∈ routes d → Reads xs k) := by
+    (PathDemand c A π guards k ↔ SemanticOpen c A π k) ∧
+    (RegionOpen c A π guards k ↔ SemanticOpen c A π k) ∧
+    (RefinedOpen c A π guards k ↔ SemanticOpen c A π k) ∧
+    (RefinedRequired c A π guards k ↔ SemanticRequired c A π k) ∧
+    (SemanticOpen c A π k ↔ Candidate c routes r k) ∧
+    (SemanticRequired c A π k ↔ ∀ d xs, xs ∈ routes d → Reads xs k) := by
   intro π
   have bounds := conditional_bounds (π := π) (k := k) setup guards
   have retained : PathDemand c A π guards k → Candidate c routes r k := by
     rintro ⟨Φ,j,pend,free,hit,missing,sited,keep⟩
     exact candidate_of_selected empty setup bound root regions residual active
       ⟨Φ,j,pend,free,hit,missing,sited⟩ hit keep
-  have relevant : Candidate c routes r k → SemanticNeeded c A π k :=
+  have relevant : Candidate c routes r k → SemanticOpen c A π k :=
     fun h => (cover k h).relevant setup root.definition target h.1
   have needed := relevant ∘ retained
-  have all : SemanticMust c A π k ↔ ∀ d xs, xs ∈ routes d → Reads xs k :=
+  have all : SemanticRequired c A π k ↔ ∀ d xs, xs ∈ routes d → Reads xs k :=
     (exact_inputs empty root target regions active k).2.2.2.2.2
-  have mandatory : SemanticMust c A π k → RefinedMust c A π guards k := by
+  have mandatory : SemanticRequired c A π k → RefinedRequired c A π guards k := by
     intro required
-    have split : ∀ d, SplitMust c A (guardPlace c l) (.decision d) π k :=
-      fun d => SplitMust.accepting.mp ((regions d).requires root (all.mp required d))
-    exact RefinedMust.decisions.mpr (.inr ⟨_,Set.mem_insert_of_mem π active,split false,split true⟩)
-  exact ⟨⟨needed,PathDemand.cover setup⟩,⟨fun h => needed h.path,RegionNeeded.cover setup⟩,
+    have split : ∀ d, SplitRequired c A (guardPlace c l) (.decision d) π k :=
+      fun d => SplitRequired.accepting.mp ((regions d).requires root (all.mp required d))
+    exact RefinedRequired.decisions.mpr (.inr ⟨_,Set.mem_insert_of_mem π active,split false,split true⟩)
+  exact ⟨⟨needed,PathDemand.cover setup⟩,⟨fun h => needed h.path,RegionOpen.cover setup⟩,
     ⟨fun h => needed h.region.path,bounds.1⟩,⟨bounds.2.2.2,mandatory⟩,
     ⟨fun h => retained (PathDemand.cover setup h),relevant⟩,all⟩
 

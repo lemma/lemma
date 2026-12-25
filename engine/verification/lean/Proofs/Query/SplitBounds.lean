@@ -10,9 +10,9 @@ namespace Lemma.Ir
 variable {s later : QuerySplit} {c t : Ctx} {A : Annotations} {π : Place} {k : Key}
   {observe : Outcome → Outcome} {base next : Key → Prop}
 
-theorem QuerySplit.needed_bounds (cover : s.Covers observe c A π)
-    (bound : ∀ j, NeededAfter observe c A π j → base j) :
-    (NeededAfter observe c A π k → s.needs base k) ∧ (s.needs base k → base k) := by
+theorem QuerySplit.open_bounds (cover : s.Covers observe c A π)
+    (bound : ∀ j, OpenAfter observe c A π j → base j) :
+    (OpenAfter observe c A π k → s.needs base k) ∧ (s.needs base k → base k) := by
   refine ⟨fun needed => ⟨bound k needed,?_⟩,And.left⟩
   intro g member
   obtain ⟨r,es,cr,valid,law,absent,source,t,rt,success,_⟩ := needed
@@ -20,7 +20,7 @@ theorem QuerySplit.needed_bounds (cover : s.Covers observe c A π)
   exact ⟨_,cover g member _ r t cr rt success ⟨entries,total,rfl⟩ k absent
     ⟨valid,rfl,rfl,rfl,es,law,source⟩⟩
 
-theorem QuerySplit.must_bounds (sound : s.Unavoidable observe c A π)
+theorem QuerySplit.required_bounds (sound : s.Unavoidable observe c A π)
     (bound : ∀ j, base j → RequiredInput (SuccessfulAfter observe c A π) j) :
     (base k → s.requires base k) ∧
     (s.requires base k → RequiredInput (SuccessfulAfter observe c A π) k) := by
@@ -33,23 +33,23 @@ theorem QuerySplit.must_bounds (sound : s.Unavoidable observe c A π)
 
 theorem QuerySplit.ordinary (setup : Setup c A)
     (cover : s.Covers id c A π) (sound : s.Unavoidable id c A π) :
-    (SemanticNeeded c A π k → s.needs (ViableDemand c A π) k) ∧
-    (s.needs (ViableDemand c A π) k → Needed c A π k) ∧
-    (Must c A π k → s.requires (Must c A π) k) ∧
-    (s.requires (Must c A π) k → SemanticMust c A π k) :=
-  ⟨(s.needed_bounds cover (fun _ h => SemanticNeeded.viable setup h)).1,
-    fun h => h.1.1,s.must_bounds sound (fun _ must => Must.required must)⟩
+    (SemanticOpen c A π k → s.needs (ViableDemand c A π) k) ∧
+    (s.needs (ViableDemand c A π) k → SourceDemand c A π k) ∧
+    (RequiredByForm c A π k → s.requires (RequiredByForm c A π) k) ∧
+    (s.requires (RequiredByForm c A π) k → SemanticRequired c A π k) :=
+  ⟨(s.open_bounds cover (fun _ h => SemanticOpen.viable setup h)).1,
+    fun h => h.1.1,s.required_bounds sound (fun _ req => RequiredByForm.required req)⟩
 
 theorem QuerySplit.inspection (setup : Setup c A)
     (cover : s.Covers Outcome.inspectVeto c A π)
     (sound : s.Unavoidable Outcome.inspectVeto c A π)
     (bound : ∀ j, base j → RequiredInput (SuccessfulAfter Outcome.inspectVeto c A π) j) :
-    (NeededAfter Outcome.inspectVeto c A π k → s.needs (SourceDemand c A π) k) ∧
+    (OpenAfter Outcome.inspectVeto c A π k → s.needs (SourceDemand c A π) k) ∧
     (s.needs (SourceDemand c A π) k → SourceDemand c A π k) ∧
     (base k → s.requires base k) ∧
     (s.requires base k → RequiredInput (SuccessfulAfter Outcome.inspectVeto c A π) k) :=
-  ⟨(s.needed_bounds cover (fun _ => inspection_covered setup)).1,And.left,
-    s.must_bounds sound bound⟩
+  ⟨(s.open_bounds cover (fun _ => inspection_covered setup)).1,And.left,
+    s.required_bounds sound bound⟩
 
 /-- A resolved guard can disappear from the later set of splits only
 when every remaining key still passes its earlier restriction. -/

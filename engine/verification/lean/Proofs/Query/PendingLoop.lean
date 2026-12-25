@@ -28,15 +28,15 @@ open AbsStep
 /-- The selected sets and all mutable outputs agree with the direct
 call, including the prefix of paid allocations before any denial. -/
 def SelectionEnded (m : Machine) (live : M → List Event → Prop) (prior : List Event)
-    (direct : Result (core.result.Result query.machine.Musts storage.Stop × query.machine.Machine ×
+    (direct : Result (core.result.Result query.machine.Requireds storage.Stop × query.machine.Machine ×
       eval.query.world.World × eval.heap.Heap))
-    (r : core.result.Result query.machine.Musts storage.Stop × query.machine.Machine ×
+    (r : core.result.Result query.machine.Requireds storage.Stop × query.machine.Machine ×
       eval.query.world.World × eval.heap.Heap × M) : Prop :=
   WorldEnded m live prior id direct (r.1,(r.2.1,r.2.2.1,r.2.2.2.1),r.2.2.2.2) ∧
   ∀ sets, r.1 = .Ok sets → ClosureSeen r.2.1 r.2.2.1
 
 theorem SelectionEnded.after {writes : List Event} {direct}
-    {call : Result (core.result.Result query.machine.Musts storage.Stop × query.machine.Machine ×
+    {call : Result (core.result.Result query.machine.Requireds storage.Stop × query.machine.Machine ×
       eval.query.world.World × eval.heap.Heap × M)}
     (fit : Addressable m.bits writes) (paid : Passed m prior)
     (rest : call ⦃ SelectionEnded m live (prior ++ writes) direct ⦄) :
@@ -47,10 +47,10 @@ theorem RecordHost.seed_pending (b : RecordHost host m live word entry place fla
     (layout : RecordLayout m place flag record row bound) (positive : 0 < bound)
     (empty : IdSetRep mach.out.places []) (work : mach.work.val = [])
     (seen : ClosureSeen mach W)
-    (active : live state prior) (pass : Passed m prior) (k : Usize) (sets : query.machine.Musts) :
-    seedSelection (query.machine.MustBuffer.Blanket host) mach W heap k state sets ⦃
+    (active : live state prior) (pass : Passed m prior) (k : Usize) (sets : query.machine.Requireds) :
+    seedSelection (query.machine.RequiredBuffer.Blanket host) mach W heap k state sets ⦃
       SelectionEnded m live prior
-        (dropClosureHost (seedSelection Lemma_irEvalQueryMachineMustBuffer mach W heap k () sets)) ⦄ := by
+        (dropClosureHost (seedSelection Lemma_irEvalQueryMachineRequiredBuffer mach W heap k () sets)) ⦄ := by
   obtain ⟨xs,ax,step⟩ := b.selection_seed layout positive empty work active pass k
   unfold seedSelection dropClosureHost
   rcases step with ⟨dst,mid,next,v,checked,store,insert,push,here,paid⟩ |
@@ -67,7 +67,7 @@ set_option maxHeartbeats 1500000 in
 theorem RecordHost.select_reads_loop (b : RecordHost host m live word entry place flag record row)
     (layout : RecordLayout m place flag record row bound)
     (V : WideEnv C ctx nodes c S P rt fee) (visit : VisitCalls host m live C ctx nodes c S P rt bound)
-    {reads : IdSet} {sets : query.machine.Musts}
+    {reads : IdSet} {sets : query.machine.Requireds}
     (viable : ∀ k ∈ reads.items.val, ∃ decision, sets.viable k = ok decision)
     {state : M} {prior : List Event} {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     {mach : query.machine.Machine} (R : Rest C ctx nodes c S W heap ps)
@@ -75,9 +75,9 @@ theorem RecordHost.select_reads_loop (b : RecordHost host m live word entry plac
     (made : IdsMade c S ps (reads.items.val.map (·.val)))
     (space : 18 * (owed c S P rt fee W heap ps + 1) + 1 ≤ bound)
     (active : live state prior) (pass : Passed m prior) (j : Usize) :
-    mach.try_select_loop (query.machine.MustBuffer.Blanket host) W heap state sets reads j ⦃
+    mach.try_select_loop (query.machine.RequiredBuffer.Blanket host) W heap state sets reads j ⦃
       SelectionEnded m live prior
-        (dropClosureHost (mach.try_select_loop Lemma_irEvalQueryMachineMustBuffer W heap () sets reads j)) ⦄ := by
+        (dropClosureHost (mach.try_select_loop Lemma_irEvalQueryMachineRequiredBuffer W heap () sets reads j)) ⦄ := by
   unfold dropClosureHost query.machine.Machine.try_select_loop
   conv in (loop _ (mach,W,heap,(),j)) => rw [loop.eq_1]
   rw [loop.eq_1]

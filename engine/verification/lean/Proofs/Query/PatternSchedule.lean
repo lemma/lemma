@@ -48,7 +48,7 @@ theorem scheduled {point : Place → Bool → Key → Bool}
       point h d (fill (fresh supplied) q) = true ↔
         Point c A π h d (fill (fresh supplied) q)) :
     p ∈ needed (test point (fresh supplied) (representatives support)) paths π guards ↔
-      p ∈ paths ∧ PatternNeeded c A π {h | h ∈ guards} p := by
+      p ∈ paths ∧ PatternOpen c A π {h | h ∈ guards} p := by
   apply needed_iff
   intro h active d a mem
   rw [test,List.any_eq_true,finite_witness law entry basis covered (representatives_spec a support)]

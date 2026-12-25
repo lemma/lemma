@@ -1682,7 +1682,7 @@ fn component_chain(depth: usize, missing_leaf: bool) {
             cells::{num_of, path_segments},
             heap::Seg,
             outcome::Outcome,
-            query::machine::MustKeys,
+            query::machine::RequiredKeys,
             request::ReqFactor,
         },
         math::rationals::{from_i64, small_integer},
@@ -1747,7 +1747,7 @@ fn component_chain(depth: usize, missing_leaf: bool) {
     assert!(known.spells(&[components]));
     assert!(!needed.spells(&[components]));
     assert!(!known.spells(&[quantity]));
-    let Some(MustKeys::Keys(keys)) = answer.must(total).unwrap() else {
+    let Some(RequiredKeys::Keys(keys)) = answer.required(total).unwrap() else {
         panic!("a part can have a cost without components")
     };
     assert_eq!(keys.len(), 1);
@@ -1798,7 +1798,7 @@ fn component_chain_10000_missing_cost_false() {
 
 #[test]
 fn required_component_cost_tracks_the_actual_row() {
-    use lemma_engine::core::eval::{outcome::Outcome, query::machine::MustKeys};
+    use lemma_engine::core::eval::{outcome::Outcome, query::machine::RequiredKeys};
     use lemma_engine::runtime::{Input, ReqVal, Segment};
     let plan = parts_plan(
         "spec part
@@ -1827,7 +1827,7 @@ rule initial_cost: (components -> first).cost",
     assert!(needed.spells(&cost(1)));
     assert!(!needed.spells(&cost(2)));
     assert!(known.spells(&plan.key(&[rows]).unwrap()));
-    let Some(MustKeys::Keys(keys)) = answer.must(initial).unwrap() else {
+    let Some(RequiredKeys::Keys(keys)) = answer.required(initial).unwrap() else {
         panic!("one priced component suffices")
     };
     assert!(keys.is_empty());
@@ -1835,7 +1835,7 @@ rule initial_cost: (components -> first).cost",
 
 #[test]
 fn alternative_component_lists_only_require_the_selector() {
-    use lemma_engine::core::eval::{cells::path_segments, query::machine::MustKeys};
+    use lemma_engine::core::eval::{cells::path_segments, query::machine::RequiredKeys};
     use lemma_engine::runtime::{Input, ReqVal, Segment};
     let plan = parts_plan(
         "spec part
@@ -1866,7 +1866,7 @@ rule selected_cost: (primary -> first).cost unless substitute then (substitutes 
             assert_eq!(needed.spells(&plan.key(&path).unwrap()), active);
         }
         assert!(known.spells(&plan.key(&selector).unwrap()));
-        let Some(MustKeys::Keys(keys)) = answer.must(selected).unwrap() else {
+        let Some(RequiredKeys::Keys(keys)) = answer.required(selected).unwrap() else {
             panic!("either priced component suffices")
         };
         assert_eq!(keys.len(), 1);
@@ -1880,7 +1880,7 @@ rule selected_cost: (primary -> first).cost unless substitute then (substitutes 
 
 #[test]
 fn impossible_component_projection_requires_all_keys() {
-    use lemma_engine::core::eval::{outcome::Outcome, query::machine::MustKeys};
+    use lemma_engine::core::eval::{outcome::Outcome, query::machine::RequiredKeys};
     use lemma_engine::runtime::{Input, ReqVal};
     let plan = parts_plan(
         "spec part
@@ -1895,14 +1895,17 @@ rule initial_price: (components -> first).price",
         input.set(&plan, "components", ReqVal::Rows(count)).unwrap();
         let mut answer = plan.evaluate(input).unwrap();
         assert!(matches!(answer.outcome(price), Some(Outcome::Violation(_))));
-        assert!(matches!(answer.must(price).unwrap(), Some(MustKeys::All)));
+        assert!(matches!(
+            answer.required(price).unwrap(),
+            Some(RequiredKeys::All)
+        ));
     }
 }
 
 #[test]
 fn alternating_component_costs_follow_only_the_selected_member_at_each_depth() {
     use lemma_engine::core::{
-        eval::{cells::path_segments, heap::Seg, outcome::Outcome, query::machine::MustKeys},
+        eval::{cells::path_segments, heap::Seg, outcome::Outcome, query::machine::RequiredKeys},
         math::rationals::from_i64,
     };
     use lemma_engine::runtime::{Input, ReqVal};
@@ -1939,7 +1942,7 @@ rule worked: labour + (components -> sum components.assembled)",
         assert!(!known.spells(&other));
         assert!(!needed.spells(&other));
     }
-    let Some(MustKeys::Keys(keys)) = answer.must(total).unwrap() else {
+    let Some(RequiredKeys::Keys(keys)) = answer.required(total).unwrap() else {
         panic!("assembly suffices when a part has no components")
     };
     assert_eq!(keys.len(), 1);

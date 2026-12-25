@@ -80,10 +80,10 @@ theorem supplied_probes {labels : Bool → List Nat}
     let used := c.req k = none ∧ Reads (labels b) k
     let required := ∀ d, Reads (labels d) k
     (PathDemand c A π guards k ↔ used) ∧
-    (SemanticNeeded c A π k ↔ used) ∧
-    (RefinedMust c A π guards k ↔ required) ∧
-    (SemanticMust c A π k ↔ required) ∧
-    (SemanticNeeded c.empty A π k ↔ ∃ d, Reads (labels d) k) := by
+    (SemanticOpen c A π k ↔ used) ∧
+    (RefinedRequired c A π guards k ↔ required) ∧
+    (SemanticRequired c A π k ↔ required) ∧
+    (SemanticOpen c.empty A π k ↔ ∃ d, Reads (labels d) k) := by
   intro π used required
   let routes : Bool → Paths := fun d => {labels d}
   have regions : ∀ d, Region c D l d x booleans (routes d) := fun d => (paths d).region
@@ -91,13 +91,13 @@ theorem supplied_probes {labels : Bool → List Nat}
   have bound : Bounded c routes r := .inr fun j h => ⟨b,_,rfl,reads j h⟩
   have cover : Covered c D x routes r :=
     fun j h => (paths b).support root supplied (reads j h.2.1)
-  obtain ⟨path,_,_,must,needed,all⟩ :=
+  obtain ⟨path,_,_,req,needed,all⟩ :=
     partial_inputs empty setup bound root target regions residual cover active k
-  have relevant : SemanticNeeded c A π k ↔ used := by
+  have relevant : SemanticOpen c A π k ↔ used := by
     refine ⟨fun h => ⟨(needed.mp h).1,reads k (needed.mp h).2.1⟩,?_⟩
     exact fun h => ((paths b).support root supplied h.2).relevant setup root.definition target h.1
-  have necessary : SemanticMust c A π k ↔ required := by simpa [routes,required] using all
-  refine ⟨path.trans relevant,relevant,must.trans necessary,necessary,?_⟩
+  have necessary : SemanticRequired c A π k ↔ required := by simpa [routes,required] using all
+  refine ⟨path.trans relevant,relevant,req.trans necessary,necessary,?_⟩
   simpa [routes] using (exact_inputs empty root target regions active k).2.2.2.2.1
 
 /-- Deleting the supplied keys from empty-input relevance is unsound.
@@ -109,7 +109,7 @@ theorem unchosen_probe {labels : Bool → List Nat}
     (paths : ∀ d, ProbePath D l d x (labels d))
     (absent : c.req k = none) (other : Reads (labels (!b)) k) (unused : ¬ Reads (labels b) k) :
     let π : Place := ⟨c.rootInstance.frame owner,x⟩
-    (SemanticNeeded c.empty A π k ∧ c.req k = none) ∧ ¬ SemanticNeeded c A π k := by
+    (SemanticOpen c.empty A π k ∧ c.req k = none) ∧ ¬ SemanticOpen c A π k := by
   have eq := supplied_probes empty setup root supplied target paths
     (guards := {guardPlace c l}) rfl k
   exact ⟨⟨eq.2.2.2.2.mpr ⟨_,other⟩,absent⟩,fun h => unused (eq.2.1.mp h).2⟩

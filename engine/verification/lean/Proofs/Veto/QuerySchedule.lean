@@ -137,11 +137,11 @@ theorem cut_repeated_or_unconditional (law : TotalLaw c es)
   exact .inl (distinct left right)
 
 theorem cut_iff (setup : Setup c A) :
-    Cut c (fun y => ReportedMust c A y []) g r src π ↔ ExcludesSources c A g r src π :=
+    Cut c (fun y => ReportedRequired c A y []) g r src π ↔ ExcludesSources c A g r src π :=
   ⟨fun h => SourceExclusion.pull h rfl
-    (fun _ block => SplitMust.accepting.mpr block.to_must) (fun _ eq => eq) (fun _ need => need),
+    (fun _ block => SplitRequired.accepting.mpr block.to_required) (fun _ eq => eq) (fun _ need => need),
    fun h => SourceExclusion.pull h rfl
-    (fun _ block => .of_must setup (SplitMust.accepting.mp block)) (fun _ eq => eq)
+    (fun _ block => .of_required setup (SplitRequired.accepting.mp block)) (fun _ eq => eq)
     (fun _ need => need)⟩
 
 theorem repeated_or_unconditional (setup : Setup c A) (law : TotalLaw c es)

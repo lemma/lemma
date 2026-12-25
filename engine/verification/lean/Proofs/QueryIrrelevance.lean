@@ -245,12 +245,12 @@ theorem reach_row {c c' : Ctx} {A : Annotations} (hS : Setup c A) {π ρ : Place
 
 /-- A `given` with no fallback that no argument binds, pending from a place of the answer in the
 answer world of `c`, whose key matches a key that `c` does not supply and whose rows are on paths of
-sites, gives that key to `needed`. -/
-theorem needed_of_pending {c : Ctx} {A : Annotations} (hS : Setup c A) {π : Place}
+sites, gives that key to `open`. -/
+theorem demand_of_pending {c : Ctx} {A : Annotations} (hS : Setup c A) {π : Place}
     {Φ : Frame} {l : Nat}
     (hp : Pending (c.answerWorld) π ⟨Φ, .given l none⟩) (harg : Φ.instance.argument l = none)
     {k : Key} (hm : Key.Matches (Φ.keyOf l) k) (hks : c.RowsSited k) (hk : c.req k = none) :
-    Needed c A π k := by
+    SourceDemand c A π k := by
   obtain ⟨ρ₂, hρ, hpend₂⟩ := sim_pending_answer hS hS (Widens.refl hS).1 hp (PRel.refl _ π)
   obtain ⟨Ψ, rfl, hΦ⟩ := QuerySim.prel_mk hρ
   exact ⟨Ψ, l, hpend₂, (IRel.argument_none (FRel.instance hΦ) l) harg,
@@ -281,7 +281,7 @@ variable {c τ : Ctx} {A : Annotations} {π : Place}
 /-- A key of the reach that `c` does not supply, and that no extension may add, `τ` does not supply
 either. -/
 theorem tau_none (hS : Setup c A) (hSτ : Setup τ A) (hp : τ.prog = c.prog)
-    (ha : τ.ann = c.ann) (H : ∀ k, Needed c A π k ∨ Known c A π k → τ.req k = c.req k)
+    (ha : τ.ann = c.ann) (H : ∀ k, SourceDemand c A π k ∨ Known c A π k → τ.req k = c.req k)
     {k : Key} (hr : Segment.position 0 ∉ k → Reach c A π k) (hc : c.req k = none) (hN : ¬ NK c k) :
     τ.req k = none := by
   by_contra hne
@@ -294,7 +294,7 @@ theorem tau_none (hS : Setup c A) (hSτ : Setup τ A) (hp : τ.prog = c.prog)
 
 /-- On the reach, `τ` agrees with `mix c τ`. -/
 theorem mix_agree (hS : Setup c A) (hSτ : Setup τ A) (hp : τ.prog = c.prog)
-    (ha : τ.ann = c.ann) (H : ∀ k, Needed c A π k ∨ Known c A π k → τ.req k = c.req k)
+    (ha : τ.ann = c.ann) (H : ∀ k, SourceDemand c A π k ∨ Known c A π k → τ.req k = c.req k)
     {k : Key} (hr : Segment.position 0 ∉ k → Reach c A π k) : τ.req k = mix c τ k := by
   by_cases hc : c.req k = none
   · by_cases hN : NK c k
@@ -320,10 +320,10 @@ theorem widens_mix (hS : Setup c A) (hSτ : Setup τ A) (hp : τ.prog = c.prog)
 
 /-- A row key of the value that `c` supplies to a pending place, of a list without a fallback that
 `c` does not supply, `τ` does not supply either: the first row on its path that `c` does not make is
-read, as `present`, at a pending `given` whose key is `needed`. -/
+read, as `present`, at a pending `given` whose key is `open`. -/
 theorem row_none {es : List Entry} (hS : Setup c A) (hSτ : Setup τ A)
     (hT : TotalLaw c es) (hp : τ.prog = c.prog) (ha : τ.ann = c.ann)
-    (H : ∀ k, Needed c A π k ∨ Known c A π k → τ.req k = c.req k) {i : Nat} {e₀ : Entry}
+    (H : ∀ k, SourceDemand c A π k ∨ Known c A π k → τ.req k = c.req k) {i : Nat} {e₀ : Entry}
     (he₀ : es[i]? = some e₀)
     (hreach : Reaches (c.answerWorld) π e₀.place)
     (hpend : Pending (c.answerWorld) π e₀.place) (hP : e₀.outcome.HasPresent) {Φ : Frame} {l : Nat}
@@ -399,8 +399,8 @@ theorem row_none {es : List Entry} (hS : Setup c A) (hSτ : Setup τ A)
           simp [Outcome.HasPresent, Ctx.raise, Outcome.sources]
         have hpend' := Pending.read hpend ((hsound i e₀ he₀).2 _ hin) hmbp
         rw [hg2] at hpend'
-        have hneed : Needed c A π (p ++ [.label l2]) :=
-          needed_of_pending hS hpend' hb2 (by
+        have hneed : SourceDemand c A π (p ++ [.label l2]) :=
+          demand_of_pending hS hpend' hb2 (by
             have hpath := Lemma.Ir.InstanceAt.path_eq hi
             have hz : Segment.position 0 ∉ p ++ [.label l2] := by
               simpa using QuerySimGiven.InstanceAt.no_zero hi
@@ -433,7 +433,7 @@ outcome in both answers. -/
 theorem core {es esτ : List Entry} (hS : Setup c A) (hSτ : Setup τ A)
     (hT : TotalLaw c es) (hTτ : TotalLaw τ esτ)
     (hp : τ.prog = c.prog) (hδ : τ.δ = c.δ) (ha : τ.ann = c.ann)
-    (H : ∀ k, Needed c A π k ∨ Known c A π k → τ.req k = c.req k) :
+    (H : ∀ k, SourceDemand c A π k ∨ Known c A π k → τ.req k = c.req k) :
     ∀ (i : Nat) (e₀ : Entry), es[i]? = some e₀ → Reaches (c.answerWorld) π e₀.place →
       (¬ e₀.outcome.HasPresent ∨ Pending (c.answerWorld) π e₀.place) →
       ∀ eτ ∈ esτ, eτ.place = e₀.place → eτ.outcome = e₀.outcome := by
@@ -491,7 +491,7 @@ theorem core {es esτ : List Entry} (hS : Setup c A) (hSτ : Setup τ A)
             | some x => exact absurd hN (not_nk_of_fallback hS hT (List.mem_of_getElem? he₀) hρ)
             | none =>
               have := H (Φ.instance.path ++ [.label l])
-                (Or.inl (needed_of_pending hS (hρ ▸ hpend) harg (Lemma.Ir.QueryFinitePattern.finP_matches_self hK0)
+                (Or.inl (demand_of_pending hS (hρ ▸ hpend) harg (Lemma.Ir.QueryFinitePattern.finP_matches_self hK0)
                   (entry_key_rowsSited hS hT (List.mem_of_getElem? he₀) hρ) hc))
               rwa [hc] at this
           · exact tau_none hS hSτ hp ha H (fun _ => hrkg) hc hN

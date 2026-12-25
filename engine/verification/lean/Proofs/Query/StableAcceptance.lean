@@ -1,5 +1,5 @@
 module
-public import Proofs.Query.MustWork
+public import Proofs.Query.RequiredWork
 
 @[expose] public section
 open Lemma.plan.occurrences.Direct.Insts
@@ -14,7 +14,7 @@ variable {C : Caps} {ctx : eval.context.Ctx} {S : Start} {P b k : Nat} {rt : Rat
   {c : Ctx} {gl : Nat} {π : Place} {pi : eval.outcome.Place} {wd : eval.query.world.World}
   {heap heap' : eval.heap.Heap} {ps : List Place}
 
-open Lemma.Link.CloseLoop Lemma.Link.QueryTop Lemma.Link.MustLoop
+open Lemma.Link.CloseLoop Lemma.Link.QueryTop Lemma.Link.RequiredLoop
 
 theorem accepting_goes (R : Rest C ctx nodes c S wd heap ps)
     (he : HeapExtends heap heap') (hwf : WfHeap nodes heap') (hsm : CellsSmall heap')
@@ -61,9 +61,9 @@ noncomputable def selectionReserve (c : Ctx) (π : Place) (P : Nat) : Nat :=
   min P ((c.possible c.ann).places c.ann π.frame.start) + 1
 
 noncomputable def selectionCharge (c : Ctx) (π : Place) (P : Nat) : Nat :=
-  mustCost c π - selectionReserve c π P
+  requiredCost c π - selectionReserve c π P
 
-theorem selectionCharge_le : selectionCharge c π P ≤ mustCost c π := Nat.sub_le _ _
+theorem selectionCharge_le : selectionCharge c π P ≤ requiredCost c π := Nat.sub_le _ _
 
 theorem widening_reserve (V : WideEnv C ctx nodes c S P rt b)
     (R : Rest C ctx nodes c S wd heap ps) :
@@ -78,11 +78,11 @@ the actual call to the viability solver. -/
 theorem accepting_solve {es : List Entry} {e : Entry} (hT : TotalLaw c es) (he : e ∈ es)
     (V : WideEnv C ctx wd.ctx.program.exprs.nodes.val c S P rt b)
     (R : Rest C ctx wd.ctx.program.exprs.nodes.val c S wd heap ps)
-    {A : eval.query.world.World} (hc : A.ctx = mustCtx wd.ctx) (hk : A.kind = .Accepting)
+    {A : eval.query.world.World} (hc : A.ctx = requiredCtx wd.ctx) (hk : A.kind = .Accepting)
     (hA : WorldRep wd.ctx.program.exprs.nodes.val c (worldOf c .Accepting) A heap [])
     (ways : A.ways.ways.val.length = 1) (glob : A.global_sets.val = []) (prev : A.prev.val = [])
     (hp : PlaceRep wd.ctx.program.exprs.nodes.val heap pi e.place) :
-    Post (eval.query.machine.try_solve Lemma_irEvalQueryMachineMustBuffer A heap pi false ()) fun r =>
+    Post (eval.query.machine.try_solve Lemma_irEvalQueryMachineRequiredBuffer A heap pi false ()) fun r =>
       OnErr r.1 (Full (owes c S P rt b gl wd heap ps + selectionCharge c e.place P)) ∧
       ∀ u, r.1 = .Ok u →
         r.2.2.1.cells.val.length - heap.cells.val.length ≤ selectionCharge c e.place P ∧

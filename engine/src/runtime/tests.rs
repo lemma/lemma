@@ -191,7 +191,7 @@ fn opening_and_filling_a_requirement_are_independent_requests() {
     let (needed, known) = open.query(SECOND_NET).unwrap().expect("second rule");
     assert!(needed.spells(&key(FIRST)));
     assert!(!known.spells(&key(FIRST)));
-    let Some(MustKeys::Keys(keys)) = open.must(SECOND_NET).unwrap() else {
+    let Some(RequiredKeys::Keys(keys)) = open.required(SECOND_NET).unwrap() else {
         panic!("expected finite mandatory inputs")
     };
     assert_eq!(keys.len(), 1);

@@ -135,7 +135,7 @@ theorem inspection_recovery_required {v : Value} {k : Key}
     (guarded : Memo.ofEntries (es.take i) ⟨Φ,test⟩ = some decision)
     (step : Step t (Memo.ofEntries (es.take i)) ⟨Φ,.choose primary [(test,secondary)] ty⟩
       reads (.val v))
-    (required : SemanticMust c A ⟨Φ,secondary⟩ k) : t.req k ≠ none := by
+    (required : SemanticRequired c A ⟨Φ,secondary⟩ k) : t.req k ≠ none := by
   obtain ⟨_,_,_,_,hit⟩ := inspection_recovery setup law blocked check guarded step
   obtain ⟨j,e,_,get,pos,out⟩ := Memo.ofEntries_take hit
   exact required t ⟨setup,prog,prec,ann,es,law,e,List.mem_iff_getElem?.mpr ⟨j,get⟩,pos,v,out⟩

@@ -5,11 +5,11 @@
 //! `present` for `Pending`. The places and the keys of the `given`s are compared with the closure of
 //! the machine.
 //!
-//! `Must` (`Query.lean`) is computed by brute force as the least fixpoint of its rules, iterated
-//! over the concrete places the rules meet, and compared with `must`; the expected keys are also
+//! `RequiredByForm` (`Query.lean`) is computed by brute force as the least fixpoint of its rules, iterated
+//! over the concrete places the rules meet, and compared with `required`; the expected keys are also
 //! given by hand.
 
-use super::{close, must, Closed, Closure, MustKeys};
+use super::{close, required, Closed, Closure, RequiredKeys};
 use crate::eval::cells::{
     frame_instance, instance_argument, instance_definition, instance_path, make_instance,
     member_place, path_of_prefix, path_push, path_segments,
@@ -196,11 +196,11 @@ fn check_closures(w: &mut World, heap: &mut Heap, entry: Place) -> (Closed, Clos
     (reaches, pending)
 }
 
-/// The keys of the `given`s of a closure, without a fallback when `needed`.
-fn keys_of(heap: &mut Heap, cl: &Closed, needed: bool) -> Vec<usize> {
+/// The keys of the `given`s of a closure, without a fallback when `open`.
+fn keys_of(heap: &mut Heap, cl: &Closed, open: bool) -> Vec<usize> {
     let mut out = Vec::new();
     for g in &cl.givens {
-        if needed && g.fallback {
+        if open && g.fallback {
             continue;
         }
         let k = path_push(heap, g.instance, Seg::Label(g.label));
@@ -218,7 +218,7 @@ fn same_keys(a: &[usize], b: &[Vec<Seg>], heap: &mut Heap) -> bool {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Must by brute force
+// The required keys by brute force
 
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Ks {
@@ -282,8 +282,8 @@ impl Snapshot {
     }
 }
 
-/// The set of a place by the rules of `Must` from the sets of the places they need.
-fn must_rule(w: &mut World, heap: &mut Heap, p: Place, snap: &mut Snapshot) -> Ks {
+/// The set of a place by the rules of `RequiredByForm` from the sets of the places they need.
+fn required_rule(w: &mut World, heap: &mut Heap, p: Place, snap: &mut Snapshot) -> Ks {
     let ctx = w.ctx;
     let node = &ctx.program.exprs.nodes[p.expr];
     let i = frame_instance(heap, p.frame);
@@ -334,7 +334,7 @@ fn must_rule(w: &mut World, heap: &mut Heap, p: Place, snap: &mut Snapshot) -> K
             acc = uni(&acc, &all);
         }
         Node::Choose(d, bs, _) => {
-            // MustChoose over bs.reverse, unfolded from the first read
+            // RequiredChoose over bs.reverse, unfolded from the first read
             let read: Vec<&Branch> = bs.iter().rev().collect();
             let mut alts = Vec::new();
             // the default after every way, or a condition after the ways before it
@@ -374,10 +374,10 @@ fn must_rule(w: &mut World, heap: &mut Heap, p: Place, snap: &mut Snapshot) -> K
     acc
 }
 
-/// `Must` over the places its rules meet from a place. Below a possible row a place must have every
+/// `RequiredByForm` over the places its rules meet from a place. Below a possible row a place must have every
 /// key or none: every key unless the rules give it a value, by the greatest fixpoint. The other places
 /// have the least fixpoint of the rules over those.
-pub(crate) fn brute_must(w: &mut World, heap: &mut Heap, entry: Place) -> Ks {
+pub(crate) fn brute_required(w: &mut World, heap: &mut Heap, entry: Place) -> Ks {
     let none = || Ks::Keys(Vec::new());
     // the places met: which they are does not depend on the sets
     let mut places: Vec<Place> = vec![entry];
@@ -388,7 +388,7 @@ pub(crate) fn brute_must(w: &mut World, heap: &mut Heap, entry: Place) -> Ks {
             sets: Vec::new(),
             met: Vec::new(),
         };
-        must_rule(w, heap, places[k], &mut snap);
+        required_rule(w, heap, places[k], &mut snap);
         for q in snap.met {
             if !places
                 .iter()
@@ -423,7 +423,7 @@ pub(crate) fn brute_must(w: &mut World, heap: &mut Heap, entry: Place) -> Ks {
                     sets: sets.clone(),
                     met: Vec::new(),
                 };
-                let s = match must_rule(w, heap, places[k], &mut snap) {
+                let s = match required_rule(w, heap, places[k], &mut snap) {
                     Ks::Keys(_) if below => none(),
                     s => s,
                 };
@@ -438,18 +438,23 @@ pub(crate) fn brute_must(w: &mut World, heap: &mut Heap, entry: Place) -> Ks {
     sets[0].clone()
 }
 
-pub(crate) fn must_ks(m: MustKeys) -> Ks {
+pub(crate) fn required_ks(m: RequiredKeys) -> Ks {
     match m {
-        MustKeys::All => Ks::All,
-        MustKeys::Keys(ks) => Ks::Keys(ks),
+        RequiredKeys::All => Ks::All,
+        RequiredKeys::Keys(ks) => Ks::Keys(ks),
     }
 }
 
-/// `must` and the brute force agree; the set.
-fn check_must(w: &mut World, heap: &mut Heap, p: Place) -> Ks {
-    let m = must_ks(must(w, heap, p).unwrap());
-    let b = brute_must(w, heap, p);
-    assert!(same_ks(&m, &b), "must {:?} and the brute force {:?}", m, b);
+/// `required` and the brute force agree; the set.
+fn check_required(w: &mut World, heap: &mut Heap, p: Place) -> Ks {
+    let m = required_ks(required(w, heap, p).unwrap());
+    let b = brute_required(w, heap, p);
+    assert!(
+        same_ks(&m, &b),
+        "required {:?} and the brute force {:?}",
+        m,
+        b
+    );
     m
 }
 
@@ -486,7 +491,7 @@ fn rows_program(fallback: bool) -> Prepared {
 }
 
 #[test]
-fn must_binder_stops_on_refused_position_storage() {
+fn required_binder_stops_on_refused_position_storage() {
     use crate::eval::cells::{frame_extend, make_instance, thunk_ready, value_inst};
     use crate::eval::storage::{Reservations, Stop};
 
@@ -511,7 +516,7 @@ fn must_binder_stops_on_refused_position_storage() {
         sizes: vec![13],
         grants: 1,
     };
-    let result = super::Musts::new(true).try_form_set(
+    let result = super::Requireds::new(true).try_form_set(
         &mut world,
         &mut heap,
         Place { frame, expr },
@@ -599,8 +604,8 @@ fn a_given_with_a_fallback() {
         let roots = ctx.root_places(&mut heap);
         let mut w = World::new(ctx, Kind::Widening);
         let (reaches, pending) = check_closures(&mut w, &mut heap, roots[2]);
-        let needed = keys_of(&mut heap, &pending, true);
-        assert!(same_keys(&needed, &[vec![Seg::Label(1)]], &mut heap));
+        let open = keys_of(&mut heap, &pending, true);
+        assert!(same_keys(&open, &[vec![Seg::Label(1)]], &mut heap));
         let all = keys_of(&mut heap, &reaches, false);
         assert!(same_keys(
             &all,
@@ -641,16 +646,19 @@ fn a_given_with_a_fallback() {
         let all = keys_of(&mut heap, &reaches, false);
         assert!(same_keys(&all, &[vec![Seg::Label(0)]], &mut heap));
     }
-    // must: a given with a fallback must have nothing (a request may supply it or not)
+    // required: a given with a fallback must have nothing (a request may supply it or not)
     let request = Request::new();
     let ctx = Ctx::new(&p, &request);
     let roots = ctx.root_places(&mut heap);
     let mut w = World::new(ctx, Kind::Accepting);
     assert_eq!(
-        check_must(&mut w, &mut heap, roots[2]),
+        check_required(&mut w, &mut heap, roots[2]),
         Ks::Keys(Vec::new())
     );
-    assert_eq!(check_must(&mut w, &mut heap, roots[1]), Ks::Keys(vec![k1]));
+    assert_eq!(
+        check_required(&mut w, &mut heap, roots[1]),
+        Ks::Keys(vec![k1])
+    );
 }
 
 /// A member that names units: `g` (label 0) an amount with no fallback, ranked above the unit `0`
@@ -755,17 +763,20 @@ fn a_member_that_names_units() {
             &mut heap
         ));
     }
-    // must: g must have its own key only (a value need not name the unit)
+    // required: g must have its own key only (a value need not name the unit)
     let request = Request::new();
     let ctx = Ctx::new(&p, &request);
     let roots = ctx.root_places(&mut heap);
     let mut w = World::new(ctx, Kind::Accepting);
     let k0 = key(&mut heap, &[Seg::Label(0)]);
-    assert_eq!(check_must(&mut w, &mut heap, roots[0]), Ks::Keys(vec![k0]));
+    assert_eq!(
+        check_required(&mut w, &mut heap, roots[0]),
+        Ks::Keys(vec![k0])
+    );
 }
 
 #[test]
-fn must_of_recursive_rows() {
+fn required_of_recursive_rows() {
     let p = rows_program(false);
     let mut heap = Heap::new();
     let empty = Request::new();
@@ -776,14 +787,14 @@ fn must_of_recursive_rows() {
     let mut w = World::new(actx, Kind::Accepting);
     let k_items = key(&mut heap, &[l(0)]);
     assert_eq!(
-        check_must(&mut w, &mut heap, roots[1]),
+        check_required(&mut w, &mut heap, roots[1]),
         Ks::Keys(vec![k_items])
     );
     // the places of a possible row must have nothing (no key of them is one request's)
     let r0 = row_path(&mut heap);
     let row0 = make_instance(&mut heap, 1, r0, Vec::new());
     let tot = ctx_member(actx, &mut heap, row0, 2);
-    assert_eq!(check_must(&mut w, &mut heap, tot), Ks::Keys(Vec::new()));
+    assert_eq!(check_required(&mut w, &mut heap, tot), Ks::Keys(Vec::new()));
     // the places of supplied rows (partly supplied request): v and the rows of the row
     for pos in [1, 2] {
         let rk = key(&mut heap, &[l(0), Seg::Position(pos)]);
@@ -791,7 +802,7 @@ fn must_of_recursive_rows() {
         let tot = ctx_member(actx, &mut heap, row, 2);
         let kv = key(&mut heap, &[l(0), Seg::Position(pos), l(1)]);
         let kr = key(&mut heap, &[l(0), Seg::Position(pos), l(0)]);
-        let got = check_must(&mut w, &mut heap, tot);
+        let got = check_required(&mut w, &mut heap, tot);
         assert!(same_ks(&got, &Ks::Keys(vec![kv, kr])), "{:?}", got);
     }
     // with fallbacks, the root must have nothing, and a row its `v`
@@ -800,14 +811,14 @@ fn must_of_recursive_rows() {
     let roots = actx.root_places(&mut heap);
     let mut w = World::new(actx, Kind::Accepting);
     assert_eq!(
-        check_must(&mut w, &mut heap, roots[1]),
+        check_required(&mut w, &mut heap, roots[1]),
         Ks::Keys(Vec::new())
     );
     let rk = key(&mut heap, &[l(0), Seg::Position(1)]);
     let row = make_instance(&mut heap, 1, rk, Vec::new());
     let tot = ctx_member(actx, &mut heap, row, 2);
     let kv = key(&mut heap, &[l(0), Seg::Position(1), l(1)]);
-    assert_eq!(check_must(&mut w, &mut heap, tot), Ks::Keys(vec![kv]));
+    assert_eq!(check_required(&mut w, &mut heap, tot), Ks::Keys(vec![kv]));
 }
 
 fn ctx_member(ctx: Ctx, heap: &mut Heap, instance: usize, l: usize) -> Place {
@@ -817,7 +828,7 @@ fn ctx_member(ctx: Ctx, heap: &mut Heap, instance: usize, l: usize) -> Place {
 }
 
 #[test]
-fn must_of_junctions_choose_projections_and_violate() {
+fn required_of_junctions_choose_projections_and_violate() {
     // root: a (0), b (1), c (2) givens with no fallback; and_ab (3) = a and b; or_ac (4) = a or c;
     // ch (5) = choose default b, ways [(c, a), (a, b)]; inst (6) = apply of def 1 binding its
     // member 0 to a; pr (7) = inst.1; bad (8) = violate; mix (9) = a + bad; pr0 (10) = inst.0;
@@ -898,33 +909,48 @@ fn must_of_junctions_choose_projections_and_violate() {
             let mut cells = Heap::new();
             let root = ctx.root_places(&mut cells)[label];
             let mut world = World::new(ctx, Kind::Accepting);
-            let result = super::try_must(&mut world, &mut cells, root, host)?;
-            Ok((must_ks(result), brute_must(&mut world, &mut cells, root)))
+            let result = super::try_required(&mut world, &mut cells, root, host)?;
+            Ok((
+                required_ks(result),
+                brute_required(&mut world, &mut cells, root),
+            ))
         });
         assert!(same_ks(&checked.0, &checked.1));
     }
     // and, or: the keys every operand must have
     assert_eq!(
-        check_must(&mut w, &mut heap, roots[3]),
+        check_required(&mut w, &mut heap, roots[3]),
         Ks::Keys(Vec::new())
     );
     assert_eq!(
-        check_must(&mut w, &mut heap, roots[4]),
+        check_required(&mut w, &mut heap, roots[4]),
         Ks::Keys(Vec::new())
     );
     // choose: read (a, b) first: a; else (b ∩ ((c ∪ (a ∩ b)))) = nothing more
-    assert_eq!(check_must(&mut w, &mut heap, roots[5]), Ks::Keys(vec![ka]));
+    assert_eq!(
+        check_required(&mut w, &mut heap, roots[5]),
+        Ks::Keys(vec![ka])
+    );
     // projection: what the member must have in the instance, x bound to a
-    let got = check_must(&mut w, &mut heap, roots[7]);
+    let got = check_required(&mut w, &mut heap, roots[7]);
     assert!(same_ks(&got, &Ks::Keys(vec![ka, ky])), "{:?}", got);
-    assert_eq!(check_must(&mut w, &mut heap, roots[10]), Ks::Keys(vec![ka]));
+    assert_eq!(
+        check_required(&mut w, &mut heap, roots[10]),
+        Ks::Keys(vec![ka])
+    );
     // violate never gives a value
-    assert_eq!(check_must(&mut w, &mut heap, roots[8]), Ks::All);
-    assert_eq!(check_must(&mut w, &mut heap, roots[9]), Ks::All);
+    assert_eq!(check_required(&mut w, &mut heap, roots[8]), Ks::All);
+    assert_eq!(check_required(&mut w, &mut heap, roots[9]), Ks::All);
     // and of a key and a violation: the key
-    assert_eq!(check_must(&mut w, &mut heap, roots[11]), Ks::Keys(vec![ka]));
+    assert_eq!(
+        check_required(&mut w, &mut heap, roots[11]),
+        Ks::Keys(vec![ka])
+    );
     // and of two keys: none; or of a key with itself: the key
-    assert_eq!(check_must(&mut w, &mut heap, roots[12]), Ks::Keys(vec![kb]));
+    assert_eq!(
+        check_required(&mut w, &mut heap, roots[12]),
+        Ks::Keys(vec![kb])
+    );
 }
 
 #[test]
@@ -999,21 +1025,21 @@ fn a_member_that_names_units_in_a_row() {
         let roots = ctx.root_places(&mut heap);
         let mut w = World::new(ctx, Kind::Widening);
         let (reaches, pending) = check_closures(&mut w, &mut heap, roots[1]);
-        let needed = keys_of(&mut heap, &pending, true);
+        let open = keys_of(&mut heap, &pending, true);
         let p2 = Seg::Position(2);
         let expected = [vec![l(0), p2, l(0)], vec![l(0), p2, l(1)]];
-        assert!(same_keys(&needed, &expected, &mut heap), "{:?}", needed);
+        assert!(same_keys(&open, &expected, &mut heap), "{:?}", open);
         let all = keys_of(&mut heap, &reaches, false);
         assert!(all.contains(&k_g1) && all.contains(&k_s1) && all.contains(&k_items));
     }
-    // must: the total must have items only (a row may be supplied or not)
+    // required: the total must have items only (a row may be supplied or not)
     let request = Request::new();
     let ctx = Ctx::new(&p, &request);
     let roots = ctx.root_places(&mut heap);
     let mut w = World::new(ctx, Kind::Accepting);
     let k_items = key(&mut heap, &[l(0)]);
     assert_eq!(
-        check_must(&mut w, &mut heap, roots[1]),
+        check_required(&mut w, &mut heap, roots[1]),
         Ks::Keys(vec![k_items])
     );
 }
@@ -1071,7 +1097,7 @@ fn first_row_program() -> Prepared {
 }
 
 #[test]
-fn must_of_a_member_of_the_first_row() {
+fn required_of_a_member_of_the_first_row() {
     let p = first_row_program();
     let request = Request::new();
     let ctx = Ctx::new(&p, &request);
@@ -1096,9 +1122,9 @@ fn must_of_a_member_of_the_first_row() {
     // in one world for all places, and in a world of its own for each
     let mut shared = World::new(ctx, Kind::Accepting);
     for (l, want) in expected {
-        assert_eq!(check_must(&mut shared, &mut heap, roots[l]), want);
+        assert_eq!(check_required(&mut shared, &mut heap, roots[l]), want);
         let mut own = World::new(ctx, Kind::Accepting);
-        assert_eq!(check_must(&mut own, &mut heap, roots[l]), want);
+        assert_eq!(check_required(&mut own, &mut heap, roots[l]), want);
     }
 }
 
@@ -1178,7 +1204,7 @@ fn selection_uses_value_viability_without_dropping_inspection_or_shared_inputs()
         let ctx = Ctx::new(&p, &request);
         let roots = ctx.root_places(&mut heap);
         let mut world = World::new(ctx, Kind::Widening);
-        for (root, guard_needed, quantity_needed) in [
+        for (root, guard_open, quantity_open) in [
             (2, false, false),
             (3, false, true),
             (4, supplied.is_none(), false),
@@ -1186,8 +1212,8 @@ fn selection_uses_value_viability_without_dropping_inspection_or_shared_inputs()
         ] {
             let (selected, _) = super::viable_pending(&mut world, &mut heap, roots[root]).unwrap();
             let keys = keys_of(&mut heap, &selected, true);
-            assert_eq!(keys.contains(&approval_key), guard_needed);
-            assert_eq!(keys.contains(&quantity_key), quantity_needed);
+            assert_eq!(keys.contains(&approval_key), guard_open);
+            assert_eq!(keys.contains(&quantity_key), quantity_open);
             let pending = close(&mut world, &mut heap, roots[root], Closure::Pending).unwrap();
             let sources = keys_of(&mut heap, &pending, true);
             assert!(keys.iter().all(|k| sources.contains(k)));
@@ -1253,10 +1279,10 @@ fn viable_sources_share_a_fallback_with_a_blocked_alternative() {
         let root = ctx.root_places(&mut heap)[3];
         let mut world = World::new(ctx, Kind::Widening);
         let (selected, _) = super::viable_pending(&mut world, &mut heap, root).unwrap();
-        let needed = super::super::graph::needed_graph(&heap, &selected).unwrap();
-        assert!(needed.spells(&[Seg::Label(0)]));
-        assert_eq!(needed.spells(&[Seg::Label(1)]), !supplied);
-        assert!(!needed.spells(&[Seg::Label(2)]));
+        let open = super::super::graph::open_graph(&heap, &selected).unwrap();
+        assert!(open.spells(&[Seg::Label(0)]));
+        assert_eq!(open.spells(&[Seg::Label(1)]), !supplied);
+        assert!(!open.spells(&[Seg::Label(2)]));
         let reached = close(&mut world, &mut heap, root, Closure::Reaches).unwrap();
         let known = super::super::graph::known_graph(&mut world, &heap, &reached).unwrap();
         assert!(known.spells(&[Seg::Label(2)]));

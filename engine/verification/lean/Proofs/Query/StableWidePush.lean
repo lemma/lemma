@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.SizeClose
-public import Proofs.Query.MustLoop
+public import Proofs.Query.RequiredLoop
 import all Aeneas.Data.List.List
 
 /-! Scheduling a missing operand or a batch of projected members keeps
@@ -20,7 +20,7 @@ theorem push_needs_goes (R : Rest C ctx nodes c S W heap ps)
     {q : eval.outcome.Place} {more : Slice eval.outcome.Place}
     (rep : ∀ p ∈ q :: more.val, ∃ π, PlaceRep nodes heap p π)
     (stack : alloc.vec.Vec Usize) :
-    Post (eval.query.machine.try_push_needs Lemma_irEvalQueryMachineMustBuffer W q more stack ()) fun r =>
+    Post (eval.query.machine.try_push_needs Lemma_irEvalQueryMachineRequiredBuffer W q more stack ()) fun r =>
       OnErr r.1 (Full (owes c S P rt b gl W heap ps + (more.val.length + 1))) ∧
       ∀ u, r.1 = .Ok u → ∃ ps', Goes C ctx nodes c S P rt b gl (more.val.length + 1)
         W heap ps r.2.1 heap ps' ∧ r.2.2.1.val.length ≤ stack.val.length + (more.val.length + 1) := by

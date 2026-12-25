@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.ConditionMandatory
 public import Proofs.Query.ConditionCandidates
-public import Proofs.Query.MustParts
+public import Proofs.Query.RequiredParts
 public import Proofs.Query.WorkCaps
 
 /-! Mandatory propagation uses one reverse edge per vote. An unresolved
@@ -15,7 +15,7 @@ namespace Lemma.Ir.Execution.Conditions
 open PatternWitness PatternWitness.Work
 
 variable {c : Ctx} {es : List Entry} {base : Place → Bool} {π g : Place}
-  {guards : List Place} {keys : List Key} {answers : Place → MustKeys}
+  {guards : List Place} {keys : List Key} {answers : Place → RequiredKeys}
 
 theorem gate_capacity (P : Program) (base same : Place → Bool) (b : Bool)
     (places : List Place) :
@@ -90,7 +90,7 @@ theorem schedule_length (π : Place) (guards : List Place) (keys : List Key) :
 
 /-- Charge only passes that were visited. Any subsequence of the full
 schedule obeys the same bound, including the empty-key-only case. -/
-theorem schedule_bound (law : TotalLaw c es) (answers : Place → MustKeys)
+theorem schedule_bound (law : TotalLaw c es) (answers : Place → RequiredKeys)
     {visits : List (Key × Place × Bool)} (sub : visits.Sublist (schedule π guards keys)) :
     let seeds := fun (k : Key) y => (answers y).test k
     let edges := (visits.map fun p => passEdges c.prog es (seeds p.1) p.2).sum

@@ -1,7 +1,7 @@
 module
 public import Mathlib.Data.List.Basic
 
-/-! **A heap sort in place, on lists.** What the loops of the sort of `must`
+/-! **A heap sort in place, on lists.** What the loops of the sort of `required`
 (`engine/src/core/eval/query/order.rs`) hold: `Under` is the heap with one key that may be too early
 (`Under.swap` moves it down, `Under.leaf` and `Under.stay` end), `Under.build` starts the next key of
 the first phase, and `Done.next` moves the last key of the heap to its final position. `lt` is any

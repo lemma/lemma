@@ -21,8 +21,8 @@ theorem refined_graph_spec {ctx : eval.context.Ctx}
     {cl : eval.query.machine.Closed}
     (hcl : ClosedOver c ctx.request.values.val heap ps .Pending (CloseLoop.Visited c π) cl)
     {selected : eval.query.machine.Closed} (result : RefinedClosed c π es cl selected) :
-    eval.query.graph.needed_graph heap selected ⦃ r => match r with
-      | .Ok g => ∀ k, GuardedDemand c c.ann π Set.univ k ↔ (decodeGraph g).Spells k
+    eval.query.graph.open_graph heap selected ⦃ r => match r with
+      | .Ok g => ∀ k, Open c c.ann π k ↔ (decodeGraph g).Spells k
       | .Err s => s = .Index ∧ heapRoom < max heap.cells.val.length selected.givens.val.length ⦄ := by
   have kind := result.closure.trans hcl.1
   have subset := result.subset

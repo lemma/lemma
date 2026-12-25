@@ -24,14 +24,14 @@ open plan.occurrences.Direct.Insts
 open CloseLoop
 open AbsStep
 
-open MustLoop
+open RequiredLoop
 
 def SolverRun (host : storage.Storage M) (m : Machine) (live : M → List Event → Prop)
     (W : eval.query.world.World) (heap : eval.heap.Heap) (pi : eval.outcome.Place)
     (collect : Bool) (state : M) (prior : List Event) : Prop :=
-  query.machine.try_solve (query.machine.MustBuffer.Blanket host) W heap pi collect state ⦃ r =>
+  query.machine.try_solve (query.machine.RequiredBuffer.Blanket host) W heap pi collect state ⦃ r =>
     WorldEnded m live prior id
-      (do let (a,t,g,_) ← query.machine.try_solve Lemma_irEvalQueryMachineMustBuffer W heap pi collect ()
+      (do let (a,t,g,_) ← query.machine.try_solve Lemma_irEvalQueryMachineRequiredBuffer W heap pi collect ()
           ok (a,t,g)) (r.1,(r.2.1,r.2.2.1),r.2.2.2) ⦄
 
 set_option maxHeartbeats 1300000 in
@@ -47,9 +47,9 @@ theorem RecordHost.select_run (b : RecordHost host m live word entry place flag 
     (space : 18 * (owed c S P rt fee W heap ps + viabilityAllowance P C.insts + 1) + 1 ≤ bound)
     (pass : Passed m prior)
     (solve : ∀ p, PlaceRep nodes heap p e.place → SolverRun host m live W heap p false state prior) :
-    mach.try_select (query.machine.MustBuffer.Blanket host) W heap i state ⦃
+    mach.try_select (query.machine.RequiredBuffer.Blanket host) W heap i state ⦃
       SelectionEnded m live prior
-        (dropClosureHost (mach.try_select Lemma_irEvalQueryMachineMustBuffer W heap i ())) ⦄ := by
+        (dropClosureHost (mach.try_select Lemma_irEvalQueryMachineRequiredBuffer W heap i ())) ⦄ := by
   obtain ⟨p,atId,hp⟩ := spec_imp_exists (QueryGraph.place_of_table R.rep.table hi)
   obtain ⟨⟨res,A,g,⟨⟩⟩,direct,sol⟩ :=
     spec_imp_exists (viability_entry_spec V.setup hT he V.rep V.step R.rep R.wf hp)

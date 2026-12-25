@@ -24,7 +24,7 @@ theorem pending {t : Usize} {τ : Thunk} {nodes : List ir.program.Node} {ρ : Pl
     (thunk : ThunkRep nodes h t.val τ) (forward : ConditionAt.forwards ρ = true)
     (shape : reads = match τ with | .pending x Ψ => [⟨Ψ,x⟩] | .ready _ => []) :
     query.machine.pending_place h t ⦃ r => Forwarded nodes h ρ reads r ⦄ := by
-  refine spec_mono (MustLoop.pending_place_spec thunk) ?_
+  refine spec_mono (RequiredLoop.pending_place_spec thunk) ?_
   intro o rep
   cases τ with
   | ready v =>

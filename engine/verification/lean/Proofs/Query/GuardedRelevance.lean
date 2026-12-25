@@ -48,10 +48,10 @@ theorem GuardedTree.required_after (tree : GuardedTree c D l b assign expr uses 
     ⟨success.1,ct.1,ct.2.1,ct.2.2.1,success.2.2.2.2⟩
   by_cases eq : l = j
   · subst j
-    exact (force.must root).required t actual
+    exact (force.required root).required t actual
   have supplied := later.2.2.2.1 _ _ (given l List.mem_cons_self eq)
   obtain ⟨es,law⟩ := success.1.structural.total
-  exact (tree.must root ((List.mem_cons.mp used).resolve_left (Ne.symm eq))).required t
+  exact (tree.required root ((List.mem_cons.mp used).resolve_left (Ne.symm eq))).required t
     ⟨actual,es,law,root.result law ct.1 (supplied.trans (congrArg some assigned))⟩
 
 /-- The selected assignment witnesses actual relevance of each used
@@ -62,7 +62,7 @@ theorem GuardedTree.relevance (tree : GuardedTree c D l b assign expr uses v)
     (setup : Setup c.empty A) (root : RootGuard c D l m) (assigned : assign l = .bool b)
     (target : c.RootPlace ⟨c.rootInstance.frame out,expr⟩)
     (force : ForcesGuard D l expr) (used : j ∈ l :: uses) :
-    SemanticNeeded c.empty A ⟨c.rootInstance.frame out,expr⟩ [.label j] := by
+    SemanticOpen c.empty A ⟨c.rootInstance.frame out,expr⟩ [.label j] := by
   let rest := (l :: uses).filter fun i => i != j
   have legal := tree.inputs root
   obtain ⟨w,valid,ext,values,keys⟩ := supply_inputs (uses := rest) setup root.definition

@@ -81,7 +81,7 @@ theorem WideKey.guarded (setup : Setup c A) (need : WideKey c A π guards k) :
   ⟨need.1,fun _ last => need.2.map setup setup (QueryTheorems.extends_refl c)
     (fun _ src free => free.absent last src)⟩
 
-theorem GuardedDemand.cover (setup : Setup c A) (need : SemanticNeeded c A π k) :
+theorem GuardedDemand.cover (setup : Setup c A) (need : SemanticOpen c A π k) :
     GuardedDemand c A π guards k := (WideKey.cover setup need).guarded setup
 
 theorem GuardedDemand.shrinks (setup : Setup c A) (valid : Setup t A) (ext : Extends c t)

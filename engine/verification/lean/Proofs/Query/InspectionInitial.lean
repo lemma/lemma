@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Inspection
 
-open Lemma.eval query.inspection QueryMust InspectionScan InspectionMarks Lemma.Link.Lists QueryTable
+open Lemma.eval query.inspection QueryRequired InspectionScan InspectionMarks Lemma.Link.Lists QueryTable
 
 theorem Ready.initial {memo : outcome.Memo} {nodes : List ir.program.Node} {c : Ctx}
     {es : List Entry} {bound : Nat} {h : heap.Heap} {e : Entry} {root : Usize}
@@ -16,7 +16,7 @@ theorem Ready.initial {memo : outcome.Memo} {nodes : List ir.program.Node} {c : 
     (wf : WfHeap nodes h) (rep : MemoRep c nodes h memo es)
     (credit : Credit c.prog es (root.val+1) ⟨{e.place},∅⟩ h.cells.val.length bound)
     (blank : flags.val = List.replicate (root.val+1) false) (empty : IdSetRep ids []) :
-    Ready nodes c es memo bound {k | InspectionMust c.prog e.place k} (root.val+1)
+    Ready nodes c es memo bound {k | InspectionRequired c.prog e.place k} (root.val+1)
       ⟨flags.set root true,ids⟩ h := by
   refine ⟨(List.getElem?_eq_some_iff.mp get).1,wf,rep,⟨{e.place},∅⟩,credit,?_,?_⟩
   · constructor

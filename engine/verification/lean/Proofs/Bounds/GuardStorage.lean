@@ -11,20 +11,20 @@ from index arithmetic. -/
 
 namespace Lemma.Ir.Execution.Conditions
 
-open Aeneas.Std Lemma.Link Lemma.eval Lemma.Size QueryTable QueryMust
+open Aeneas.Std Lemma.Link Lemma.eval Lemma.Size QueryTable QueryRequired
 
 variable {c : Ctx} {es : List Entry} {d : Region c} {π : Place}
-  {h g : heap.Heap} {ms : query.machine.Musts} {initial : Nat}
+  {h g : heap.Heap} {ms : query.machine.Requireds} {initial : Nat}
 
 /-- A common capacity for a probe scan, active votes, and a candidate
 set merged with one further row. -/
 noncomputable def guardLimit (initial : Nat) (c : Ctx) (π : Place) :=
-  3 * (initial + mustCost c π)
+  3 * (initial + requiredCost c π)
 
 structure GuardRoom {c : Ctx} (initial : Nat) (d : Region c) (es : List Entry)
-    (π : Place) (h : heap.Heap) (ms : query.machine.Musts) : Prop where
-  outside : ms.sets.val.length + 1 ≤ initial + mustCost c π
-  traffic : activeTraffic d es ≤ mustCost c π
+    (π : Place) (h : heap.Heap) (ms : query.machine.Requireds) : Prop where
+  outside : ms.sets.val.length + 1 ≤ initial + requiredCost c π
+  traffic : activeTraffic d es ≤ requiredCost c π
   probes : h.cells.val.length + probeCells d es es.length + 1 ≤ guardLimit initial c π
   candidates : ∀ n ≤ h.cells.val.length + probeCells d es es.length,
     n + n ≤ guardLimit initial c π
@@ -35,8 +35,8 @@ structure GuardRoom {c : Ctx} (initial : Nat) (d : Region c) (es : List Entry)
 
 theorem guard_room (setup : Setup c c.ann) (law : TotalLaw c es)
     (start : HasEntry es π) (cover : Covered d es π)
-    (kept : h.cells.val.length + (ms.sets.val.length + 1) ≤ initial + mustCost c π)
-    (room : 64 * (initial + mustCost c π) < 2 ^ Usize.numBits) :
+    (kept : h.cells.val.length + (ms.sets.val.length + 1) ≤ initial + requiredCost c π)
+    (room : 64 * (initial + requiredCost c π) < 2 ^ Usize.numBits) :
     GuardRoom initial d es π h ms := by
   have work := active_budget setup law start cover
   have parts := inspection_budget c π

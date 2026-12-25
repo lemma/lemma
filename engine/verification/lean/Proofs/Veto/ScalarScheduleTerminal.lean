@@ -108,7 +108,7 @@ theorem covers_terminal (law : TotalLaw c es)
 theorem terminal_complete (setup : Setup c A) (law : TotalLaw c es)
     (inside : d.active π) (entry : HasEntry es π)
     (cover : ∀ g, Repeated d es g → Terminal c.prog g → g ∈ guards) :
-    RefinedMust c A π guards k ↔ RefinedMust c A π Set.univ k := by
+    RefinedRequired c A π guards k ↔ RefinedRequired c A π Set.univ k := by
   exact complete setup law inside entry (covers_terminal law cover)
 
 end Lemma.Ir.ScalarSchedule

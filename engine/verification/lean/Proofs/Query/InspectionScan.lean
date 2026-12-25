@@ -1,6 +1,6 @@
 module
 public import Specification.Ir.InspectionScan
-public import Proofs.Query.InspectionMust
+public import Proofs.Query.InspectionRequired
 public import Proofs.Machine.Order
 public import Proofs.Query.DecisionPasses
 public import Proofs.Veto.RecoveryExact
@@ -46,10 +46,10 @@ theorem Edge.read (edge : Edge c.prog π ρ) (step : Step c M π rs o) : ρ ∈ 
       exact List.mem_cons_self
 
 theorem decompose :
-    InspectionMust P π k ↔ Leaf π k ∨ ∃ ρ, Edge P π ρ ∧ InspectionMust P ρ k := by
+    InspectionRequired P π k ↔ Leaf π k ∨ ∃ ρ, Edge P π ρ ∧ InspectionRequired P ρ k := by
   constructor
-  · intro must
-    cases must with
+  · intro required
+    cases required with
     | given free => exact .inl ⟨_,rfl,free,rfl⟩
     | «name» d m h => exact .inr ⟨_,.name d m,h⟩
     | strict p h => exact .inr ⟨_,.strict p,h⟩
@@ -70,7 +70,7 @@ theorem decompose :
       | binder b => exact .binder b h
 
 def owes (P : Program) (s : State) (k : Key) : Prop :=
-  k ∈ s.keys ∨ ∃ π ∈ s.waiting, InspectionMust P π k
+  k ∈ s.keys ∨ ∃ π ∈ s.waiting, InspectionRequired P π k
 
 theorem visit_owes (e : Entry) (s : State) :
     owes P (visit P e s) k ↔ owes P s k := by
@@ -127,7 +127,7 @@ theorem prefix_result (answer : IsAnswer c es) (n : Nat) (limit : n ≤ es.lengt
 
 theorem exact_keys (answer : IsAnswer c es) (entry : HasEntry es π) :
     (run c.prog es π).waiting = ∅ ∧
-    ∀ k, k ∈ (run c.prog es π).keys ↔ InspectionMust c.prog π k := by
+    ∀ k, k ∈ (run c.prog es π).keys ↔ InspectionRequired c.prog π k := by
   obtain ⟨e,he,rfl⟩ := entry
   obtain ⟨i,hi,get⟩ := List.getElem_of_mem he
   have result := prefix_result answer es.length le_rfl ⟨{e.place},∅⟩ (by
@@ -139,26 +139,26 @@ theorem exact_keys (answer : IsAnswer c es) (entry : HasEntry es π) :
 /-- At inspection itself every independent guard pass has exactly the
 same result. There is no need to run or merge guard passes for this root. -/
 theorem split_iff {g : Place} {r : GuardResult} {Φ : Frame} {x : Expr} :
-    SplitMust c A g r ⟨Φ,.isVeto x⟩ k ↔ InspectionMust c.prog ⟨Φ,x⟩ k := by
+    SplitRequired c A g r ⟨Φ,.isVeto x⟩ k ↔ InspectionRequired c.prog ⟨Φ,x⟩ k := by
   constructor
   · intro h
     cases h with
-    | base must => exact ((inspection_base_analysis _ _ _ _).2 k must).elim
+    | base required => exact ((inspection_base_analysis _ _ _ _).2 k required).elim
     | strict part _ => simp [Expr.strictParts,Expr.bodyOp?] at part
     | inspect operand => exact operand
   · exact .inspect
 
 theorem refined_iff {Φ : Frame} {x : Expr} {guards : Set Place} :
-    RefinedMust c A ⟨Φ,.isVeto x⟩ guards k ↔ InspectionMust c.prog ⟨Φ,x⟩ k := by
+    RefinedRequired c A ⟨Φ,.isVeto x⟩ guards k ↔ InspectionRequired c.prog ⟨Φ,x⟩ k := by
   constructor
   · rintro (base | ⟨g,_,all⟩)
     · exact ((inspection_base_analysis _ _ _ _).2 k base).elim
     · exact split_iff.mp (all (.decision true))
-  · exact InspectionMust.refined
+  · exact InspectionRequired.refined
 
 theorem inspection_result {Φ : Frame} {x : Expr} (answer : IsAnswer c es)
     (entry : HasEntry es ⟨Φ,.isVeto x⟩) (guards : Set Place) :
-    k ∈ (run c.prog es ⟨Φ,.isVeto x⟩).keys ↔ RefinedMust c A ⟨Φ,.isVeto x⟩ guards k := by
+    k ∈ (run c.prog es ⟨Φ,.isVeto x⟩).keys ↔ RefinedRequired c A ⟨Φ,.isVeto x⟩ guards k := by
   rw [(exact_keys answer entry).2,refined_iff]
   constructor
   · intro h
@@ -174,7 +174,7 @@ theorem exact_tree {D : Definition} {expr : Expr} {uses : List Nat} {out : Nat}
     (answer : IsAnswer c es) (entry : HasEntry es ⟨c.rootInstance.frame out,.isVeto expr⟩) :
     let π : Place := ⟨c.rootInstance.frame out,.isVeto expr⟩
     (k ∈ (run c.prog es π).keys ↔ ∃ i ∈ uses, k = [.label i]) ∧
-    (k ∈ (run c.prog es π).keys ↔ SemanticMust c A π k) := by
+    (k ∈ (run c.prog es π).keys ↔ SemanticRequired c A π k) := by
   intro π
   obtain ⟨_,_,mandatory,meaning⟩ := tree.exact_inputs setup definition root ∅ k
   have found := (inspection_result (A := A) (k := k) answer entry ∅).trans mandatory
@@ -183,8 +183,8 @@ theorem exact_tree {D : Definition} {expr : Expr} {uses : List Nat} {out : Nat}
 theorem preserves {Φ : Frame} {x : Expr} (setup : Setup c A) (answer : IsAnswer c es)
     (entry : HasEntry es ⟨Φ,.isVeto x⟩) :
     let π : Place := ⟨Φ,.isVeto x⟩
-    (Must c A π k → k ∈ (run c.prog es π).keys) ∧
-    (k ∈ (run c.prog es π).keys → SemanticMust c A π k) := by
+    (RequiredByForm c A π k → k ∈ (run c.prog es π).keys) ∧
+    (k ∈ (run c.prog es π).keys → SemanticRequired c A π k) := by
   intro π
   have found := inspection_result (A := A) (k := k) answer entry ∅
   have bounds := conditional_bounds (π := π) (k := k) setup ∅
@@ -263,7 +263,7 @@ theorem report_at {i : Nat} {e : Entry} {Φ : Frame} {x : Expr} (answer : IsAnsw
     let full := run c.prog es e.place
     let atRoot := run c.prog (es.take (i+1)) e.place
     atRoot.waiting = ∅ ∧ atRoot.keys = full.keys ∧
-      ∀ k, k ∈ atRoot.keys ↔ ReportedMust c A e.place k := by
+      ∀ k, k ∈ atRoot.keys ↔ ReportedRequired c A e.place k := by
   intro full atRoot
   have limit : i+1 ≤ es.length := (List.getElem?_eq_some_iff.mp entry).1
   have result := prefix_result answer (i+1) limit ⟨{e.place},∅⟩ (by
@@ -273,7 +273,7 @@ theorem report_at {i : Nat} {e : Entry} {Φ : Frame} {x : Expr} (answer : IsAnsw
   have present : HasEntry es e.place := ⟨e,List.mem_of_getElem? entry,rfl⟩
   have agree : atRoot.keys = full.keys := by
     ext k
-    exact (by simpa [owes,atRoot,run] using result.2 k : k ∈ atRoot.keys ↔ InspectionMust c.prog e.place k).trans
+    exact (by simpa [owes,atRoot,run] using result.2 k : k ∈ atRoot.keys ↔ InspectionRequired c.prog e.place k).trans
       ((exact_keys answer present).2 k).symm
   refine ⟨result.1,agree,fun k => ?_⟩
   rw [agree]

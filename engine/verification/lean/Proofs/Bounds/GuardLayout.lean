@@ -1,7 +1,7 @@
 module
 public import Proofs.Bounds.ConditionGuardRoom
 public import Proofs.Query.ConditionBindScan
-public import Proofs.Query.MustHost
+public import Proofs.Query.RequiredHost
 
 /-! The solver already pays for key sets, word indices, and bitmaps.
 The conditional pass also needs fresh bitmaps and fresh reverse rows,
@@ -18,7 +18,7 @@ open Lemma.eval Lemma.Size QueryDepthW QueryDepthW.Rank PlanRoom
 variable {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List Event → Prop}
     {word entry place flag record row stride header : Usize} {bound initial : Nat}
     {ctx : context.Ctx} {h : heap.Heap} {memo : outcome.Memo} {root : outcome.Place}
-    {c : Ctx} {d : Region c} {es : List Entry} {π : Place} {ms : query.machine.Musts}
+    {c : Ctx} {d : Region c} {es : List Entry} {π : Place} {ms : query.machine.Requireds}
 
 structure GuardLayout (host : storage.Storage M) (m : Machine) (live : M → List Event → Prop)
     (flag header : Usize) (es : List Entry) (bound : Nat) : Prop where
@@ -29,12 +29,12 @@ structure GuardLayout (host : storage.Storage M) (m : Machine) (live : M → Lis
 
 namespace GuardLayout
 
-private theorem cells (b : MustHost host m live word entry place flag record row stride bound)
+private theorem cells (b : RequiredHost host m live word entry place flag record row stride bound)
     {n size : Nat} (count : n ≤ bound) (small : size ≤ 96) :
     n * size < 2 ^ (m.bits - 1) :=
   lt_of_le_of_lt (Nat.mul_le_mul (Nat.le_succ_of_le count) small) b.layout.cells
 
-theorem of_header (b : MustHost host m live word entry place flag record row stride bound)
+theorem of_header (b : RequiredHost host m live word entry place flag record row stride bound)
     (runtime : StrictHost host m live)
     (rows : FreshHost Indices host m live runtime.header)
     (bits : FreshHost Bool host m live flag)
@@ -43,18 +43,18 @@ theorem of_header (b : MustHost host m live word entry place flag record row str
   ⟨rows,bits,count,cells b count (runtime.collect.headerSize.trans (by decide))⟩
 
 theorem indices (layout : GuardLayout host m live flag header es bound)
-    (b : MustHost host m live word entry place flag record row stride bound) :
+    (b : RequiredHost host m live word entry place flag record row stride bound) :
     es.length * word.val < 2 ^ (m.bits - 1) :=
   cells b layout.count (b.records.merge.wordSize.trans (by decide))
 
 theorem marks (layout : GuardLayout host m live flag header es bound)
-    (b : MustHost host m live word entry place flag record row stride bound) :
+    (b : RequiredHost host m live word entry place flag record row stride bound) :
     es.length * flag.val < 2 ^ (m.bits - 1) :=
   lt_of_le_of_lt (Nat.mul_le_mul_right _ layout.count) b.layout.flags
 
 theorem scratch (layout : GuardLayout host m live flag header es bound)
-    (b : MustHost host m live word entry place flag record row stride bound)
-    (space : 18 * (initial + mustCost c π + 1) + 1 ≤ bound) :
+    (b : RequiredHost host m live word entry place flag record row stride bound)
+    (space : 18 * (initial + requiredCost c π + 1) + 1 ≤ bound) :
     scratchBytes word header flag es.length (max es.length (guardLimit initial c π)) <
       2 ^ (m.bits - 1) := by
   have cap : max es.length (guardLimit initial c π) ≤ bound :=
@@ -71,10 +71,10 @@ theorem scratch (layout : GuardLayout host m live flag header es bound)
   · rw [eq]; exact layout.marks b
 
 def bindBudget (layout : GuardLayout host m live flag header es bound)
-    (b : MustHost host m live word entry place flag record row stride bound)
+    (b : RequiredHost host m live word entry place flag record row stride bound)
     (runtime : StrictHost host m live) (items : 65536 * 8 < 2 ^ (m.bits - 1))
     (input : QueryInputs ctx h c memo es root π)
-    (space : 18 * (initial + mustCost c π + 1) + 1 ≤ bound)
+    (space : 18 * (initial + requiredCost c π + 1) + 1 ≤ bound)
     (limit : GuardRoom initial d es π h ms) :
     BindBudget host m live word entry stride flag (guardLimit initial c π) es ms := by
   have cap : guardLimit initial c π ≤ bound := by unfold guardLimit; omega

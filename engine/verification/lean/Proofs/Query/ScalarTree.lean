@@ -79,11 +79,11 @@ theorem ScalarTree.evaluation (tree : ScalarTree c D l m rv expr uses v)
           simp [strict,Outcome.IsVal,Outcome.value?,primOut,hd,total] at applied
           exact applied.symm
 
-theorem ScalarTree.must (tree : ScalarTree c D l m rv expr uses v)
+theorem ScalarTree.required (tree : ScalarTree c D l m rv expr uses v)
     (definition : c.prog.definitions[c.prog.root]? = some D)
     (member : D.member l = some m) (input : m.expr = .given l none)
-    (used : uses = true) : Must c.empty A ⟨c.rootInstance.frame out,expr⟩ [.label l] := by
-  have guard : ∀ out, Must c.empty A ⟨c.rootInstance.frame out,.name l⟩ [.label l] := by
+    (used : uses = true) : RequiredByForm c.empty A ⟨c.rootInstance.frame out,expr⟩ [.label l] := by
+  have guard : ∀ out, RequiredByForm c.empty A ⟨c.rootInstance.frame out,.name l⟩ [.label l] := by
     intro out
     refine .name definition member ?_
     rw [input]
@@ -172,18 +172,18 @@ theorem single_input_exact {π : Place} {guards : Set Place} {w : Ctx}
     (setup : Setup c.empty A) (root : c.RootPlace π)
     (ext : Extends c.empty w) (success : SuccessfulInput c.empty A π w)
     (unique : ∀ key, w.req key ≠ none → uses = true ∧ key = [.label l])
-    (mustInput : uses = true → Must c.empty A π [.label l])
+    (requiredInput : uses = true → RequiredByForm c.empty A π [.label l])
     (active : g ∈ guards)
     (exclude : ∀ key result, (uses = true → key ≠ [.label l]) →
       SplitExclusion c.empty A g result key π) :
     let split := splitQuery c.empty A π guards
     let demanded := uses = true ∧ k = [.label l]
     (split.needs (ViableDemand c.empty A π) k ↔ demanded) ∧
-    (SemanticNeeded c.empty A π k ↔ demanded) ∧
-    (split.requires (Must c.empty A π) k ↔ demanded) ∧
-    (SemanticMust c.empty A π k ↔ demanded) ∧
-    (RegionNeeded c.empty A π guards k ↔ demanded) ∧
-    (RefinedMust c.empty A π guards k ↔ demanded) := by
+    (SemanticOpen c.empty A π k ↔ demanded) ∧
+    (split.requires (RequiredByForm c.empty A π) k ↔ demanded) ∧
+    (SemanticRequired c.empty A π k ↔ demanded) ∧
+    (RegionOpen c.empty A π guards k ↔ demanded) ∧
+    (RefinedRequired c.empty A π guards k ↔ demanded) := by
   intro split demanded
   have pass : ∀ key, (∃ result, ¬ SplitExclusion c.empty A g result key π) →
       uses = true ∧ key = [.label l] := by
@@ -193,24 +193,24 @@ theorem single_input_exact {π : Place} {guards : Set Place} {w : Ctx}
   have upper : ∀ key, split.needs (ViableDemand c.empty A π) key →
       uses = true ∧ key = [.label l] := fun j h => pass j (h.2 g active)
   have visited := Set.mem_insert_of_mem π active
-  have region : RegionNeeded c.empty A π guards k → demanded := by
+  have region : RegionOpen c.empty A π guards k → demanded := by
     intro kept
-    have exactKey := RegionNeeded.labels (k := k) (c := c.empty) (A := A) visited
+    have exactKey := RegionOpen.labels (k := k) (c := c.empty) (A := A) visited
       (fun j h => ⟨l,(pass j (h.2 g (Set.mem_singleton g))).2⟩)
     exact pass k ((exactKey.mp kept).2 g visited)
   have final := conditional_bounds (π := π) (k := k) setup guards
   have bounds := splitQuery_bounds (π := π) (k := k) setup guards
-  have must : demanded → Must c.empty A π k := by
+  have req : demanded → RequiredByForm c.empty A π k := by
     rintro ⟨used,rfl⟩
-    exact mustInput used
-  have required : SemanticMust c.empty A π k → demanded :=
+    exact requiredInput used
+  have required : SemanticRequired c.empty A π k → demanded :=
     fun h => unique k (h w success)
-  have needed : demanded → SemanticNeeded c.empty A π k := by
+  have needed : demanded → SemanticOpen c.empty A π k := by
     intro demand
     obtain ⟨es,law⟩ := setup.structural.total
     obtain ⟨e,he,loc⟩ := law.2.1 π (.root root)
     have no := unavoidable c.empty c.empty A es setup law rfl rfl rfl e he k
-      (by rw [loc]; exact must demand) rfl
+      (by rw [loc]; exact req demand) rfl
     have pending : e.outcome.HasPresent := by
       obtain ⟨valid,_,_,_,after,total,x,hx,pos,v,value⟩ := success
       exact e.outcome.hasPresent_iff_not_allFinal.mpr fun final =>
@@ -233,13 +233,13 @@ theorem single_input_exact {π : Place} {guards : Set Place} {w : Ctx}
         ext rfl present key _ _ before source later
     rw [same] at key
     rw [← loc] at success ⊢
-    exact SemanticMust.needed (by rw [loc]; exact (must demand).required)
+    exact SemanticRequired.needed (by rw [loc]; exact (req demand).required)
       setup law he rfl source present key ext success
   exact ⟨⟨upper k,fun h => bounds.1 (needed h)⟩,⟨fun h => upper k (bounds.1 h),needed⟩,
-    ⟨fun h => required (bounds.2.2.2 h),fun h => bounds.2.2.1 (must h)⟩,
-    ⟨required,fun h => (must h).required⟩,
-    ⟨region,fun h => RegionNeeded.cover setup (needed h)⟩,
-    ⟨fun h => required (final.2.2.2 h),fun h => final.2.2.1 (must h)⟩⟩
+    ⟨fun h => required (bounds.2.2.2 h),fun h => bounds.2.2.1 (req h)⟩,
+    ⟨required,fun h => (req h).required⟩,
+    ⟨region,fun h => RegionOpen.cover setup (needed h)⟩,
+    ⟨fun h => required (final.2.2.2 h),fun h => final.2.2.1 (req h)⟩⟩
 
 /-- On this fragment the joined analyses and both semantic definitions
 give exactly the syntactically used input. Even a constant result can
@@ -253,15 +253,15 @@ theorem ScalarTree.exact_inputs (tree : ScalarTree c D l m rv expr uses v)
     let split := splitQuery c.empty A π guards
     let demanded := uses = true ∧ k = [.label l]
     (split.needs (ViableDemand c.empty A π) k ↔ demanded) ∧
-    (SemanticNeeded c.empty A π k ↔ demanded) ∧
-    (split.requires (Must c.empty A π) k ↔ demanded) ∧
-    (SemanticMust c.empty A π k ↔ demanded) ∧
-    (RegionNeeded c.empty A π guards k ↔ demanded) ∧
-    (RefinedMust c.empty A π guards k ↔ demanded) := by
+    (SemanticOpen c.empty A π k ↔ demanded) ∧
+    (split.requires (RequiredByForm c.empty A π) k ↔ demanded) ∧
+    (SemanticRequired c.empty A π k ↔ demanded) ∧
+    (RegionOpen c.empty A π guards k ↔ demanded) ∧
+    (RefinedRequired c.empty A π guards k ↔ demanded) := by
   intro π split demanded
   obtain ⟨w,ext,success,unique⟩ := tree.witness setup definition member input legal root
   obtain ⟨guard,hg⟩ := active
-  exact single_input_exact setup root ext success unique (tree.must definition member input)
+  exact single_input_exact setup root ext success unique (tree.required definition member input)
     hg (fun _ _ => tree.excludes definition member input)
 
 /-- The arithmetic regression needs x although the successful result
@@ -287,17 +287,17 @@ theorem repeated_choice_exact {x : Expr} {ty : Ty}
     let guard : Place := ⟨c.rootInstance.frame out,.name l⟩
     let split := splitQuery c.empty A π {guard}
     (split.needs (ViableDemand c.empty A π) k ↔ k = [.label l]) ∧
-    (SemanticNeeded c.empty A π k ↔ k = [.label l]) ∧
-    (split.requires (Must c.empty A π) k ↔ k = [.label l]) ∧
-    (SemanticMust c.empty A π k ↔ k = [.label l]) ∧
-    (RegionNeeded c.empty A π {guard} k ↔ k = [.label l]) ∧
-    (RefinedMust c.empty A π {guard} k ↔ k = [.label l]) := by
+    (SemanticOpen c.empty A π k ↔ k = [.label l]) ∧
+    (split.requires (RequiredByForm c.empty A π) k ↔ k = [.label l]) ∧
+    (SemanticRequired c.empty A π k ↔ k = [.label l]) ∧
+    (RegionOpen c.empty A π {guard} k ↔ k = [.label l]) ∧
+    (RefinedRequired c.empty A π {guard} k ↔ k = [.label l]) := by
   intro π guard split
   obtain ⟨w,valid,ext,supplied,unique⟩ := single_root_request setup definition member
     input (by rw [boolean]; trivial) (.bool false)
   have success : SuccessfulInput c.empty A π w :=
     literal_choice_success valid ext definition member input boolean supplied root rfl
-  have must : Must c.empty A π [.label l] := by
+  have req : RequiredByForm c.empty A π [.label l] := by
     refine .choose (.cond (.name definition member ?_))
     rw [input]
     exact .given rfl (by simp [Ctx.rootInstance,Instance.frame,Frame.instance,Instance.path])
@@ -313,7 +313,7 @@ theorem repeated_choice_exact {x : Expr} {ty : Ty}
     cases (yes .here).symm.trans (no .here)
   simpa only [true_and] using single_input_exact (k := k) (guards := {guard})
     (uses := true) setup root ext success (fun key h => ⟨rfl,unique key h⟩)
-    (fun _ => must) (Set.mem_singleton guard) excluded
+    (fun _ => req) (Set.mem_singleton guard) excluded
 
 theorem ScalarTree.path_exact (tree : ScalarTree c D l m rv expr uses v)
     (setup : Setup c.empty A) (definition : c.prog.definitions[c.prog.root]? = some D)

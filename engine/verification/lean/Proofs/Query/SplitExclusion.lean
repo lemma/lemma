@@ -1,6 +1,6 @@
 module
 public import Specification.Ir.SplitExclusion
-public import Proofs.Query.SplitMust
+public import Proofs.Query.SplitRequired
 public import Proofs.QueryAbsStep
 public import Proofs.PassedReads
 
@@ -139,17 +139,17 @@ theorem splitQuery_covers (setup : Setup c A) (guards : Set Place) :
 
 theorem splitQuery_bounds (setup : Setup c A) (guards : Set Place) :
     let split := splitQuery c A π guards
-    (SemanticNeeded c A π k → split.needs (ViableDemand c A π) k) ∧
-    (split.needs (ViableDemand c A π) k → Needed c A π k) ∧
-    (Must c A π k → split.requires (Must c A π) k) ∧
-    (split.requires (Must c A π) k → SemanticMust c A π k) :=
+    (SemanticOpen c A π k → split.needs (ViableDemand c A π) k) ∧
+    (split.needs (ViableDemand c A π) k → SourceDemand c A π k) ∧
+    (RequiredByForm c A π k → split.requires (RequiredByForm c A π) k) ∧
+    (split.requires (RequiredByForm c A π) k → SemanticRequired c A π k) :=
   QuerySplit.ordinary setup (splitQuery_covers setup guards)
-    (QuerySplit.unavoidable_of_splitMust (fun _ _ _ _ h => h))
+    (QuerySplit.unavoidable_of_splitRequired (fun _ _ _ _ h => h))
 
 theorem SplitExclusion.extends (setup : Setup c A) (valid : Setup t A) (ext : Extends c t)
     (exclude : SplitExclusion c A g r k π) : SplitExclusion t A g r k π := by
   induction exclude with
-  | absent h => exact .absent fun need => h (QueryTheorems.needed_shrinks setup valid ext _ _ need)
+  | absent h => exact .absent fun need => h (QueryTheorems.demand_shrinks setup valid ext _ _ need)
   | blocked h =>
     apply SourceExclusion.blocked
     rwa [Ctx.accepting_congr ext.1 ext.2.1 ext.2.2.1]
@@ -157,7 +157,7 @@ theorem SplitExclusion.extends (setup : Setup c A) (valid : Setup t A) (ext : Ex
   | «name» definition member _ ih =>
     exact .name (by rw [ext.1]; exact definition) member ih
   | branch guard _ _ yes no =>
-    exact .branch (fun need => guard (QueryTheorems.needed_shrinks setup valid ext _ _ need))
+    exact .branch (fun need => guard (QueryTheorems.demand_shrinks setup valid ext _ _ need))
       (fun h => yes (by rwa [← ext.1])) (fun h => no (by rwa [← ext.1]))
 
 /-- Keeping the same concrete conditions, including any resolved

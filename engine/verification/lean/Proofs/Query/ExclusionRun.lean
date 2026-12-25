@@ -9,7 +9,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Conditions
 
-open Lemma.eval query.conditions InspectionMarks QueryMust PatternWitness PatternWitness.Work PlanRoom
+open Lemma.eval query.conditions InspectionMarks QueryRequired PatternWitness PatternWitness.Work PlanRoom
 
 variable {ctx : context.Ctx} {h : heap.Heap} {memo : outcome.Memo}
   {c : Ctx} {es : List Entry} {root : outcome.Place} {π g : Place}
@@ -23,7 +23,7 @@ variable {ctx : context.Ctx} {h : heap.Heap} {memo : outcome.Memo}
 open plan.occurrences.Direct.Insts
 
 variable {nodes : List ir.program.Node} {solverHeap : heap.Heap} {W : query.world.World}
-  {ms : query.machine.Musts} {ps : List Place} {field : Nat × Bool}
+  {ms : query.machine.Requireds} {ps : List Place} {field : Nat × Bool}
   {host : storage.Storage M} {word slot stride : Usize} {b : Bool} {blocked : Indices}
   {free same : Slice Bool} {bit : Place → Bool}
 

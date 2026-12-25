@@ -5,13 +5,13 @@ public import Specification.Ir.InspectionScan
 public import Specification.Ir.ViableDemand
 public import Specification.Link.Functions
 
-/-! `query` and `must` of the Rust as the functions of the specification.
+/-! `query` and `required` of the Rust as the functions of the specification.
 
-A key graph of the Rust is the Lean key graph of its numbers (`decodeGraph`). `query` and `must` of
+A key graph of the Rust is the Lean key graph of its numbers (`decodeGraph`). `query` and `required` of
 the Rust run on the place of the answer of `total` that stands for the place, on the memo and in the
 heap that `total` returns. Each is stated to refine its Lean set of keys (`QueryRefines`,
-`MustRefines`): for Rust data that stand for the Lean data and are well formed, it returns `ok`, and
-what it returns stands for exactly the keys of `GuardedDemand` and `Known`, or of `RequiredKey`, or it is a stop
+`RequiredRefines`): for Rust data that stand for the Lean data and are well formed, it returns `ok`, and
+what it returns stands for exactly the keys of `Open` and `Known`, or of `Required`, or it is a stop
 for its work (`Returns`).
 `rustFunctions` is the `Functions` that the functions of the Rust give. -/
 
@@ -75,11 +75,11 @@ noncomputable def decodeKeys (heap : eval.heap.Heap) (ks : alloc.vec.Vec Usize) 
   open Classical in
   if h : ∃ xs, List.Forall₂ (fun i k => PathRep heap i.val k) ks.val xs then h.choose else []
 
-/-- `must` of the Rust, as `rustQuery`: every key, or the keys that the path ids it returns stand
+/-- `required` of the Rust, as `rustQuery`: every key, or the keys that the path ids it returns stand
 for in the heap it returns. -/
-noncomputable def rustMust (W : Works) (c : Ctx) (A : Annotations) (π : Place) :
-    Execution.Run MustKeys :=
-  onTotal (W.must c A π) c π eval.must fun mk h2 =>
+noncomputable def rustRequired (W : Works) (c : Ctx) (A : Annotations) (π : Place) :
+    Execution.Run RequiredKeys :=
+  onTotal (W.required c A π) c π eval.required fun mk h2 =>
     match mk with
     | .All => .all
     | .Keys ks => .keys (decodeKeys h2 ks)
@@ -97,12 +97,12 @@ noncomputable def rustFunctions (W : Works) : Functions where
   total := fun c _ => rustAnswer W eval.total TotalLaw c
   explain := fun c _ π => rustExplain W c π
   query := rustQuery W
-  must := rustMust W
+  required := rustRequired W
 
 /-! ## The refinements -/
 
 /-- `query`, run on a place of the answer of `total` (on the memo and in the heap that `total`
-returns), returns two key graphs that spell exactly `GuardedDemand` and `Known`, or it stops for
+returns), returns two key graphs that spell exactly `Open` and `Known`, or it stops for
 its work. -/
 def QueryRefines (W : Works) : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx)
@@ -115,13 +115,13 @@ def QueryRefines (W : Works) : Prop :=
     PlaceRep ctx.program.exprs.nodes.val heap1 place π → HasEntry es π →
     ∃ r heap2, eval.query ctx heap1 memo place = .ok (r, heap2) ∧
       Returns (W.query c c.ann π) r fun g =>
-        (∀ k, GuardedDemand c c.ann π Set.univ k ↔ (decodeGraph g.1).Spells k) ∧
+        (∀ k, Open c c.ann π k ↔ (decodeGraph g.1).Spells k) ∧
         (∀ k, Known c c.ann π k ↔ (decodeGraph g.2).Spells k)
 
-/-- `must`, run as `query`, returns every key, and then every key is in `RequiredKey`, or path ids
-that stand for keys in the heap it returns: exactly the keys of `RequiredKey`, in ascending order
+/-- `required`, run as `query`, returns every key, and then every key is in `Required`, or path ids
+that stand for keys in the heap it returns: exactly the keys of `Required`, in ascending order
 (`Key.Before`); or it stops for its work. -/
-def MustRefines (W : Works) : Prop :=
+def RequiredRefines (W : Works) : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry)
     (place : eval.outcome.Place) (π : Place),
@@ -130,13 +130,13 @@ def MustRefines (W : Works) : Prop :=
     eval.total ctx heap = .ok (.Ok memo, heap1) → WfHeap ctx.program.exprs.nodes.val heap1 →
     MemoRep c ctx.program.exprs.nodes.val heap1 memo es →
     PlaceRep ctx.program.exprs.nodes.val heap1 place π → HasEntry es π →
-    ∃ r heap2, eval.must ctx heap1 memo place = .ok (r, heap2) ∧
-      Returns (W.must c c.ann π) r fun mk =>
+    ∃ r heap2, eval.required ctx heap1 memo place = .ok (r, heap2) ∧
+      Returns (W.required c c.ann π) r fun mk =>
         match mk with
-        | .All => ∀ k, RequiredKey c c.ann π k
+        | .All => ∀ k, Required c c.ann π k
         | .Keys ks =>
           (∃ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs) ∧
           ∀ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs →
-            xs.Pairwise Key.Before ∧ ∀ k, RequiredKey c c.ann π k ↔ k ∈ xs
+            xs.Pairwise Key.Before ∧ ∀ k, Required c c.ann π k ↔ k ∈ xs
 
 end Lemma.Link

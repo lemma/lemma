@@ -10,7 +10,7 @@ column but introduces no IDs. -/
 
 namespace Lemma.Ir.Execution.Conditions
 
-open Aeneas.Std Lemma.Link Lemma.eval query.conditions QueryMust PatternWitness.Work
+open Aeneas.Std Lemma.Link Lemma.eval query.conditions QueryRequired PatternWitness.Work
 
 variable {c : Ctx} {region : Region c} {es : List Entry} {h : heap.Heap} {answers : Answers}
   {guards : List Place} {ids : List Usize} {keys : List Key}
@@ -90,7 +90,7 @@ theorem Columns.schedule_width (rep : Columns region h es answers) {xs : List Na
   exact Nat.mul_le_mul (Nat.add_le_add_right (rep.candidate_width unique origin) _)
     (Nat.mul_le_mul_left _ (Nat.add_le_add_right (guard_count mapped once) _))
 
-theorem finite_width [DecidableEq Place] {P : Program} {seeds : Place → MustKeys} {π : Place}
+theorem finite_width [DecidableEq Place] {P : Program} {seeds : Place → RequiredKeys} {π : Place}
     {out : List Key} (kept : collect P es seeds π guards keys = .keys out) :
     out.Sublist keys ∧ out.length ≤ keys.length := by
   simp only [collect] at kept

@@ -41,31 +41,31 @@ end
 mutual
 
 /-- Fewer possible receivers preserve every mandatory key. -/
-theorem MustFor.restrict {k : Key} (sub : ∀ p j, S p j → R p j)
-    {π : Place} (h : MustFor c R π k) : MustFor c S π k :=
+theorem RequiredByFormFor.restrict {k : Key} (sub : ∀ p j, S p j → R p j)
+    {π : Place} (h : RequiredByFormFor c R π k) : RequiredByFormFor c S π k :=
   match h with
   | .given hb hp => .given hb hp
-  | .bound hb h => .bound hb (MustFor.restrict sub h)
-  | .name hd hm h => .name hd hm (MustFor.restrict sub h)
-  | .binder ht hj h => .binder ht hj (MustFor.restrict sub h)
-  | .strict hp h => .strict hp (MustFor.restrict sub h)
-  | .and hn h => .and hn fun p hp => MustFor.restrict sub (h p hp)
-  | .or hn h => .or hn fun p hp => MustFor.restrict sub (h p hp)
-  | .choose h => .choose (MustChooseFor.restrict sub h)
-  | .operand h => .operand (MustFor.restrict sub h)
+  | .bound hb h => .bound hb (RequiredByFormFor.restrict sub h)
+  | .name hd hm h => .name hd hm (RequiredByFormFor.restrict sub h)
+  | .binder ht hj h => .binder ht hj (RequiredByFormFor.restrict sub h)
+  | .strict hp h => .strict hp (RequiredByFormFor.restrict sub h)
+  | .and hn h => .and hn fun p hp => RequiredByFormFor.restrict sub (h p hp)
+  | .or hn h => .or hn fun p hp => RequiredByFormFor.restrict sub (h p hp)
+  | .choose h => .choose (RequiredChooseFor.restrict sub h)
+  | .operand h => .operand (RequiredByFormFor.restrict sub h)
   | .member h => .member fun j hj D m hd hm =>
-    MustFor.restrict sub (h j (sub _ j hj) D m hd hm)
+    RequiredByFormFor.restrict sub (h j (sub _ j hj) D m hd hm)
   | .violate => .violate
   | .never h => .never fun hc => h (CanValueFor.widen sub hc)
 termination_by structural h
 
-theorem MustChooseFor.restrict {k : Key} (sub : ∀ p j, S p j → R p j)
+theorem RequiredChooseFor.restrict {k : Key} (sub : ∀ p j, S p j → R p j)
     {Φ : Frame} {bs : List (Expr × Expr)} {d : Expr}
-    (h : MustChooseFor c R Φ bs d k) : MustChooseFor c S Φ bs d k :=
+    (h : RequiredChooseFor c R Φ bs d k) : RequiredChooseFor c S Φ bs d k :=
   match h with
-  | .default h => .default (MustFor.restrict sub h)
-  | .cond h => .cond (MustFor.restrict sub h)
-  | .ways hb hr => .ways (MustFor.restrict sub hb) (MustChooseFor.restrict sub hr)
+  | .default h => .default (RequiredByFormFor.restrict sub h)
+  | .cond h => .cond (RequiredByFormFor.restrict sub h)
+  | .ways hb hr => .ways (RequiredByFormFor.restrict sub hb) (RequiredChooseFor.restrict sub hr)
 termination_by structural h
 
 end
@@ -100,14 +100,14 @@ theorem ReceiverSet.covers {t : Ctx} {es : List Entry} (run : runs t es)
 
 theorem ReceiverSet.unavoidable {t : Ctx} {es : List Entry} {a : Entry}
     (run : runs t es) (hp : t.prog = c.prog) (ans : IsAnswer t es)
-    (ha : a ∈ es) (hm : MustFor c (ReceiverSet runs w R) a.place k)
+    (ha : a ∈ es) (hm : RequiredByFormFor c (ReceiverSet runs w R) a.place k)
     (missing : t.req k = none) : a.outcome.NoValue :=
   unavoidable_of_receivers hp ans (ReceiverSet.covers run) ha hm missing
 
 theorem ReceiverSet.preserves {π : Place}
     (cover : ∀ t es, runs t es → ∀ i e, es[i]? = some e →
       ProjectionCoverage w R (Memo.ofEntries (es.take i)) e.place)
-    (h : MustFor c R π k) : MustFor c (ReceiverSet runs w R) π k := by
+    (h : RequiredByFormFor c R π k) : RequiredByFormFor c (ReceiverSet runs w R) π k := by
   refine h.restrict ?_
   rintro p j ⟨i,obs,hj | ⟨rfl,absent⟩⟩
   · exact hj.1
@@ -119,8 +119,8 @@ def AdmittedAnswers (c : Ctx) (A : Annotations) (t : Ctx) (es : List Entry) : Pr
   Setup t A ∧ TotalLaw t es ∧
     t.prog = c.prog ∧ t.δ = c.δ ∧ t.ann = c.ann
 
-theorem Must.preserved {π : Place} {A : Annotations} (h : Must c A π k) :
-    MustFor c (ReceiverSet (AdmittedAnswers c A) (c.accepting A) (c.MayInst A)) π k := by
+theorem RequiredByForm.preserved {π : Place} {A : Annotations} (h : RequiredByForm c A π k) :
+    RequiredByFormFor c (ReceiverSet (AdmittedAnswers c A) (c.accepting A) (c.MayInst A)) π k := by
   refine ReceiverSet.preserves ?_ h
   rintro t es ⟨hs,ht,hp,hd,ha⟩
   exact accepting_projection_coverage hs ht hp hd ha

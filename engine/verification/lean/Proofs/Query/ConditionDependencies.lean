@@ -11,7 +11,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Conditions
 
-open Lemma.eval query.machine MustLoop QueryTable Lemma.Size WorldEnsure QueryContract QueryTop
+open Lemma.eval query.machine RequiredLoop QueryTable Lemma.Size WorldEnsure QueryContract QueryTop
 open Lemma.plan.occurrences.Direct.Insts
 
 variable {ctx : context.Ctx} {memo : outcome.Memo} {es : List Entry} {c : Ctx}
@@ -20,7 +20,7 @@ variable {ctx : context.Ctx} {memo : outcome.Memo} {es : List Entry} {c : Ctx}
 open Classical in
 theorem dependencies_direct (hin : QueryInputs ctx h c memo es pi π)
     {i : Usize} {e : Entry} (get : es[i.val]? = some e) (same : e.place = π)
-    (hc : W.ctx = mustCtx ctx) (hk : W.kind = .Accepting)
+    (hc : W.ctx = requiredCtx ctx) (hk : W.kind = .Accepting)
     (world : WorldRep ctx.program.exprs.nodes.val c (worldOf c .Accepting) W h [])
     (ways : W.ways.ways.val.length = 1) (glob : W.global_sets.val = []) (prev : W.prev.val = []) :
     query.dependencies ctx W h memo i ⦃ r =>

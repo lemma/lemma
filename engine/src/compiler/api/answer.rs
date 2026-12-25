@@ -421,7 +421,7 @@ impl Outcome {
             let mut answer = self.0.state.borrow_mut();
             match &self.0.target {
                 Target::Root(label) => on_demand(answer.query(*label)).map(|pair| pair.0),
-                Target::Nested(path) => on_demand(answer.needed_at(path)),
+                Target::Nested(path) => on_demand(answer.open_at(path)),
             }
             .expect("BUG: missing query target")
         });

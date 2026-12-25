@@ -20,13 +20,13 @@ variable {C : Caps} {ctx : eval.context.Ctx} {S : Start} {P b k v g : Nat} {rt :
   {c : Ctx} {gl : Nat} {π : Place} {pi : eval.outcome.Place} {wd wd' wd'' : eval.query.world.World}
   {heap heap' heap'' : eval.heap.Heap} {ps ps' ps'' : List Place} {M : eval.query.machine.Machine}
 
-open Lemma.Link.CloseLoop Lemma.Link.QueryTop Lemma.Link.MustLoop
+open Lemma.Link.CloseLoop Lemma.Link.QueryTop Lemma.Link.RequiredLoop
 
 theorem select_loop_goes_made (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes c S wd heap ps)
     (hM : Met c S ps v M) {reads : eval.query.table.IdSet}
-    (sets : eval.query.machine.Musts)
+    (sets : eval.query.machine.Requireds)
     (hr : IdsMade c S ps (reads.items.val.map (·.val))) :
-    Post (eval.query.machine.Machine.try_select_loop Lemma_irEvalQueryMachineMustBuffer M wd heap () sets reads 0#usize) fun r =>
+    Post (eval.query.machine.Machine.try_select_loop Lemma_irEvalQueryMachineRequiredBuffer M wd heap () sets reads 0#usize) fun r =>
       (OnErr r.1 (Full (owes c S P rt b gl wd heap ps)) ∧
       ∀ u, r.1 = .Ok u → ∃ ps', Goes C ctx nodes c S P rt b gl 0 wd heap ps r.2.2.1 r.2.2.2.1 ps' ∧
         Met c S ps' v r.2.1) ∧ ∀ u, r.1 = .Ok u → u = sets := by
@@ -60,9 +60,9 @@ theorem select_loop_goes_made (V : WideEnv C ctx nodes c S P rt b) (R : Rest C c
 
 theorem select_loop_goes (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes c S wd heap ps)
     (hM : Met c S ps v M) {reads : eval.query.table.IdSet}
-    (sets : eval.query.machine.Musts)
+    (sets : eval.query.machine.Requireds)
     (hr : IdsMade c S ps (reads.items.val.map (·.val))) :
-    Post (eval.query.machine.Machine.try_select_loop Lemma_irEvalQueryMachineMustBuffer M wd heap () sets reads 0#usize) fun r =>
+    Post (eval.query.machine.Machine.try_select_loop Lemma_irEvalQueryMachineRequiredBuffer M wd heap () sets reads 0#usize) fun r =>
       OnErr r.1 (Full (owes c S P rt b gl wd heap ps)) ∧
       ∀ u, r.1 = .Ok u → ∃ ps', Goes C ctx nodes c S P rt b gl 0 wd heap ps r.2.2.1 r.2.2.2.1 ps' ∧
         Met c S ps' v r.2.1 := by
@@ -70,17 +70,17 @@ theorem select_loop_goes (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
 
 def SelectedSize (C : Caps) (ctx : eval.context.Ctx) (nodes : List ir.program.Node) (c : Ctx) (S : Start)
     (P : Nat) (rt : Rate) (b gl k : Nat) (wd : eval.query.world.World) (heap : eval.heap.Heap)
-    (ps : List Place) (r : core.result.Result eval.query.machine.Musts eval.storage.Stop × eval.query.machine.Machine ×
+    (ps : List Place) (r : core.result.Result eval.query.machine.Requireds eval.storage.Stop × eval.query.machine.Machine ×
       eval.query.world.World × eval.heap.Heap) : Prop :=
   OnErr r.1 (Full (owes c S P rt b gl wd heap ps + k)) ∧
   ∀ u, r.1 = .Ok u → ∃ ps', Goes C ctx nodes c S P rt b gl k wd heap ps r.2.2.1 r.2.2.2 ps' ∧
     Met c S ps' 0 r.2.1
 
-theorem ordinary_goes_made (sets : eval.query.machine.Musts) {id : Usize} (hi : ps'[id.val]? = some π)
+theorem ordinary_goes_made (sets : eval.query.machine.Requireds) {id : Usize} (hi : ps'[id.val]? = some π)
     (hm : Late.MadeP (wide c) c.ann S π)
     (step : Goes C ctx nodes c S P rt b gl k wd heap ps wd' heap' ps')
     (empty : IdSetRep M.out.places []) (work : M.work.val = []) (givens : M.out.givens.val = []) :
-    Post (seedSelection Lemma_irEvalQueryMachineMustBuffer M wd' heap' id () sets)
+    Post (seedSelection Lemma_irEvalQueryMachineRequiredBuffer M wd' heap' id () sets)
       (fun r => SelectedSize C ctx nodes c S P rt b gl k wd heap ps (selectionResult r) ∧
        ∀ u, r.1 = .Ok u → u = sets) := by
   unfold seedSelection
@@ -102,11 +102,11 @@ theorem ordinary_goes_made (sets : eval.query.machine.Musts) {id : Usize} (hi : 
   · simp [hw, work, hlen]
   · simp [givens]
 
-theorem ordinary_goes (sets : eval.query.machine.Musts) {id : Usize} (hi : ps'[id.val]? = some π)
+theorem ordinary_goes (sets : eval.query.machine.Requireds) {id : Usize} (hi : ps'[id.val]? = some π)
     (hm : Late.MadeP (wide c) c.ann S π)
     (step : Goes C ctx nodes c S P rt b gl k wd heap ps wd' heap' ps')
     (empty : IdSetRep M.out.places []) (work : M.work.val = []) (givens : M.out.givens.val = []) :
-    Post (seedSelection Lemma_irEvalQueryMachineMustBuffer M wd' heap' id () sets)
+    Post (seedSelection Lemma_irEvalQueryMachineRequiredBuffer M wd' heap' id () sets)
       (fun r => SelectedSize C ctx nodes c S P rt b gl k wd heap ps (selectionResult r)) := by
   exact post_mono (ordinary_goes_made sets hi hm step empty work givens) (fun _ result => result.1)
 
@@ -119,7 +119,7 @@ theorem select_charge_made {e : Entry} (ready : WideReady C ctx nodes c S P)
     {id : Usize} (hi : ps[id.val]? = some e.place)
     (hm : Late.MadeP (wide c) c.ann S e.place) (done : Done wd ps e.place)
     (empty : IdSetRep M.out.places []) (work : M.work.val = []) (givens : M.out.givens.val = []) :
-    Post (eval.query.machine.Machine.try_select Lemma_irEvalQueryMachineMustBuffer M wd heap id ())
+    Post (eval.query.machine.Machine.try_select Lemma_irEvalQueryMachineRequiredBuffer M wd heap id ())
       (fun r => SelectedSize C ctx nodes c S P rt b gl (viabilityAllowance P C.insts) wd heap ps (selectionResult r) ∧
        ∀ u, r.1 = .Ok u → u.made.val.length ≤ P) := by
   have hn := R.rep.nodesEq
@@ -181,7 +181,7 @@ theorem select_charge {e : Entry} (ready : WideReady C ctx nodes c S P)
     {id : Usize} (hi : ps[id.val]? = some e.place)
     (hm : Late.MadeP (wide c) c.ann S e.place) (done : Done wd ps e.place)
     (empty : IdSetRep M.out.places []) (work : M.work.val = []) (givens : M.out.givens.val = []) :
-    Post (eval.query.machine.Machine.try_select Lemma_irEvalQueryMachineMustBuffer M wd heap id ())
+    Post (eval.query.machine.Machine.try_select Lemma_irEvalQueryMachineRequiredBuffer M wd heap id ())
       (fun r => SelectedSize C ctx nodes c S P rt b gl (viabilityAllowance P C.insts) wd heap ps (selectionResult r)) := by
   exact post_mono (select_charge_made (e := e) (gl := gl) ready V R hi hm done empty work givens) (fun _ result => result.1)
 
@@ -190,7 +190,7 @@ theorem select_goes_made {e : Entry} (ready : WideReady C ctx nodes c S P)
     {id : Usize} (hi : ps[id.val]? = some e.place)
     (hm : Late.MadeP (wide c) c.ann S e.place) (done : Done wd ps e.place)
     (empty : IdSetRep M.out.places []) (work : M.work.val = []) (givens : M.out.givens.val = []) :
-    Post (eval.query.machine.Machine.try_select Lemma_irEvalQueryMachineMustBuffer M wd heap id ())
+    Post (eval.query.machine.Machine.try_select Lemma_irEvalQueryMachineRequiredBuffer M wd heap id ())
       (fun r => SelectedSize C ctx nodes c S P rt b gl (selectionCost P C.insts) wd heap ps (selectionResult r) ∧
        ∀ u, r.1 = .Ok u → u.made.val.length ≤ P) := by
   have one : 1 ≤ P := V.places (gs := [e.place]) (by simp) fun ρ h => by
@@ -209,7 +209,7 @@ theorem select_goes {e : Entry} (ready : WideReady C ctx nodes c S P)
     {id : Usize} (hi : ps[id.val]? = some e.place)
     (hm : Late.MadeP (wide c) c.ann S e.place) (done : Done wd ps e.place)
     (empty : IdSetRep M.out.places []) (work : M.work.val = []) (givens : M.out.givens.val = []) :
-    Post (eval.query.machine.Machine.try_select Lemma_irEvalQueryMachineMustBuffer M wd heap id ())
+    Post (eval.query.machine.Machine.try_select Lemma_irEvalQueryMachineRequiredBuffer M wd heap id ())
       (fun r => SelectedSize C ctx nodes c S P rt b gl (selectionCost P C.insts) wd heap ps (selectionResult r)) := by
   exact post_mono (select_goes_made (e := e) (gl := gl) ready V R hi hm done empty work givens) (fun _ result => result.1)
 

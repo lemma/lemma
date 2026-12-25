@@ -7,8 +7,8 @@
 //! integer span of the units it may name.
 
 use super::{
-    key_of_fallback, known_graph, mark_units, nameable_units, needed_graph, reach_graph,
-    seg_spells, site_walk, Ends, GraphBuilder, KeyGraph, SegPat,
+    key_of_fallback, known_graph, mark_units, nameable_units, open_graph, reach_graph, seg_spells,
+    site_walk, Ends, GraphBuilder, KeyGraph, SegPat,
 };
 use crate::eval::cells::path_of_prefix;
 use crate::eval::context::{Ctx, Prepared};
@@ -867,7 +867,7 @@ fn a_supplied_amount_consults_the_rows_it_names() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// `needed` and `known` against the keys of the closures
+// `open` and `known` against the keys of the closures
 
 /// The root: `rows` (0), rows of 1 with the empty fallback, and `total` (1), the sum of `total` over
 /// them; the row: `sub` (0), rows of 1 with the empty fallback, `v` (1) with the fallback 3, `w` (3)
@@ -907,15 +907,15 @@ fn fallback_program() -> Prepared {
 }
 
 /// The keys of the `given`s of a closure: the path of the instance of each and its label; with
-/// `needed`, those with no fallback and not supplied.
+/// `open`, those with no fallback and not supplied.
 fn closure_keys(
     heap: &Heap,
     cl: &crate::eval::query::machine::Closed,
-    needed: bool,
+    open: bool,
 ) -> Vec<Vec<Seg>> {
     let mut out = Vec::new();
     for g in &cl.givens {
-        if needed && (g.fallback || g.supplied.is_some()) {
+        if open && (g.fallback || g.supplied.is_some()) {
             continue;
         }
         let mut k = crate::eval::cells::path_segments(heap, g.instance);
@@ -944,7 +944,7 @@ fn fallback_request() -> (Heap, Request) {
 }
 
 #[test]
-fn needed_and_known_spell_the_keys_of_the_closures() {
+fn open_and_known_spell_the_keys_of_the_closures() {
     // two rows; the first has `v` and one row below it, that row has `w`
     let (l, q) = (Seg::Label, Seg::Position);
     let p = fallback_program();
@@ -956,13 +956,13 @@ fn needed_and_known_spell_the_keys_of_the_closures() {
     let mut w = World::new(ctx, Kind::Widening);
     let pending = close(&mut w, &mut heap, roots[1], Closure::Pending).unwrap();
     let reaches = close(&mut w, &mut heap, roots[1], Closure::Reaches).unwrap();
-    let needed = needed_graph(&heap, &pending).unwrap();
+    let open = open_graph(&heap, &pending).unwrap();
     let checked = crate::eval::storage::Reservations::check_prefixes(|host| {
-        super::try_needed_graph(&heap, &pending, host)
+        super::try_open_graph(&heap, &pending, host)
     });
-    assert_eq!(checked.nodes, needed.nodes);
-    assert_eq!(checked.edges.len(), needed.edges.len());
-    assert_eq!(checked.ends, needed.ends);
+    assert_eq!(checked.nodes, open.nodes);
+    assert_eq!(checked.edges.len(), open.edges.len());
+    assert_eq!(checked.ends, open.ends);
     let reach = reach_graph(&mut w, &heap, &reaches).unwrap();
     let known = known_graph(&mut w, &heap, &reaches).unwrap();
     let checked_reach = crate::eval::storage::Reservations::check_prefixes(|host| {
@@ -983,14 +983,13 @@ fn needed_and_known_spell_the_keys_of_the_closures() {
         let closed = close(&mut world, &mut heap, roots[1], Closure::Reaches)?;
         super::try_known_graph(&mut world, &heap, &closed, host)
     });
-    let (public_needed, public_known) =
-        crate::eval::storage::Reservations::check_prefixes(|host| {
-            let (mut heap, request) = fallback_request();
-            let ctx = Ctx::new(&p, &request);
-            let roots = ctx.root_places(&mut heap);
-            let memo = crate::eval::total(ctx, &mut heap)?;
-            crate::eval::query::try_query(ctx, &mut heap, &memo, roots[1], host)
-        });
+    let (public_open, public_known) = crate::eval::storage::Reservations::check_prefixes(|host| {
+        let (mut heap, request) = fallback_request();
+        let ctx = Ctx::new(&p, &request);
+        let roots = ctx.root_places(&mut heap);
+        let memo = crate::eval::total(ctx, &mut heap)?;
+        crate::eval::query::try_query(ctx, &mut heap, &memo, roots[1], host)
+    });
     let supplied_keys = crate::eval::storage::Reservations::check_prefixes(|host| {
         let spelled = KeyGraph {
             nodes: reach.nodes,
@@ -1008,20 +1007,15 @@ fn needed_and_known_spell_the_keys_of_the_closures() {
     for k in &keys {
         let id = path_of(&mut heap, k);
         let supplied = request.lookup(id).is_some();
-        // Needed: a pending key with no fallback that matches k, and k not supplied
-        let b_needed = kn.iter().any(|c| key_matches(c, k)) && !supplied;
+        // Open: a pending key with no fallback that matches k, and k not supplied
+        let b_open = kn.iter().any(|c| key_matches(c, k)) && !supplied;
         // Reach: no amount here, so the own keys; Known: Reach and HasValue
         let b_reach = kr.iter().any(|c| key_matches(c, k));
         let b_known = b_reach && (supplied || key_of_fallback(ctx, &heap, &mut w.paths, id));
-        assert_eq!(
-            public_needed.spells(k),
-            b_needed,
-            "public needed, {}",
-            show(k)
-        );
+        assert_eq!(public_open.spells(k), b_open, "public open, {}", show(k));
         assert_eq!(public_known.spells(k), b_known, "public known, {}", show(k));
-        assert_eq!(needed.spells(k), b_needed, "needed, {}", show(k));
-        assert_eq!(checked.spells(k), b_needed, "checked needed, {}", show(k));
+        assert_eq!(open.spells(k), b_open, "open, {}", show(k));
+        assert_eq!(checked.spells(k), b_open, "checked open, {}", show(k));
         assert_eq!(reach.spells(k), b_reach, "reach, {}", show(k));
         assert_eq!(
             checked_reach.spells(k),
@@ -1042,12 +1036,12 @@ fn needed_and_known_spell_the_keys_of_the_closures() {
             show(k)
         );
         assert_eq!(known.spells(k), b_known, "known, {}", show(k));
-        if b_needed {
+        if b_open {
             spelled.push(id);
         }
         n_known += b_known as usize;
     }
-    // by hand: `w` of the two rows is needed; the lists, `v` of every row and the `w` supplied are
+    // by hand: `w` of the two rows is open; the lists, `v` of every row and the `w` supplied are
     // known
     let w1 = path_of(&mut heap, &[l(0), q(1), l(3)]);
     let w2 = path_of(&mut heap, &[l(0), q(2), l(3)]);

@@ -35,10 +35,10 @@ private theorem absent_guard (es : List Entry) (Φ : Frame) : ∃ g, ¬ HasEntry
     decision, since every alias of a reached test was itself read. -/
 private theorem Unsplit.outside (facts : Unsplit d) (setup : Setup c c.ann)
     (law : TotalLaw c es) (absent : ¬ HasEntry es g) (inside : d.active π)
-    (entry : HasEntry es π) (proof : SplitMust c c.ann g (.decision false) π k) :
-    Must c c.ann π k := by
+    (entry : HasEntry es π) (proof : SplitRequired c c.ann g (.decision false) π k) :
+    RequiredByForm c c.ann π k := by
   classical
-  have input : Inputs c c.ann es g k (fun y => decide (ReportedMust c c.ann y k))
+  have input : Inputs c c.ann es g k (fun y => decide (ReportedRequired c c.ann y k))
       (fun y => decide (ConditionAt c.prog g y)) :=
     ⟨setup,law,fun _ _ => decide_eq_true_iff,fun _ _ => decide_eq_true_iff⟩
   induction proof with
@@ -67,8 +67,8 @@ private theorem Unsplit.outside (facts : Unsplit d) (setup : Setup c c.ann)
 
 theorem Unsplit.required (facts : Unsplit d) (setup : Setup c c.ann)
     (law : TotalLaw c es) (inside : d.active π) (entry : HasEntry es π) (k : Key) :
-    Must c c.ann π k ↔ RefinedMust c c.ann π Set.univ k := by
-  rw [RefinedMust.decisions]
+    RequiredByForm c c.ann π k ↔ RefinedRequired c c.ann π Set.univ k := by
+  rw [RefinedRequired.decisions]
   refine ⟨Or.inl,?_⟩
   rintro (plain | ⟨guard,_,no,yes⟩)
   · exact plain

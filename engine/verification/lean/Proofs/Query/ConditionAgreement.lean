@@ -12,11 +12,11 @@ open Lemma.eval query.conditions
 
 variable {M : Type} {m : Machine} {live : M → List Event → Prop} {prior : List Event}
   {h : heap.Heap} {answers : Answers} {target : Usize} {required : Key → Prop}
-  {r : ResultKeys M} {direct : Result (core.result.Result query.machine.MustKeys storage.Stop × heap.Heap)}
+  {r : ResultKeys M} {direct : Result (core.result.Result query.machine.RequiredKeys storage.Stop × heap.Heap)}
 
 /-- A denied write keeps its actual prefix. A successful call must
 agree with the ordinary implementation on both the keys and the heap. -/
-theorem Delivered.world {goal : query.machine.MustKeys → Prop}
+theorem Delivered.world {goal : query.machine.RequiredKeys → Prop}
     (result : Delivered m live prior h goal r)
     (paid : Passed m prior)
     (success : ∀ out, goal out → direct = ok (.Ok out,h)) :
@@ -30,7 +30,7 @@ theorem Delivered.world {goal : query.machine.MustKeys → Prop}
 
 /-- The selected guard IDs may differ. The common answers table determines
 candidate order and the common predicate determines the filter. -/
-theorem Delivered.agreement {expected : query.machine.MustKeys}
+theorem Delivered.agreement {expected : query.machine.RequiredKeys}
     (result : Delivered m live prior h
       (fun out => KeyFound required h out ∧ Ordered answers h target required out) r)
     (paid : Passed m prior)

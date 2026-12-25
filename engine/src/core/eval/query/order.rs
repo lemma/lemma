@@ -1,7 +1,7 @@
-//! The order of the keys that `must` gives: ascending by their paths, part by part from the
+//! The order of the keys that `required` gives: ascending by their paths, part by part from the
 //! root (Lean `Key.Before`).
 
-use super::machine::MustKeys;
+use super::machine::RequiredKeys;
 use crate::eval::cells::path_step;
 use crate::eval::heap::{Heap, Seg};
 use crate::eval::storage::Stop;
@@ -104,11 +104,14 @@ fn ascending(heap: &Heap, mut keys: Vec<usize>) -> Vec<usize> {
     keys
 }
 
-/// What `must` gives, with its keys in ascending order.
-pub(crate) fn in_order(heap: &Heap, keys: Result<MustKeys, Stop>) -> Result<MustKeys, Stop> {
+/// What `required` gives, with its keys in ascending order.
+pub(crate) fn in_order(
+    heap: &Heap,
+    keys: Result<RequiredKeys, Stop>,
+) -> Result<RequiredKeys, Stop> {
     match keys {
-        Ok(MustKeys::Keys(ids)) => Ok(MustKeys::Keys(ascending(heap, ids))),
-        Ok(MustKeys::All) => Ok(MustKeys::All),
+        Ok(RequiredKeys::Keys(ids)) => Ok(RequiredKeys::Keys(ascending(heap, ids))),
+        Ok(RequiredKeys::All) => Ok(RequiredKeys::All),
         Err(stop) => Err(stop),
     }
 }

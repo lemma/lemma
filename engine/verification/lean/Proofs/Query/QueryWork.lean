@@ -195,7 +195,7 @@ theorem queryWork_pending {memo : eval.outcome.Memo}
     {es : List Entry} {place : eval.outcome.Place} {π : Place}
     (inputs : QueryInputs ctx heap c memo es place π)
     (pending : MayBePresent (c.widening c.ann) π)
-    (room : 64 * (heap.cells.val.length + wideningCost c π + mustCost c π) <
+    (room : 64 * (heap.cells.val.length + wideningCost c π + requiredCost c π) <
       2 ^ Usize.numBits + 64 * sharedReserve c π) :
     ∀ r heap2, eval.query ctx heap memo place = .ok (r, heap2) → ∃ g, r = .Ok g := by
   apply queryWork_holds ctx heap c memo es place π inputs

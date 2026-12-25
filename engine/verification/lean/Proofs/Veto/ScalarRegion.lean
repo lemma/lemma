@@ -96,20 +96,20 @@ def Reads (xs : List Nat) (k : Key) : Prop := ∃ i ∈ xs, k = [.label i]
 
 theorem Region.requires (region : Region c D l b x r paths)
     (root : RootGuard c D l m) (required : ∀ xs ∈ paths, Reads xs k) :
-    SplitMust c.empty A (guardPlace c l) (.decision b) ⟨c.rootInstance.frame owner,x⟩ k := by
+    SplitRequired c.empty A (guardPlace c l) (.decision b) ⟨c.rootInstance.frame owner,x⟩ k := by
   induction region generalizing owner with
   | fixed _ tree =>
     obtain ⟨i,hi,rfl⟩ := required _ rfl
-    exact tree.must root hi
-  | failed blocked => exact blocked.must root
+    exact tree.required root hi
+  | failed blocked => exact blocked.required root
   | probe tree =>
     obtain ⟨i,hi,rfl⟩ := required _ rfl
-    exact .inspect (tree.must root.definition hi)
+    exact .inspect (tree.required root.definition hi)
   | reference member _ ih => exact .name root.definition member (ih required)
   | repeated _ ih =>
     by_cases key : k = [.label l]
     · subst k
-      exact .base (ForcesGuard.choice.must root)
+      exact .base (ForcesGuard.choice.required root)
     have all := fun xs h => required _ ⟨xs,h,rfl⟩
     refine .branch root.aligned ?_ ?_
     all_goals
@@ -122,7 +122,7 @@ theorem Region.requires (region : Region c D l b x r paths)
   | @fork i n x y ty r s left right guard _ _ _ _ no yes =>
     by_cases key : k = [.label i]
     · subst k
-      exact .base (ForcesGuard.choice.must guard)
+      exact .base (ForcesGuard.choice.required guard)
     have all : ∀ xs ∈ left ∪ right, Reads xs k := by
       intro xs hx
       obtain ⟨j,hj,eq⟩ := required _ ⟨xs,hx,rfl⟩

@@ -21,7 +21,7 @@ public import Proofs.ExecutionIntake
 
 /-! The calls that the runtime makes (`engine/src/runtime/mod.rs`): `plan`, the list check and
 `intake`, then the checked evaluation of the roots, and on its memo `explain`, `total`, `query` and
-`must`. They are stated here apart from `Proofs/Theorems.lean` because they speak of the machine
+`required`. They are stated here apart from `Proofs/Theorems.lean` because they speak of the machine
 (`Proofs/Machine`). -/
 
 @[expose] public section
@@ -678,8 +678,8 @@ theorem admitted_total {d : PlanData} {ctx : eval.context.Ctx} {heap : eval.heap
       fun roots hr => List.Subset.trans (hr.in_sweep sweep) (sweep.in_total law)⟩
 
 open Aeneas Aeneas.Std Result in
-/-- `query` and `must` of the Rust at a root place, on the memo of `total`: each returns what
-`GuardedDemand`, `Known` and `RequiredKey` say of the place, or stops for its work. -/
+/-- `query` and `required` of the Rust at a root place, on the memo of `total`: each returns what
+`Open`, `Known` and `Required` say of the place, or stops for its work. -/
 def RootDependencies (W : Works) (ctx : eval.context.Ctx) (c : Ctx)
     (heap : eval.heap.Heap) (memo : eval.outcome.Memo) : Prop :=
   ∀ (place : eval.outcome.Place) (π : Place),
@@ -688,19 +688,19 @@ def RootDependencies (W : Works) (ctx : eval.context.Ctx) (c : Ctx)
       match r with
       | .Err reason => Lemma.Machine.Stopped (heap.cells.val.length + W.query c c.ann π) reason
       | .Ok (gn, gk) =>
-        (∀ k, GuardedDemand c c.ann π Set.univ k ↔ (decodeGraph gn).Spells k) ∧
+        (∀ k, Open c c.ann π k ↔ (decodeGraph gn).Spells k) ∧
         (∀ k, Known c c.ann π k ↔ (decodeGraph gk).Spells k)) ∧
-    (∃ r next, eval.must ctx heap memo place = ok (r, next) ∧
+    (∃ r next, eval.required ctx heap memo place = ok (r, next) ∧
       match r with
-      | .Err reason => Lemma.Machine.Stopped (heap.cells.val.length + W.must c c.ann π) reason
-      | .Ok .All => ∀ k, RequiredKey c c.ann π k
+      | .Err reason => Lemma.Machine.Stopped (heap.cells.val.length + W.required c c.ann π) reason
+      | .Ok .All => ∀ k, Required c c.ann π k
       | .Ok (.Keys ks) =>
         (∃ xs, List.Forall₂ (fun i k => PathRep next i.val k) ks.val xs) ∧
         ∀ xs, List.Forall₂ (fun i k => PathRep next i.val k) ks.val xs →
-          xs.Pairwise Key.Before ∧ ∀ k, RequiredKey c c.ann π k ↔ k ∈ xs)
+          xs.Pairwise Key.Before ∧ ∀ k, Required c c.ann π k ↔ k ∈ xs)
 
 open Aeneas Aeneas.Std Result in
-/-- `query` and `must` of the Rust answer at every root place on the memo of an answer for every
+/-- `query` and `required` of the Rust answer at every root place on the memo of an answer for every
 place of the request, in any heap of the context whose cells are small: the heap that the runtime
 keeps after an evaluation and an explanation. -/
 theorem rootDependencies : ∀ {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
@@ -724,7 +724,7 @@ theorem rootDependencies : ∀ {ctx : eval.context.Ctx} {heap : eval.heap.Heap} 
       by_contra h
       obtain ⟨_, h'⟩ := queryWork _ _ _ _ _ _ _ hin (by simp only [rustWorks] at h ⊢; omega) _ _ run
       cases h'
-  · obtain ⟨r, next, run, good⟩ := mustCorrect _ _ _ _ _ _ _ hin
+  · obtain ⟨r, next, run, good⟩ := requiredCorrect _ _ _ _ _ _ _ hin
     refine ⟨r, next, run, ?_⟩
     cases r with
     | Ok mk =>
@@ -734,14 +734,14 @@ theorem rootDependencies : ∀ {ctx : eval.context.Ctx} {heap : eval.heap.Heap} 
     | Err s =>
       refine ⟨good, ?_⟩
       by_contra h
-      obtain ⟨_, h'⟩ := mustWork _ _ _ _ _ _ _ hin (by simp only [rustWorks] at h ⊢; omega) _ _ run
+      obtain ⟨_, h'⟩ := requiredWork _ _ _ _ _ _ _ hin (by simp only [rustWorks] at h ⊢; omega) _ _ run
       cases h'
 
 open Aeneas Aeneas.Std Result in
 /-- Completing a response on the heap `start`, which extends the heap of the evaluation: `total`
 returns the memo of every place of the request, or stops for the work of the answer. The root
 places and the memo of the evaluation keep their meaning in the heap that it returns, the memo of
-`total` holds every entry of the evaluation, the roots are found in it, and `query` and `must`
+`total` holds every entry of the evaluation, the roots are found in it, and `query` and `required`
 answer at every root. -/
 def CompletesResponse (W : Works) (ctx : eval.context.Ctx) (c : Ctx)
     (start : eval.heap.Heap) (memo : eval.outcome.Memo) (es : List Entry)

@@ -2,7 +2,7 @@
 //! precedes its user in the answer, including operands of a failed step.
 
 use super::graph::unmarked;
-use super::machine::{pending_place, try_strict_parts, MustKeys};
+use super::machine::{pending_place, try_strict_parts, RequiredKeys};
 use super::table::IdSet;
 use crate::eval::cells::{
     frame_binder, frame_instance, instance_argument, instance_definition, instance_path,
@@ -128,9 +128,9 @@ pub(crate) fn try_inspection<
     memo: &Memo,
     root: usize,
     host: &mut M,
-) -> Result<MustKeys, Stop> {
+) -> Result<RequiredKeys, Stop> {
     let keys = try_scan(ctx, heap, memo, root, host)?;
-    Ok(MustKeys::Keys(keys.items))
+    Ok(RequiredKeys::Keys(keys.items))
 }
 
 /// Keep the membership index when a surrounding choice needs the same

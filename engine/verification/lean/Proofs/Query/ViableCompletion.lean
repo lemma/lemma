@@ -61,7 +61,7 @@ theorem ViableDemand.permanent_failure (setup : Setup c A)
 /-- At the least accepted predecessor, including necessary fallback
 overrides, relevance and explanation coverage remain separate. -/
 theorem EmptyQuery.viable_base (setup : Setup c A) :
-    (SemanticNeeded c A π k → ViableDemand (EmptyQuery.base c) A π k) ∧
+    (SemanticOpen c A π k → ViableDemand (EmptyQuery.base c) A π k) ∧
     (ViableDemand c A π k → ViableDemand (EmptyQuery.base c) A π k) ∧
     (SourceDemand c A π k → SourceDemand (EmptyQuery.base c) A π k) :=
   have shrink := fun h : ViableDemand c A π k =>
@@ -69,7 +69,7 @@ theorem EmptyQuery.viable_base (setup : Setup c A) :
   ⟨fun h => shrink (h.viable setup), shrink, (EmptyQuery.all_requests setup π k).1⟩
 
 theorem EmptyQuery.viable_empty (setup : Setup c A) (widens : Widens c.empty c) :
-    (SemanticNeeded c A π k → ViableDemand c.empty A π k) ∧
+    (SemanticOpen c A π k → ViableDemand c.empty A π k) ∧
     (ViableDemand c A π k → ViableDemand c.empty A π k) ∧
     (SourceDemand c A π k → SourceDemand c.empty A π k) := by
   have bounds := EmptyQuery.viable_base (π := π) (k := k) setup

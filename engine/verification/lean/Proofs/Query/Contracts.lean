@@ -42,7 +42,7 @@ theorem query_with_solution :
     obtain ⟨after,call,selection⟩ := grown.refine_pending atTarget (step2.ctx.trans hWctx) cl retained
     obtain ⟨hext2, hwf2, hctx2, hkind2, -, -, hW2⟩ := step2
     obtain ⟨r1', hg1, hgood1⟩ := spec_imp_exists (refined_graph_spec hin hwf2 closed selection)
-    obtain ⟨r1s, hg1s, shape1⟩ := spec_imp_exists (QueryGraph.needed_graph_shape hwf2 after
+    obtain ⟨r1s, hg1s, shape1⟩ := spec_imp_exists (QueryGraph.open_graph_shape hwf2 after
       (selection.closure.trans closed.1) (fun g hg => by
         obtain ⟨_, _, -, -, _, hgs, _⟩ := closed
         obtain ⟨-, Φ, l, fb, -, -, hp, -⟩ := hgs g (selection.subset g hg)
@@ -87,7 +87,7 @@ theorem queryCorrect_holds : QueryCorrect := by
   | Ok _ => exact post.1
   | Err _ => exact post
 
-/-! ## `QueryRefines` and `MustRefines` -/
+/-! ## `QueryRefines` and `RequiredRefines` -/
 
 /-- `query` meets its contract for every work that covers the cells `total` leaves and those of
 `q`. -/
@@ -107,15 +107,15 @@ theorem queryRefines_of {W : Works} {q : Ctx → Annotations → Place → Nat}
   | Err s => exact ⟨hg, fun h => by obtain ⟨_, h'⟩ := hlt h; cases h'⟩
   | Ok g => exact ⟨hg.1, hg.2.1⟩
 
-/-- `must` meets its contract for every work that covers the cells `total` leaves and those of
+/-- `required` meets its contract for every work that covers the cells `total` leaves and those of
 `m`. -/
-theorem mustRefines_of {W : Works} {m : Ctx → Annotations → Place → Nat}
-    (hW : ∀ c π, totalWork c + m c c.ann π ≤ W.must c c.ann π)
-    (hc : MustCorrect) (hw : MustWork m) : MustRefines W := by
+theorem requiredRefines_of {W : Works} {m : Ctx → Annotations → Place → Nat}
+    (hW : ∀ c π, totalWork c + m c c.ann π ≤ W.required c c.ann π)
+    (hc : RequiredCorrect) (hw : RequiredWork m) : RequiredRefines W := by
   intro ctx heap heap1 c memo es place π h1 h2 h3 h4 h5 h6 h7 _ h9 h10 h11
   have hin := inputs_of_total h1 h2 h3 h4 h5 h6 h7 h9 h10 h11
   obtain ⟨r, heap2, hr, hg⟩ := hc _ _ _ _ _ _ _ hin
-  have hlt : 64 * W.must c c.ann π < 2 ^ Usize.numBits → ∃ a, r = .Ok a := fun hlt =>
+  have hlt : 64 * W.required c c.ann π < 2 ^ Usize.numBits → ∃ a, r = .Ok a := fun hlt =>
     hw _ _ _ _ _ _ _ hin (by
       have := total_cells h1 h2 h3 h4 h5 h6 h7
       have := hW c π

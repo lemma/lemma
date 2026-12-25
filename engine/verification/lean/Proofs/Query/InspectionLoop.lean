@@ -9,7 +9,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Inspection
 
-open Lemma.eval PlanRoom query.inspection query.machine plan.occurrences.Direct.Insts QueryMust
+open Lemma.eval PlanRoom query.inspection query.machine plan.occurrences.Direct.Insts QueryRequired
 
 variable {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List Event → Prop}
     {state : M} {prior : List Event} {ctx : eval.context.Ctx} {memo : outcome.Memo}
@@ -17,7 +17,7 @@ variable {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List 
 
 abbrev Answer (α M : Type) := core.result.Result α storage.Stop × heap.Heap × M
 
-abbrev Output := Answer query.machine.MustKeys
+abbrev Output := Answer query.machine.RequiredKeys
 abbrev ScanOutput := Answer query.table.IdSet
 
 /-- The scan retains the index. The public inspection projects the same set to its items. -/
@@ -30,7 +30,7 @@ def Completed {α : Type} (project : query.table.IdSet → α)
         KSet r.2.1 (.Keys ids) keys) ∨
     ∃ reason, r.1 = .Err reason ∧ GrowthStop m (prior ++ writes) reason)
 
-abbrev Complete := Completed (M := M) (fun ids => MustKeys.Keys ids.items)
+abbrev Complete := Completed (M := M) (fun ids => RequiredKeys.Keys ids.items)
 abbrev ScanComplete := Completed (M := M) (fun ids => ids)
 
 theorem Completed.prepend {α : Type} {project : query.table.IdSet → α}

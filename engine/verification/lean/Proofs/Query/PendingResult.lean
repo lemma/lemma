@@ -44,7 +44,7 @@ theorem ClosureHost.pending_result (b : ClosureHost host m live word entry place
       pendingCost c e.place P C.insts + unitAdds C (walkAdds C U) + 1) + 1 ≤ bound)
     (active : live state prior) (pass : Passed m prior) :
     query.machine.try_viable_pending (query.machine.ClosureBuffer.Blanket host)
-      (query.machine.MustBuffer.Blanket host) W heap pi state ⦃ r =>
+      (query.machine.RequiredBuffer.Blanket host) W heap pi state ⦃ r =>
       ∃ writes, Addressable m.bits writes ∧
         ((live r.2.2.2 (prior ++ writes) ∧ Passed m (prior ++ writes) ∧
           query.machine.viable_pending W heap pi = ok (r.1,r.2.1,r.2.2.1) ∧

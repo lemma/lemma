@@ -19,7 +19,7 @@ structure LocalFacts (d : Region c) (es : List Entry) (A : Annotations)
   can : ∀ q, HasEntry es q → d.active q → (f.can q = true ↔ CanValue (c.accepting A).ctx A q)
   same : ∀ g ∈ guards, ∀ q, HasEntry es q → d.active q → (f.aligned g q = true ↔ ConditionAt c.prog g q)
   blocked : ∀ g ∈ guards, ∀ b q, HasEntry es q →
-    (f.blocked g b q = true ↔ (d.active q → SplitMust c A g (.decision b) q []))
+    (f.blocked g b q = true ↔ (d.active q → SplitRequired c A g (.decision b) q []))
 
 private theorem hits_eq (localFacts : LocalFacts d es A guards p f)
     (ok : full.Correct c A es guards) : ∀ q, HasEntry es q → d.active q → f.hits p q = full.hits p q := by
@@ -63,7 +63,7 @@ private theorem step {marks kept : List Place} (localFacts : LocalFacts d es A g
   have blocked : f.blocked g b π = full.blocked g b π := by
     apply Bool.eq_iff_iff.mpr
     rw [localFacts.blocked g scheduled b _ entry,((ok _ entry).2.2 g scheduled).1 b,
-      SplitMust.accepting]
+      SplitRequired.accepting]
     exact ⟨fun h => h inside,fun h _ => h⟩
   rcases π with ⟨Φ,e⟩
   simp only [Facts.step,hits _ entry inside,blocked,Bool.or_eq_true]

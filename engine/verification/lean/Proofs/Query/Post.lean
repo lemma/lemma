@@ -5,8 +5,8 @@ public import Generated.Funs
 /-! Partial correctness for the growth of the query of the Rust.
 
 `Post x Q`: when `x` returns a value, the value is in `Q`. A failure and a run without an end are no
-claim here: `QueryCorrect` and `MustCorrect` exclude both. The bounds of the sizes are proven with it
-(`QueryWork`, `MustWork`), one lemma for each function. -/
+claim here: `QueryCorrect` and `RequiredCorrect` exclude both. The bounds of the sizes are proven with it
+(`QueryWork`, `RequiredWork`), one lemma for each function. -/
 
 @[expose] public section
 

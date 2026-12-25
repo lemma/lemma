@@ -62,7 +62,7 @@ theorem WideDemand.irrelevance_of_failure
 
 theorem WideDemand.done (setup : Setup c A) (law : TotalLaw c es) (entry : e ∈ es) :
     (¬ e.outcome.HasPresent → ∀ k, ¬ WideDemand c A e.place k) ∧
-    ((∀ k, ¬ WideDemand c A e.place k) → ∀ k, ¬ SemanticNeeded c A e.place k) :=
+    ((∀ k, ¬ WideDemand c A e.place k) → ∀ k, ¬ SemanticOpen c A e.place k) :=
   ⟨fun complete k h => (Lemma.Ir.done c A es setup law e entry).1 complete k h.1,
     fun empty k h => empty k (h.wide setup)⟩
 

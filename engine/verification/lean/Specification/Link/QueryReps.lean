@@ -74,7 +74,7 @@ def RecordRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) (ps : List 
     ∀ π, π ∈ a.reads ↔ ∃ i, ps[i]? = some π ∧ (i ∈ rs ∨ ∃ k ∈ ys, WayReads ws k i)) ∧
   r.global = a.global
 
-/-- A set of keys of `must`: every key, or the keys that the path ids of a set stand for. -/
+/-- A set of keys of `required`: every key, or the keys that the path ids of a set stand for. -/
 inductive KeySetRep (heap : eval.heap.Heap) : eval.query.machine.KeySet → (Key → Prop) → Prop where
   | all : KeySetRep heap .All (fun _ => True)
   | keys {s : eval.query.table.IdSet} {xs : List Nat} (hs : IdSetRep s xs)

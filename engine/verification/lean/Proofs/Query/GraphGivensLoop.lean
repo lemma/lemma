@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.GraphGivens
-public import Proofs.Query.NeededGraph
+public import Proofs.Query.OpenGraph
 public import Proofs.Query.SizeHnf
 public import Proofs.Query.GraphTrie
 public import Proofs.Query.KnownEntries

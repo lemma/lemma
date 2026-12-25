@@ -11,7 +11,7 @@ namespace Lemma.Ir.Execution.Conditions
 open Lemma.eval query.conditions query.machine plan.occurrences.Direct.Insts
 
 variable {c : Ctx} {es : List Entry} {ctx : context.Ctx} {memo : outcome.Memo}
-  {W : query.world.World} {h : heap.Heap} {ms : Musts} {ps : List Place}
+  {W : query.world.World} {h : heap.Heap} {ms : Requireds} {ps : List Place}
   {root : outcome.Place} {π : Place}
   {sets : alloc.vec.Vec KeySet}
 
@@ -58,7 +58,7 @@ theorem WideRows.widening_loop {i : Usize} {v : Indices} {bits : alloc.vec.Vec B
 termination_by es.length - i.val
 decreasing_by omega
 
-abbrev directWidening (W : query.world.World) (ms : Musts) (memo : outcome.Memo) :=
+abbrev directWidening (W : query.world.World) (ms : Requireds) (memo : outcome.Memo) :=
   Answers.widening (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _)
     (Lemma_irPlanTypingSlot _) W.table ms.finished.slice memo ms.sets ()
 

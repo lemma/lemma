@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.WaySize
 public import Proofs.Query.SelectedClosure
-public import Proofs.Query.MustViable
+public import Proofs.Query.RequiredViable
 public import Proofs.Query.WorldCompare
 
 @[expose] public section
@@ -23,7 +23,7 @@ theorem choice_reads (hW : WorldRep nodes c (wide c) W heap ps)
       ∃ rs, IdSetRep reads rs ∧ (∀ i ∈ rs, i < ps.length) ∧
         ∀ ρ, MayRead' (c.widening c.ann) π ρ ↔ ∃ i, ps[i]? = some ρ ∧ i ∈ rs ⦄ := by
   obtain ⟨i, hp, hf⟩ := done
-  obtain rfl := MustLoop.idx_uniq hW.table.2.1 hi hp
+  obtain rfl := RequiredLoop.idx_uniq hW.table.2.1 hi hp
   unfold eval.query.world.World.reads_of eval.query.world.World.try_reads_of
   simp only [WorldStorage.try_copy_eq,Lemma.Size.try_places_eq,Std.bind_assoc,uncurry,bind_ok,
     core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied]

@@ -2,11 +2,11 @@ module
 public import Proofs.QuerySimAccepting
 public import Proofs.Common
 
-/-! Unavoidable: a request of the program that leaves a `must` key of a place
+/-! Unavoidable: a request of the program that leaves a `required` key of a place
 unsupplied gives the place no value.
 
 The proof follows the answer: the rule of an entry reads only places with earlier entries, so a
-`must` key that the request leaves unsupplied, of a place of the requests a plan accepts that the
+`required` key that the request leaves unsupplied, of a place of the requests a plan accepts that the
 entry relates to, is one of a place the rule reads, related to a place that must have it and without
 a value, or the rule raises a violation itself. The answer is followed in the requests that a plan
 accepts (`sim_mayOut`): an instance that the operand of a projection is in the answer relates to one
@@ -212,9 +212,9 @@ theorem Step.strictPart {Φ : Frame} {e p : Expr} {rs : List Place} {o : Outcome
 
 /-- A `choose` whose way read must have the key, at a related frame, has no value when the key has
 none. -/
-theorem Chooses.mustNoValue {R : Place → Instance → Prop} {Φ Ψ : Frame} {bs : List (Expr × Expr)} {d : Expr} {rs : List Place}
-    {o : Outcome} (h : Chooses M Φ bs d rs o) (hm : MustChooseFor c R Ψ bs d k)
-    (hgood : ∀ p o, M ⟨Φ, p⟩ = some o → MustFor c R ⟨Ψ, p⟩ k → o.NoValue) : o.NoValue := by
+theorem Chooses.requiredNoValue {R : Place → Instance → Prop} {Φ Ψ : Frame} {bs : List (Expr × Expr)} {d : Expr} {rs : List Place}
+    {o : Outcome} (h : Chooses M Φ bs d rs o) (hm : RequiredChooseFor c R Ψ bs d k)
+    (hgood : ∀ p o, M ⟨Φ, p⟩ = some o → RequiredByFormFor c R ⟨Ψ, p⟩ k → o.NoValue) : o.NoValue := by
   induction h with
   | default hd =>
     cases hm with
@@ -388,13 +388,13 @@ theorem Step.canValue {w : World} {R : Place → Instance → Prop} {π π' : Pl
 supply gives no value, when no place it reads that relates to a place that must have the key has a
 value. Only a projection that actually reads a receiver needs an instance
 in the accepting world. -/
-theorem Step.mustNoValue {w : World} {R : Place → Instance → Prop} {π π' : Place} {rs : List Place} {o : Outcome}
+theorem Step.requiredNoValue {w : World} {R : Place → Instance → Prop} {π π' : Place} {rs : List Place} {o : Outcome}
     (hp : c'.prog = c.prog) (hk : c'.req k = none)
-    (hgood : ∀ ρ o, M ρ = some o → ∀ ρ', PRel w ρ ρ' → MustFor c R ρ' k →
+    (hgood : ∀ ρ o, M ρ = some o → ∀ ρ', PRel w ρ ρ' → RequiredByFormFor c R ρ' k →
       o.NoValue)
     (hcan : ∀ ρ o, M ρ = some o → ¬ o.NoValue → ∀ ρ', PRel w ρ ρ' → CanValueFor c R ρ')
     (hcov : ProjectionCoverage w R M π)
-    (hs : Step c' M π rs o) (hπ : PRel w π π') (hm : MustFor c R π' k) :
+    (hs : Step c' M π rs o) (hπ : PRel w π π') (hm : RequiredByFormFor c R π' k) :
     o.NoValue := by
   obtain ⟨Φ, e⟩ := π
   obtain ⟨Ψ, e'⟩ := π'
@@ -484,7 +484,7 @@ theorem Step.mustNoValue {w : World} {R : Place → Instance → Prop} {π π' :
       exact hgood _ _ hM _ (PRel.ofFrame hΦ) (h p hp')
   | choose h =>
     cases hs with
-    | choose hc => exact hc.mustNoValue h (fun p o hM hm => hgood _ _ hM _ (PRel.ofFrame hΦ) hm)
+    | choose hc => exact hc.requiredNoValue h (fun p o hM hm => hgood _ _ hM _ (PRel.ofFrame hΦ) hm)
   | operand h =>
     cases hs with
     | project he => exact absurd rfl (hgood _ _ he _ (PRel.ofFrame hΦ) h _)
@@ -536,7 +536,7 @@ theorem unavoidable_of_receivers {c c' : Ctx} {w : World} {R : Place → Instanc
     (hp : c'.prog = c.prog) (hans : IsAnswer c' es')
     (receivers : ∀ i e, es'[i]? = some e →
       ProjectionCoverage w R (Memo.ofEntries (es'.take i)) e.place)
-    (he' : e' ∈ es') (hm : MustFor c R e'.place k) (hk : c'.req k = none) :
+    (he' : e' ∈ es') (hm : RequiredByFormFor c R e'.place k) (hk : c'.req k = none) :
     e'.outcome.NoValue := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he'
   have can : ∀ (i : Nat) (e : Entry), es'[i]? = some e → ¬ e.outcome.NoValue →
@@ -550,13 +550,13 @@ theorem unavoidable_of_receivers {c c' : Ctx} {w : World} {R : Place → Instanc
       obtain ⟨j, a, hj, ha', rfl, rfl⟩ := Memo.ofEntries_take hM
       exact ih j hj a ha' hn ρ' hρ
   suffices key : ∀ (i : Nat) (e : Entry), es'[i]? = some e →
-      ∀ π', PRel w e.place π' → MustFor c R π' k → e.outcome.NoValue from
+      ∀ π', PRel w e.place π' → RequiredByFormFor c R π' k → e.outcome.NoValue from
     key i e' hi _ (PRel.refl _ _) hm
   intro i
   induction i using Nat.strong_induction_on with
   | _ i ih =>
     intro e he π' hπ hme
-    refine Step.mustNoValue hp hk ?_ ?_ (receivers i e he) (hans.2 i e he) hπ hme
+    refine Step.requiredNoValue hp hk ?_ ?_ (receivers i e he) (hans.2 i e he) hπ hme
     · intro ρ o hM ρ' hρ hρm
       obtain ⟨j, a, hj, ha', rfl, rfl⟩ := Memo.ofEntries_take hM
       exact ih j hj a ha' ρ' hρ hρm
@@ -570,7 +570,7 @@ This locates the operand and its instance in the answer prefix. -/
 theorem omitted_requires_projection {c w : Ctx} {A : Annotations}
     {es : List Entry} {e : Entry} {v : Value} {k : Key}
     (hp : w.prog = c.prog) (hans : IsAnswer w es)
-    (he : e ∈ es) (hv : e.outcome = .val v) (hm : Must c A e.place k)
+    (he : e ∈ es) (hv : e.outcome = .val v) (hm : RequiredByForm c A e.place k)
     (hk : w.req k = none) :
     ∃ i a, es[i]? = some a ∧ ∃ Φ x l ds ty, a.place = ⟨Φ, .project x l ds ty⟩ ∧
       ∃ j, Memo.ofEntries (es.take i) ⟨Φ,x⟩ = some (.val (.inst j)) ∧
@@ -606,9 +606,9 @@ theorem accepting_projection_coverage {c c' : Ctx} {A : Annotations}
   rw [ho] at cov
   exact Covered.inst cov
 
-/-- Unavoidable: no accepted request of the program that leaves a `must` key of a place unsupplied
+/-- Unavoidable: no accepted request of the program that leaves a `required` key of a place unsupplied
 gives the place a value. The answer of the request is followed in the requests that a plan of the
-program accepts (`sim_mayOut_accepting`), where `must` is stated: by induction along the answer, an
+program accepts (`sim_mayOut_accepting`), where `required` is stated: by induction along the answer, an
 entry related to a place that must have the key has no value. -/
 theorem unavoidable (c c' : Ctx) (A : Annotations) (es' : List Entry) :
     Unavoidable c c' A es' := by

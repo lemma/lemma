@@ -13,7 +13,7 @@ namespace Lemma.Ir.Execution.Conditions
 open Lemma.eval query.conditions query.machine plan.occurrences.Direct.Insts QueryTable
 
 variable {c : Ctx} {es : List Entry} {memo : outcome.Memo} {W : query.world.World}
-  {h : heap.Heap} {ms : Musts} {ps : List Place} {root : outcome.Place} {π : Place}
+  {h : heap.Heap} {ms : Requireds} {ps : List Place} {root : outcome.Place} {π : Place}
   {M : Type}
 
 abbrev RefineCall (M : Type) := Result (core.result.Result Closed storage.Stop × heap.Heap × M)
@@ -26,10 +26,10 @@ def afterFilter (out : Closed) (call : FilterCall M) : RefineCall M := do
   | .Ok xs => ok (.Ok {out with givens := xs},g,t)
   | .Err reason => ok (.Err reason,g,t)
 
-def shouldFilter (W : query.world.World) (ms : Musts) (out : Closed) : Prop :=
+def shouldFilter (W : query.world.World) (ms : Requireds) (out : Closed) : Prop :=
   out.givens.is_empty = ok false ∧ has_choice W.ctx W.table.places.deref ms.made.deref = ok true
 
-def WideSetup (W : query.world.World) (ms : Musts) (d : Region c) (es : List Entry) (h : heap.Heap) (out : Closed)
+def WideSetup (W : query.world.World) (ms : Requireds) (d : Region c) (es : List Entry) (h : heap.Heap) (out : Closed)
     (state : M) (call : RefineCall M)
     (filter : Indices → alloc.vec.Vec Bool → FilterCall M) : Prop :=
   (¬ shouldFilter W ms out ∧ (out.givens.val = [] ∨ ∀ {y}, d.active y → singleChoice y.expr = false) ∧
@@ -51,8 +51,8 @@ theorem WideRows.start (rows : WideRows c W.ctx.program.exprs.nodes.val W h ms p
   exact spec_imp_exists (rows.has_choice_spec (ctx := W.ctx))
 
 abbrev directRefine (W : query.world.World) (h : heap.Heap) (memo : outcome.Memo) (target : Usize)
-    (out : Closed) (ms : Musts) :=
-  query.machine.refine Lemma_irEvalQueryMachineMustBuffer (Lemma_irPlanPremisesTableBuffer _)
+    (out : Closed) (ms : Requireds) :=
+  query.machine.refine Lemma_irEvalQueryMachineRequiredBuffer (Lemma_irPlanPremisesTableBuffer _)
     (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _) W h memo target (out,some ms) ()
 
 abbrev directFilter (ctx : context.Ctx) (h : heap.Heap) (memo : outcome.Memo) (target : Usize)

@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.ConditionPrefix
-public import Proofs.Query.MustNeeds
+public import Proofs.Query.RequiredNeeds
 
 @[expose] public section
 
@@ -13,7 +13,7 @@ open PatternWitness PatternWitness.Work
     are settled in the solver's own world before this pass. -/
 structure Region (c : Ctx) where
   active : Place → Prop
-  closed : ∀ {π σ}, active π → MustRule.Needs c (fun _ _ => False) π σ → active σ
+  closed : ∀ {π σ}, active π → RequiredRule.Needs c (fun _ _ => False) π σ → active σ
 
 namespace Region
 
@@ -21,14 +21,14 @@ variable {c : Ctx} {es : List Entry} {g π : Place} {k : Key}
   {base same : Place → Bool} {b : Bool}
 
 def of_receiver (active : Place → Prop) {R : Place → Instance → Prop}
-    (closed : ∀ {y z}, active y → MustRule.Needs c R y z → active z) : Region c :=
-  ⟨active,fun inside need => closed inside (Lemma.Link.MustLoop.needs_map
+    (closed : ∀ {y z}, active y → RequiredRule.Needs c R y z → active z) : Region c :=
+  ⟨active,fun inside need => closed inside (Lemma.Link.RequiredLoop.needs_map
     (fun _ _ _ _ _ _ _ impossible => impossible.elim) need)⟩
 
-def seed (d : Region c) (π : Place) (k : Key) := d.active π → ReportedMust c c.ann π k
+def seed (d : Region c) (π : Place) (k : Key) := d.active π → ReportedRequired c c.ann π k
 
 def split (d : Region c) (g : Place) (b : Bool) (π : Place) (k : Key) :=
-  d.active π → SplitMust c c.ann g (.decision b) π k
+  d.active π → SplitRequired c c.ann g (.decision b) π k
 
 variable [DecidableEq Place]
 
@@ -81,7 +81,7 @@ theorem closure (d : Region c) (setup : Setup c c.ann) (law : TotalLaw c es)
     Closure es (inputs (gate c.prog base same b)) (allowanceAt (gate c.prog base same b))
       (fun x => d.split g b x k) := by
   classical
-  let plain := fun q => decide (ReportedMust c c.ann q k)
+  let plain := fun q => decide (ReportedRequired c c.ann q k)
   have meaning : Inputs c c.ann es g k plain same :=
     ⟨setup,law,fun q _ => decide_eq_true_iff,aligned⟩
   have agree : ∀ q, HasEntry es q → d.active q →
@@ -101,14 +101,14 @@ theorem closure (d : Region c) (setup : Setup c c.ann) (law : TotalLaw c es)
       exact sound y hit (of_decide_eq_true active)
     · exact d.restrict_marks inside (fun y active hit => List.mem_filter.mpr
         ⟨hit,decide_eq_true active⟩) fire
-  · intro q marks entry stable must
+  · intro q marks entry stable req
     have outside : ∀ y, HasEntry es y → ¬ d.active y → y ∈ marks := by
       intro y mem absent
       have seedHit := (required y mem).mpr (fun active => (absent active).elim)
       apply stable _ mem
       simp [inputs,allowanceAt,gate,seedHit,Work.pending]
     by_cases inside : d.active q
-    · apply meaning.least entry _ (must inside)
+    · apply meaning.least entry _ (req inside)
       intro y mem fire
       by_cases active : d.active y
       · apply stable _ mem

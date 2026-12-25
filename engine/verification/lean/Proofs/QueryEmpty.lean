@@ -59,7 +59,7 @@ theorem widens_iff (hS : Setup c A) :
   · exact fun h => ⟨⟨rfl, rfl, rfl, (fun _ _ he => nomatch he),
       fun k _ hk => noFallback (c := c) hS hk (fun hf => hk (h k hf))⟩, hS.intake.legal⟩
 
-theorem needed_reach (hn : Needed c A π k) : Reach c A π k := by
+theorem demand_reach (hn : SourceDemand c A π k) : Reach c A π k := by
   obtain ⟨Φ, l, hp, ha, hm, -⟩ := hn
   exact ⟨_, _, hp.reaches, ⟨Φ, l, none, rfl, ha, Or.inl rfl⟩, hm⟩
 
@@ -78,7 +78,7 @@ theorem hasValue_rowsSited (hS : Setup c A) (h : c.HasValue k) : c.RowsSited k :
 known are exactly the supplied keys still reached. Some were never needed. The reach
 gains no key whose rows are on paths of sites (`Ctx.RowsSited`). -/
 theorem bounds (hS : Setup c A) (hw : Widens c.empty c) (π : Place) (k : Key) :
-    (Needed c A π k → Needed c.empty A π k) ∧
+    (SourceDemand c A π k → SourceDemand c.empty A π k) ∧
     (c.RowsSited k → Reach c A π k → Reach c.empty A π k) ∧
     (Known c A π k ↔ Reach c A π k ∧ (Known c.empty A π k ∨ c.req k ≠ none)) ∧
     (Known c A π k ∧ ¬ Known c.empty A π k ↔ Reach c A π k ∧ c.req k ≠ none) := by
@@ -86,7 +86,7 @@ theorem bounds (hS : Setup c A) (hw : Widens c.empty c) (π : Place) (k : Key) :
   have hr : c.RowsSited k → Reach c A π k → Reach c.empty A π k :=
     fun hks => reach_shrinks h0 hS hw.1 π k hks
   have hfs : c.evidence.KeyOfFallback c.prog k → c.RowsSited k := fun h => h.rowsSited
-  refine ⟨needed_shrinks h0 hS hw.1 π k, hr, ?_, ?_⟩
+  refine ⟨demand_shrinks h0 hS hw.1 π k, hr, ?_, ?_⟩
   · rw [known_iff]
     change (Reach c A π k ∧ (c.req k ≠ none ∨ c.evidence.KeyOfFallback c.prog k)) ↔ _
     tauto
@@ -98,9 +98,9 @@ theorem bounds (hS : Setup c A) (hw : Widens c.empty c) (π : Place) (k : Key) :
 /-- The exact obstruction to using the two empty graphs as an upper bound, even for
 extensions. The exceptional key must be supplied, reached and absent from empty needed. -/
 theorem missed_iff (hS : Setup c A) (hw : Widens c.empty c) :
-    ((Needed c A π k ∨ Known c A π k) ∧
-      ¬ (Needed c.empty A π k ∨ Known c.empty A π k)) ↔
-    Reach c A π k ∧ c.req k ≠ none ∧ ¬ Needed c.empty A π k := by
+    ((SourceDemand c A π k ∨ Known c A π k) ∧
+      ¬ (SourceDemand c.empty A π k ∨ Known c.empty A π k)) ↔
+    Reach c A π k ∧ c.req k ≠ none ∧ ¬ SourceDemand c.empty A π k := by
   obtain ⟨hn, -, -, hk⟩ := bounds hS hw π k
   constructor
   · rintro ⟨hn' | hk', h⟩
@@ -276,13 +276,13 @@ theorem base_empty_iff (hS : Setup c A) : base c = c.empty ↔ Widens c.empty c 
 consulted by shaped amounts whose rows are on paths of sites (`Ctx.RowsSited`). No assumption on
 which fallbacks are supplied. -/
 theorem all_requests (hS : Setup c A) (π : Place) (k : Key) :
-    (Needed c A π k → Needed (base c) A π k) ∧
+    (SourceDemand c A π k → SourceDemand (base c) A π k) ∧
     (c.RowsSited k → Reach c A π k → Reach (base c) A π k) ∧
     (Known c A π k → Known (base c) A π k ∨
       (Reach (base c) A π k ∧ ¬ (base c).HasValue k ∧ c.req k ≠ none)) := by
   have hr : c.RowsSited k → Reach c A π k → Reach (base c) A π k :=
     fun hks => reach_shrinks (base_setup hS) hS (extends_base hS) π k hks
-  refine ⟨needed_shrinks (base_setup hS) hS (extends_base hS) π k, hr, ?_⟩
+  refine ⟨demand_shrinks (base_setup hS) hS (extends_base hS) π k, hr, ?_⟩
   rintro ⟨h, hv⟩
   have hks := hasValue_rowsSited hS hv
   by_cases hb : (base c).HasValue k
@@ -294,8 +294,8 @@ reach at a key whose rows are on paths of sites (`Ctx.RowsSited`).
 This gives no enumeration algorithm. A root member exists in every total. -/
 theorem static_union (c : Ctx) (A : Annotations) (π : Place) (k : Key) :
     let valid := fun b : Ctx => b.empty = c.empty ∧ b.Representable ∧ Setup b A
-    ((∃ b, valid b ∧ Needed b A π k) ↔
-      ∃ b, valid b ∧ base b = b ∧ Needed b A π k) ∧
+    ((∃ b, valid b ∧ SourceDemand b A π k) ↔
+      ∃ b, valid b ∧ base b = b ∧ SourceDemand b A π k) ∧
     (c.RowsSited k → ((∃ b, valid b ∧ Reach b A π k) ↔
       ∃ b, valid b ∧ base b = b ∧ Reach b A π k)) := by
   intro valid

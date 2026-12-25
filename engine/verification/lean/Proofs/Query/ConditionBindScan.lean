@@ -9,7 +9,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Conditions
 
-open Lemma.eval query.conditions query.machine QueryMust QueryContract PlanRoom
+open Lemma.eval query.conditions query.machine QueryRequired QueryContract PlanRoom
 open plan.occurrences.Direct.Insts
 
 variable {c : Ctx} {d : Region c} {ctx : eval.context.Ctx} {memo : outcome.Memo}
@@ -67,7 +67,7 @@ theorem direct_scans (m : Machine) :
   exact ⟨[],by simp [Addressable],(),.inl ⟨plain,trivial,by simpa using paid⟩⟩
 
 structure BindBudget (host : storage.Storage M) (m : Machine) (live : M → List Event → Prop)
-    (word slot stride flag : Usize) (bound : Nat) (es : List Entry) (ms : Musts) where
+    (word slot stride flag : Usize) (bound : Nat) (es : List Entry) (ms : Requireds) where
   merge : MergeHost host m live word slot
   runtime : StrictHost host m live
   slots : SlotsAt KeySet host m live stride
@@ -82,7 +82,7 @@ structure BindBudget (host : storage.Storage M) (m : Machine) (live : M → List
   indices : es.length * word.val < 2 ^ (m.bits - 1)
   marks : es.length * flag.val < 2 ^ (m.bits - 1)
 
-theorem BindBudget.scans {ms : Musts}
+theorem BindBudget.scans {ms : Requireds}
     (b : BindBudget host m live word slot stride flag bound es ms)
     (input : QueryInputs ctx h c memo es root π)
     (space : h.cells.val.length + probeCells d es es.length + 1 ≤ bound) :

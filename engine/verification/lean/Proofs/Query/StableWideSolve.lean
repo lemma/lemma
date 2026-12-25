@@ -9,7 +9,7 @@ open Lemma.plan.occurrences.Direct.Insts
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Size
 open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.WorldEnsure
-open Lemma.Link.MustLoop Lemma.Ir.MustRule Lemma.Ir.Possible Classical
+open Lemma.Link.RequiredLoop Lemma.Ir.RequiredRule Lemma.Ir.Possible Classical
 
 variable {z : Sizes} {P b gl k : Nat} {rt : Rate}
   {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
@@ -49,7 +49,7 @@ theorem widening_solve_made (V : WideEnv z.C z.ctx nodes c z.S P rt b)
     (R : Rest z.C z.ctx nodes c z.S W heap ps) (world : z.w₀ = c.widening c.ann)
     (made : ∀ σ, z.G σ → Late.MadeP (wide c) c.ann z.S σ)
     {place : eval.outcome.Place} (hp : PlaceRep nodes heap place π₀) (hm : z.G π₀) :
-    Post (eval.query.machine.try_solve Lemma_irEvalQueryMachineMustBuffer W heap place false ()) fun r =>
+    Post (eval.query.machine.try_solve Lemma_irEvalQueryMachineRequiredBuffer W heap place false ()) fun r =>
       OnErr r.1 (Full (owes c z.S P rt b gl W heap ps + viabilityAllowance P z.C.insts)) ∧
       ∀ u, r.1 = .Ok u → (∃ ps', Goes z.C z.ctx nodes c z.S P rt b gl
         (viabilityAllowance P z.C.insts) W heap ps r.2.1 r.2.2.1 ps') ∧ u.1.made.val.length ≤ P := by
@@ -74,7 +74,7 @@ theorem widening_solve_made (V : WideEnv z.C z.ctx nodes c z.S P rt b)
     cases eq
     rw [world]
     exact ⟨g.rest,made⟩
-  simp only [bind_ok, eval.query.machine.Musts.new]
+  simp only [bind_ok, eval.query.machine.Requireds.new]
   have noFlags : ∀ v : alloc.vec.Vec Bool, v.val = [] → ∀ σ, ¬ Flag v ps1 σ := fun v hv σ ⟨i, _, h⟩ => by
     simp [hv] at h
   have I : Rnd ⟨W,heap,ps⟩ false (some z) nodes c none (fun _ => Set.univ) (fun _ => Set.univ)
@@ -87,7 +87,7 @@ theorem widening_solve_made (V : WideEnv z.C z.ctx nodes c z.S P rt b)
       fun x h => by simp at h⟩, fun _ h => h, (fun h => by cases h), rfl, g.step⟩
     exact (Round.start c (Rc c none) _ _ _ _).mono (fun σ => iff_of_false (noFlags _ rfl σ) fun h => h)
       (fun _ h => h) fun _ h => h
-  refine post_bind (post_and (post_spec (must_round_spec V.rep V.step hZ I
+  refine post_bind (post_and (post_spec (required_round_spec V.rep V.step hZ I
     (noFlags _ rfl) (noFlags _ rfl) hr hg hs hInG (fun _ h => absurd rfl h)))
     (widening_round_made V E B g.rest I (noFlags _ rfl) (noFlags _ rfl) hr hg hs hm
       (fun _ h => absurd rfl h))) ?_
@@ -110,7 +110,7 @@ theorem widening_solve (V : WideEnv z.C z.ctx nodes c z.S P rt b)
     (R : Rest z.C z.ctx nodes c z.S W heap ps) (world : z.w₀ = c.widening c.ann)
     (made : ∀ σ, z.G σ → Late.MadeP (wide c) c.ann z.S σ)
     {place : eval.outcome.Place} (hp : PlaceRep nodes heap place π₀) (hm : z.G π₀) :
-    Post (eval.query.machine.try_solve Lemma_irEvalQueryMachineMustBuffer W heap place false ()) fun r =>
+    Post (eval.query.machine.try_solve Lemma_irEvalQueryMachineRequiredBuffer W heap place false ()) fun r =>
       OnErr r.1 (Full (owes c z.S P rt b gl W heap ps + viabilityAllowance P z.C.insts)) ∧
       ∀ u, r.1 = .Ok u → ∃ ps', Goes z.C z.ctx nodes c z.S P rt b gl
         (viabilityAllowance P z.C.insts) W heap ps r.2.1 r.2.2.1 ps' := by

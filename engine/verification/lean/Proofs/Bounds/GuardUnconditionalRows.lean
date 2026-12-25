@@ -9,10 +9,10 @@ and already checked each table extension. -/
 
 namespace Lemma.Ir.Execution.Conditions
 
-open Classical Aeneas.Std Lemma.Link Lemma.eval MustLoop Lemma.Size
+open Classical Aeneas.Std Lemma.Link Lemma.eval RequiredLoop Lemma.Size
 
 variable {c : Ctx} {es : List Entry} {d : Region c} {π : Place} {nodes : List ir.program.Node}
-  {W : query.world.World} {h : heap.Heap} {ms : query.machine.Musts}
+  {W : query.world.World} {h : heap.Heap} {ms : query.machine.Requireds}
   {origin : SolveStart} {depth : Nat} {id : Usize}
 
 def ActiveRows {c : Ctx} (d : Region c) (es : List Entry) :=

@@ -7,15 +7,15 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Conditions
 
-open Lemma.eval query.machine QueryContract MustLoop
+open Lemma.eval query.machine QueryContract RequiredLoop
 
-variable {ctx : eval.context.Ctx} {h : heap.Heap} {ms : Musts} {W : query.world.World}
+variable {ctx : eval.context.Ctx} {h : heap.Heap} {ms : Requireds} {W : query.world.World}
   {ps : List Place} {c : Ctx} {d : Region c} {y : Place} {i : Nat} {choice : Bool}
 
-def Visited (ps : List Place) (ms : Musts) (i : Nat) (y : Place) :=
+def Visited (ps : List Place) (ms : Requireds) (i : Nat) (y : Place) :=
   ∃ j < i, ∃ id : Usize, ms.made.val[j]? = some id ∧ ps[id.val]? = some y
 
-structure FastPrefix (ps : List Place) (ms : Musts) (i : Nat) (choice : Bool) : Prop where
+structure FastPrefix (ps : List Place) (ms : Requireds) (i : Nat) (choice : Bool) : Prop where
   plain : ∀ {y}, Visited ps ms i y → probe y.expr = false
   first : ∀ {y}, Visited ps ms i y → singleChoice y.expr = true → choice = true
   unique : ∀ {x y}, Visited ps ms i x → singleChoice x.expr = true →
@@ -107,20 +107,20 @@ decreasing_by omega
 
 end Lemma.Ir.Execution.Conditions
 
-namespace Lemma.Link.MustLoop
+namespace Lemma.Link.RequiredLoop
 
 open Lemma.Ir Lemma.Ir.Execution.Conditions Lemma.eval
 
 theorem Solution.can_split_spec {origin : SolveStart} {ctx : eval.context.Ctx}
     {c : Ctx} {depth : Nat} {π : Place} {W : query.world.World} {h : heap.Heap}
-    {ms : query.machine.Musts} {id : Usize} {es : List Entry}
+    {ms : query.machine.Requireds} {id : Usize} {es : List Entry}
     (sol : Solution origin true ctx.program.exprs.nodes.val c (some depth) π W h (ms,id))
     (setup : Setup c c.ann) (law : TotalLaw c es) (entry : HasEntry es π) :
     query.machine.can_split ctx W.table.places.slice ms.made.slice
-      ⦃ r => r = false → ∀ k, Must c c.ann π k ↔ RefinedMust c c.ann π Set.univ k ⦄ := by
+      ⦃ r => r = false → ∀ k, RequiredByForm c c.ann π k ↔ RefinedRequired c c.ann π Set.univ k ⦄ := by
   obtain ⟨d,active,ps,_,rows⟩ := solution_region sol
   obtain ⟨_,_,_,_,last,_,_⟩ := sol
-  have size := last.rnd.st.musts.le
+  have size := last.rnd.st.requireds.le
   rw [← last.rnd.st.world.table.1.length_eq,rows.table.1.length_eq] at size
   have empty : FastPrefix ps ms (0#usize).val false := by
     constructor <;> simp [Visited]
@@ -128,4 +128,4 @@ theorem Solution.can_split_spec {origin : SolveStart} {ctx : eval.context.Ctx}
     (choice := false) last.rnd.made size (fun _ => empty)) ?_
   exact fun _ checked off => (checked off).required setup law active entry
 
-end Lemma.Link.MustLoop
+end Lemma.Link.RequiredLoop

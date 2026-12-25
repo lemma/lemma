@@ -4,9 +4,9 @@ import all Aeneas.Std.Scalar.SaturatingOps
 public import Proofs.Query.KeyOrder
 public import Proofs.Query.HeapSort
 public import Proofs.Query.Contract
-public import Proofs.Query.MustLoop
+public import Proofs.Query.RequiredLoop
 
-/-! **The sort of the keys of `must`** (`engine/src/core/eval/query/order.rs`). `before` decides
+/-! **The sort of the keys of `required`** (`engine/src/core/eval/query/order.rs`). `before` decides
 `Key.Before` of the keys of two path ids (`before_spec`), `ascending` sorts path ids by it
 (`ascending_spec`, over the heap of `Proofs/Query/HeapSort.lean`), and `in_order` turns the keys as
 they were found into the answer (`in_order_ok`). -/
@@ -488,7 +488,7 @@ theorem in_order_err {reason : eval.storage.Stop} :
 
 /-- **The keys that the search found, in ascending order.** -/
 theorem in_order_ok (wf : WfHeap nodes heap) {required : Key → Prop}
-    {found : eval.query.machine.MustKeys} (good : KeyFound required heap found) :
+    {found : eval.query.machine.RequiredKeys} (good : KeyFound required heap found) :
     ∃ sorted, eval.query.order.in_order heap (.Ok found) = ok (.Ok sorted) ∧
       KeyAnswer required heap sorted := by
   cases found with
@@ -500,7 +500,7 @@ theorem in_order_ok (wf : WfHeap nodes heap) {required : Key → Prop}
       exact ⟨k,path⟩
     obtain ⟨r,run,perm,sorted⟩ := spec_imp_exists (ascending_spec wf paths)
     refine ⟨.Keys r,by simp only [eval.query.order.in_order, run, bind_ok],
-      MustLoop.forall₂_exists fun i mem => paths i (perm.mem_iff.mp mem),fun ys reads' => ⟨?_,?_⟩⟩
+      RequiredLoop.forall₂_exists fun i mem => paths i (perm.mem_iff.mp mem),fun ys reads' => ⟨?_,?_⟩⟩
     · have once' : r.val.Nodup := perm.nodup_iff.mpr once
       clear run perm
       generalize r.val = rs at sorted once' reads'
@@ -518,7 +518,7 @@ theorem in_order_ok (wf : WfHeap nodes heap) {required : Key → Prop}
         have same : i = j := UScalar.eq_of_val_eq (given_pathRep_inj wf path path')
         exact new (same ▸ inside)
     · intro k
-      rw [members xs reads k, MustLoop.forall₂_mem reads k, MustLoop.forall₂_mem reads' k]
+      rw [members xs reads k, RequiredLoop.forall₂_mem reads k, RequiredLoop.forall₂_mem reads' k]
       simp only [perm.mem_iff]
 
 end Lemma.Link.KeySort

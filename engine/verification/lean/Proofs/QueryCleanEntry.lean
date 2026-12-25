@@ -5,7 +5,7 @@ public import Proofs.QueryPossible
 public import Proofs.QueryRank
 public import Proofs.PlacedIn
 
-/-! **The place of an entry is a good place of the rounds of `must`** (`entry_round`): it is good in the
+/-! **The place of an entry is a good place of the rounds of `required`** (`entry_round`): it is good in the
 world of the requests that a plan may accept, at paths of as many rows as the request of the answer
 makes (`twin_deeper`), its frame is clean (`entries_clean`), and it is `Sorted` (`sortedP`): the
 answer makes no instance at the row that stands for the rows that a request may yet give.
@@ -322,7 +322,7 @@ theorem entries_clean (hS : Setup c A) (hT : TotalLaw c es) : ∀ e ∈ es, Clea
       | ready h => exact h
   exact I.all hA hT.placedIn
 
-/-- **The place of an entry of an answer is a good place of the rounds of `must`**, and its frame is
+/-- **The place of an entry of an answer is a good place of the rounds of `required`**, and its frame is
 sorted. -/
 theorem entry_round (hS : Setup c c.ann) (hT : TotalLaw c es) {O : Place → Outcome → Prop}
     {E : Place → Thunk → Prop} {e : Entry} (he : e ∈ es) :

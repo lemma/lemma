@@ -1,5 +1,5 @@
 module
-public import Proofs.Query.SizeMust
+public import Proofs.Query.SizeRequired
 public import Proofs.Query.StableWideVisit
 public import Proofs.Query.StableWideBudget
 
@@ -11,11 +11,11 @@ open Lemma.plan.occurrences.Direct.Insts
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Size
 open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.WorldEnsure
-open Lemma.Link.MustLoop Lemma.Ir.MustRule Lemma.Ir.Possible Classical
+open Lemma.Link.RequiredLoop Lemma.Ir.RequiredRule Lemma.Ir.Possible Classical
 
 variable {origin : SolveStart} {collect : Bool} {z : Sizes} {P b : Nat}
   {nodes : List ir.program.Node} {c : Ctx} {S S0 : Place → Set Key}
-  {ms : eval.query.machine.Musts} {W : eval.query.world.World} {heap : eval.heap.Heap}
+  {ms : eval.query.machine.Requireds} {W : eval.query.world.World} {heap : eval.heap.Heap}
   {ps : List Place} {π₀ : Place}
 
 theorem widening_state (hW : WState (some z) nodes c none W heap ps) :
@@ -66,7 +66,7 @@ theorem charged_step_le (E : CutEnv nodes c none z P b)
       rcases List.mem_cons.mp hm with rfl | m
       · exact live
       · exact I.made σ (.inl (.inl (incl σ m))) z rfl
-  have M := I.rnd.st.musts
+  have M := I.rnd.st.requireds
   have len : done.length = ms.finished.val.count true := flags_filter ps _
     (by rw [M.finishedLen]; exact M.le)
   rw [List.length_cons,len] at used
@@ -80,12 +80,12 @@ variable {rt : Rate} {k gl : Nat}
 def VisitBound (nodes : List ir.program.Node) (c : Ctx) (z : Sizes)
     (P : Nat) (rt : Rate) (b gl : Nat) : Prop :=
   ∀ {N : Place → Prop} {S0 S : Place → Set Key} {π₀ : Place}
-    {origin : SolveStart} {ms : eval.query.machine.Musts}
+    {origin : SolveStart} {ms : eval.query.machine.Requireds}
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps st act : List Place}
     {stack : alloc.vec.Vec Usize},
     RInv origin false (more (some z) N) nodes c none π₀ S0 S ms W heap ps stack st act →
     st ≠ [] →
-    Post (eval.query.machine.try_must_step Lemma_irEvalQueryMachineMustBuffer ms W heap stack ()) fun r =>
+    Post (eval.query.machine.try_required_step Lemma_irEvalQueryMachineRequiredBuffer ms W heap stack ()) fun r =>
       let charge := activeCost ms ps st * visitAllowance z.C.insts
       OnErr r.1 (Full (max stack.val.length (owes c z.S P rt b gl W heap ps + charge))) ∧
       ∀ u, r.1 = .Ok u → ∃ ps', Goes z.C z.ctx nodes c z.S P rt b gl charge W heap ps
@@ -98,7 +98,7 @@ theorem widening_round_made (V : WideEnv z.C z.ctx nodes c z.S P rt b)
     (hw : ∀ σ, ¬ Wait ms ps σ) (hf : ∀ σ, ¬ Fin ms ps σ)
     {id0 : Usize} (hi : ps[id0.val]? = some π₀) (hg : Gd c none π₀) (hs : Sorted π₀.frame)
     (hm : z.G π₀) (hSm : ∀ σ, S σ ≠ Set.univ → z.G σ) :
-    Post (eval.query.machine.try_must_round Lemma_irEvalQueryMachineMustBuffer ms W heap id0 ()) fun r =>
+    Post (eval.query.machine.try_required_round Lemma_irEvalQueryMachineRequiredBuffer ms W heap id0 ()) fun r =>
       let charge := 3 * P * visitAllowance z.C.insts
       OnErr r.1 (Full (owes c z.S P rt b gl W heap ps + charge)) ∧
       ∀ u, r.1 = .Ok u → (∃ ps', Goes z.C z.ctx nodes c z.S P rt b gl charge
@@ -110,11 +110,11 @@ theorem widening_round_made (V : WideEnv z.C z.ctx nodes c z.S P rt b)
     unfold held
     rw [R.rep.table.1.length_eq]
     omega
-  unfold eval.query.machine.try_must_round
+  unfold eval.query.machine.try_required_round
   simp only [Lemma_irPlanTypingSlot.store,Std.bind_assoc,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   refine post_bind (Aeneas_Std_alloc_vec_Vec_push _ _) fun stack hstack => ?_
   have hstack : stack.val = [id0] := by simpa using hstack
-  unfold eval.query.machine.try_must_round_loop
+  unfold eval.query.machine.try_required_round_loop
   refine post_loop (fun x => ∃ N S ps' st act j,
     RInv origin false (more (some z) N) nodes c none π₀ S0 S x.1 x.2.1 x.2.2.1 ps' x.2.2.2.2 st act ∧
     j + 1 ≤ charged x.1 ps' st ∧
@@ -139,7 +139,7 @@ theorem widening_round_made (V : WideEnv z.C z.ctx nodes c z.S P rt b)
   have enough := Nat.mul_le_mul_right (visitAllowance z.C.insts)
     (show j + activeCost ms1 ps1 st1 ≤ 3 * P by omega)
   rw [Nat.add_mul] at enough
-  unfold eval.query.machine.try_must_round_loop.body
+  unfold eval.query.machine.try_required_round_loop.body
   have hl := I1.ids.length_eq
   rw [List.length_reverse] at hl
   rw [show alloc.vec.Vec.is_empty stack1 = ok (decide (stack1.length = 0)) from rfl,bind_ok]
@@ -147,14 +147,14 @@ theorem widening_round_made (V : WideEnv z.C z.ctx nodes c z.S P rt b)
   · refine post_ok.mpr ⟨trivial,fun _ _ => ⟨⟨ps1,g.mono (by omega)⟩,?_⟩⟩
     change ms1.made.val.length ≤ P
     rw [I1.rnd.made.len]
-    have state := I1.rnd.st.musts
+    have state := I1.rnd.st.requireds
     exact round_flags (cut_add E N1) I1.rnd.st
       (state.finishedLen.le.trans state.le) (fun σ h => I1.made σ (.inl (.inl h)) _ rfl)
   rename_i hne
   have ne : st1 ≠ [] := by
     rintro rfl
     simp only [alloc.vec.Vec.length,hl,List.length_nil,decide_true,not_true] at hne
-  refine post_bind (post_and (post_spec (must_step_work_spec V.rep V.step (hZ.more N1) I1 ne))
+  refine post_bind (post_and (post_spec (required_step_work_spec V.rep V.step (hZ.more N1) I1 ne))
     (B I1 ne)) ?_
   rintro ⟨r,ms2,W2,heap2,stack2,⟨⟩⟩ ⟨hr,err,done⟩
   dsimp only at hr err done
@@ -177,7 +177,7 @@ theorem widening_round (V : WideEnv z.C z.ctx nodes c z.S P rt b)
     (hw : ∀ σ, ¬ Wait ms ps σ) (hf : ∀ σ, ¬ Fin ms ps σ)
     {id0 : Usize} (hi : ps[id0.val]? = some π₀) (hg : Gd c none π₀) (hs : Sorted π₀.frame)
     (hm : z.G π₀) (hSm : ∀ σ, S σ ≠ Set.univ → z.G σ) :
-    Post (eval.query.machine.try_must_round Lemma_irEvalQueryMachineMustBuffer ms W heap id0 ()) fun r =>
+    Post (eval.query.machine.try_required_round Lemma_irEvalQueryMachineRequiredBuffer ms W heap id0 ()) fun r =>
       let charge := 3 * P * visitAllowance z.C.insts
       OnErr r.1 (Full (owes c z.S P rt b gl W heap ps + charge)) ∧
       ∀ u, r.1 = .Ok u → ∃ ps', Goes z.C z.ctx nodes c z.S P rt b gl charge

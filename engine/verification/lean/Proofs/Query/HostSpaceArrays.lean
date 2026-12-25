@@ -84,8 +84,8 @@ theorem walkLayout (b : DependencyMachine host m live) (r : Room m a bound) :
     fits _ (by simp [DependencyAbi.strides])⟩,by omega,fits _ (by simp [DependencyAbi.strides]),
     r.one (le_maxOf (by simp [DependencyAbi.strides])),fits _ (by simp [DependencyAbi.strides])⟩
 
-theorem mustHost (v : DependencyVectors b a) (r : Room m a bound) :
-    MustHost host m live b.strict.word b.strict.entry b.strict.place 1#usize a.record a.row a.key bound :=
+theorem requiredHost (v : DependencyVectors b a) (r : Room m a bound) :
+    RequiredHost host m live b.strict.word b.strict.entry b.strict.place 1#usize a.record a.row a.key bound :=
   ⟨v.recordsHost,(walkLayout b r).arrays,v.keys.slots,
     r.fit (by omega) (le_maxOf (by simp [DependencyAbi.strides]))⟩
 

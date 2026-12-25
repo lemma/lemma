@@ -82,7 +82,7 @@ theorem WideCan.shrinks (setup : Setup c A) (valid : Setup t A)
 theorem WideDemand.shrinks (setup : Setup c A) (valid : Setup t A)
     (ext : Extends c t) (need : WideDemand t A π k) :
     WideDemand c A π k := by
-  have shrink := fun p => QueryTheorems.needed_shrinks setup valid ext p k
+  have shrink := fun p => QueryTheorems.demand_shrinks setup valid ext p k
   refine ⟨shrink π need.1,WideCan.shrinks setup valid ext need.2.1,?_⟩
   intro single
   obtain ⟨p,read,can,src⟩ := need.2.2 single

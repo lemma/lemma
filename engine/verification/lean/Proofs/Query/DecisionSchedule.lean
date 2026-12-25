@@ -47,8 +47,8 @@ theorem survives :
 theorem needed_iff
     (correct : ∀ g ∈ π :: guards, ∀ b, ∀ q ∈ paths, test g b q = true ↔ Witness c A π g b q) :
     p ∈ needed test paths π guards ↔
-      p ∈ paths ∧ PatternNeeded c A π {g | g ∈ guards} p := by
-  rw [needed,survives,PatternNeeded.decisions]
+      p ∈ paths ∧ PatternOpen c A π {g | g ∈ guards} p := by
+  rw [needed,survives,PatternOpen.decisions]
   refine and_congr_right fun mem => ?_
   have active : insert π {g | g ∈ guards} = {g | g ∈ π :: guards} := by
     ext g

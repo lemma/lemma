@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Ir
 
 namespace Lemma.Link.InspectionMarks
 
-open eval.query.inspection QueryMust InspectionScan
+open eval.query.inspection QueryRequired InspectionScan
 
 /-- Only indices before the cursor will ever be read again. A mark for
 a shared operand can be set many times without duplicating that entry. -/

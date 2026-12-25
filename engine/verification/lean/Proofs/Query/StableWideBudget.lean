@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.StableWidening
 public import Proofs.Query.StableWideQueryCost
-public import Proofs.Query.MustNeeds
+public import Proofs.Query.RequiredNeeds
 
 /-! Every structural dependency of widening viability fits the set
 already charged by the widening work formula. -/
@@ -9,8 +9,8 @@ already charged by the widening work formula. -/
 @[expose] public section
 namespace Lemma.Ir
 
-open Lemma.Link Lemma.Link.WorldEnsure Lemma.Link.MustLoop Lemma.Size
-open Lemma.Ir.MustRule
+open Lemma.Link Lemma.Link.WorldEnsure Lemma.Link.RequiredLoop Lemma.Size
+open Lemma.Ir.RequiredRule
 
 variable {c : Ctx} {π σ : Place} {es : List Entry}
 

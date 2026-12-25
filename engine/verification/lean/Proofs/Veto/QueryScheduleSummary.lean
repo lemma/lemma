@@ -8,7 +8,7 @@ namespace Lemma.Ir.QuerySchedule
 open Execution.Conditions PatternWitness PatternWitness.Work Lemma.Link.QueryContract
 
 variable {c : Ctx} {es : List Entry} {d : Region c} {p : Key} {guards : List Place}
-  {sources : Place → List Key} {answers : Place → MustKeys}
+  {sources : Place → List Key} {answers : Place → RequiredKeys}
 
 private theorem pending_hits (setup : Setup c c.ann) (law : TotalLaw c es)
     (rows : ∀ q, HasEntry es q → d.active q → PendingKeys c es q (sources q))
@@ -38,7 +38,7 @@ theorem local_summary [DecidableEq Place] (setup : Setup c c.ann) (law : TotalLa
     exact pending_hits setup law rows q entry inside rfl
   · intro q entry inside
     simp only [summary,Bool.not_eq_true',← Bool.not_eq_true,seeds _ entry,Region.seed,
-      inside,true_implies,ReportedMust.empty_iff setup,not_not]
+      inside,true_implies,ReportedRequired.empty_iff setup,not_not]
   · intro g _ q entry _
     simp only [summary,decide_eq_true_eq,(ConditionAt.flags_spec law.1 g).2,entry,true_and]
   · intro g _ b q entry

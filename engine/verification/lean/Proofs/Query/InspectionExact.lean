@@ -110,8 +110,8 @@ theorem InspectionTree.negative_success (tree : InspectionTree D expr uses)
       have eq : some (Outcome.val (.bool (!b))) = some o := applied
       exact ⟨valid,prog,prec,ann,es,law,e,he,loc,.bool (!b),result.trans (Option.some.inj eq).symm⟩
 
-theorem InspectionMust.mandatory {π : Place} (required : InspectionMust c.prog π k) :
-    SemanticMust c A π k := by
+theorem InspectionRequired.mandatory {π : Place} (required : InspectionRequired c.prog π k) :
+    SemanticRequired c A π k := by
   rintro w ⟨_,prog,_,_,entries,total,a,mem,place,v,value⟩ absent
   have found := Memo.ofEntries_of_mem total.1.1 mem
   rw [place] at found
@@ -126,7 +126,7 @@ private theorem InspectionTree.relevance_of_success (tree : InspectionTree D exp
     (success_of : ∀ t : Ctx, Setup t A → t.prog = c.prog → t.δ = c.δ → t.ann = c.ann →
       (∀ j ∈ uses, t.req [.label j] ≠ none) → SuccessfulInput c A ⟨c.rootInstance.frame out,expr⟩ t)
     (used : i ∈ uses) (missing : c.req [.label i] = none) :
-    SemanticNeeded c A ⟨c.rootInstance.frame out,expr⟩ [.label i] := by
+    SemanticOpen c A ⟨c.rootInstance.frame out,expr⟩ [.label i] := by
   let rest := uses.filter fun j => j != i
   obtain ⟨w,valid,ext,values,keys⟩ := supply_missing (uses := rest) setup definition
     (fun j hj => tree.inputs j (List.mem_filter.mp hj).1)
@@ -145,8 +145,8 @@ private theorem InspectionTree.relevance_of_success (tree : InspectionTree D exp
   obtain ⟨e,he,loc⟩ := law.2.1 _ (.root here)
   have read := Memo.ofEntries_of_mem law.1.1 he
   rw [loc] at read
-  have must := tree.must (out := out) definition used
-  obtain ⟨s,source,present⟩ := must.present law ext.1 absent _ read
+  have req := tree.required (out := out) definition used
+  obtain ⟨s,source,present⟩ := req.present law ext.1 absent _ read
   obtain ⟨k,key,demand⟩ := source_coverage w w A es valid valid law
     (QueryTheorems.extends_refl _) e he s source present
   have unfilled : w.req k = none := by obtain ⟨_,_,_,_,_,no,_⟩ := demand; exact no
@@ -161,13 +161,13 @@ private theorem InspectionTree.relevance_of_success (tree : InspectionTree D exp
     ⟨approved,later.1,later.2.1,later.2.2.1,success.2.2.2.2⟩,?_⟩
   intro u wu ut ok
   have cu := ext.trans wu
-  exact must.mandatory (A := A) u ⟨ok.1,cu.1,cu.2.1,cu.2.2.1,ok.2.2.2.2⟩
+  exact req.mandatory (A := A) u ⟨ok.1,cu.1,cu.2.1,cu.2.2.1,ok.2.2.2.2⟩
 
 theorem InspectionTree.relevance (tree : InspectionTree D expr uses)
     (setup : Setup c A) (definition : c.prog.definitions[c.prog.root]? = some D)
     (target : c.RootPlace ⟨c.rootInstance.frame out,.isVeto expr⟩)
     (used : i ∈ uses) (missing : c.req [.label i] = none) :
-    SemanticNeeded c A ⟨c.rootInstance.frame out,.isVeto expr⟩ [.label i] := by
+    SemanticOpen c A ⟨c.rootInstance.frame out,.isVeto expr⟩ [.label i] := by
   exact tree.probe.relevance_of_success setup definition target
     (fun _ => tree.success definition target) used missing
 
@@ -178,8 +178,8 @@ theorem InspectionTree.negative_inputs (tree : InspectionTree D expr uses)
     (target : c.RootPlace ⟨c.rootInstance.frame out,.prim .not [.isVeto expr]⟩) (k : Key) :
     let π : Place := ⟨c.rootInstance.frame out,.prim .not [.isVeto expr]⟩
     let used := ∃ i ∈ uses, k = [.label i]
-    (SemanticNeeded c A π k ↔ used ∧ c.req k = none) ∧
-    (SemanticMust c A π k ↔ used) := by
+    (SemanticOpen c A π k ↔ used ∧ c.req k = none) ∧
+    (SemanticRequired c A π k ↔ used) := by
   intro π used
   constructor
   · constructor
@@ -198,7 +198,7 @@ theorem InspectionTree.negative_inputs (tree : InspectionTree D expr uses)
       have success := tree.negative_success definition target approved ext.1 ext.2.1 ext.2.2.1 filled
       exact (keys k (required t success)).resolve_left (fun h => h rfl)
     · rintro ⟨j,hj,rfl⟩
-      exact (tree.negative.must definition hj).mandatory
+      exact (tree.negative.required definition hj).mandatory
 
 /-- Exact probe queries at every accepted partial request. Relevance
 tracks exactly the unsupplied scalar leaves. Global necessity includes
@@ -210,26 +210,26 @@ theorem InspectionTree.exact_inputs (tree : InspectionTree D expr uses)
     let π : Place := ⟨c.rootInstance.frame out,.isVeto expr⟩
     let used := ∃ i ∈ uses, k = [.label i]
     (PathDemand c A π guards k ↔ used ∧ c.req k = none) ∧
-    (SemanticNeeded c A π k ↔ used ∧ c.req k = none) ∧
-    (RefinedMust c A π guards k ↔ used) ∧
-    (SemanticMust c A π k ↔ used) := by
+    (SemanticOpen c A π k ↔ used ∧ c.req k = none) ∧
+    (RefinedRequired c A π guards k ↔ used) ∧
+    (SemanticRequired c A π k ↔ used) := by
   intro π used
   have upper : PathDemand c A π guards k → used ∧ c.req k = none := by
     intro keep
     obtain ⟨_,_,_,_,_,missing,_⟩ := keep.source
     exact ⟨(InspectionTree.probe tree).source definition keep.source,missing⟩
-  have lower : used ∧ c.req k = none → SemanticNeeded c A π k := by
+  have lower : used ∧ c.req k = none → SemanticOpen c A π k := by
     rintro ⟨⟨j,hj,rfl⟩,missing⟩
     exact tree.relevance setup definition target hj missing
-  have necessary : SemanticMust c A π k → used := by
+  have necessary : SemanticRequired c A π k → used := by
     intro required
     obtain ⟨t,approved,ext,filled,keys⟩ := supply_missing (EmptyQuery.setup setup.planned setup.ann)
       definition tree.inputs
     have success := tree.success definition target approved ext.1 ext.2.1 ext.2.2.1 filled
     exact (keys k (required t success)).resolve_left (fun h => h rfl)
-  have mandatory : used → RefinedMust c A π guards k := by
+  have mandatory : used → RefinedRequired c A π guards k := by
     rintro ⟨j,hj,rfl⟩
-    exact (tree.must definition hj).refined
+    exact (tree.required definition hj).refined
   have bounds := conditional_bounds (π := π) (k := k) setup guards
   exact ⟨⟨upper,fun h => PathDemand.cover setup (lower h)⟩,
     ⟨fun h => upper (PathDemand.cover setup h),lower⟩,
@@ -254,9 +254,9 @@ theorem discontinued_named_exact {l p total goal : Nat} {ty : Ty}
     (¬ PathDemand c A ⟨Φ,.name p⟩ guards k) ∧
     (¬ PathDemand c A ⟨Φ,.name total⟩ guards k) ∧
     (PathDemand c A π guards k ↔ k = [.label l] ∧ c.req k = none) ∧
-    (SemanticNeeded c A π k ↔ k = [.label l] ∧ c.req k = none) ∧
-    (RefinedMust c A π guards k ↔ k = [.label l]) ∧
-    (SemanticMust c A π k ↔ k = [.label l]) := by
+    (SemanticOpen c A π k ↔ k = [.label l] ∧ c.req k = none) ∧
+    (RefinedRequired c A π guards k ↔ k = [.label l]) ∧
+    (SemanticRequired c A π k ↔ k = [.label l]) := by
   intro Φ π
   have blocked : ∀ owner, ¬ CanValue (c.accepting A).ctx A
       ⟨c.rootInstance.frame owner,.name p⟩ := fun _ => stated_not_viable definition named stop

@@ -86,10 +86,10 @@ theorem secondary_price_exact (setup : Setup c A)
     (WideDemand c A π k ↔ missing) ∧
     (SelectedDemand c A π k ↔ missing) ∧
     (PathDemand c A π guards k ↔ missing) ∧
-    (SemanticNeeded c A π k ↔ missing) ∧
-    (Must c A π k ↔ k = [.label l]) ∧
-    (RefinedMust c A π guards k ↔ k = [.label l]) ∧
-    (SemanticMust c A π k ↔ k = [.label l]) := by
+    (SemanticOpen c A π k ↔ missing) ∧
+    (RequiredByForm c A π k ↔ k = [.label l]) ∧
+    (RefinedRequired c A π guards k ↔ k = [.label l]) ∧
+    (SemanticRequired c A π k ↔ k = [.label l]) := by
   intro π missing
   have scalar : replacement.ty.Suppliable := by rw [number]; trivial
   have alternative : InspectionTree D (.name l) [l] :=
@@ -127,12 +127,12 @@ theorem secondary_price_exact (setup : Setup c A)
       exact (eq ▸ hit : Key.Matches _ [.label l]).same_label matchKey
     · obtain ⟨_,bad,_⟩ := primary.source definition src
       cases bad
-  have must : Must c A π [.label l] := by
+  have req : RequiredByForm c A π [.label l] := by
     refine .choose (.ways (.name definition member ?_) (.default (.never ?_)))
     · rw [input]
       exact .given rfl (by change Segment.position 0 ∉ ([] : Key); simp)
     · exact stated_not_viable definition named stop
-  have lower : missing → SemanticNeeded c A π k := by
+  have lower : missing → SemanticOpen c A π k := by
     rintro ⟨rfl,absent⟩
     obtain ⟨w,valid,ext,supplied,_⟩ := supply_root setup definition member input scalar absent (.num 1)
     have success := secondary_price_success valid ext.1 ext.2.1 ext.2.2.1 definition
@@ -156,16 +156,16 @@ theorem secondary_price_exact (setup : Setup c A)
       simpa only [List.mem_singleton,exists_eq_left] using alternative.source definition demand
     rw [same] at key
     change SuccessfulInput c A π w at success
-    rw [← loc] at must success ⊢
-    exact must.required.needed setup law he absent source rfl key ext success
-  have upper : SemanticMust c A π k → k = [.label l] := by
+    rw [← loc] at req success ⊢
+    exact req.required.needed setup law he absent source rfl key ext success
+  have upper : SemanticRequired c A π k → k = [.label l] := by
     obtain ⟨w,valid,ext,supplied,sole⟩ := single_root_request
       (EmptyQuery.setup setup.planned setup.ann) definition member input scalar (.num 1)
     have success := secondary_price_success valid ext.1 ext.2.1 ext.2.2.1 definition
       named stop member input number target supplied
     exact fun h => sole k (h w success)
   have bounds := conditional_bounds (π := π) (k := k) setup guards
-  have mandatory : k = [.label l] → Must c A π k := fun eq => eq.symm ▸ must
+  have mandatory : k = [.label l] → RequiredByForm c A π k := fun eq => eq.symm ▸ req
   exact ⟨⟨wide,fun h => (lower h).wide setup⟩,
     ⟨selected,fun h => (lower h).selected setup⟩,
     ⟨path,fun h => PathDemand.cover setup (lower h)⟩,
@@ -180,7 +180,7 @@ to turn a mixed violation into a settled failure. -/
 theorem inspection_base_analysis (w : Ctx) (receivers : Place → Instance → Prop)
     (Φ : Frame) (x : Expr) :
     CanValueFor w receivers ⟨Φ,.isVeto x⟩ ∧
-    ∀ k, ¬ MustFor w receivers ⟨Φ,.isVeto x⟩ k := by
+    ∀ k, ¬ RequiredByFormFor w receivers ⟨Φ,.isVeto x⟩ k := by
   have can : CanValueFor w receivers ⟨Φ,.isVeto x⟩ :=
     .strict trivial (by simp [Expr.strictParts,Expr.bodyOp?])
   refine ⟨can,?_⟩
@@ -201,9 +201,9 @@ theorem InspectionTree.exact_wide {expr : Expr} {uses : List Nat}
     (SourceDemand c A π k ↔ used ∧ c.req k = none) ∧
     (WideDemand c A π k ↔ used ∧ c.req k = none) ∧
     (SelectedDemand c A π k ↔ used ∧ c.req k = none) ∧
-    (RefinedNeeded c A π guards k ↔ used ∧ c.req k = none) ∧
-    (RefinedMust c A π guards k ↔ used) ∧
-    (SemanticMust c A π k ↔ used) := by
+    (RefinedOpen c A π guards k ↔ used ∧ c.req k = none) ∧
+    (RefinedRequired c A π guards k ↔ used) ∧
+    (SemanticRequired c A π k ↔ used) := by
   intro π used
   obtain ⟨_,needed,refined,mandatory⟩ := tree.exact_inputs setup definition target guards k
   have upper : SourceDemand c A π k → used ∧ c.req k = none := by
@@ -236,8 +236,8 @@ theorem discontinued_quantity_demand {total : Nat} {quantity product : MemberDec
     (∀ k, ¬ WideDemand c A ⟨Φ,.name total⟩ k) ∧
     (WideDemand c A π [.label l] ↔ c.req [.label l] = none) ∧
     (SelectedDemand c A π [.label l] ↔ c.req [.label l] = none) ∧
-    ¬ Must c A π [.label l] ∧ RefinedMust c A π guards [.label l] ∧
-    SemanticMust c A π [.label l] := by
+    ¬ RequiredByForm c A π [.label l] ∧ RefinedRequired c A π guards [.label l] ∧
+    SemanticRequired c A π [.label l] := by
   intro Φ π
   obtain ⟨_,_,_,needed,refined,mandatory⟩ := discontinued_named_exact setup
     definition member input number named stop sum mul target guards [.label l]

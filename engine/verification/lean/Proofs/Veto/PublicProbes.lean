@@ -67,7 +67,7 @@ theorem Answering.supplied_zero_query {F : Functions} {W : Works} {es : List Ent
       .choose (.prim .div [.number 1,.name i]) [(.name l,.violate goal [] ty)] ty⟩ = .returned graphs) :
     let π : Place := ⟨c.rootInstance.frame out,
       .choose (.prim .div [.number 1,.name i]) [(.name l,.violate goal [] ty)] ty⟩
-    graphs.1.Spells [.label l] ∧ NoCompletion c A π ∧ ∀ k, ¬ SemanticNeeded c A π k := by
+    graphs.1.Spells [.label l] ∧ NoCompletion c A π ∧ ∀ k, ¬ SemanticOpen c A π k := by
   intro π
   obtain ⟨_,_,contract⟩ := (answers.2.2.2.2.1 c A precision fits setup).2.2.1
   have entry := (contract.sound es total).2.1 π (.root target)

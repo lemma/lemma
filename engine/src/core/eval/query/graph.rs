@@ -1,5 +1,5 @@
 //! Key graphs (design G; Lean `Specification/Ir/KeyGraph.lean`): finite graphs whose paths from
-//! the start spell keys of requests. `query` gives `needed` and `known` as key graphs.
+//! the start spell keys of requests. `query` gives `open` and `known` as key graphs.
 //!
 //! - `SegPat` and `KeyGraph` are the Lean types one to one: nodes `0 .. nodes - 1`, the start `0`,
 //!   edges each spelling one part of a key, and the nodes where a key may end. `KeyGraph::spells`
@@ -14,7 +14,7 @@
 //!   supplied at its key, and, when a request that widens the request may supply one, the
 //!   definitions of the units that such an amount may name (`nameable_units`, decided with
 //!   `hnf::member` as `nameable_iff` states), which one site walk for all of them spells.
-//! - `needed_graph`, `reach_graph`, `known_graph`: from the closures of the machine
+//! - `open_graph`, `reach_graph`, `known_graph`: from the closures of the machine
 //!   (`machine::close`), a node per context, the parts of each region entered as a chain between
 //!   the nodes, and the keys of the `given`s met (and what they consult) as chains to the end node.
 //!   A node of a context stands for every path of edges from node 0 to it, so a graph of the size
@@ -1687,34 +1687,34 @@ fn try_open_units<M: IndexBuffer + UnitBuffer + TableBuffer<Pivot>>(
 }
 
 // ---------------------------------------------------------------------------------------------
-// The graphs of `needed` and `known`
+// The graphs of `open` and `known`
 
-/// `needed` of a place (Lean `Needed`) from the closure `Pending` from it: the key of every
+/// `open` of a place (Lean `Open`) from the closure `Pending` from it: the key of every
 /// `given` met with no fallback that no argument binds, unless the request supplies it.
 ///
 /// The builder has a node for each path of the heap it holds and the end node, and an edge into each
 /// of those nodes and one for each `given`, so a heap and a closure that each hold at most an eighth
 /// of the indices there are leave indices for all of them.
-pub fn needed_graph(heap: &Heap, closed: &Closed) -> Result<KeyGraph, Stop> {
-    try_needed_graph(heap, closed, &mut Direct)
+pub fn open_graph(heap: &Heap, closed: &Closed) -> Result<KeyGraph, Stop> {
+    try_open_graph(heap, closed, &mut Direct)
 }
 
-pub(super) fn try_needed_graph<M: EdgeBuffer + PathBuffer + PruneBuffer>(
+pub(super) fn try_open_graph<M: EdgeBuffer + PathBuffer + PruneBuffer>(
     heap: &Heap,
     closed: &Closed,
     host: &mut M,
 ) -> Result<KeyGraph, Stop> {
     if closed.closure != Closure::Pending {
-        panic!("BUG: needed is read from the closure Pending");
+        panic!("BUG: `open` is read from the closure Pending");
     }
     storage::room(heap.cells.len())?;
     storage::room(closed.givens.len())?;
     let mut b = GraphBuilder::try_new(host)?;
-    try_needed_keys(heap, closed, &mut b, host)?;
+    try_open_keys(heap, closed, &mut b, host)?;
     b.try_finish(host)
 }
 
-fn try_needed_keys<M: EdgeBuffer + PathBuffer>(
+fn try_open_keys<M: EdgeBuffer + PathBuffer>(
     heap: &Heap,
     closed: &Closed,
     b: &mut GraphBuilder,

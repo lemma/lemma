@@ -2,9 +2,9 @@ module
 public import Proofs.Query.SelectedClosure
 public import Proofs.Query.Contract
 public import Proofs.Query.PathRounds
-public import Proofs.Query.NeededGraph
-public import Proofs.Query.NeededSited
-public import Proofs.QueryFiniteNeeded
+public import Proofs.Query.OpenGraph
+public import Proofs.Query.DemandSited
+public import Proofs.QueryFiniteDemand
 
 @[expose] public section
 
@@ -67,11 +67,11 @@ theorem selected_paths_iff (keep : Key → Prop) {ctx : eval.context.Ctx} {heap1
     have keepPath := (retained g (subset g hg) _ hpath).mp hg
     rw [hlab] at hm keepPath
     rw [hsup] at hsup'
-    refine ⟨Φ, l, visit, harg, hm, ?_, NeededSited.reached_rowsSited hS hT he
+    refine ⟨Φ, l, visit, harg, hm, ?_, DemandSited.reached_rowsSited hS hT he
       (Lemma.Ir.Pending.reaches hp) l hm,keepPath⟩
     by_cases hz : Segment.position 0 ∈ Φ.instance.path
     · exact QueryFinitePattern.finP_unsupplied hS.intake
-        (QueryFiniteNeeded.finN_reaches hT he
+        (QueryFiniteDemand.finN_reaches hT he
           (Lemma.Ir.Pending.reaches hp)).instance'.holds hz hm
     · rw [Key.eq_of_matches (Frame.keyOf_no_zero hz) hm]
       exact hsup'
@@ -87,12 +87,12 @@ theorem selected_graph_spec (keep : Key → Prop) {ctx : eval.context.Ctx} {heap
     (subset : ∀ g ∈ selected.givens.val, g ∈ cl.givens.val)
     (retained : ∀ g ∈ cl.givens.val, ∀ path, PathRep heap g.instance.val path →
       (g ∈ selected.givens.val ↔ keep (path ++ [.label g.label.val]))) :
-    eval.query.graph.needed_graph heap selected ⦃ r => match r with
+    eval.query.graph.open_graph heap selected ⦃ r => match r with
       | .Ok g => ∀ k, (∃ Φ l, visited ⟨Φ,.given l none⟩ ∧
           Φ.instance.argument l = none ∧ Key.Matches (Φ.keyOf l) k ∧ c.req k = none ∧
           c.RowsSited k ∧ keep (Φ.keyOf l)) ↔ (decodeGraph g).Spells k
       | .Err s => s = .Index ∧ heapRoom < max heap.cells.val.length selected.givens.val.length ⦄ := by
-  refine spec_mono (QueryGraph.needed_graph_trie hwf selected kind (fun g hg => ?_)) ?_
+  refine spec_mono (QueryGraph.open_graph_trie hwf selected kind (fun g hg => ?_)) ?_
   · obtain ⟨_, _, -, -, _, hgs, _⟩ := hcl
     obtain ⟨-, Φ, l, fb, -, -, hp, -⟩ := hgs g (subset g hg)
     exact ⟨_, hp⟩
@@ -104,16 +104,16 @@ theorem selected_graph_spec (keep : Key → Prop) {ctx : eval.context.Ctx} {heap
     rw [hr k]
     exact selected_paths_iff keep hin pending hcl subset retained k
 
-/-- **`needed_graph`** of the closure `Pending` from the place of an entry spells `Needed`. -/
-theorem needed_graph_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
+/-- **`open_graph`** of the closure `Pending` from the place of an entry spells `SourceDemand`. -/
+theorem open_graph_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {π : Place}
     (hin : QueryInputs ctx heap1 c memo es place π) {heap : eval.heap.Heap}
     {ps : List Place} (hwf : WfHeap ctx.program.exprs.nodes.val heap)
     {cl : eval.query.machine.Closed} (hcl : ClosedRep c ctx.request.values.val heap ps .Pending π cl) :
-    eval.query.graph.needed_graph heap cl ⦃ r => match r with
-      | .Ok g => ∀ k, Needed c c.ann π k ↔ (decodeGraph g).Spells k
+    eval.query.graph.open_graph heap cl ⦃ r => match r with
+      | .Ok g => ∀ k, SourceDemand c c.ann π k ↔ (decodeGraph g).Spells k
       | .Err s => s = .Index ∧ heapRoom < max heap.cells.val.length cl.givens.val.length ⦄ := by
-  simpa only [Needed,SourceDemand,and_true] using
+  simpa only [SourceDemand,SourceDemand,and_true] using
     selected_graph_spec (fun _ => True) hin hwf (visited := Pending (c.widening c.ann) π) (fun h => h) hcl (selected := cl) hcl.1
       (fun _ h => h) (fun _ h _ _ => iff_of_true h trivial)
 
@@ -126,11 +126,11 @@ theorem conditional_graph_spec (guards : Set Place) {ctx : eval.context.Ctx} {he
     {selected : eval.query.machine.Closed} (kind : selected.closure = .Pending)
     (subset : ∀ g ∈ selected.givens.val, g ∈ cl.givens.val)
     (retained : ∀ g ∈ cl.givens.val, ∀ path, PathRep heap g.instance.val path →
-      (g ∈ selected.givens.val ↔ PatternNeeded c c.ann π guards (path ++ [.label g.label.val]))) :
-    eval.query.graph.needed_graph heap selected ⦃ r => match r with
-      | .Ok g => ∀ k, RegionNeeded c c.ann π guards k ↔ (decodeGraph g).Spells k
+      (g ∈ selected.givens.val ↔ PatternOpen c c.ann π guards (path ++ [.label g.label.val]))) :
+    eval.query.graph.open_graph heap selected ⦃ r => match r with
+      | .Ok g => ∀ k, RegionOpen c c.ann π guards k ↔ (decodeGraph g).Spells k
       | .Err s => s = .Index ∧ heapRoom < max heap.cells.val.length selected.givens.val.length ⦄ :=
-  selected_graph_spec (PatternNeeded c c.ann π guards) hin hwf (visited := Pending (c.widening c.ann) π) (fun h => h) hcl kind subset retained
+  selected_graph_spec (PatternOpen c c.ann π guards) hin hwf (visited := Pending (c.widening c.ann) π) (fun h => h) hcl kind subset retained
 
 /-- The selected graph spells the paths retained by bounded exclusion rounds. -/
 theorem path_graph_spec [DecidableEq Place] (guards : List Place)
@@ -145,7 +145,7 @@ theorem path_graph_spec [DecidableEq Place] (guards : List Place)
     (retained : ∀ g ∈ cl.givens.val, ∀ path, PathRep heap g.instance.val path →
       (g ∈ selected.givens.val ↔ facts.retain c.prog (es.map Entry.place) guards π
         (path ++ [.label g.label.val]) = true)) :
-    eval.query.graph.needed_graph heap selected ⦃ r => match r with
+    eval.query.graph.open_graph heap selected ⦃ r => match r with
       | .Ok g => ∀ k, PathDemand c c.ann π {g | g ∈ guards} k ↔ (decodeGraph g).Spells k
       | .Err s => s = .Index ∧ heapRoom < max heap.cells.val.length selected.givens.val.length ⦄ :=
   selected_graph_spec (PathActive c c.ann π {g | g ∈ guards}) hin hwf (visited := Pending (c.widening c.ann) π) (fun h => h) hcl kind subset
@@ -156,7 +156,7 @@ theorem viable_graph_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c :
     (hin : QueryInputs ctx heap1 c memo es place π) {heap : eval.heap.Heap}
     {ps : List Place} (hwf : WfHeap ctx.program.exprs.nodes.val heap)
     {cl : eval.query.machine.Closed} (hcl : ClosedOver c ctx.request.values.val heap ps .Pending (CloseLoop.Visited c π) cl) :
-    eval.query.graph.needed_graph heap cl ⦃ r => match r with
+    eval.query.graph.open_graph heap cl ⦃ r => match r with
       | .Ok g => ∀ k, WideDemand c c.ann π k ↔ (decodeGraph g).Spells k
       | .Err s => s = .Index ∧ heapRoom < max heap.cells.val.length cl.givens.val.length ⦄ := by
   simpa only [CloseLoop.selected_visited,and_true] using

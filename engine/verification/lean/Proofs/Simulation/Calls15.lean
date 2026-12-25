@@ -16,7 +16,7 @@ set_option maxRecDepth 100000
 
 simulate Lemma.eval.query.graph.GraphBuilder.try_kept_ends
   Lemma.eval.query.graph.GraphBuilder.try_finish
-  Lemma.eval.query.graph.try_needed_graph
+  Lemma.eval.query.graph.try_open_graph
   Lemma.eval.query.machine.try_close
   Lemma.eval.query.graph.Consulted.try_new
   Lemma.eval.query.graph.try_own_end

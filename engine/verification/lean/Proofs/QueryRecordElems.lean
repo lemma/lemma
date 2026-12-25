@@ -20,7 +20,7 @@ open QueryDepthW Family RecordJoin
 variable {w : Late.World}
 
 /-- A `given` whose request gives rows has no `present` source (`rows_pinned` in the world of
-`query`; no request supplies anything in the world of `must`). -/
+`query`; no request supplies anything in the world of `required`). -/
 def RowsPinned (w : Late.World) : Prop :=
   ∀ (Φ : Frame) (l : Nat) (fb : Option Expr) (n : Nat) (m : MemberDecl),
     Φ.instance.argument l = none → w.ctx.req (Φ.keyOf l) = some (.rows n) →
@@ -894,7 +894,7 @@ theorem rowsPinned_widening {c : Ctx} {A : Annotations} (hS : Setup c A) :
     subst this
     exact Lemma.Ir.val_not_present _ hp
 
-/-- In the world of `must`, no request supplies anything. -/
+/-- In the world of `required`, no request supplies anything. -/
 theorem rowsPinned_cut {A : Annotations} (F : FamWorld w A) (hc : w.cut) : RowsPinned w := by
   intro Φ l fb n m hb hr
   rw [F.noReq hc] at hr

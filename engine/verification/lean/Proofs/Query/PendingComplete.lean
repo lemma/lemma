@@ -1,5 +1,5 @@
 module
-public import Proofs.Query.MustWideSolve
+public import Proofs.Query.RequiredWideSolve
 
 @[expose] public section
 
@@ -46,7 +46,7 @@ theorem ClosureHost.checked_pending (b : ClosureHost host m live word entry plac
       pendingCost c e.place P C.insts + unitAdds C (walkAdds C U) + 1) + 1 ≤ bound)
     (active : live state prior) (pass : Passed m prior) :
     query.machine.try_viable_pending (query.machine.ClosureBuffer.Blanket host)
-      (query.machine.MustBuffer.Blanket host) W heap pi state ⦃ r =>
+      (query.machine.RequiredBuffer.Blanket host) W heap pi state ⦃ r =>
       ∃ writes, Addressable m.bits writes ∧
         ((live r.2.2.2 (prior ++ writes) ∧ Passed m (prior ++ writes) ∧
           query.machine.viable_pending W heap pi = ok (r.1,r.2.1,r.2.2.1) ∧
@@ -58,7 +58,7 @@ theorem ClosureHost.checked_pending (b : ClosureHost host m live word entry plac
            ∃ before bytes after, writes = before ++ .allocate bytes :: after ∧
              m.grants (prior ++ before) bytes = false)) ⦄ := by
   refine b.pending_result hU V calls globals R kind K total root hp hm ready ?_ room space active pass
-  have B : MustHost host m live word entry place flag record row keySize bound :=
+  have B : RequiredHost host m live word entry place flag record row keySize bound :=
     ⟨b.records,b.layout,keys,bytes⟩
   obtain ⟨k,E⟩ := ready
   intro state1 prior1 W1 heap1 ps1 p1 R1 kind1 K1 hp1 room1 here1 paid1

@@ -14,7 +14,7 @@ namespace Lemma.Ir.Execution.Conditions
 open Classical Lemma.eval query.conditions query.machine PlanRoom CloseLoop
 
 variable {c : Ctx} {es : List Entry} {memo : outcome.Memo} {W : query.world.World}
-  {h : heap.Heap} {ms : Musts} {ps : List Place} {root : outcome.Place} {π : Place}
+  {h : heap.Heap} {ms : Requireds} {ps : List Place} {root : outcome.Place} {π : Place}
   {target : Usize} {before : Closed}
   {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List Event → Prop}
   {state : M} {prior : List Event} {stride word slot bit : Usize}

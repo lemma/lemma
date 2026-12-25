@@ -3,7 +3,7 @@ public import Proofs.Query.PendingSolution
 public import Proofs.Query.ClosureProjection
 public import Proofs.Query.RustWorldNew
 public import Proofs.Query.SelectLoop
-public import Proofs.Query.MustSpec
+public import Proofs.Query.RequiredSpec
 public import Proofs.Query.EmptyRequest
 
 @[expose] public section
@@ -14,22 +14,22 @@ namespace Lemma.Link.CloseLoop
 open plan.occurrences.Direct.Insts
 
 open Lemma.Link Lemma.Ir Lemma.Link.QueryTable Lemma.Link.HeapSpec
-  Lemma.Link.CloseCalls Lemma.Link.QueryTop Lemma.Link.MustLoop
+  Lemma.Link.CloseCalls Lemma.Link.QueryTop Lemma.Link.RequiredLoop
 open Lemma.Link.WorldId (from_err)
 
 variable {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
   {heap : eval.heap.Heap} {ps : List Place} {π : Place} {id : Usize}
   {vals : List eval.request.ReqVal} {M : eval.query.machine.Machine}
 
-abbrev selectionResult (r : core.result.Result eval.query.machine.Musts eval.storage.Stop × eval.query.machine.Machine ×
+abbrev selectionResult (r : core.result.Result eval.query.machine.Requireds eval.storage.Stop × eval.query.machine.Machine ×
     eval.query.world.World × eval.heap.Heap × Unit) := (r.1,r.2.1,r.2.2.1,r.2.2.2.1)
 
 /-- The pending machine is ready for ordinary traversal from all selected
 places that may still have a missing input. -/
-def Ready (sets : eval.query.machine.Musts) (nodes : List ir.program.Node) (c : Ctx) (π : Place)
+def Ready (sets : eval.query.machine.Requireds) (nodes : List ir.program.Node) (c : Ctx) (π : Place)
     (vals : List eval.request.ReqVal) (W : eval.query.world.World)
     (heap : eval.heap.Heap) (ps : List Place)
-    (r : core.result.Result eval.query.machine.Musts eval.storage.Stop × eval.query.machine.Machine ×
+    (r : core.result.Result eval.query.machine.Requireds eval.storage.Stop × eval.query.machine.Machine ×
       eval.query.world.World × eval.heap.Heap) : Prop :=
   match r.1 with
   | .Ok result => result = sets ∧ ∃ ps', WStep nodes c W heap ps r.2.2.1 r.2.2.2 ps' ∧
@@ -37,13 +37,13 @@ def Ready (sets : eval.query.machine.Musts) (nodes : List ir.program.Node) (c : 
       ∀ σ, Seeds c π σ → MayBePresent (c.widening c.ann) σ → InC xs ps' σ
   | .Err s => s = .Index
 
-theorem select_ordinary (sets : eval.query.machine.Musts) {heap1 : eval.heap.Heap}
+theorem select_ordinary (sets : eval.query.machine.Requireds) {heap1 : eval.heap.Heap}
     (step : WStep nodes c W heap ps W heap1 ps)
     (init : MInv c (Seeds c π) .Pending vals heap1 ps W.ways [] [] [] [] [] M)
     (empty : M.work.val = []) (hi : ps[id.val]? = some π)
     (pending : MayBePresent (c.widening c.ann) π)
     (can : WideCan c c.ann π) (plain : ¬ OneChoice π) :
-    seedSelection Lemma_irEvalQueryMachineMustBuffer M W heap1 id () sets ⦃ r =>
+    seedSelection Lemma_irEvalQueryMachineRequiredBuffer M W heap1 id () sets ⦃ r =>
       Ready sets nodes c π vals W heap ps (selectionResult r) ⦄ := by
   unfold seedSelection
   erw [direct_insert_id, Std.bind_assoc]
@@ -90,7 +90,7 @@ variable {es : List Entry} {e : Entry} (hS : Setup c c.ann) (hT : TotalLaw c es)
 include hS hT he hrep hδ
 
 theorem select_choice {heap1 : eval.heap.Heap}
-    {origin : SolveStart} {sets : eval.query.machine.Musts} {root : Usize}
+    {origin : SolveStart} {sets : eval.query.machine.Requireds} {root : Usize}
     (step : WStep nodes c W heap ps W heap1 ps)
     (init : MInv c (Seeds c e.place) .Pending vals heap1 ps W.ways [] [] [] [] [] M)
     (hi : ps[id.val]? = some e.place) (done : WorldEnsure.Done W ps e.place)
@@ -98,7 +98,7 @@ theorem select_choice {heap1 : eval.heap.Heap}
     (can : WideCan c c.ann e.place)
     (solution : Solution origin false nodes c none e.place W heap1 (sets,root))
     (choice : OneChoice e.place) :
-    choiceSelection Lemma_irEvalQueryMachineMustBuffer M W heap1 id () sets ⦃ r =>
+    choiceSelection Lemma_irEvalQueryMachineRequiredBuffer M W heap1 id () sets ⦃ r =>
       Ready sets nodes c e.place vals W heap ps (selectionResult r) ⦄ := by
   obtain ⟨reads,run,rs,hrs,hlt,hok⟩ := spec_imp_exists (choice_reads step.rep hi done choice)
   have direct := direct_copy_result (call := W.try_reads_of QueryTable.directIds id ()) run
@@ -123,7 +123,7 @@ def Solved (nodes : List ir.program.Node) (c : Ctx) (π : Place) : Prop :=
   ∃ origin A heap result, Solution origin false nodes c none π A heap result
 
 omit hS hT he hrep hδ in
-theorem Retained.solved {sets : Option eval.query.machine.Musts} (result : Retained nodes c π W heap ps sets)
+theorem Retained.solved {sets : Option eval.query.machine.Requireds} (result : Retained nodes c π W heap ps sets)
     (present : MayBePresent (c.widening c.ann) π) : Solved nodes c π := by
   cases sets with
   | none => exact (result present).elim
@@ -135,7 +135,7 @@ theorem select_spec (hW : WorldRep nodes c (wide c) W heap ps) (hwf : WfHeap nod
     (init : MInv c (Seeds c e.place) .Pending vals heap ps W.ways [] [] [] [] [] M)
     (empty : M.work.val = []) (hi : ps[id.val]? = some e.place)
     (done : WorldEnsure.Done W ps e.place) (pending : MayBePresent (c.widening c.ann) e.place) :
-    eval.query.machine.Machine.try_select Lemma_irEvalQueryMachineMustBuffer M W heap id () ⦃ out => match out.1 with
+    eval.query.machine.Machine.try_select Lemma_irEvalQueryMachineRequiredBuffer M W heap id () ⦃ out => match out.1 with
       | .Err s => s = .Index
       | .Ok ms => ∃ qs, WStep nodes c W heap ps out.2.2.1 out.2.2.2.1 qs ∧
           Saved nodes c e.place out.2.2.1 out.2.2.2.1 qs ms ∧

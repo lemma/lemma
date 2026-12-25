@@ -1,6 +1,6 @@
 module
 public import Proofs.QueryClosureWalk
-public import Proofs.QueryFiniteNeeded
+public import Proofs.QueryFiniteDemand
 public import Proofs.QueryBasic
 public import Proofs.Paths.Run
 
@@ -135,7 +135,7 @@ theorem reach_iff (hS : Setup c A) (hT : TotalLaw c es) (he : e ∈ es) (k : Key
       have hz : Segment.position 0 ∉ Φ.instance.path := by
         intro hz
         exact hne (finP_unsupplied hS.intake
-          (QueryFiniteNeeded.finN_reaches hT he hr).instance'.holds hz hKm)
+          (QueryFiniteDemand.finN_reaches hT he hr).instance'.holds hz hKm)
       rw [Key.eq_of_matches (Frame.keyOf_no_zero hz) hKm] at hK
       exact ⟨Φ, l, fb, hr, hb, Or.inr (Or.inl ⟨D, m, rv, hD, hmm, hK, hsh, hrk⟩)⟩
     · have hk : k = κ := Key.eq_of_matches (no_zero_rowKey hsh hrk) hm

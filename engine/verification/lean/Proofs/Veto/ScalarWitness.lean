@@ -132,7 +132,7 @@ theorem Realizes.probe (defn : c.prog.definitions[c.prog.root]? = some D)
     intro t A es owner o j valid law prog absent used others read
     have definition : t.prog.definitions[t.prog.root]? = some D := by rw [prog]; exact defn
     have node := InspectionTree.probe tree
-    obtain ⟨s,source,present⟩ := (node.must (c := t) (out := owner) definition used).present
+    obtain ⟨s,source,present⟩ := (node.required (c := t) (out := owner) definition used).present
       law rfl absent o read
     obtain ⟨_,e,hit,pos,value⟩ := RKA.entry_of_memo read
     obtain ⟨k,key,demand⟩ := source_coverage t t A es valid valid law

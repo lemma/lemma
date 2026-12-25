@@ -9,12 +9,12 @@ refusal (`TotalRefused`) holds on it for every history.
 What a stop for a refusal says on this allocator now:
 
 - `RefusedCall`, the refusal of the statements of `Proofs/Asked/Answer.lean` for `total`, `query`,
-  `must`, `explain`, intake and evaluation, never holds for a host that refuses only vectors whose
+  `required`, `explain`, intake and evaluation, never holds for a host that refuses only vectors whose
   elements have a positive size (`phantom_no_refused_call`): a growth above the reported capacity
   then asks for at least one byte.
 - `TotalRefused` holds exactly when the machine met every event of the history of the caller
   (`phantom_total_refused_iff`). It names a history and a size of the machine, not a call. The
-  stop condition `GrowthStop` of `query` and `must` holds for every list with an event of zero
+  stop condition `GrowthStop` of `query` and `required` holds for every list with an event of zero
   bytes after events that the machine met (`phantom_query_refused`, `phantom_query_stop`). The
   proofs between the contracts and the public calls use these two. `RefusedCall` is read from them
   on the machine `asked` (`Proofs/Asked/Machine.lean`).
@@ -59,7 +59,7 @@ theorem phantom_total_refused_iff (prior : List Event) (reason : eval.storage.St
     exact ⟨kind,prior,0,List.prefix_refl _,met,Nat.two_pow_pos _,
       (phantom_refuses_iff prior 0).mpr rfl⟩
 
-/-- The stop condition of `query` and `must` on the allocator of the review: the request that it
+/-- The stop condition of `query` and `required` on the allocator of the review: the request that it
 names is an event of zero bytes of the list `writes`, and the machine met every event before
 it. -/
 theorem phantom_query_refused {prior writes : List Event} (paid : Passed phantom prior)
@@ -71,7 +71,7 @@ theorem phantom_query_refused {prior writes : List Event} (paid : Passed phantom
   obtain rfl := (phantom_refuses_iff _ _).mp deny
   exact ⟨before,after,split,met⟩
 
-/-- The stop condition of `query` and `must` holds on the allocator of the review for every list
+/-- The stop condition of `query` and `required` holds on the allocator of the review for every list
 that has a request of zero bytes after events that the machine met. The list need not be the
 requests of a call. -/
 theorem phantom_query_stop {prior before after : List Event}

@@ -1,9 +1,9 @@
-//! `query` and `must` of the crate (`eval::query`, `eval::must`) against the Lean definitions, on
+//! `query` and `required` of the crate (`eval::query`, `eval::required`) against the Lean definitions, on
 //! planned programs and requests that the plan accepts (`Setup`).
 //!
 //! The evidence of each program is made by `Making`: ranks and layers raised
-//! until every premise of the plan holds, and the program is planned with it. `Needed`, `Known`
-//! and `Must` (`Query.lean`) are then computed by brute force:
+//! until every premise of the plan holds, and the program is planned with it. `SourceDemand`, `Known`
+//! and `RequiredByForm` (`Query.lean`) are then computed by brute force:
 //!
 //! * `Pending` and `Reaches` as the closures of the reads of the records of the world at concrete
 //!   places (`machine::tests::brute_close`), and the keys of the `given`s they meet;
@@ -12,7 +12,7 @@
 //!   when a key it matches is not supplied, those of every unit of a site of a lower rank than the
 //!   member, when an integer combination of their measures is its dimension (found among small
 //!   coefficients);
-//! * `Must` as the least fixpoint of its rules (`machine::tests::brute_must`).
+//! * `RequiredByForm` as the least fixpoint of its rules (`machine::tests::brute_required`).
 //!
 //! The keys are every key over an alphabet up to a length, and the key graphs must spell exactly
 //! those that the definitions hold. On each request the theorems Done and Unavoidable are checked
@@ -26,12 +26,12 @@ use crate::eval::context::{Ctx, Prepared};
 use crate::eval::heap::{Cell, Heap, Req, Seg};
 use crate::eval::outcome::{Memo, Outcome, Place};
 use crate::eval::query::graph::tests::{all_keys, key_matches, show};
-use crate::eval::query::graph::{key_of_fallback, needed_graph};
-use crate::eval::query::machine::tests::{brute_close, brute_must, must_ks, same_ks, Ks};
+use crate::eval::query::graph::{key_of_fallback, open_graph};
+use crate::eval::query::machine::tests::{brute_close, brute_required, required_ks, same_ks, Ks};
 use crate::eval::query::machine::{close, Closure};
 use crate::eval::query::world::{Kind, World};
 use crate::eval::request::{ReqFactor, ReqVal, Request};
-use crate::eval::{intake, must, query, total};
+use crate::eval::{intake, query, required, total};
 use crate::ir::annotations::{AnnNode, Annotations, MemberAnn, SizeAnn, UnitRank};
 use crate::ir::program::{
     Argument, Branch, Definition, Exprs, Factor, MeasureDecl, Member, Node, Program, Table, UnitRow,
@@ -1204,10 +1204,10 @@ struct Space {
 #[derive(Default)]
 struct Counts {
     places: usize,
-    needed: usize,
-    known: usize,
-    must: usize,
     open: usize,
+    known: usize,
+    required: usize,
+    present: usize,
 }
 
 /// The places of an answer to check: the root places, and all others or `most` spread over them.
@@ -1267,7 +1267,7 @@ fn check_runs(w: &World) {
     }
 }
 
-/// `query` and `must` at the places of the answer of `total` for a request (at most `most` of
+/// `query` and `required` at the places of the answer of `total` for a request (at most `most` of
 /// them) against the brute force, and Done and Unavoidable there.
 fn check_request(
     prepared: &Prepared,
@@ -1285,19 +1285,21 @@ fn check_request(
     let mut counts = Counts::default();
     for place in places_of(ctx, heap, &memo, most) {
         let at = format!("place (frame {}, expr {})", place.frame, place.expr);
-        let (needed, known) = query(ctx, heap, &memo, place).unwrap();
-        let m = must_ks(must(ctx, heap, &memo, place).unwrap());
+        let (open, known) = query(ctx, heap, &memo, place).unwrap();
+        let m = required_ks(required(ctx, heap, &memo, place).unwrap());
         let pending = brute_close(&mut w, heap, place, Closure::Pending);
         let raw = close(&mut w, heap, place, Closure::Pending).unwrap();
-        let sources = needed_graph(heap, &raw).unwrap();
-        let selected = if pending.is_empty() || matches!(brute_must(&mut w, heap, place), Ks::All) {
+        let sources = open_graph(heap, &raw).unwrap();
+        let selected = if pending.is_empty()
+            || matches!(brute_required(&mut w, heap, place), Ks::All)
+        {
             Vec::new()
         } else if matches!(&ctx.program.exprs.nodes[place.expr], Node::Choose(_, arms, _) if arms.len() == 1)
         {
             let mut ids = Vec::new();
             for id in w.reads_of(pending[0]).items {
                 let read = w.table.place(id);
-                if !matches!(brute_must(&mut w, heap, read), Ks::All) {
+                if !matches!(brute_required(&mut w, heap, read), Ks::All) {
                     ids.extend(brute_close(&mut w, heap, read, Closure::Pending));
                 }
             }
@@ -1314,28 +1316,33 @@ fn check_request(
         for k in &space.keys {
             let id = path_of(heap, k);
             let supplied = request.lookup(id).is_some();
-            let raw_needed = !supplied && pg.iter().any(|g| key_matches(&g.key, k));
-            assert_eq!(sources.spells(k), raw_needed, "source, {} {}", at, show(k));
-            let b_needed =
-                !supplied && viable.iter().any(|g| !g.fallback && key_matches(&g.key, k));
+            let raw_open = !supplied && pg.iter().any(|g| key_matches(&g.key, k));
+            assert_eq!(sources.spells(k), raw_open, "source, {} {}", at, show(k));
+            let b_open = !supplied && viable.iter().any(|g| !g.fallback && key_matches(&g.key, k));
             let b_reach = rg.iter().any(|g| key_matches(&g.key, k)) || holds(&consulted, k);
             let b_known = b_reach && (supplied || key_of_fallback(ctx, heap, &mut w.paths, id));
-            assert_eq!(needed.spells(k), b_needed, "needed, {} {}", at, show(k));
+            assert_eq!(open.spells(k), b_open, "open, {} {}", at, show(k));
             assert_eq!(known.spells(k), b_known, "known, {} {}", at, show(k));
-            counts.needed += b_needed as usize;
+            counts.open += b_open as usize;
             counts.known += b_known as usize;
         }
-        let b = brute_must(&mut wa, heap, place);
-        assert!(same_ks(&m, &b), "must {:?}, brute force {:?}, {}", m, b, at);
+        let b = brute_required(&mut wa, heap, place);
+        assert!(
+            same_ks(&m, &b),
+            "required {:?}, brute force {:?}, {}",
+            m,
+            b,
+            at
+        );
         let outcome = outcome_at(&memo, place);
         // The full source closure is empty exactly when no present source remains.
-        let mut none_needed = true;
+        let mut none_open = true;
         for g in &pg {
             let id = path_of(heap, &g.key);
-            none_needed &= !has_zero(&g.key) && request.lookup(id).is_some();
+            none_open &= !has_zero(&g.key) && request.lookup(id).is_some();
         }
-        assert_eq!(none_needed, !has_present(heap, outcome), "done, {}", at);
-        // Unavoidable: a must key the request leaves unsupplied leaves no value
+        assert_eq!(none_open, !has_present(heap, outcome), "done, {}", at);
+        // Unavoidable: a required key that the request leaves unsupplied leaves no value
         let unsupplied = match &m {
             Ks::All => true,
             Ks::Keys(ks) => ks.iter().any(|k| request.lookup(*k).is_none()),
@@ -1347,11 +1354,11 @@ fn check_request(
                 at
             );
         }
-        counts.must += match &m {
+        counts.required += match &m {
             Ks::All => 1,
             Ks::Keys(ks) => ks.len(),
         };
-        counts.open += has_present(heap, outcome) as usize;
+        counts.present += has_present(heap, outcome) as usize;
         counts.places += 1;
     }
     check_runs(&w);
@@ -1360,7 +1367,7 @@ fn check_request(
 }
 
 /// Covering: under an extension `wider` of `request`, every `present` source of the answer for a
-/// place of both answers names a key of the earlier `needed`. The sources checked.
+/// place of both answers names a key of the earlier `open`. The sources checked.
 fn check_covering(
     prepared: &Prepared,
     heap: &mut Heap,
@@ -1380,9 +1387,9 @@ fn check_covering(
         if keys.is_empty() {
             continue;
         }
-        let (needed, _) = query(ctx, heap, &memo, e.place).unwrap();
+        let (open, _) = query(ctx, heap, &memo, e.place).unwrap();
         for k in keys {
-            assert!(needed.spells(&k), "covering: {} is needed", show(&k));
+            assert!(open.spells(&k), "covering: {} is open", show(&k));
             checked += 1;
         }
     }
@@ -1390,7 +1397,7 @@ fn check_covering(
 }
 
 /// Irrelevance: a request `other` that differs from `request` only at the keys `changed` gives
-/// every place whose `needed` and `known` hold none of them the same outcome. The places checked.
+/// every place whose `open` and `known` hold none of them the same outcome. The places checked.
 fn check_irrelevance(
     prepared: &Prepared,
     heap: &mut Heap,
@@ -1408,11 +1415,8 @@ fn check_irrelevance(
             Some(i) => i,
             None => continue,
         };
-        let (needed, known) = query(ctx, heap, &memo, e.place).unwrap();
-        if changed
-            .iter()
-            .all(|k| !needed.spells(k) && !known.spells(k))
-        {
+        let (open, known) = query(ctx, heap, &memo, e.place).unwrap();
+        if changed.iter().all(|k| !open.spells(k) && !known.spells(k)) {
             assert!(
                 same_outcome(&e.outcome, &memo_o.entries[i].outcome),
                 "irrelevance at place (frame {}, expr {})",
@@ -1494,13 +1498,13 @@ fn recursive_rows_with_and_without_fallbacks() {
         for r in [&empty, &partly, &more] {
             let c = check_request(&prepared, &mut heap, r, &sp, 80);
             total_counts.places += c.places;
-            total_counts.needed += c.needed;
-            total_counts.known += c.known;
-            total_counts.must += c.must;
             total_counts.open += c.open;
+            total_counts.known += c.known;
+            total_counts.required += c.required;
+            total_counts.present += c.present;
         }
-        assert_eq!(total_counts.needed > 0, !fallback);
-        assert_eq!(total_counts.must > 0, !fallback);
+        assert_eq!(total_counts.open > 0, !fallback);
+        assert_eq!(total_counts.required > 0, !fallback);
         assert!(total_counts.known > 0);
         // an extension supplies `v` of the second row; that of the row below it stays missing
         let wider = request(
@@ -1521,33 +1525,33 @@ fn recursive_rows_with_and_without_fallbacks() {
         let ctx = Ctx::new(&prepared, &partly);
         let memo = answer(ctx, &mut heap);
         let v1 = given_place(&heap, &prepared, &memo, &[l(0), p(1)], 1);
-        let (needed, known) = query(ctx, &mut heap, &memo, v1).unwrap();
+        let (open, known) = query(ctx, &mut heap, &memo, v1).unwrap();
         for k in &sp.keys {
-            assert!(!needed.spells(k), "a supplied place needs {}", show(k));
+            assert!(!open.spells(k), "a supplied place needs {}", show(k));
         }
         assert!(known.spells(&[l(0), p(1), l(1)]));
         // the root total: by hand
         let roots = ctx.root_places(&mut heap);
-        let (needed, known) = query(ctx, &mut heap, &memo, roots[1]).unwrap();
+        let (open, known) = query(ctx, &mut heap, &memo, roots[1]).unwrap();
         let initial_ctx = Ctx::new(&prepared, &empty);
         let initial = answer(initial_ctx, &mut heap);
         assert!(initial.index_of(v1).is_none());
-        let (initial_needed, initial_known) =
+        let (initial_open, initial_known) =
             query(initial_ctx, &mut heap, &initial, roots[1]).unwrap();
         for position in [1, 2] {
             let key = [l(0), p(position), l(1)];
-            assert!(!initial_needed.spells(&key));
+            assert!(!initial_open.spells(&key));
             assert!(!initial_known.spells(&key));
         }
         assert!(initial_known.spells(&[l(0)]));
         let deepest = [l(0), p(2), l(0), p(1), l(0)];
-        assert!(!needed.spells(&deepest));
+        assert!(!open.spells(&deepest));
         assert!(known.spells(&deepest));
-        assert_eq!(needed.spells(&[l(0), p(2), l(0), p(1), l(1)]), !fallback);
-        assert_eq!(needed.spells(&[l(0), p(2), l(1)]), !fallback);
+        assert_eq!(open.spells(&[l(0), p(2), l(0), p(1), l(1)]), !fallback);
+        assert_eq!(open.spells(&[l(0), p(2), l(1)]), !fallback);
         assert_eq!(known.spells(&[l(0), p(2), l(1)]), fallback);
         assert!(known.spells(&[l(0), p(1), l(1)]));
-        assert!(!needed.spells(&[l(0)]));
+        assert!(!open.spells(&[l(0)]));
     }
 }
 
@@ -1616,8 +1620,8 @@ fn amounts_consult_the_rows_of_the_units_they_may_name() {
         let ctx = Ctx::new(&prepared, &empty);
         let memo = answer(ctx, &mut heap);
         let roots = ctx.root_places(&mut heap);
-        let (needed, known) = query(ctx, &mut heap, &memo, roots[0]).unwrap();
-        assert!(needed.spells(&[l(0)]));
+        let (open, known) = query(ctx, &mut heap, &memo, roots[0]).unwrap();
+        assert!(open.spells(&[l(0)]));
         assert_eq!(known.spells(&[l(1)]), consults);
         if compare {
             // an extension supplies `g`; `h` stays missing
@@ -1636,8 +1640,8 @@ fn an_index_and_a_lookup_with_known_and_unknown_keys() {
     let memo = answer(ctx, &mut heap);
     let hit = ctx.root_places(&mut heap)[3];
     assert!(has_present(&heap, outcome_at(&memo, hit)));
-    let (needed, known) = query(ctx, &mut heap, &memo, hit).unwrap();
-    assert!(!needed.spells(&[l(2)]));
+    let (open, known) = query(ctx, &mut heap, &memo, hit).unwrap();
+    assert!(!open.spells(&[l(2)]));
     assert!(known.spells(&[l(0)]));
     let sp = space(
         &prepared,
@@ -1692,8 +1696,8 @@ fn an_index_and_a_lookup_with_known_and_unknown_keys() {
     let ctx = Ctx::new(&prepared, &partly);
     let memo = answer(ctx, &mut heap);
     let roots = ctx.root_places(&mut heap);
-    let (needed, known) = query(ctx, &mut heap, &memo, roots[3]).unwrap();
-    assert!(needed.spells(&[l(0), p(2), l(0)]));
+    let (open, known) = query(ctx, &mut heap, &memo, roots[3]).unwrap();
+    assert!(open.spells(&[l(0), p(2), l(0)]));
     assert!(known.spells(&[l(2)]));
     assert!(known.spells(&[l(0), p(1), l(0)]));
 }
@@ -1716,27 +1720,27 @@ fn filter_and_sort_over_many_unknown_keys() {
         entries.push((vec![a(i), l(0)], V::Num(((i * 7) % 13) as i64)));
     }
     let partly = request(&mut heap, &entries);
-    let (mut needed, mut known) = (0, 0);
+    let (mut open, mut known) = (0, 0);
     for r in [&empty, &partly] {
         let c = check_request(&prepared, &mut heap, r, &sp, 12);
-        needed += c.needed;
+        open += c.open;
         known += c.known;
     }
-    assert!(needed > 0 && known > 0);
+    assert!(open > 0 && known > 0);
     let ctx = Ctx::new(&prepared, &partly);
     let memo = answer(ctx, &mut heap);
     let roots = ctx.root_places(&mut heap);
     // the sort needs every unknown key, and knows the supplied ones and the fallbacks of `w`
-    let (needed, known) = query(ctx, &mut heap, &memo, roots[3]).unwrap();
-    assert!(needed.spells(&[a(299), l(0)]));
-    assert!(!needed.spells(&[a(0), l(0)]));
+    let (open, known) = query(ctx, &mut heap, &memo, roots[3]).unwrap();
+    assert!(open.spells(&[a(299), l(0)]));
+    assert!(!open.spells(&[a(0), l(0)]));
     assert!(known.spells(&[a(0), l(0)]));
     assert!(check_covering(&prepared, &mut heap, &empty, &partly) > 0);
 }
 
-/// What `query` and `must` at the place `top` of `many_program(n)` cost, counted: the runs of the
+/// What `query` and `required` at the place `top` of `many_program(n)` cost, counted: the runs of the
 /// abstract step and the sets of outcomes given to them, in the widening world of both closures of
-/// `query` and in the accepting world of `must`.
+/// `query` and in the accepting world of `required`.
 fn many_cost(n: usize) -> [usize; 4] {
     let prepared = planned(many_program(n), &[]);
     let mut heap = Heap::new();
@@ -1755,12 +1759,12 @@ fn many_cost(n: usize) -> [usize; 4] {
     let nothing = Request::new();
     let accepting = Ctx::new(&prepared, &nothing);
     let mut wa = World::new(accepting, Kind::Accepting);
-    crate::eval::query::machine::must(&mut wa, &mut heap, top).unwrap();
+    crate::eval::query::machine::required(&mut wa, &mut heap, top).unwrap();
     [w.runs, w.gives, wa.runs, wa.gives]
 }
 
 /// Deciding an operator over one concrete list is `O(n)`, and `many_program` has a
-/// fixed number of operator places over its `n` applications, so the work of `query` and `must`
+/// fixed number of operator places over its `n` applications, so the work of `query` and `required`
 /// is linear in `n`: three times the applications cost at most four times the runs and the sets
 /// given (a quadratic cost would be nine times).
 #[test]
@@ -1834,7 +1838,7 @@ fn the_counterexamples_of_the_world() {
             let c = check_request(&prepared, &mut heap, r, &sp, 60);
             assert!(c.places > 0);
             // every list has a fallback, so nothing is `present`
-            assert_eq!(c.open, 0);
+            assert_eq!(c.present, 0);
         }
     }
     // the same below a row
@@ -2001,7 +2005,7 @@ fn bools(heap: &mut Heap, entries: &[(usize, bool)]) -> Request {
     r
 }
 
-/// `needed` and `known` of `query` at a root place spell exactly the keys `[l(i)]` of `needed` and
+/// `open` and `known` of `query` at a root place spell exactly the keys `[l(i)]` of `open` and
 /// `known` among the labels below `n`.
 fn junction_keys(
     prepared: &Prepared,
@@ -2009,7 +2013,7 @@ fn junction_keys(
     request: &Request,
     root: usize,
     n: usize,
-    needed: &[usize],
+    open: &[usize],
     known: &[usize],
 ) {
     let ctx = Ctx::new(prepared, request);
@@ -2020,8 +2024,8 @@ fn junction_keys(
         let k = [l(i)];
         assert_eq!(
             nd.spells(&k),
-            needed.contains(&i),
-            "needed, root {} key {}",
+            open.contains(&i),
+            "open, root {} key {}",
             root,
             i
         );
@@ -2066,11 +2070,11 @@ fn inspection_of_a_mixed_failure_needs_the_missing_operand_and_preserves_its_sou
             let memo = answer(ctx, &mut heap);
             let roots = ctx.root_places(&mut heap);
             for inspection in [roots[1], roots[2]] {
-                let checked = super::try_must(ctx, &mut heap, &memo, inspection, host)?;
-                let direct = must(ctx, &mut heap, &memo, inspection).unwrap();
+                let checked = super::try_required(ctx, &mut heap, &memo, inspection, host)?;
+                let direct = required(ctx, &mut heap, &memo, inspection).unwrap();
                 let quantity_key = path_of(&mut heap, &[l(0)]);
                 for result in [checked, direct] {
-                    let Ks::Keys(keys) = must_ks(result) else {
+                    let Ks::Keys(keys) = required_ks(result) else {
                         panic!("inspection settles when quantity is supplied");
                     };
                     assert_eq!(keys, [quantity_key]);
@@ -2344,9 +2348,9 @@ fn empty_query_cannot_see_a_unit_path_supplied_over_a_fallback() {
     ] {
         let ctx = Ctx::new(&prepared, r);
         let memo = answer(ctx, &mut heap);
-        let (needed, known) = query(ctx, &mut heap, &memo, target).unwrap();
+        let (open, known) = query(ctx, &mut heap, &memo, target).unwrap();
         assert!(known.spells(&[l(0)]));
-        assert!(needed.ends.is_empty());
+        assert!(open.ends.is_empty());
         assert_eq!(known.spells(&[l(1)]), knows_parts);
         let outcome = outcome_at(&memo, target);
         assert!(!has_present(&heap, outcome));
@@ -2362,9 +2366,9 @@ fn empty_query_cannot_see_a_unit_path_supplied_over_a_fallback() {
 /// scan, so this is quick; a search over the witnesses `present`, `true` and `false` of each would
 /// have more than `2^40` leaves, as two of them go on). By
 /// `GetJunction`, a run reads `g_k` exactly when every earlier one is other than `false`, and a run
-/// that reads a `false` gives `false`: with nothing supplied, every `g_i` is needed; with `g_5`
+/// that reads a `false` gives `false`: with nothing supplied, every `g_i` is open; with `g_5`
 /// supplied `false`, every run reads at most `g_0` to `g_5` and gives `false`, so nothing is
-/// needed and `g_5` is known; with `g_5` supplied `true`, every other one is needed.
+/// open and `g_5` is known; with `g_5` supplied `true`, every other one is open.
 #[test]
 fn a_long_junction_is_a_scan() {
     let n = 40;
@@ -2411,8 +2415,8 @@ fn a_step_runs_once_more_than_the_places_it_waits_for() {
 
 /// `or` over `g_0, g_1, g_0, g_2, g_1` is the junction over `g_0, g_1, g_2`: a memo gives a place one
 /// outcome, so a repeated operand decides as its first occurrence did. With `g_0` `true` nothing
-/// else is read; with `g_0` `false` both others are needed; with `g_1` `true` every run gives `true`
-/// (after `g_0`, whatever it is), so nothing is needed and `g_1` is known.
+/// else is read; with `g_0` `false` both others are open; with `g_1` `true` every run gives `true`
+/// (after `g_0`, whatever it is), so nothing is open and `g_1` is known.
 #[test]
 fn a_junction_with_repeated_operands() {
     let n = 3;
@@ -2468,8 +2472,8 @@ fn many_units_program(n: usize) -> Program {
 /// `given` with no fallback). Its step reads the size of every unit (`ReadsSup.amount`), and a
 /// size that may change has one witness, a violation with a `present` source, so the search at `g`
 /// has one branch: this is quick. A run reads every size, so with `g` supplied every `s_i` that
-/// is not supplied is needed and every one that is supplied is known; with nothing supplied `g` is
-/// needed, and so is every `s_i`, as a request may yet supply `g` naming the unit `i`
+/// is not supplied is open and every one that is supplied is known; with nothing supplied `g` is
+/// open, and so is every `s_i`, as a request may yet supply `g` naming the unit `i`
 /// (`AStep.openReads`, `UnitReads`).
 #[test]
 fn an_amount_of_many_units_whose_sizes_may_change() {
@@ -2832,7 +2836,7 @@ fn an_open_application_two_levels_below_an_application_in_a_body_is_rejected() {
 }
 
 /// Binding `g` in the nested application leaves only the list `as` to supply: with its rows nothing is
-/// needed, and the answer reads no other key.
+/// open, and the answer reads no other key.
 #[test]
 fn a_bound_given_below_an_application_in_a_body_is_queried() {
     let prepared = planned(apply_chain_program(1, true), &[]);
@@ -2841,8 +2845,8 @@ fn a_bound_given_below_an_application_in_a_body_is_queried() {
     let ctx = Ctx::new(&prepared, &made);
     let memo = answer(ctx, &mut heap);
     let roots = ctx.root_places(&mut heap);
-    let (needed, known) = query(ctx, &mut heap, &memo, roots[1]).unwrap();
-    assert!(needed.ends.is_empty());
+    let (open, known) = query(ctx, &mut heap, &memo, roots[1]).unwrap();
+    assert!(open.ends.is_empty());
     assert!(known.spells(&[l(0)]));
     assert_eq!(known.ends.len(), 1);
     assert_eq!(known.edges.len(), 1);
@@ -3748,14 +3752,14 @@ fn an_amount_consults_the_lists_below_the_rows_there_are() {
     let ctx = Ctx::new(&prepared, &req);
     let memo = answer(ctx, &mut heap);
     let place = ctx.root_places(&mut heap)[2];
-    let (needed, known) = query(ctx, &mut heap, &memo, place).unwrap();
-    assert!(needed.spells(&[l(2)]));
+    let (open, known) = query(ctx, &mut heap, &memo, place).unwrap();
+    assert!(open.spells(&[l(2)]));
     assert!(!known.spells(&[l(2)]));
     for label in 0..=1 {
-        assert!(!needed.spells(&[l(label)]));
+        assert!(!open.spells(&[l(label)]));
         assert!(known.spells(&[l(label)]));
         let below = [l(label), p(1), l(0)];
-        assert!(!needed.spells(&below));
+        assert!(!open.spells(&below));
         assert!(known.spells(&below));
     }
 }
@@ -3940,9 +3944,9 @@ fn bill_of_materials_program() -> Program {
     )
 }
 
-/// The bill of materials with one component in each part: what `query` and `must` read of paths, and
+/// The bill of materials with one component in each part: what `query` and `required` read of paths, and
 /// what they put on the stack of places to compute. Those of `query` grow by the same amount for
-/// every part, and those of `must` do not depend on the parts.
+/// every part, and those of `required` do not depend on the parts.
 #[test]
 fn query_reads_the_path_of_each_nested_part_once() {
     use crate::eval::cells::take_path_steps;
@@ -3980,18 +3984,18 @@ fn query_reads_the_path_of_each_nested_part_once() {
         take_stack_steps();
         query(ctx, &mut heap, &memo, total).unwrap();
         let of_query = [take_path_steps(), take_stack_steps()];
-        must(ctx, &mut heap, &memo, total).unwrap();
+        required(ctx, &mut heap, &memo, total).unwrap();
         (of_query, [take_path_steps(), take_stack_steps()])
     };
-    let (of_50, must_50) = cost_of(50);
-    let (of_100, must_100) = cost_of(100);
-    let (of_200, must_200) = cost_of(200);
+    let (of_50, required_50) = cost_of(50);
+    let (of_100, required_100) = cost_of(100);
+    let (of_200, required_200) = cost_of(200);
     for k in 0..2 {
         assert!(of_100[k] > of_50[k]);
         assert_eq!(of_200[k] - of_100[k], 2 * (of_100[k] - of_50[k]));
     }
-    assert_eq!(must_50, must_100);
-    assert_eq!(must_100, must_200);
+    assert_eq!(required_50, required_100);
+    assert_eq!(required_100, required_200);
 }
 
 #[test]
@@ -4036,9 +4040,9 @@ fn pending_choice_does_not_expand_applications_behind_an_empty_first_row() {
     let mut heap = Heap::new();
     let memo = answer(ctx, &mut heap);
     let target = ctx.root_places(&mut heap)[2];
-    let (needed, known) = query(ctx, &mut heap, &memo, target).unwrap();
-    assert!(needed.spells(&[l(0)]));
-    assert!(!needed.spells(&[l(1)]));
+    let (open, known) = query(ctx, &mut heap, &memo, target).unwrap();
+    assert!(open.spells(&[l(0)]));
+    assert!(!open.spells(&[l(1)]));
     assert!(known.spells(&[l(1)]));
 }
 
@@ -4113,18 +4117,18 @@ fn opposite_arms_need_both_amounts_under_each_shared_guard_decision() {
     let public = Reservations::check_prefixes(|host| {
         let mut cells = Heap::new();
         let entries = answer(ctx, &mut cells);
-        let got = super::try_must(ctx, &mut cells, &entries, roots[5], host)?;
+        let got = super::try_required(ctx, &mut cells, &entries, roots[5], host)?;
         let required = (0..3)
             .map(|id| path_of(&mut cells, &[l(id)]))
             .collect::<Vec<_>>();
-        Ok((must_ks(got), required))
+        Ok((required_ks(got), required))
     });
     assert_eq!(public.0, Ks::Keys(public.1));
-    let direct = must(ctx, &mut heap, &memo, roots[5]).unwrap();
+    let direct = required(ctx, &mut heap, &memo, roots[5]).unwrap();
     let expected = (0..3)
         .map(|id| path_of(&mut heap, &[l(id)]))
         .collect::<Vec<_>>();
-    assert_eq!(must_ks(direct), Ks::Keys(expected));
+    assert_eq!(required_ks(direct), Ks::Keys(expected));
     let selected = Reservations::check_prefixes(|host| {
         let mut heap = Heap::new();
         let memo = answer(ctx, &mut heap);
@@ -4133,8 +4137,8 @@ fn opposite_arms_need_both_amounts_under_each_shared_guard_decision() {
         for row in &memo.entries {
             rows.push(sets.len());
             sets.push(
-                match must_ks(
-                    super::machine::must(
+                match required_ks(
+                    super::machine::required(
                         &mut World::new(ctx, Kind::Accepting),
                         &mut heap,
                         row.place,
@@ -4154,7 +4158,7 @@ fn opposite_arms_need_both_amounts_under_each_shared_guard_decision() {
         }
         let answers = super::conditions::Answers { sets, rows };
         let keys = answers.collect(ctx, &mut heap, &memo, target, &[g], host)?;
-        let super::machine::MustKeys::Keys(finite) = keys else {
+        let super::machine::RequiredKeys::Keys(finite) = keys else {
             panic!("the sum has a value when all three inputs are supplied");
         };
         let expected = (0..3)
@@ -4167,14 +4171,18 @@ fn opposite_arms_need_both_amounts_under_each_shared_guard_decision() {
         let key = path_of(&mut heap, &[l(label)]);
         let mut base = Vec::new();
         for row in &memo.entries {
-            let needed = match must_ks(
-                super::machine::must(&mut World::new(ctx, Kind::Accepting), &mut heap, row.place)
-                    .unwrap(),
+            let open = match required_ks(
+                super::machine::required(
+                    &mut World::new(ctx, Kind::Accepting),
+                    &mut heap,
+                    row.place,
+                )
+                .unwrap(),
             ) {
                 Ks::All => true,
                 Ks::Keys(keys) => keys.contains(&key),
             };
-            base.push(needed);
+            base.push(open);
         }
         let required = Reservations::check_prefixes(|host| {
             let mut heap = Heap::new();
@@ -4235,10 +4243,10 @@ fn contradictory_guard_keeps_only_the_test_through_every_refusal_prefix() {
         let mut heap = Heap::new();
         let memo = answer(ctx, &mut heap);
         let target = ctx.root_places(&mut heap)[3];
-        let (needed, known) = super::try_query(ctx, &mut heap, &memo, target, host)?;
+        let (open, known) = super::try_query(ctx, &mut heap, &memo, target, host)?;
         Ok((
-            needed.spells(&[l(0)]),
-            needed.spells(&[l(1)]),
+            open.spells(&[l(0)]),
+            open.spells(&[l(1)]),
             known.spells(&[l(1)]),
         ))
     });
@@ -4246,11 +4254,11 @@ fn contradictory_guard_keeps_only_the_test_through_every_refusal_prefix() {
     let mut heap = Heap::new();
     let memo = answer(ctx, &mut heap);
     let target = ctx.root_places(&mut heap)[3];
-    let (needed, known) = query(ctx, &mut heap, &memo, target).unwrap();
+    let (open, known) = query(ctx, &mut heap, &memo, target).unwrap();
     assert_eq!(
         (
-            needed.spells(&[l(0)]),
-            needed.spells(&[l(1)]),
+            open.spells(&[l(0)]),
+            open.spells(&[l(1)]),
             known.spells(&[l(1)])
         ),
         checked

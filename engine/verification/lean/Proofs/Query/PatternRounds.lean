@@ -91,7 +91,7 @@ theorem Facts.Correct.needed_iff {paths supplied : List Key}
     (covered : ∀ j, c.req j ≠ none → j ∈ supplied) :
     p ∈ needed (test (facts.point c.prog (es.map Entry.place) π)
       (fresh supplied) (representatives (facts.support es))) paths π guards ↔
-      p ∈ paths ∧ PatternNeeded c A π {h | h ∈ guards} p :=
+      p ∈ paths ∧ PatternOpen c A π {h | h ∈ guards} p :=
   scheduled law entry ok.support covered (fun _ active _ _ _ _ _ => ok.point law entry active)
 
 end
@@ -106,13 +106,13 @@ theorem facts_exist (setup : Setup c A) (law : TotalLaw c es) :
     intro ρ
     by_cases h : HasEntry es ρ
     · obtain ⟨e,he,rfl⟩ := h
-      obtain ⟨ps,spec⟩ := QueryFinite.needed_pattern setup law he
+      obtain ⟨ps,spec⟩ := QueryFinite.demand_pattern setup law he
       refine ⟨ps.toList,fun _ j => ?_⟩
       simpa only [Finset.mem_toList] using spec j
     · exact ⟨[],fun entry => (h entry).elim⟩
   choose paths exactPaths using sources
   refine ⟨⟨paths,fun ρ => decide (CanValue (c.accepting A).ctx A ρ),
-    fun h d ρ => decide (SplitMust (c.accepting A).ctx A h (.decision d) ρ []),
+    fun h d ρ => decide (SplitRequired (c.accepting A).ctx A h (.decision d) ρ []),
     fun h ρ => decide (ConditionAt c.prog h ρ)⟩,?_⟩
   intro gs ρ entry
   refine ⟨exactPaths ρ entry,?_,?_⟩

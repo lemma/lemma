@@ -60,7 +60,7 @@ theorem SelectedDemand.choice {Φ : Frame} {test body d : Expr} {ty : Ty}
 
 theorem SelectedDemand.done (setup : Setup c A) (law : TotalLaw c es) (entry : e ∈ es) :
     (¬ e.outcome.HasPresent → ∀ k, ¬ SelectedDemand c A e.place k) ∧
-    ((∀ k, ¬ SelectedDemand c A e.place k) → ∀ k, ¬ SemanticNeeded c A e.place k) :=
+    ((∀ k, ¬ SelectedDemand c A e.place k) → ∀ k, ¬ SemanticOpen c A e.place k) :=
   ⟨fun complete k h => (ViableDemand.done setup law entry).1 complete k h.viable,
     fun empty k h => empty k (h.selected setup)⟩
 

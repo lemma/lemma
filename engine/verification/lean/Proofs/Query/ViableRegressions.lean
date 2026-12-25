@@ -86,11 +86,11 @@ theorem viable_literal_choice {d body : Expr} {ty : Ty}
       (body = .number 1 ∧ ¬ CanValue (c.accepting A).ctx A ⟨Φ,d⟩)) :
     let π : Place := ⟨Φ,.choose d [(.name l,body)] ty⟩
     (ViableDemand c A π k → k = Φ.keyOf l) ∧
-    Must c A π (Φ.keyOf l) ∧
+    RequiredByForm c A π (Φ.keyOf l) ∧
     (∀ es e t, Setup c A → TotalLaw c es → e ∈ es → e.place = π →
       Extends c t → SuccessfulInput c A π t →
       (ViableDemand c A π k ↔ k = Φ.keyOf l) ∧
-      (SemanticNeeded c A π k ↔ k = Φ.keyOf l)) := by
+      (SemanticOpen c A π k ↔ k = Φ.keyOf l)) := by
   intro π
   have unique := fun j (need : SourceDemand c A ⟨Φ,.name l⟩ j) =>
     need.concrete_scalar definition member input (.inl boolean) free concrete missing
@@ -104,15 +104,15 @@ theorem viable_literal_choice {d body : Expr} {ty : Ty}
     · rcases arms with ⟨rfl,_⟩ | h
       · exact absurd hd.1 SourceDemand.not_number
       · exact absurd hd.2 h.2
-  have guard : Must c A ⟨Φ,.name l⟩ (Φ.keyOf l) := by
+  have guard : RequiredByForm c A ⟨Φ,.name l⟩ (Φ.keyOf l) := by
     refine .name definition member ?_
     rw [input]
     exact .given free concrete
   refine ⟨upper, .choose (.cond guard), ?_⟩
   intro es e t setup law entry place ext success
-  have lower : SemanticNeeded c A π (Φ.keyOf l) := by
+  have lower : SemanticOpen c A π (Φ.keyOf l) := by
     rw [← place] at success ⊢
-    exact SemanticNeeded.required_guard setup law entry place guard missing unique ext success
+    exact SemanticOpen.required_guard setup law entry place guard missing unique ext success
   exact ⟨⟨upper,fun eq => eq.symm ▸ lower.viable setup⟩,
     ⟨fun h => upper (h.viable setup),fun eq => eq.symm ▸ lower⟩⟩
 

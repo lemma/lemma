@@ -1,14 +1,14 @@
 //! What an answer may still read (Lean `Specification/Ir/QueryWorld.lean` `Reaches`, `Pending`), and
-//! the keys it must have (`Specification/Ir/Query.lean` `Must`).
+//! the keys it must have (`Specification/Ir/Query.lean` `RequiredByForm`).
 //!
 //! `close` follows `Reaches` or `Pending` from an entry place.
 //!
-//! `must` computes `Must` bottom up in the accepting world, with an explicit stack. Below a possible
+//! `required` computes `RequiredByForm` bottom up in the accepting world, with an explicit stack. Below a possible
 //! row (`astep::row_path`) no key is one that every request must give, so there a place must have every
 //! key, when nothing gives it a value (`CanValue` does not hold), or none. A place there may need
 //! itself, as a row of its own definition is the same instance. Every request has finitely many rows,
 //! so a place that only ever reads itself one row deeper has no value: each place there is first taken
-//! to have none, and the sets are computed again until that stands (`must`). The other places are
+//! to have none, and the sets are computed again until that stands (`required`). The other places are
 //! decided in the order `μ`.
 
 use crate::eval::cells::{
@@ -129,13 +129,13 @@ impl Machine {
     /// Use the same receivers for viability and the subsequent traversal.
     /// A singleton choice admits only the reads of viable arms. No key sets
     /// are collected during this pass.
-    fn try_select<M: MustBuffer>(
+    fn try_select<M: RequiredBuffer>(
         &mut self,
         world: &mut World,
         heap: &mut Heap,
         id: usize,
         host: &mut M,
-    ) -> Result<Musts, Stop> {
+    ) -> Result<Requireds, Stop> {
         let entry = world.table.place(id);
         let ctx = world.ctx;
         let (sets, root) = try_solve(world, heap, entry, false, host)?;
@@ -353,16 +353,16 @@ pub(in super::super) fn viable_pending(
     world: &mut World,
     heap: &mut Heap,
     entry: Place,
-) -> Result<(Closed, Option<Musts>), Stop> {
+) -> Result<(Closed, Option<Requireds>), Stop> {
     try_viable_pending(world, heap, entry, &mut Direct)
 }
 
-pub(super) fn try_viable_pending<M: ClosureBuffer + MustBuffer>(
+pub(super) fn try_viable_pending<M: ClosureBuffer + RequiredBuffer>(
     world: &mut World,
     heap: &mut Heap,
     entry: Place,
     host: &mut M,
-) -> Result<(Closed, Option<Musts>), Stop> {
+) -> Result<(Closed, Option<Requireds>), Stop> {
     let mut m = Machine::try_new(Closure::Pending, host)?;
     let id = world.try_id(entry, host)?;
     if m.try_follows(world, heap, id, host)? {
@@ -375,7 +375,7 @@ pub(super) fn try_viable_pending<M: ClosureBuffer + MustBuffer>(
 }
 
 // -------------------------------------------------------------------------------------------
-// Must
+// The required keys
 
 /// The ids of `x` that `y` holds, in the order of `x`.
 fn try_meet<M: IndexBuffer>(x: &IdSet, y: &IdSet, host: &mut M) -> Result<IdSet, Stop> {
@@ -393,10 +393,10 @@ fn try_meet<M: IndexBuffer>(x: &IdSet, y: &IdSet, host: &mut M) -> Result<IdSet,
     }
 }
 
-/// What `must` gives: every key, or a finite list of keys (path ids with no position 0). The
-/// solver lists them in the order first met; `eval::must` and `query::try_must` give them in
+/// What `required` gives: every key, or a finite list of keys (path ids with no position 0). The
+/// solver lists them in the order first met; `eval::required` and `query::try_required` give them in
 /// ascending order (`order::in_order`).
-pub enum MustKeys {
+pub enum RequiredKeys {
     All,
     Keys(Vec<usize>),
 }
@@ -407,9 +407,9 @@ pub(super) enum KeySet {
     Keys(IdSet),
 }
 
-pub(super) trait MustBuffer: RoundBuffer + Slot<KeySet> {}
-impl MustBuffer for Direct {}
-impl<M: storage::Storage> MustBuffer for M {}
+pub(super) trait RequiredBuffer: RoundBuffer + Slot<KeySet> {}
+impl RequiredBuffer for Direct {}
+impl<M: storage::Storage> RequiredBuffer for M {}
 
 impl KeySet {
     fn try_none<M: IndexBuffer>(host: &mut M) -> Result<KeySet, Stop> {
@@ -499,7 +499,7 @@ fn append_parts<M: Slot<usize>>(
 }
 
 /// Add the place of the member `l` of an instance to `out`, when its definition has one.
-fn add_member<M: MustBuffer>(
+fn add_member<M: RequiredBuffer>(
     ctx: Ctx,
     heap: &mut Heap,
     out: &mut Vec<Place>,
@@ -521,7 +521,7 @@ fn add_member<M: MustBuffer>(
 }
 
 /// The places of the member `l` of some instances, of those that have one.
-fn member_places<M: MustBuffer>(
+fn member_places<M: RequiredBuffer>(
     ctx: Ctx,
     heap: &mut Heap,
     js: &[usize],
@@ -548,7 +548,7 @@ pub(super) fn pending_place(heap: &Heap, t: usize) -> Option<Place> {
 }
 
 /// The keys each place must have.
-pub(in super::super) struct Musts {
+pub(in super::super) struct Requireds {
     /// Viability retains only the distinction between All and a finite
     /// set. Union and intersection preserve this distinction exactly.
     collect_keys: bool,
@@ -556,7 +556,7 @@ pub(in super::super) struct Musts {
     sets: Vec<KeySet>,
     /// Per place id: its set is computed in this round.
     finished: Vec<bool>,
-    /// Per place id: its set is under way (it is on the stack of `must` and was computed at least
+    /// Per place id: its set is under way (it is on the stack of `required` and was computed at least
     /// once).
     waiting: Vec<bool>,
     /// Per place id: it is below a possible row, so it may need itself.
@@ -582,7 +582,7 @@ fn try_possible<M: IndexBuffer>(
     }
 }
 
-impl Musts {
+impl Requireds {
     fn viable(&self, id: usize) -> bool {
         if !self.finished[id] {
             panic!("BUG: viability requires a settled accepting result");
@@ -590,8 +590,8 @@ impl Musts {
         !self.sets[id].is_all()
     }
 
-    fn new(collect_keys: bool) -> Musts {
-        Musts {
+    fn new(collect_keys: bool) -> Requireds {
+        Requireds {
             collect_keys,
             sets: Vec::new(),
             finished: Vec::new(),
@@ -641,7 +641,7 @@ impl Musts {
             }
             if !self.possible[id] {
                 panic!(
-                    "BUG: the places of must are decided in the order μ, but ({}, {}) needs itself",
+                    "BUG: the places of `required` are decided in the order μ, but ({}, {}) needs itself",
                     q.frame, q.expr
                 );
             }
@@ -656,7 +656,7 @@ impl Musts {
     /// Compute the set of a place id, under way from now on. `Halt::Need(q)` when the set of a place `q` is
     /// not computed yet; then `wanted` gets the places without a set that a projection needs, when it
     /// is one that lacks them.
-    fn try_advance<M: MustBuffer>(
+    fn try_advance<M: RequiredBuffer>(
         &mut self,
         world: &mut World,
         heap: &mut Heap,
@@ -695,10 +695,10 @@ impl Musts {
         self.changed = false;
     }
 
-    /// `Must` of a place from the sets of the places its rules need (every rule of `Must`, joined): the
+    /// `RequiredByForm` of a place from the sets of the places its rules need (every rule of `RequiredByForm`, joined): the
     /// rule of its form, and `strict`.
     /// `Halt::Need(q)` when the set of a place `q` is not computed yet (`advance`).
-    fn try_compute<M: MustBuffer>(
+    fn try_compute<M: RequiredBuffer>(
         &mut self,
         world: &mut World,
         heap: &mut Heap,
@@ -717,7 +717,7 @@ impl Musts {
 
     /// The set by the rule of the form of a place: `given`, `bound`, `name`, `binder`, `and`, `or`,
     /// `choose`, `operand` and `member`, `violate`.
-    fn try_form_set<M: MustBuffer>(
+    fn try_form_set<M: RequiredBuffer>(
         &mut self,
         world: &mut World,
         heap: &mut Heap,
@@ -799,7 +799,7 @@ impl Musts {
     }
 
     /// The union of the sets of some places.
-    fn try_union_of<M: MustBuffer>(
+    fn try_union_of<M: RequiredBuffer>(
         &mut self,
         world: &mut World,
         ps: &[Place],
@@ -822,7 +822,7 @@ impl Musts {
     }
 
     /// The intersection of the sets of some places (every key for none).
-    fn try_inter_of<M: MustBuffer>(
+    fn try_inter_of<M: RequiredBuffer>(
         &mut self,
         world: &mut World,
         ps: &[Place],
@@ -844,9 +844,9 @@ impl Musts {
         }
     }
 
-    /// `MustChoose` over the branches as read, the last first: from the default, each branch adds
+    /// `RequiredChoose` over the branches as read, the last first: from the default, each branch adds
     /// what its condition must have, or what its body and the rest must have.
-    fn try_choose_set<M: MustBuffer>(
+    fn try_choose_set<M: RequiredBuffer>(
         &mut self,
         world: &mut World,
         frame: usize,
@@ -870,9 +870,9 @@ impl Musts {
         }
     }
 
-    /// One branch of `MustChoose` on the set `rest` of the branches after it: its condition, or
+    /// One branch of `RequiredChoose` on the set `rest` of the branches after it: its condition, or
     /// both its body and the rest.
-    fn try_branch_set<M: MustBuffer>(
+    fn try_branch_set<M: RequiredBuffer>(
         &mut self,
         world: &mut World,
         frame: usize,
@@ -901,7 +901,7 @@ impl Musts {
     }
 
     /// The places of some whose set is not computed yet.
-    fn try_lacking<M: MustBuffer>(
+    fn try_lacking<M: RequiredBuffer>(
         &mut self,
         world: &mut World,
         ps: &[Place],
@@ -924,7 +924,7 @@ impl Musts {
     /// must have in every instance the operand may be. Every member place is needed whatever the
     /// sets of the others are, so when some have no set yet, the first is the error and all of them
     /// go to `wanted`.
-    fn try_project_set<M: MustBuffer>(
+    fn try_project_set<M: RequiredBuffer>(
         &mut self,
         world: &mut World,
         heap: &mut Heap,
@@ -952,9 +952,9 @@ impl Musts {
     }
 }
 
-/// Put the places that a place under way needs on the stack of `must`: `q` on top, then the others
+/// Put the places that a place under way needs on the stack of `required`: `q` on top, then the others
 /// in order. A place on the stack that is not under way is put on top again, to be computed first.
-fn try_push_needs<M: MustBuffer>(
+fn try_push_needs<M: RequiredBuffer>(
     world: &mut World,
     q: Place,
     more: &[Place],
@@ -974,8 +974,8 @@ fn try_push_needs<M: MustBuffer>(
 
 /// Compute the set of the place on top of the stack and take it off, or put the places it needs on
 /// top.
-fn try_must_step<M: MustBuffer>(
-    ms: &mut Musts,
+fn try_required_step<M: RequiredBuffer>(
+    ms: &mut Requireds,
     world: &mut World,
     heap: &mut Heap,
     stack: &mut Vec<usize>,
@@ -1006,8 +1006,8 @@ fn try_must_step<M: MustBuffer>(
 
 /// Compute the set of a place id and of every place it needs that has none in this round, the places
 /// needed first.
-fn try_must_round<M: MustBuffer>(
-    ms: &mut Musts,
+fn try_required_round<M: RequiredBuffer>(
+    ms: &mut Requireds,
     world: &mut World,
     heap: &mut Heap,
     id0: usize,
@@ -1016,7 +1016,7 @@ fn try_must_round<M: MustBuffer>(
     let mut stack = Vec::new();
     host.store(&mut stack, id0)?;
     while !stack.is_empty() {
-        try_must_step(ms, world, heap, &mut stack, host)?;
+        try_required_step(ms, world, heap, &mut stack, host)?;
     }
     Ok(())
 }
@@ -1024,22 +1024,22 @@ fn try_must_round<M: MustBuffer>(
 /// A place requiring every key would require even the empty path,
 /// which no accepted request supplies. In viability mode omit all
 /// finite keys and use only this result after the final round.
-fn try_solve<M: MustBuffer>(
+fn try_solve<M: RequiredBuffer>(
     world: &mut World,
     heap: &mut Heap,
     place: Place,
     collect_keys: bool,
     host: &mut M,
-) -> Result<(Musts, usize), Stop> {
+) -> Result<(Requireds, usize), Stop> {
     if collect_keys && world.kind != Kind::Accepting {
-        panic!("BUG: must is computed in the accepting world");
+        panic!("BUG: `required` is computed in the accepting world");
     }
     let id0 = world.try_id(place, host)?;
-    let mut ms = Musts::new(collect_keys);
-    try_must_round(&mut ms, world, heap, id0, host)?;
+    let mut ms = Requireds::new(collect_keys);
+    try_required_round(&mut ms, world, heap, id0, host)?;
     while ms.changed {
         ms.open_round();
-        try_must_round(&mut ms, world, heap, id0, host)?;
+        try_required_round(&mut ms, world, heap, id0, host)?;
     }
     Ok((ms, id0))
 }
@@ -1058,13 +1058,13 @@ fn has_choice(ctx: Ctx, ps: &[Place], made: &[usize]) -> bool {
 }
 
 pub(super) fn refine<
-    M: MustBuffer + TableBuffer<Vec<usize>> + TableBuffer<bool> + TableBuffer<usize>,
+    M: RequiredBuffer + TableBuffer<Vec<usize>> + TableBuffer<bool> + TableBuffer<usize>,
 >(
     world: &World,
     heap: &mut Heap,
     memo: &crate::eval::outcome::Memo,
     target: usize,
-    pending: (Closed, Option<Musts>),
+    pending: (Closed, Option<Requireds>),
     host: &mut M,
 ) -> Result<Closed, Stop> {
     let (mut out, solution) = pending;
@@ -1113,7 +1113,7 @@ fn can_split(ctx: Ctx, ps: &[Place], made: &[usize]) -> bool {
 }
 
 pub(super) fn dependencies<
-    M: MustBuffer
+    M: RequiredBuffer
         + crate::plan::premises::TableBuffer<Vec<usize>>
         + crate::plan::premises::TableBuffer<usize>
         + crate::plan::premises::TableBuffer<bool>
@@ -1125,7 +1125,7 @@ pub(super) fn dependencies<
     memo: &crate::eval::outcome::Memo,
     root: usize,
     host: &mut M,
-) -> Result<MustKeys, Stop> {
+) -> Result<RequiredKeys, Stop> {
     let place = memo.entries[root].place;
     let (ms, id) = try_solve(world, heap, place, true, host)?;
     if !can_split(ctx, &world.table.places, &ms.made) {
@@ -1144,33 +1144,33 @@ pub(super) fn dependencies<
     answers.collect(ctx, heap, memo, root, &guards, host)
 }
 
-/// `Must c A π` (`Specification/Ir/Query.lean`) in the accepting world: every key, or the keys
+/// `RequiredByForm c A π` (`Specification/Ir/Query.lean`) in the accepting world: every key, or the keys
 /// without which the place never has a value. Bottom up: a place's set is computed after the sets
 /// of the places its rules need, which are lower in `μ`. Only a place below a possible row may need
 /// itself; its set is then taken to be every key, and when it turns out to be none, every set is
 /// computed again with that. No set grows from one round to the next and the places are finitely many,
 /// so a round comes in which none changes.
-pub fn must(world: &mut World, heap: &mut Heap, place: Place) -> Result<MustKeys, Stop> {
-    try_must(world, heap, place, &mut Direct)
+pub fn required(world: &mut World, heap: &mut Heap, place: Place) -> Result<RequiredKeys, Stop> {
+    try_required(world, heap, place, &mut Direct)
 }
 
-pub(super) fn try_must<M: MustBuffer>(
+pub(super) fn try_required<M: RequiredBuffer>(
     world: &mut World,
     heap: &mut Heap,
     place: Place,
     host: &mut M,
-) -> Result<MustKeys, Stop> {
+) -> Result<RequiredKeys, Stop> {
     let (ms, id0) = try_solve(world, heap, place, true, host)?;
     output(&ms.sets[id0], host)
 }
 
-fn output<M: MustBuffer>(set: &KeySet, host: &mut M) -> Result<MustKeys, Stop> {
+fn output<M: RequiredBuffer>(set: &KeySet, host: &mut M) -> Result<RequiredKeys, Stop> {
     match set {
-        KeySet::All => Ok(MustKeys::All),
+        KeySet::All => Ok(RequiredKeys::All),
         KeySet::Keys(s) => {
             let mut out = Vec::new();
             append_parts(&mut out, &s.items, host)?;
-            Ok(MustKeys::Keys(out))
+            Ok(RequiredKeys::Keys(out))
         }
     }
 }

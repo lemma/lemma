@@ -29,7 +29,7 @@ theorem QueryInputs.target_index (input : QueryInputs ctx h c memo es root π) :
 theorem QueryInputs.refine_pending {W : eval.query.world.World} {ps : List Place}
     {target : Usize} (input : QueryInputs ctx h c memo es root π)
     (atTarget : (es.map Entry.place)[target.val]? = some π) (same : W.ctx = ctx)
-    (cl : eval.query.machine.Closed × Option eval.query.machine.Musts)
+    (cl : eval.query.machine.Closed × Option eval.query.machine.Requireds)
     (retained : CloseLoop.Retained ctx.program.exprs.nodes.val c π W h ps cl.2) :
     ∃ after, eval.query.refine W h memo target cl = ok (.Ok after,h) ∧
       RefinedClosed c π es cl.1 after := by

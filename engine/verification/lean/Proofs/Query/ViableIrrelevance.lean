@@ -73,13 +73,13 @@ theorem SelectedDemand.shrinks {k : Key} (setup : Setup c A) (valid : Setup t A)
         MayRead' (t.widening A) ⟨Ψ,.choose fallback [(guard,arm)] result⟩ p) →
       SourceDemand c A p k ∧ (p = ⟨Ψ,.choose fallback [(guard,arm)] result⟩ ∨
         MayRead' (c.widening A) ⟨Ψ,.choose fallback [(guard,arm)] result⟩ p) :=
-    fun p h => ⟨QueryTheorems.needed_shrinks setup valid ext p k h.1,
+    fun p h => ⟨QueryTheorems.demand_shrinks setup valid ext p k h.1,
       h.2.imp_right (choice_prior setup valid ext)⟩
   exact (need.2.2 Ψ fallback guard arm result rfl).imp (keep _) fun arms =>
     arms.imp (And.imp_left (keep _)) (And.imp_left (keep _))
 
-theorem SemanticNeeded.selected {k : Key} (setup : Setup c A)
-    (need : SemanticNeeded c A π k) : SelectedDemand c A π k := by
+theorem SemanticOpen.selected {k : Key} (setup : Setup c A)
+    (need : SemanticOpen c A π k) : SelectedDemand c A π k := by
   have base := need.viable setup
   refine ⟨⟨base.1,.inl rfl⟩,base.2.1,?_⟩
   rintro Ψ fallback guard arm result rfl

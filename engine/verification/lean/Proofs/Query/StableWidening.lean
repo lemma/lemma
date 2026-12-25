@@ -38,7 +38,7 @@ theorem WideCan.guard {Φ : Frame} {test body d : Expr} {ty : Ty}
     cases h with
     | body hc | rest hc => exact hc
 
-theorem SemanticNeeded.wide (setup : Setup c A) (need : SemanticNeeded c A π k) :
+theorem SemanticOpen.wide (setup : Setup c A) (need : SemanticOpen c A π k) :
     WideDemand c A π k := by
   obtain ⟨_,w,ext,success,_⟩ := need.completion
   have root : WideCan c A π := Classical.byContradiction

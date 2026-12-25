@@ -4,7 +4,7 @@ public import Proofs.Query.InspectionReported
 public import Proofs.Query.InspectionReturn
 public import Proofs.Query.InspectionBound
 public import Proofs.Query.Contract
-public import Proofs.Query.MustParts
+public import Proofs.Query.RequiredParts
 
 @[expose] public section
 open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link

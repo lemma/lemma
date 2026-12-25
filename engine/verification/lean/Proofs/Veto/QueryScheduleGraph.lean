@@ -27,7 +27,7 @@ theorem graph [DecidableEq Place] {ctx : eval.context.Ctx} {initial heap : eval.
     (retained : ∀ g ∈ cl.givens.val, ∀ path, PathRep heap g.instance.val path →
       (g ∈ out.givens.val ↔ select facts c.prog (es.map Entry.place) guards π
         (path ++ [.label g.label.val]) = true)) :
-    eval.query.graph.needed_graph heap out ⦃ r => match r with
+    eval.query.graph.open_graph heap out ⦃ r => match r with
       | .Ok g => ∀ k, PathDemand c c.ann π Set.univ k ↔ (decodeGraph g).Spells k
       | .Err s => s = .Index ∧ heapRoom < max heap.cells.val.length out.givens.val.length ⦄ :=
   selected_graph_spec (PathActive c c.ann π Set.univ) input wf (visited := Pending (c.widening c.ann) π)

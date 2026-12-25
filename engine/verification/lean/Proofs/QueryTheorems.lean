@@ -31,12 +31,12 @@ theorem extends_refl (c : Ctx) : Extends c c :=
 /-- A `present` source of an entry of the answer of `c'` names the key of a `given` with no fallback
 that no argument binds, pending from the entry in the world of the requests that widen any `c` that
 `c'` extends, and not supplied by `c`. -/
-theorem present_needed {c c' : Ctx} {A : Annotations} {es' : List Entry}
+theorem present_demand {c c' : Ctx} {A : Annotations} {es' : List Entry}
     (hS : Setup c A) (hS' : Setup c' A) (hT' : TotalLaw c' es')
     (hE : Extends c c') {e' : Entry} (he' : e' ∈ es') {s : Source}
     (hs : s ∈ e'.outcome.sources) (hreq : s.requirement = .present) :
     ∃ e'' ∈ es', ∃ Φ l, e''.place = ⟨Φ, .given l none⟩ ∧ s.subject = c'.subject Φ ∧
-      Needed c A e'.place (Φ.keyOf l) := by
+      SourceDemand c A e'.place (Φ.keyOf l) := by
   have hel : ∀ e ∈ es', ¬ e.place.IsElement :=
     fun e he => entry_not_element hS' hT'.1 hT'.placedIn he
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he'
@@ -61,10 +61,10 @@ theorem present_needed {c c' : Ctx} {A : Annotations} {es' : List Entry}
     rw [hk'] at this
     cases this
 
-/-- Under an extension, `needed` gains no key. -/
-theorem needed_shrinks {c c' : Ctx} {A : Annotations} (hS : Setup c A)
+/-- Under an extension, `open` gains no key. -/
+theorem demand_shrinks {c c' : Ctx} {A : Annotations} (hS : Setup c A)
     (hS' : Setup c' A) (hE : Extends c c') (π : Place) (k : Key)
-    (h : Needed c' A π k) : Needed c A π k := by
+    (h : SourceDemand c' A π k) : SourceDemand c A π k := by
   obtain ⟨Φ, l, hpend, harg, hm, hk, hks'⟩ := h
   have hks : c.RowsSited k := hks'.congr (Ctx.evidence_eq hE.1 hE.2.2.1)
   obtain ⟨ρ₂, hρ, hpend₂⟩ := sim_pending_widening hS hS' hE hpend (PRel.refl _ π)
@@ -107,7 +107,7 @@ open QueryTheorems in
 theorem source_coverage (c c' : Ctx) (A : Annotations) (es' : List Entry) :
     SourceCoverage c c' A es' := by
   intro hS hS' hT' hE e' he' s hs hreq
-  obtain ⟨e'', he'', Φ, l, hpl, hsub, hneed⟩ := present_needed hS hS' hT' hE he' hs hreq
+  obtain ⟨e'', he'', Φ, l, hpl, hsub, hneed⟩ := present_demand hS hS' hT' hE he' hs hreq
   have hown := given_owner_of_answer hS' hT'.1 hT'.placedIn he'' hpl
   obtain ⟨D, m, hD, hm, hmexpr⟩ := given_member hS' hT'.1 hT'.placedIn he'' hpl
   have hmem := member_mem_label hm
@@ -131,14 +131,14 @@ theorem covering (c : Ctx) (A : Annotations) : Covering c A := by
   exact Option.some.inj (hj.symm.trans key) ▸ h
 
 /-- An extension can only remove witnesses of relevance. -/
-theorem SemanticNeeded.shrinks {c r : Ctx} {A : Annotations} {π : Place} {k : Key}
-    (ext : Extends c r) (need : SemanticNeeded r A π k) : SemanticNeeded c A π k := by
+theorem SemanticOpen.shrinks {c r : Ctx} {A : Annotations} {π : Place} {k : Key}
+    (ext : Extends c r) (need : SemanticOpen r A π k) : SemanticOpen c A π k := by
   obtain ⟨t, es, et, rest⟩ := need
   exact ⟨t, es, ext.trans et, rest⟩
 
 /-- A relevance witness starts without the key and finishes with it. -/
-theorem SemanticNeeded.completion {c : Ctx} {A : Annotations} {π : Place} {k : Key}
-    (need : SemanticNeeded c A π k) :
+theorem SemanticOpen.completion {c : Ctx} {A : Annotations} {π : Place} {k : Key}
+    (need : SemanticOpen c A π k) :
     c.req k = none ∧ ∃ t, Extends c t ∧ SuccessfulInput c A π t ∧ t.req k ≠ none := by
   obtain ⟨r, _, cr, _, _, absent, _, t, rt, success, indispensable⟩ := need
   have ct := cr.trans rt
@@ -154,21 +154,21 @@ theorem irrelevant_of_failed_paths {c : Ctx} {A : Annotations} {π : Place} {k :
     (failure : ∀ r es, Extends c r → Setup r A → TotalLaw r es →
       ∀ e ∈ es, e.place = π → ∀ s ∈ e.outcome.sources, s.requirement = .present →
       s.keyOf = some k → ∀ t, Extends r t → ¬ SuccessfulInput r A π t) :
-    ¬ SemanticNeeded c A π k := by
+    ¬ SemanticOpen c A π k := by
   rintro ⟨r, es, cr, valid, law, _, ⟨e, he, place, s, hs, present, key⟩,
     t, rt, success, _⟩
   exact failure r es cr valid law e he place s hs present key t rt success
 
 /-- On a viable path, an exposed mandatory operand is relevant regardless
 of whether different values for that operand change the numeric result. -/
-theorem SemanticMust.needed {c t : Ctx} {A : Annotations} {es : List Entry}
-    {e : Entry} {s : Source} {k : Key} (must : SemanticMust c A e.place k)
+theorem SemanticRequired.needed {c t : Ctx} {A : Annotations} {es : List Entry}
+    {e : Entry} {s : Source} {k : Key} (required : SemanticRequired c A e.place k)
     (setup : Setup c A) (law : TotalLaw c es) (entry : e ∈ es) (absent : c.req k = none)
     (source : s ∈ e.outcome.sources) (present : s.requirement = .present)
     (key : s.keyOf = some k) (ext : Extends c t) (success : SuccessfulInput c A e.place t) :
-    SemanticNeeded c A e.place k :=
+    SemanticOpen c A e.place k :=
   ⟨c, es, QueryTheorems.extends_refl c, setup, law, absent,
-    ⟨e, entry, rfl, s, source, present, key⟩, t, ext, success, fun u _ _ h => must u h⟩
+    ⟨e, entry, rfl, s, source, present, key⟩, t, ext, success, fun u _ _ h => required u h⟩
 
 open QueryTheorems in
 theorem sources_complete (c : Ctx) (A : Annotations) (es : List Entry) :
@@ -176,7 +176,7 @@ theorem sources_complete (c : Ctx) (A : Annotations) (es : List Entry) :
   intro hS hT e he
   constructor
   · rintro hno ⟨s, hs, hreq⟩
-    obtain ⟨-, -, Φ, l, -, -, hneed⟩ := present_needed hS hS hT (extends_refl c) he hs hreq
+    obtain ⟨-, -, Φ, l, -, -, hneed⟩ := present_demand hS hS hT (extends_refl c) he hs hreq
     exact hno _ hneed
   · rintro hp k ⟨Φ, l, hpend, -, -, -⟩
     exact not_mayBePresent_total hS hT he hp hpend.head
@@ -187,13 +187,13 @@ theorem done (c : Ctx) (A : Annotations) (es : List Entry) : Done c A es := by
     fun empty k need => empty k (covering c A setup e.place k need)⟩
 
 open QueryTheorems in
-/-- **Shrinking**: under an extension `needed` gains nothing, and `needed ∪ known` gains only keys of
+/-- **Shrinking**: under an extension `open` gains nothing, and `needed ∪ known` gains only keys of
 the reach that had no value and that the extension supplies. -/
 theorem shrinking (c c' : Ctx) (A : Annotations) : Shrinking c c' A := by
   intro hS hS' hE π
   have hev : c'.evidence = c.evidence := Ctx.evidence_eq hE.1 hE.2.2.1
-  have hN : ∀ k, Needed c' A π k → Needed c A π k :=
-    fun k hn => needed_shrinks hS hS' hE π k hn
+  have hN : ∀ k, SourceDemand c' A π k → SourceDemand c A π k :=
+    fun k hn => demand_shrinks hS hS' hE π k hn
   refine ⟨hN, ?_⟩
   rintro k (hn | ⟨hr, hval⟩)
   · exact Or.inl (hN k hn)

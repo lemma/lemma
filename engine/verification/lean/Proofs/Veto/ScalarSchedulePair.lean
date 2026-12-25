@@ -33,8 +33,8 @@ theorem nested_aliases [DecidableEq Place] {c : Ctx} {es : List Entry} {d : Regi
     let π : Place := ⟨c.rootInstance.frame owner,
       .choose (.name i) [(first,.choose hidden [(second,.name i)] ty)] ty⟩
     guardPlace c l ∈ guards ∧
-    (mandatory c.prog es base π guards = true ↔ SemanticMust c c.ann π k) ∧
-    (SemanticMust c c.ann π k ↔ k = [.label l] ∨ k = [.label i]) := by
+    (mandatory c.prog es base π guards = true ↔ SemanticRequired c c.ann π k) ∧
+    (SemanticRequired c c.ann π k ↔ k = [.label l] ∨ k = [.label i]) := by
   intro π
   have found := law.2.1 π (.root target)
   have repeated : Repeated d es (guardPlace c l) := by

@@ -13,7 +13,7 @@ open Aeneas.Std Lemma.Link Lemma.eval query.machine PatternWitness
 
 variable {c : Ctx} {es : List Entry} {π : Place} {ids : Indices}
   {guards ps : List Place} {gs : List GivenAt}
-  {nodes : List ir.program.Node} {W : query.world.World} {h : heap.Heap} {ms : Musts}
+  {nodes : List ir.program.Node} {W : query.world.World} {h : heap.Heap} {ms : Requireds}
 
 noncomputable def fieldEdgeLimit (c : Ctx) (π : Place) :=
   edgeLimit c.prog (min (entryLimit c) (fieldLimit c π))

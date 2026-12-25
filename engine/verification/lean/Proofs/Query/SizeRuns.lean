@@ -6,7 +6,7 @@ public import Proofs.QueryLateMade
 
 /-! **The nodes of a search are runs of the rule**: what the search tries at a place is
 what `World.Tries` says, so each node of its tree is another run (`RuleRun`) of the rule of the place. The
-search is of a round of `must` or of `query`, and the runs are of the world that they follow (`Seen`). -/
+search is of a round of `required` or of `query`, and the runs are of the world that they follow (`Seen`). -/
 
 @[expose] public section
 

@@ -8,12 +8,12 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Size
 open plan.occurrences.Direct.Insts
 open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.WorldEnsure
-open Lemma.Link.MustLoop Lemma.Ir.MustRule Lemma.Ir.Possible Classical
+open Lemma.Link.RequiredLoop Lemma.Ir.RequiredRule Lemma.Ir.Possible Classical
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Ir.QueryDepthW.Family
 
 variable {z : Sizes} {P b gl : Nat} {rt : Rate}
   {nodes : List ir.program.Node} {c : Ctx} {S : Place → Set Key}
-  {ms : eval.query.machine.Musts} {W : eval.query.world.World} {heap : eval.heap.Heap}
+  {ms : eval.query.machine.Requireds} {W : eval.query.world.World} {heap : eval.heap.Heap}
   {ps : List Place}
 
 theorem wide_project (V : WideEnv z.C z.ctx nodes c z.S P rt b)
@@ -23,7 +23,7 @@ theorem wide_project (V : WideEnv z.C z.ctx nodes c z.S P rt b)
     (hΦ : FrameRep nodes heap frame.val Φ) (hx : ExprRep nodes e.val x) (hl : NatRep l ln)
     (hm : z.G ⟨Φ, .project x ln ds ty⟩)
     {wanted : alloc.vec.Vec eval.outcome.Place} (hwanted : wanted.val = []) :
-    Post (eval.query.machine.Musts.try_project_set Lemma_irEvalQueryMachineMustBuffer ms W heap ⟨frame,e⟩ l wanted ()) fun r =>
+    Post (eval.query.machine.Requireds.try_project_set Lemma_irEvalQueryMachineRequiredBuffer ms W heap ⟨frame,e⟩ l wanted ()) fun r =>
       Visit z.C z.ctx nodes c z.S P rt b gl W heap ps r.1 r.2.2.1 r.2.2.2.1 r.2.2.2.2.1 := by
   have hwl : wanted.val.length ≤ z.C.insts := by rw [hwanted]; exact Nat.zero_le _
   have hq : PlaceRep nodes heap { frame, expr := e } ⟨Φ, x⟩ := ⟨hΦ, hx⟩
@@ -31,7 +31,7 @@ theorem wide_project (V : WideEnv z.C z.ctx nodes c z.S P rt b)
   rw [world] at R
   have hmo : Late.MadeP (wide c) c.ann z.S ⟨Φ, x⟩ :=
     needs_made (c := c) (stage_wide V.setup).fam R.table rfl (made _ hm) .operand
-  unfold eval.query.machine.Musts.try_project_set
+  unfold eval.query.machine.Requireds.try_project_set
   refine post_bind (direct_get_read _ _ _) ?_
   rintro ⟨r,ms1,⟨⟩⟩ stop
   dsimp only at stop
@@ -56,7 +56,7 @@ theorem wide_project (V : WideEnv z.C z.ctx nodes c z.S P rt b)
     ⟨⟨wide c,stage_wide V.setup,⟨fun h => h.elim,fun h => by cases h⟩,
       g.rest.rep,wide_calm,fun _ h => by cases h⟩,g.rest.wf⟩
   dsimp only
-  obtain ⟨js,run,repjs⟩ := spec_imp_exists (MustLoop.insts_of_spec rep.1)
+  obtain ⟨js,run,repjs⟩ := spec_imp_exists (RequiredLoop.insts_of_spec rep.1)
   have hjs := (Link_WorldStorage_directInsts heap2 rc.rep cap.rep).out run
   have read := QueryTable.direct_copy_result (call := eval.query.world.try_insts_of
     (Lemma_irPlanTypingSlot _) heap2 rc.rep ()) run
@@ -94,7 +94,7 @@ theorem wide_project (V : WideEnv z.C z.ctx nodes c z.S P rt b)
     subst he
     rw [show (alloc.vec.Vec.len heap3.cells).val = heap3.cells.val.length by simp] at h0
     exact post_residual (post_ok.mpr ⟨h0.mono fun f => f.mono (by omega),fun h => absurd rfl (h _)⟩)
-  refine post_bind (post_and (eval_query_machine_Musts_lacking g3.rest.held ms1 _) (lacking_read W2 ms1 _)) ?_
+  refine post_bind (post_and (eval_query_machine_Requireds_lacking g3.rest.held ms1 _) (lacking_read W2 ms1 _)) ?_
   rintro ⟨r,ms4,W4,⟨⟩⟩ ⟨⟨_,length,_⟩,stop4,eq4⟩
   dsimp only at length stop4 eq4 ⊢
   subst W4

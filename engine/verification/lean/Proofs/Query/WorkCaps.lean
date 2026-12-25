@@ -10,7 +10,7 @@ public import Proofs.Steps.GivenRequest
 public import Proofs.Machine.TreeRoom
 public import Proofs.WorksFinite
 
-/-! The sizes of the program and of the request that the work of `query` and `must` is counted in, and that
+/-! The sizes of the program and of the request that the work of `query` and `required` is counted in, and that
 what the Rust reads of them is below these sizes (`progCap_of`, `named_within`). -/
 
 @[expose] public section

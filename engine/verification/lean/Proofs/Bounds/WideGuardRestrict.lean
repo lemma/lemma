@@ -15,7 +15,7 @@ namespace Lemma.Ir.Execution.Conditions
 open Lemma.eval PatternWitness.Work plan.occurrences.Direct.Insts
 
 variable [DecidableEq Place] {c : Ctx} {nodes : List ir.program.Node}
-  {W : query.world.World} {h : heap.Heap} {ms : query.machine.Musts}
+  {W : query.world.World} {h : heap.Heap} {ms : query.machine.Requireds}
   {ps : List Place} {π g : Place} {es : List Entry}
   {ctx : context.Ctx} {memo : outcome.Memo} {root : outcome.Place} {cur : heap.Heap}
   {base : Place → Bool} {b : Bool} {flags seeds : Slice Bool}

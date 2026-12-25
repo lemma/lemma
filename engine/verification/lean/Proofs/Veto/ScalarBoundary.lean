@@ -51,9 +51,9 @@ pass while it is missing, even if supplies have made both arms fail. -/
 theorem retained_guard (setup : Setup c A) (empty : Setup c.empty A) (root : RootGuard c D l m)
     (missing : c.req [.label l] = none)
     (target : c.RootPlace ⟨c.rootInstance.frame owner,.choose x [(.name l,y)] ty⟩)
-    (prior : SemanticNeeded c.empty A
+    (prior : SemanticOpen c.empty A
       ⟨c.rootInstance.frame owner,.choose x [(.name l,y)] ty⟩ [.label l]) :
-    RefinedNeeded c A ⟨c.rootInstance.frame owner,.choose x [(.name l,y)] ty⟩ guards [.label l] := by
+    RefinedOpen c A ⟨c.rootInstance.frame owner,.choose x [(.name l,y)] ty⟩ guards [.label l] := by
   obtain ⟨src,test⟩ := pending_guard setup root missing target
   have needed := (conditional_bounds empty guards).1 prior
   refine ⟨⟨src,needed.1.2.1,?_⟩,?_⟩
@@ -133,8 +133,8 @@ theorem supplied_zero_boundary {goal : Nat}
     (guards : Set Place) :
     let π : Place := ⟨c.rootInstance.frame owner,
       .choose (.prim .div [.number 1,.name i]) [(.name l,.violate goal [] ty)] ty⟩
-    RefinedNeeded c A π guards [.label l] ∧ PathDemand c A π guards [.label l] ∧
-      NoCompletion c A π ∧ ∀ k, ¬ SemanticNeeded c A π k := by
+    RefinedOpen c A π guards [.label l] ∧ PathDemand c A π guards [.label l] ∧
+      NoCompletion c A π ∧ ∀ k, ¬ SemanticOpen c A π k := by
   intro π
   have different : i ≠ l := by
     rintro rfl

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.WideSplit
 public import Proofs.Query.DecisionPasses
-public import Proofs.Query.SplitMust
+public import Proofs.Query.SplitRequired
 
 @[expose] public section
 

@@ -6,12 +6,12 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Size
 open plan.occurrences.Direct.Insts
 open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.WorldEnsure
-open Lemma.Link.MustLoop Lemma.Ir.MustRule Lemma.Ir.Possible Classical
+open Lemma.Link.RequiredLoop Lemma.Ir.RequiredRule Lemma.Ir.Possible Classical
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Ir.QueryDepthW.Family
 
 variable {z : Sizes} {P b gl k : Nat} {rt : Rate}
   {nodes : List ir.program.Node} {c : Ctx} {S : Place → Set Key}
-  {ms : eval.query.machine.Musts} {W : eval.query.world.World} {heap : eval.heap.Heap}
+  {ms : eval.query.machine.Requireds} {W : eval.query.world.World} {heap : eval.heap.Heap}
   {ps : List Place}
 
 theorem wide_form (V : WideEnv z.C z.ctx nodes c z.S P rt b)
@@ -22,7 +22,7 @@ theorem wide_form (V : WideEnv z.C z.ctx nodes c z.S P rt b)
     (hs : Sorted π.frame) (hw : ∀ σ, NG c none π σ → Wait ms ps σ → AtRow σ)
     {wanted : alloc.vec.Vec eval.outcome.Place} (hwanted : wanted.val = []) {n : ir.program.Node}
     (hn : nodes[p.expr.val]? = some n) :
-    Post (eval.query.machine.Musts.try_form_set Lemma_irEvalQueryMachineMustBuffer ms W heap p wanted ()) fun r =>
+    Post (eval.query.machine.Requireds.try_form_set Lemma_irEvalQueryMachineRequiredBuffer ms W heap p wanted ()) fun r =>
       Visit z.C z.ctx nodes c z.S P rt b gl W heap ps r.1 r.2.2.1 r.2.2.2.1 r.2.2.2.2.1 := by
   have hn' : W.ctx.program.exprs.nodes.val[p.expr.val]? = some n := by rw [T.world.nodesEq]; exact hn
   by_cases h : ∃ e l ds ty, n = .Project e l ds ty
@@ -30,7 +30,7 @@ theorem wide_form (V : WideEnv z.C z.ctx nodes c z.S P rt b)
     obtain ⟨Φ, x⟩ := π
     obtain ⟨hΦ, hx⟩ := hp
     dsimp only at hΦ hx hs
-    unfold eval.query.machine.Musts.try_form_set
+    unfold eval.query.machine.Requireds.try_form_set
     refine post_bind (post_true _) fun inst _ => ?_
     rw [vec_index_ok hn', bind_ok]
     cases hx with
@@ -66,7 +66,7 @@ theorem wide_compute (V : WideEnv z.C z.ctx nodes c z.S P rt b)
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hg : Gd c none π) (hm : z.G π)
     (hs : Sorted π.frame) (hw : ∀ σ, NG c none π σ → Wait ms ps σ → AtRow σ)
     {wanted : alloc.vec.Vec eval.outcome.Place} (hwanted : wanted.val = []) :
-    Post (eval.query.machine.Musts.try_compute Lemma_irEvalQueryMachineMustBuffer ms W heap p wanted ()) fun r =>
+    Post (eval.query.machine.Requireds.try_compute Lemma_irEvalQueryMachineRequiredBuffer ms W heap p wanted ()) fun r =>
       Visit z.C z.ctx nodes c z.S P rt b gl W heap ps r.1 r.2.2.1 r.2.2.2.1 r.2.2.2.2.1 := by
   have hZ : SzEnv (some z) nodes c none := fun _ h => by cases h; exact ⟨P,k,E⟩
   obtain ⟨n, hn⟩ : ∃ n, nodes[p.expr.val]? = some n := by
@@ -74,7 +74,7 @@ theorem wide_compute (V : WideEnv z.C z.ctx nodes c z.S P rt b)
     obtain ⟨-, hx⟩ := hp
     dsimp only at hx
     cases hx <;> exact ⟨_, by assumption⟩
-  unfold eval.query.machine.Musts.try_compute
+  unfold eval.query.machine.Requireds.try_compute
   refine post_bind (wide_form V E world mode T hroom hp hg hm hs hw hwanted hn (gl := gl)) ?_
   rintro ⟨r,ms1,W1,heap1,wanted1,⟨⟩⟩ ⟨stop,done⟩
   dsimp only at stop done
@@ -84,8 +84,8 @@ theorem wide_compute (V : WideEnv z.C z.ctx nodes c z.S P rt b)
   obtain ⟨g,len⟩ := done fun _ h => by cases h
   dsimp only
   rw [vec_index_ok (by rw [T.world.nodesEq]; exact hn),bind_ok]
-  refine post_bind (post_spec (QueryMust.try_strict_parts_spec n (by
-    rw [(QueryMust.strictIds_rep hp.2 hn).length_eq]
+  refine post_bind (post_spec (QueryRequired.try_strict_parts_spec n (by
+    rw [(QueryRequired.strictIds_rep hp.2 hn).length_eq]
     have h1 := QueryTop.strictParts_le_parts π.expr
     have h2 : π.expr.parts.length ≤ partRoom := QueryTop.goodParts (w := base c none) (π := π) V.rep.1 hg
     have := partRoom_eq

@@ -6,7 +6,7 @@ public import Proofs.QueryFamilyBase
 public import Proofs.QueryCutRounds
 public import Proofs.TypeSound.F_Apply
 
-/-! **The places of the two worlds that `query` and `must` follow are finitely many**
+/-! **The places of the two worlds that `query` and `required` follow are finitely many**
 (`widening_finite`, `possible_finite`). An application makes an instance of an earlier definition
 (`acyclic`), and a list that may not change has one value: in the world of the requests that widen a
 request by `QueryDepthW.Family.pinned`, in that of the requests that a plan may accept because the first
@@ -53,7 +53,7 @@ theorem widening_finite (hS : Setup c A) (Φ : Frame) :
 
 open Late (CleanF CleanI CleanT CleanV)
 
-/-- The first round of `must`. -/
+/-- The first round of `required`. -/
 noncomputable abbrev first (c : Ctx) (n : Nat) : Late.World :=
   Late.round c n (fun _ _ => False) (fun _ _ => False)
 

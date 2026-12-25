@@ -1,6 +1,6 @@
 module
 public import Specification.Ir.Query
-public import Specification.Ir.InspectionMust
+public import Specification.Ir.InspectionRequired
 
 @[expose] public section
 
@@ -34,13 +34,13 @@ the unrestricted bound even if there are no repeated conditions. -/
 structure QuerySplit where
   conditions : Set Place
   needed : Place → GuardResult → Key → Prop
-  must : Place → GuardResult → Key → Prop
+  required : Place → GuardResult → Key → Prop
 
 def QuerySplit.needs (s : QuerySplit) (base : Key → Prop) (k : Key) : Prop :=
   base k ∧ ∀ g ∈ s.conditions, ∃ result, s.needed g result k
 
 def QuerySplit.requires (s : QuerySplit) (base : Key → Prop) (k : Key) : Prop :=
-  base k ∨ ∃ g ∈ s.conditions, ∀ result, s.must g result k
+  base k ∨ ∃ g ∈ s.conditions, ∀ result, s.required g result k
 
 /-- The witness obligation on one restriction. It suffices to cover
 the sources of an earlier request with a compatible successful completion.
@@ -58,7 +58,7 @@ def QuerySplit.Covers (s : QuerySplit) (observe : Outcome → Outcome)
 requests of that result, independently of the current partial request. -/
 def QuerySplit.Unavoidable (s : QuerySplit) (observe : Outcome → Outcome)
     (c : Ctx) (A : Annotations) (π : Place) : Prop :=
-  ∀ g ∈ s.conditions, ∀ result k, s.must g result k →
+  ∀ g ∈ s.conditions, ∀ result k, s.required g result k →
     RequiredInput (fun t => SuccessfulAfter observe c A π t ∧
       GuardResult.atRequest g t result) k
 
@@ -82,26 +82,26 @@ inductive ConditionAt (P : Program) (g : Place) : Place → Prop where
 /-- Propagate mandatory operands under one fixed condition. If the
 condition failed or was absent, a successful evaluation cannot have
 read it as the first guard. Both Boolean premises are then vacuous. -/
-inductive SplitMust (c : Ctx) (A : Annotations) (g : Place) (r : GuardResult) :
+inductive SplitRequired (c : Ctx) (A : Annotations) (g : Place) (r : GuardResult) :
     Place → Key → Prop where
-  | base {π k} (h : Must c A π k) : SplitMust c A g r π k
+  | base {π k} (h : RequiredByForm c A π k) : SplitRequired c A g r π k
   | strict {Φ e p k} (part : p ∈ Expr.strictParts e)
-      (h : SplitMust c A g r ⟨Φ,p⟩ k) : SplitMust c A g r ⟨Φ,e⟩ k
+      (h : SplitRequired c A g r ⟨Φ,p⟩ k) : SplitRequired c A g r ⟨Φ,e⟩ k
   | name {Φ : Frame} {l : Nat} {D : Definition} {m : MemberDecl} {k : Key}
       (definition : c.prog.definitions[Φ.instance.definition]? = some D)
       (member : D.member l = some m)
-      (h : SplitMust c A g r ⟨Φ.instance.frame l,m.expr⟩ k) :
-      SplitMust c A g r ⟨Φ,.name l⟩ k
-  | inspect {Φ x k} (required : InspectionMust c.prog ⟨Φ,x⟩ k) :
-      SplitMust c A g r ⟨Φ,.isVeto x⟩ k
-  | guard {Φ test d body ty k} (required : SplitMust c A g r ⟨Φ,test⟩ k) :
-      SplitMust c A g r ⟨Φ,.choose d [(test,body)] ty⟩ k
-  | ways {Φ test d body ty k} (yes : SplitMust c A g r ⟨Φ,body⟩ k)
-      (no : SplitMust c A g r ⟨Φ,d⟩ k) :
-      SplitMust c A g r ⟨Φ,.choose d [(test,body)] ty⟩ k
+      (h : SplitRequired c A g r ⟨Φ.instance.frame l,m.expr⟩ k) :
+      SplitRequired c A g r ⟨Φ,.name l⟩ k
+  | inspect {Φ x k} (required : InspectionRequired c.prog ⟨Φ,x⟩ k) :
+      SplitRequired c A g r ⟨Φ,.isVeto x⟩ k
+  | guard {Φ test d body ty k} (required : SplitRequired c A g r ⟨Φ,test⟩ k) :
+      SplitRequired c A g r ⟨Φ,.choose d [(test,body)] ty⟩ k
+  | ways {Φ test d body ty k} (yes : SplitRequired c A g r ⟨Φ,body⟩ k)
+      (no : SplitRequired c A g r ⟨Φ,d⟩ k) :
+      SplitRequired c A g r ⟨Φ,.choose d [(test,body)] ty⟩ k
   | branch {Φ test d body ty k} (guard : ConditionAt c.prog g ⟨Φ,test⟩)
-      (yes : r = .decision true → SplitMust c A g r ⟨Φ,body⟩ k)
-      (no : r = .decision false → SplitMust c A g r ⟨Φ,d⟩ k) :
-      SplitMust c A g r ⟨Φ,.choose d [(test,body)] ty⟩ k
+      (yes : r = .decision true → SplitRequired c A g r ⟨Φ,body⟩ k)
+      (no : r = .decision false → SplitRequired c A g r ⟨Φ,d⟩ k) :
+      SplitRequired c A g r ⟨Φ,.choose d [(test,body)] ty⟩ k
 
 end Lemma.Ir

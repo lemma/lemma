@@ -3,7 +3,7 @@ use lemma_engine::core::{
         cells::{num_of, path_segments},
         heap::Seg,
         outcome::Outcome,
-        query::machine::MustKeys,
+        query::machine::RequiredKeys,
     },
     math::rationals::{from_i64, small_integer},
 };
@@ -61,7 +61,7 @@ pub fn verify(bytes: &[u8]) {
         let (needed, known) = missing.query(*label).unwrap().expect("pay dependencies");
         assert!(needed.spells(&key));
         assert!(!known.spells(&key));
-        let Some(MustKeys::Keys(keys)) = missing.must(*label).unwrap() else {
+        let Some(RequiredKeys::Keys(keys)) = missing.required(*label).unwrap() else {
             panic!("expected required hours")
         };
         assert_eq!(keys.len(), 1);
@@ -149,7 +149,7 @@ fn check_rows(plan: &ExecutionPlan) {
     assert!(needed.spells(&key));
     assert!(!known.spells(&key));
     // The list may be empty in another request, so no single bonus is mandatory.
-    let Some(MustKeys::Keys(rows)) = partial.must(*label).unwrap() else {
+    let Some(RequiredKeys::Keys(rows)) = partial.required(*label).unwrap() else {
         panic!("expected finite mandatory keys")
     };
     assert!(rows.is_empty());
@@ -163,7 +163,7 @@ fn check_rows(plan: &ExecutionPlan) {
     assert!(!known.spells(&key));
 
     let row_needs = partial
-        .needed_at(&first)
+        .open_at(&first)
         .unwrap()
         .expect("first row dependencies");
     assert!(row_needs.spells(&key));
@@ -180,7 +180,7 @@ fn check_rows(plan: &ExecutionPlan) {
         let (needed, known) = partial.query(award).unwrap().expect("award dependencies");
         assert!(needed.spells(&award_key));
         assert!(!known.spells(&award_key));
-        let Some(MustKeys::Keys(keys)) = partial.must(award).unwrap() else {
+        let Some(RequiredKeys::Keys(keys)) = partial.required(award).unwrap() else {
             panic!("expected mandatory award input")
         };
         assert_eq!(keys.len(), 1);

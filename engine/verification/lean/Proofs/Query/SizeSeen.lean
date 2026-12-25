@@ -5,7 +5,7 @@ public import Proofs.Query.WorldStage
 public import Proofs.QueryCutRounds
 public import Proofs.QueryDeeper
 
-/-! What the rounds of `query` and `must` see is in the world that the specification follows (`Seen`):
+/-! What the rounds of `query` and `required` see is in the world that the specification follows (`Seen`):
 the requests that widen a request, and the requests that a plan may accept. So the counts of that world
 (`World.places`, `World.instances`, `World.runs`) bound what the rounds make. -/
 

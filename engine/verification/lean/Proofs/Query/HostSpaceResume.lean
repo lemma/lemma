@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.HostSpaceQuery
-public import Proofs.Query.HostSpaceMust
+public import Proofs.Query.HostSpaceRequired
 
 @[expose] public section
 
@@ -25,11 +25,11 @@ abbrev DependencyResponse (b : DependencyMachine host m live) (a : DependencyAbi
       prior <+: history ∧ live next history ∧ Passed m history ∧
       ∃ entries, TotalLaw c entries ∧ ∀ pi π,
         PlaceRep ctx.program.exprs.nodes.val heap pi π → HasEntry entries π →
-        (mustStorageBytes a c π retained < 2 ^ (m.bits - 1) →
-          eval.query.try_must host ctx heap memo pi next ⦃ r =>
+        (requiredStorageBytes a c π retained < 2 ^ (m.bits - 1) →
+          eval.query.try_required host ctx heap memo pi next ⦃ r =>
             ∃ writes, Addressable m.bits writes ∧
               ((live r.2.2 (history ++ writes) ∧ Passed m (history ++ writes) ∧
-                ∃ keys, r.1 = .Ok keys ∧ MustGood c π r.2.1 keys) ∨
+                ∃ keys, r.1 = .Ok keys ∧ RequiredGood c π r.2.1 keys) ∨
                (r.1 = .Err .Refused ∧ GrowthStop m (history ++ writes) .Refused ∧
                 ∃ before bytes after, writes = before ++ .allocate bytes :: after ∧
                   m.grants (history ++ before) bytes = false)) ⦄) ∧
@@ -56,7 +56,7 @@ theorem DependencyVectors.resume (v : DependencyVectors b a)
   refine ⟨next,history,run,pre,here,paid,entries,law,?_⟩
   intro pi π rep found
   have hin := inputs pi π rep found
-  exact ⟨fun fit => v.must_after_total headers hin cells fit here paid,
+  exact ⟨fun fit => v.required_after_total headers hin cells fit here paid,
     fun h p native fit => v.query_after_total h p native hin cells fit here paid⟩
 
 end Lemma.Ir.Execution

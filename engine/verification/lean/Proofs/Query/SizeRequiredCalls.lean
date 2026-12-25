@@ -1,0 +1,229 @@
+module
+public import Proofs.Query.DirectCompute
+public import Proofs.Query.SizeRequiredForm
+
+public import Proofs.Query.SizeWide
+public import Proofs.Query.RustRequiredParts
+import all Aeneas.Data.List.List
+
+/-! The sizes of the calls of `required` (`machine.rs`) that run no rule: reading a set preserves the
+world, even on a miss, and the rule of a form reads at most as many sets as its expression has parts. -/
+
+@[expose] public section
+
+open Aeneas Aeneas.Std Lemma.Proofs
+
+namespace Lemma.Size
+
+variable {C : Caps} {ctx : eval.context.Ctx} {w : eval.query.world.World} {h : eval.heap.Heap}
+
+open plan.occurrences.Direct.Insts Lemma.Link.WorldStorage Lemma.Ir.Execution
+
+/-- **`Requireds::get`** -/
+theorem eval_query_machine_Requireds_get (hw : Held C ctx w h) (ms : eval.query.machine.Requireds)
+    (q : eval.outcome.Place) :
+    Post (Link.RequiredLoop.directLookup ms w q) fun r =>
+      OnStop r.1 (Full (held w h + 1)) ∧ Fit C ctx w h 1 r.2.2 h := by
+  refine post_mono (get_read ms w q) ?_
+  rintro r ⟨stop,eq⟩
+  rw [eq]
+  exact ⟨stop.mono False.elim,Fit.refl hw _⟩
+
+theorem eval_query_machine_Requireds_union_of (hw : Held C ctx w h) (ms : eval.query.machine.Requireds)
+    (qs : Slice eval.outcome.Place) :
+    Post (eval.query.machine.Requireds.try_union_of Lemma_irEvalQueryMachineRequiredBuffer ms w qs ()) fun r =>
+      OnStop r.1 (Full (held w h + qs.val.length)) ∧ Fit C ctx w h qs.val.length r.2.2.1 h := by
+  refine post_mono (direct_union_read ms w qs) ?_
+  rintro r ⟨stop,eq⟩
+  rw [eq]
+  exact ⟨stop.mono False.elim,Fit.refl hw _⟩
+
+theorem eval_query_machine_Requireds_inter_of (hw : Held C ctx w h) (ms : eval.query.machine.Requireds)
+    (qs : Slice eval.outcome.Place) :
+    Post (eval.query.machine.Requireds.try_inter_of Lemma_irEvalQueryMachineRequiredBuffer ms w qs ()) fun r =>
+      OnStop r.1 (Full (held w h + qs.val.length)) ∧ Fit C ctx w h qs.val.length r.2.2.1 h := by
+  refine post_mono (direct_inter_read ms w qs) ?_
+  rintro r ⟨stop,eq⟩
+  rw [eq]
+  exact ⟨stop.mono False.elim,Fit.refl hw _⟩
+
+theorem eval_query_machine_Requireds_branch_set (hw : Held C ctx w h) (ms : eval.query.machine.Requireds)
+    (f : Usize) (b : ir.program.Branch) (rest : eval.query.machine.KeySet) :
+    Post (eval.query.machine.Requireds.try_branch_set Lemma_irEvalQueryMachineRequiredBuffer ms w f b rest ()) fun r =>
+      OnStop r.1 (Full (held w h + 2)) ∧ Fit C ctx w h 2 r.2.2.1 h := by
+  refine post_mono (direct_branch_read ms w f b rest) ?_
+  rintro r ⟨stop,eq⟩
+  rw [eq]
+  exact ⟨stop.mono False.elim,Fit.refl hw _⟩
+
+theorem eval_query_machine_Requireds_choose_set_loop (hw : Held C ctx w h) (ms : eval.query.machine.Requireds)
+    (f : Usize) (bs : Slice ir.program.Branch) (acc : eval.query.machine.KeySet) :
+    Post (branchLoop Lemma_irEvalQueryMachineRequiredBuffer ms w f bs () acc none 0#usize) fun r =>
+      OnStop r.1 (Full (held w h + bs.val.length * 2)) ∧ Fit C ctx w h (bs.val.length * 2) r.2.2.1 h := by
+  refine post_mono (direct_choose_loop (w := w) f bs ms acc 0#usize) ?_
+  rintro r ⟨stop,eq⟩
+  rw [eq]
+  exact ⟨stop.mono False.elim,Fit.refl hw _⟩
+
+theorem eval_query_machine_Requireds_choose_set (hw : Held C ctx w h) (ms : eval.query.machine.Requireds)
+    (f d : Usize) (bs : Slice ir.program.Branch) :
+    Post (eval.query.machine.Requireds.try_choose_set Lemma_irEvalQueryMachineRequiredBuffer ms w f d bs ()) fun r =>
+      OnStop r.1 (Full (held w h + (1 + bs.val.length * 2))) ∧ Fit C ctx w h (1 + bs.val.length * 2) r.2.2.1 h := by
+  refine post_mono (direct_choose_read ms w f d bs) ?_
+  rintro r ⟨stop,eq⟩
+  rw [eq]
+  exact ⟨stop.mono False.elim,Fit.refl hw _⟩
+
+theorem eval_query_machine_Requireds_lacking (hw : Held C ctx w h) (ms : eval.query.machine.Requireds)
+    (qs : Slice eval.outcome.Place) :
+    Post (eval.query.machine.Requireds.try_lacking Lemma_irEvalQueryMachineRequiredBuffer ms w qs ()) fun r =>
+      OnStop r.1 (Full (held w h + qs.val.length)) ∧ OnOk r.1 (fun v => v.val.length ≤ qs.val.length) ∧
+        Fit C ctx w h qs.val.length r.2.2.1 h := by
+  refine post_mono (direct_lacking_read ms w qs) ?_
+  rintro r ⟨stop,eq,le⟩
+  rw [eq]
+  exact ⟨stop.mono False.elim,le,Fit.refl hw _⟩
+
+/-- `member_places` -/
+theorem eval_query_machine_member_places (c : eval.context.Ctx) (h : eval.heap.Heap) (js : Slice Usize)
+    (l : Usize) :
+    Post (eval.query.machine.member_places Lemma_irEvalQueryMachineRequiredBuffer c h js l ()) fun r =>
+      OnStop r.1 (Full (h.cells.val.length + js.val.length)) ∧ OnOk r.1 (fun v => v.val.length ≤ js.val.length) ∧
+        Grew h js.val.length r.2.1 := by
+  unfold eval.query.machine.member_places eval.query.machine.member_places_loop
+  refine post_loop (fun x => x.2.2.2.val ≤ js.val.length ∧ x.2.2.1.val.length ≤ x.2.2.2.val ∧
+    Grew h x.2.2.2.val x.1) ⟨Nat.zero_le _, Nat.zero_le _, .refl h⟩ ?_
+  rintro ⟨h1, ⟨⟩, out, j⟩ ⟨hj, ho, hg⟩
+  simp only [eval.query.machine.member_places_loop.body, eval.query.machine.add_member,
+    Lemma_irEvalCellsFrameBuffer.frame,Lemma_irPlanTypingSlot.store,Std.bind_assoc,uncurry,bind_ok,
+    eval.query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch]
+  size_auto
+
+/-- What the rule of the form of an expression reads at most, the instances of an operand left out. -/
+def formLen : ir.program.Node → Nat
+  | .And es | .Or es => es.val.length
+  | .Choose _ bs _ => 1 + bs.val.length * 2
+  | _ => 2
+
+/-- **`Requireds::form_set`**, but for a projection. -/
+theorem form_set_size (hw : Held C ctx w h) (ms : eval.query.machine.Requireds) (p : eval.outcome.Place)
+    (wanted : alloc.vec.Vec eval.outcome.Place) {n : ir.program.Node}
+    (hn : w.ctx.program.exprs.nodes.val[p.expr.val]? = some n) (hp : ∀ e l ds ty, n ≠ .Project e l ds ty) :
+    Post (eval.query.machine.Requireds.try_form_set Lemma_irEvalQueryMachineRequiredBuffer ms w h p wanted ()) fun r =>
+      OnStop r.1 (Full (held w h + formLen n)) ∧ Fit C ctx w h (formLen n) r.2.2.1 r.2.2.2.1 ∧
+        r.2.2.2.2.1 = wanted := by
+  refine post_mono (form_read_direct w h ms p wanted hn hp (formLen n) (by cases n <;> simp [formLen])) ?_
+  rintro ⟨r,t,u,g,v,⟨⟩⟩ ⟨stop,⟨paths,eq⟩,-,grew,same⟩
+  dsimp only at eq grew same
+  subst u
+  refine ⟨stop.mono False.elim,⟨Held.mono grew.cells ⟨hw.same,hw.prog,hw.records,hw.prev,hw.finished,hw.named⟩,grew.cells,?_,Nat.le_refl _,rfl⟩,same⟩
+  have := grew.size
+  dsimp only [held]
+  omega
+
+/-! ## No call but `World::ensure` finishes a place -/
+
+theorem id_count (w : eval.query.world.World) (p : eval.outcome.Place) :
+    Post (eval.query.world.World.id w p) fun r => r.2.finished.val.count true = w.finished.val.count true := by
+  rw [Lemma.Link.WorldStorage.id_eq]
+  refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun r0 _ => ?_
+  refine post_branch (fun o hr => ?_) (fun e hr => ?_) <;> subst hr
+  swap
+  · exact post_residual (post_ok.mpr rfl)
+  refine post_bind (post_true _) ?_
+  rintro ⟨id, pt⟩ -
+  unfold Lemma.Link.WorldStorage.pad
+  refine post_bind (P := fun x => x.1.val.count true = w.finished.val.count true) ?_
+    fun ⟨v, v1, v2, v3⟩ h => post_ok.mpr h
+  size_walk
+  · rename_i a ha _ _ _ _ _ _ _ _
+    simp only [ha, List.count_append]
+    simp
+
+theorem get_count (w : eval.query.world.World) (ms : eval.query.machine.Requireds) (q : eval.outcome.Place) :
+    Post (Link.RequiredLoop.directLookup ms w q) fun r =>
+      r.2.2.finished.val.count true = w.finished.val.count true := by
+  refine post_mono (get_read ms w q) ?_
+  rintro r ⟨_,eq⟩
+  rw [eq]
+
+theorem union_of_count (w : eval.query.world.World) (ms : eval.query.machine.Requireds) (qs : Slice eval.outcome.Place) :
+    Post (eval.query.machine.Requireds.try_union_of Lemma_irEvalQueryMachineRequiredBuffer ms w qs ()) fun r =>
+      r.2.2.1.finished.val.count true = w.finished.val.count true := by
+  refine post_mono (direct_union_read ms w qs) ?_
+  rintro r ⟨-,eq⟩
+  rw [eq]
+
+theorem inter_of_count (w : eval.query.world.World) (ms : eval.query.machine.Requireds) (qs : Slice eval.outcome.Place) :
+    Post (eval.query.machine.Requireds.try_inter_of Lemma_irEvalQueryMachineRequiredBuffer ms w qs ()) fun r =>
+      r.2.2.1.finished.val.count true = w.finished.val.count true := by
+  refine post_mono (direct_inter_read ms w qs) ?_
+  rintro r ⟨-,eq⟩
+  rw [eq]
+
+theorem lacking_count (w : eval.query.world.World) (ms : eval.query.machine.Requireds) (qs : Slice eval.outcome.Place) :
+    Post (eval.query.machine.Requireds.try_lacking Lemma_irEvalQueryMachineRequiredBuffer ms w qs ()) fun r =>
+      r.2.2.1.finished.val.count true = w.finished.val.count true := by
+  refine post_mono (direct_lacking_read ms w qs) ?_
+  rintro r ⟨-,eq,-⟩
+  rw [eq]
+
+/-- `push_needs` -/
+theorem eval_query_machine_push_needs (hw : Held C ctx w h) (q : eval.outcome.Place)
+    (more : Slice eval.outcome.Place) (st : alloc.vec.Vec Usize) :
+    Post (eval.query.machine.try_push_needs Lemma_irEvalQueryMachineRequiredBuffer w q more st ()) fun r =>
+      OnErr r.1 (Full (held w h + (more.val.length + 1))) ∧ Fit C ctx w h (more.val.length + 1) r.2.1 h ∧
+        r.2.2.1.val.length ≤ st.val.length + (more.val.length + 1) := by
+  unfold eval.query.machine.try_push_needs eval.query.machine.try_push_needs_loop
+  refine post_loop (fun x => ∃ i, i + x.2.2.2.val = more.val.length ∧ Fit C ctx w h i x.1 h ∧
+    x.2.1.val.length ≤ st.val.length + i) ⟨0, by simp, .refl hw _, Nat.le_refl _⟩ ?_
+  rintro ⟨w1, s1, ⟨⟩, k⟩ ⟨i, hi, hf, hs⟩
+  have hw1 := hf.caps
+  have e1 := hf.size
+  dsimp only at hi hf hs e1 ⊢
+  simp only [eval.query.machine.try_push_needs_loop.body,try_id_eq,Lemma_irPlanTypingSlot.store,Std.bind_assoc,uncurry,bind_ok]
+  split
+  · refine post_bind (post_spec (Usize.sub_spec (by scalar_tac))) fun k1 hk => ?_
+    refine post_bind (post_true _) fun p _ => post_bind (eval_query_world_World_id hw1 p) ?_
+    rintro ⟨r, W1⟩ ⟨h1, h2⟩
+    dsimp only at h1 h2 ⊢
+    refine post_branch (fun id hr => ?_) (fun e hr => ?_) <;> subst hr
+    · simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
+      refine post_bind (Aeneas_Std_alloc_vec_Vec_push _ _) fun s2 h3 => post_ok.mpr ⟨i + 1, ?_, hf.trans h2, ?_⟩
+      · have := hk.1; scalar_tac
+      · simp only [h3, List.length_append, List.length_singleton]; omega
+    · exact post_residual (post_ok.mpr ⟨Full.mono h1 (by omega), (hf.trans h2).mono (by omega), by dsimp only; omega⟩)
+  · refine post_bind (eval_query_world_World_id hw1 q) ?_
+    rintro ⟨r, W1⟩ ⟨h1, h2⟩
+    dsimp only at h1 h2 ⊢
+    refine post_branch (fun id hr => ?_) (fun e hr => ?_) <;> subst hr
+    · simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
+      refine post_bind (Aeneas_Std_alloc_vec_Vec_push _ _) fun s2 h3 => post_ok.mpr ⟨trivial, (hf.trans h2).mono (by omega), ?_⟩
+      simp only [h3, List.length_append, List.length_singleton]; omega
+    · exact post_residual (post_ok.mpr ⟨Full.mono h1 (by omega), (hf.trans h2).mono (by omega), by dsimp only; omega⟩)
+
+theorem push_needs_count (w : eval.query.world.World) (q : eval.outcome.Place) (more : Slice eval.outcome.Place)
+    (st : alloc.vec.Vec Usize) :
+    Post (eval.query.machine.try_push_needs Lemma_irEvalQueryMachineRequiredBuffer w q more st ()) fun r =>
+      r.2.1.finished.val.count true = w.finished.val.count true := by
+  unfold eval.query.machine.try_push_needs eval.query.machine.try_push_needs_loop
+  refine post_loop (fun x => x.1.finished.val.count true = w.finished.val.count true) rfl ?_
+  rintro ⟨w1, s1, ⟨⟩, k⟩ h
+  dsimp only at h ⊢
+  simp only [eval.query.machine.try_push_needs_loop.body,try_id_eq,Lemma_irPlanTypingSlot.store,Std.bind_assoc,uncurry,bind_ok]
+  split
+  · refine post_bind (post_true _) fun k1 _ => post_bind (post_true _) fun p _ =>
+      post_bind (id_count w1 p) ?_
+    rintro ⟨r, W1⟩ h1
+    refine post_branch (fun id hr => ?_) (fun e hr => ?_) <;> subst hr
+    · simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
+      exact post_bind (post_true _) fun _ _ => post_ok.mpr (h1.trans h)
+    · exact post_residual (post_ok.mpr (h1.trans h))
+  · refine post_bind (id_count w1 q) ?_
+    rintro ⟨r, W1⟩ h1
+    refine post_branch (fun id hr => ?_) (fun e hr => ?_) <;> subst hr
+    · simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
+      exact post_bind (post_true _) fun _ _ => post_ok.mpr (h1.trans h)
+    · exact post_residual (post_ok.mpr (h1.trans h))
+
+end Lemma.Size

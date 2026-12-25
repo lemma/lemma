@@ -80,7 +80,7 @@ structure ExclusionInputs (c : Ctx) (es : List Entry) (g : Place) (b : Bool)
 theorem Facts.Correct.exclusion_inputs (ok : facts.Correct c A es guards)
     (detects : ∀ {ρ}, HasEntry es ρ → (has ρ = true ↔ src ρ))
     (law : TotalLaw c es) (active : g ∈ guards) :
-    ExclusionInputs c es g b src (fun y => SplitMust (c.accepting A).ctx A g (.decision b) y [])
+    ExclusionInputs c es g b src (fun y => SplitRequired (c.accepting A).ctx A g (.decision b) y [])
       has facts :=
   ⟨law,detects,fun h => ((ok _ h).2.2 g active).1 b,fun h => ((ok _ h).2.2 g active).2⟩
 

@@ -12,7 +12,7 @@ open Lemma.Ir Lemma.Ir.Execution.Inspection Lemma.eval plan.occurrences.Direct.I
 variable {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {memo : outcome.Memo}
     {es : List Entry} {place : outcome.Place} {π : Place} {i : Usize}
 
-theorem select_must (rep : PlaceRep ctx.program.exprs.nodes.val heap place π)
+theorem select_required (rep : PlaceRep ctx.program.exprs.nodes.val heap place π)
     (found : outcome.Memo.index_of memo place = ok (some i)) :
     eval.required_keys ctx heap memo place =
       (if probe π.expr then do
@@ -45,14 +45,14 @@ theorem select_checked {M : Type} (host : storage.Storage M) (state : M)
         let cf ← core.result.Result.Insts.CoreOpsTry.branch r
         match cf with
         | .Continue w =>
-          let (r1,_,h,u) ← query.machine.dependencies (query.machine.MustBuffer.Blanket host)
+          let (r1,_,h,u) ← query.machine.dependencies (query.machine.RequiredBuffer.Blanket host)
             (plan.premises.TableBuffer.Blanket _ host) (plan.premises.TableBuffer.Blanket _ host)
             (plan.premises.TableBuffer.Blanket _ host) (steps.ApplicationBuffer.Blanket host)
             ctx w heap memo i t
           ok (r1,h,u)
         | .Break residual =>
           let r1 ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            query.machine.MustKeys (core.convert.FromSame storage.Stop) residual
+            query.machine.RequiredKeys (core.convert.FromSame storage.Stop) residual
           ok (r1,heap,t)) := by
   unfold eval.query.try_required_keys
   simp only [found,bind_ok,probe_spec rep]
@@ -80,25 +80,25 @@ theorem entry_small (hin : QueryInputs ctx heap c memo es place π) :
   exact (QueryTop.strictParts_le_parts _).trans (parts.trans (by have := partRoom_eq; omega))
 
 theorem report_base (ordinary : probe π.expr = false) :
-    ReportedMust c c.ann π = Must c c.ann π := by
+    ReportedRequired c c.ann π = RequiredByForm c c.ann π := by
   obtain ⟨Φ,x⟩ := π
   cases x <;> try rfl
   all_goals try contradiction
   simp only [probe] at ordinary
   ext k
-  simp [ReportedMust,ordinary]
+  simp [ReportedRequired,ordinary]
 
 theorem report_probe (inspects : probe π.expr = true) :
-    ReportedMust c c.ann π = InspectionMust c.prog π := by
+    ReportedRequired c c.ann π = InspectionRequired c.prog π := by
   obtain ⟨Φ,x⟩ := π
   cases x <;> try contradiction
   case prim op args =>
     simp only [probe] at inspects
     ext k
-    simp [ReportedMust,inspects]
+    simp [ReportedRequired,inspects]
   ext k
   constructor
-  · exact InspectionMust.inspect
+  · exact InspectionRequired.inspect
   · intro h
     cases h with
     | inspect operand => exact operand

@@ -4,7 +4,7 @@ public import Specification.Link.Query
 /-! `Answering` follows from the refinements of the functions of the Rust (theorem 0).
 
 The Rust is proven to refine the laws (`NewRefines`, `PlanRefines`, `ListsRefines`, `IntakeRefines`,
-`EvalRefines`, `SweepRefines`, `TotalRefines`, `ExplainRefines`, `QueryRefines`, `MustRefines`), the
+`EvalRefines`, `SweepRefines`, `TotalRefines`, `ExplainRefines`, `QueryRefines`, `RequiredRefines`), the
 Rust data exist for the representable data (`EncodeExists`), the working precision of the Rust is
 faithful (`Faithful δRust`, proven in `Proofs.Math`), an answer is determined by the context
 (`Determinism`, proven in `Proofs.Determinism`), and every request of a plan has an answer of each
@@ -275,7 +275,7 @@ theorem rustTotal_returned {W : Works} (hn : NewRefines) (hE : EncodeExists)
 /-- The functions of the Rust meet `Answering`, when the Rust meets the laws of the functions. -/
 theorem answering_of_refines {W : Works} (hn : NewRefines) (hp : PlanRefines) (hl : ListsRefines)
     (hi : IntakeRefines) (he : EvalRefines W) (hs : SweepRefines W) (ht : TotalRefines W)
-    (hx : ExplainRefines W) (hq : QueryRefines W) (hm : MustRefines W) (hE : EncodeExists)
+    (hx : ExplainRefines W) (hq : QueryRefines W) (hm : RequiredRefines W) (hE : EncodeExists)
     (hWp : ∀ P A, W.plan P A = planWork P A)
     (hWr : ∀ c, W.request c = max c.requestWork (planWork c.prog c.ann))
     (hW : ∀ c es, max c.requestWork (planWork c.prog c.ann) ≤ W.answer c es)
@@ -370,7 +370,7 @@ theorem answering_of_refines {W : Works} (hn : NewRefines) (hp : PlanRefines) (h
       obtain ⟨_, _, m2⟩ := hTo
       exact fun e he e' he' h =>
         hdet c _ _ (m2.sound _ h2).1 (m1.sound _ h1).1 e he e' he' h
-  · -- explain, query and must, on a place of the answer of total
+  · -- explain, query and required, on a place of the answer of total
     intro c A ts π hδ hc hS hts hπ
     obtain rfl := hS.ann
     obtain ⟨-, -, xt⟩ := hex c hc hδ hS
@@ -408,8 +408,8 @@ theorem answering_of_refines {W : Works} (hn : NewRefines) (hp : PlanRefines) (h
       exact runStop_meets hqe hret fun g hg => hg
     · obtain ⟨r, heap2, hme, hret⟩ := hm ctx d.heap heap1 c memo ts hpl.choose.place π hrep hwf
         hinit hfits hδ hS hev hwfh hmem hpr hπ
-      change (rustMust W c c.ann π).Meets _ _ _
-      unfold rustMust onTotal
+      change (rustRequired W c c.ann π).Meets _ _ _
+      unfold rustRequired onTotal
       rw [hd]
       simp only
       rw [hr]

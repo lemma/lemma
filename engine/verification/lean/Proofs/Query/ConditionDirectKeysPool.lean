@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Conditions
 
-open Lemma.eval query.conditions QueryMust QueryTable plan.occurrences.Direct.Insts
+open Lemma.eval query.conditions QueryRequired QueryTable plan.occurrences.Direct.Insts
 
 variable {h : heap.Heap} {es : List Entry} {c : Ctx} {region : Region c} {answers : Answers}
   {π : Place} {keys : query.table.IdSet} {xs : List Nat} {target i : Usize}

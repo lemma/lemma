@@ -52,7 +52,7 @@ theorem WidePaths.shrinks (setup : Setup c A) (valid : Setup t A) (ext : Extends
       rw [missing] at same
       cases same
   · rintro q ⟨j,hit,need⟩
-    have prior := QueryTheorems.needed_shrinks setup valid ext q j need
+    have prior := QueryTheorems.demand_shrinks setup valid ext q j need
     have rows : c.RowsSited j := by obtain ⟨_,_,_,_,_,_,sites⟩ := prior; exact sites
     exact ⟨j,gen.matches (fun h => h) hit rows,prior⟩
 

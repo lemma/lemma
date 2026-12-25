@@ -85,14 +85,14 @@ public import Proofs.QueryOptionalRows
 public import Proofs.QueryUnavoidable
 public import Proofs.ExecutionSchedule
 public import Proofs.Query.Contracts
-public import Proofs.Query.MustWork
+public import Proofs.Query.RequiredWork
 public import Proofs.Query.PendingResult
 public import Proofs.Query.StableWideQueryCost
 public import Proofs.Query.PendingComplete
-public import Proofs.Query.MustAfterTotal
+public import Proofs.Query.RequiredAfterTotal
 public import Proofs.Query.GraphChainHost
 public import Proofs.Query.GraphPruneHost
-public import Proofs.Query.NeededGraphHost
+public import Proofs.Query.OpenGraphHost
 public import Proofs.Query.GraphFollowHost
 public import Proofs.Query.KnownEntriesHost
 public import Proofs.Query.RowKeysHost
@@ -118,7 +118,7 @@ public import Proofs.VetoTrace
 public import Proofs.VetoWitnesses
 public import Proofs.Query.IndependentChoice
 public import Proofs.Query.ViableInspection
-public import Proofs.Query.InspectionMust
+public import Proofs.Query.InspectionRequired
 public import Proofs.Query.DecisionMerge
 public import Proofs.Query.DecisionUnion
 public import Proofs.Query.DecisionInputs
@@ -244,9 +244,9 @@ when the work of its call asks more indices than the machine has.
 
 | # | Theorem | Lean |
 |---|---|---|
-| 0 | Answering: `plan`, the list check, `intake`, `eval`, `sweep`, `total`, `explain`, `query` and `must` meet their contracts | `answering`, from `listsRefines`, `queryRefines`, `answersExist` and the refinements of the other functions |
-| 0 | What functions that meet `Answering` give | `Answering.eval_law`, `Answering.sweep_law`, `Answering.total_law`, `Answering.evaluation_entries`, `Answering.sweep_entries`, `Answering.total_entries`, `Answering.explain_placed`, `Answering.explain_swept`, `Answering.query_exact`, `Answering.must_exact`, `Answering.mandatory_inputs`, `Answering.optional_row`, `Answering.list_dependencies`, `Answering.needed_at_key` |
-| 0 | The calls that the runtime makes after admission (`Proofs/Runtime.lean`) | `checkedRoots`, `admitted_setup`, `admitted_runtime`, `admitted_total`, `admitted_completion`; without a premise on a size `Lemma.Unbounded.total_ends`, `Lemma.Unbounded.tryTotal_ends`, `Lemma.Unbounded.admitted_runtime`, `Lemma.Unbounded.admitted_explain`, `Lemma.Unbounded.try_query_ends`, `Lemma.Unbounded.try_must_ends`, `Lemma.Unbounded.try_query_refused_call`, `Lemma.Unbounded.try_must_refused_call` (`Proofs/Unbounded`) |
+| 0 | Answering: `plan`, the list check, `intake`, `eval`, `sweep`, `total`, `explain`, `query` and `required` meet their contracts | `answering`, from `listsRefines`, `queryRefines`, `answersExist` and the refinements of the other functions |
+| 0 | What functions that meet `Answering` give | `Answering.eval_law`, `Answering.sweep_law`, `Answering.total_law`, `Answering.evaluation_entries`, `Answering.sweep_entries`, `Answering.total_entries`, `Answering.explain_placed`, `Answering.explain_swept`, `Answering.query_exact`, `Answering.required_exact`, `Answering.mandatory_inputs`, `Answering.optional_row`, `Answering.list_dependencies`, `Answering.open_at_key` |
+| 0 | The calls that the runtime makes after admission (`Proofs/Runtime.lean`) | `checkedRoots`, `admitted_setup`, `admitted_runtime`, `admitted_total`, `admitted_completion`; without a premise on a size `Lemma.Unbounded.total_ends`, `Lemma.Unbounded.tryTotal_ends`, `Lemma.Unbounded.admitted_runtime`, `Lemma.Unbounded.admitted_explain`, `Lemma.Unbounded.try_query_ends`, `Lemma.Unbounded.try_required_ends`, `Lemma.Unbounded.try_query_refused_call`, `Lemma.Unbounded.try_required_refused_call` (`Proofs/Unbounded`) |
 | 0 | Structural validation returns for every program and every annotations: it accepts exactly the valid artifacts, or stops for the machine (`Proofs/Admission/Verdict.lean`) | `Admission.validation_returns`, `Admission.validation_accepts`, `Admission.validation_refused`; on 64 bits without a premise on a count `Admission.validation_returns_wide` |
 | 0 | A checked call gives its result or stops at a call that the host answers with `false` (`Proofs/Asked/Answer.lean`) | `StrictVectors.answer_or_refused`, `StrictVectors.answers_or_refused`, `AnswersOrRefused.completes`, `StrictVectors.total_refused_call` |
 | 1 | Type soundness, of the entries of an answer and of every well-typed frame | `typeSoundness`, `frameSoundness` |
@@ -281,13 +281,13 @@ namespace Lemma.Proofs
 /-! ## Theorem 0 -/
 
 /-- The work of the calls of the Rust: of `intake`, the larger of planning and request work; of a call that makes an
-answer, `machineWork`; of `query` and `must`, the work of the answer of `total`, in whose heap they run,
-with `queryCost` and `mustCost`, which count what the two add in the places, the instances and the runs of
+answer, `machineWork`; of `query` and `required`, the work of the answer of `total`, in whose heap they run,
+with `queryCost` and `requiredCost`, which count what the two add in the places, the instances and the runs of
 the worlds that they follow. -/
 noncomputable def rustWorks : Works :=
   ⟨planWork, fun c => max c.requestWork (planWork c.prog c.ann), Lemma.Machine.machineWork,
     fun c _ π => Lemma.Link.QueryContract.totalWork c + Lemma.Size.queryCost c π,
-    fun c _ π => Lemma.Link.QueryContract.totalWork c + Lemma.Size.mustCost c π⟩
+    fun c _ π => Lemma.Link.QueryContract.totalWork c + Lemma.Size.requiredCost c π⟩
 
 /-- On 64 bits the room check for preparation cannot exclude any request
 or answer that fits the index budget for its own work. -/
@@ -301,25 +301,25 @@ theorem preparation_room64 {c : Ctx} (hc : c.Representable) (es : List Entry) :
 /-- When the list check returns, it is true exactly when no list is missing. -/
 theorem listsRefines : ListsRefines := listsRefines_of roomRefines
 
-/-- `query` of the Rust returns the graphs of `GuardedDemand` and `Known`, or stops for the indices: from
+/-- `query` of the Rust returns the graphs of `Open` and `Known`, or stops for the indices: from
 the contracts of the functions it calls (`Proofs/Query/Contracts.lean`). -/
 theorem queryCorrect : QueryCorrect := Lemma.Link.QueryContract.queryCorrect_holds
 
-/-- The Rust `must` returns the keys of `RequiredKey` in ascending order (`Key.Before`), or stops for the indices: from the contracts of
+/-- The Rust `required` returns the keys of `Required` in ascending order (`Key.Before`), or stops for the indices: from the contracts of
 the functions it calls (`Proofs/Query/Contracts.lean`). -/
-theorem mustCorrect : MustCorrect := Lemma.Link.QueryContract.mustCorrect_holds
+theorem requiredCorrect : RequiredCorrect := Lemma.Link.QueryContract.requiredCorrect_holds
 
 /-- `query` of the Rust does not stop when the machine has the indices of `queryCost`. -/
 theorem queryWork : QueryWork fun c _ π => Lemma.Size.queryCost c π := Lemma.Size.queryWork_holds
 
-/-- `must` of the Rust does not stop when the machine has the indices of `mustCost`. -/
-theorem mustWork : MustWork fun c _ π => Lemma.Size.mustCost c π := Lemma.Size.mustWork_holds
+/-- `required` of the Rust does not stop when the machine has the indices of `requiredCost`. -/
+theorem requiredWork : RequiredWork fun c _ π => Lemma.Size.requiredCost c π := Lemma.Size.requiredWork_holds
 
-/-- `query` and `must` of the Rust return what `GuardedDemand`, `Known` and `RequiredKey` say, or stop for
+/-- `query` and `required` of the Rust return what `Open`, `Known` and `Required` say, or stop for
 their work. -/
-theorem queryRefines : QueryRefines rustWorks ∧ MustRefines rustWorks :=
+theorem queryRefines : QueryRefines rustWorks ∧ RequiredRefines rustWorks :=
   ⟨Lemma.Link.QueryContract.queryRefines_of (fun _ _ => le_rfl) queryCorrect queryWork,
-    Lemma.Link.QueryContract.mustRefines_of (fun _ _ => le_rfl) mustCorrect mustWork⟩
+    Lemma.Link.QueryContract.requiredRefines_of (fun _ _ => le_rfl) requiredCorrect requiredWork⟩
 
 /-- Every request of a plan has an answer of each law. -/
 theorem answersExist : AnswersExist := fun _ _ _ hs =>
@@ -436,25 +436,25 @@ theorem Answering.explain_swept (h : Answering F W) (hδ : c.δ = F.precision)
       hxa.2.1 x hx r (st ((Answering.eval_law h hδ hc hS hes).in_sweep ls hr))⟩
 
 /-- `query`, for a place that has an entry in the answer of `total`, meets its contract: two key
-graphs that spell exactly `GuardedDemand` and `Known`. Against the semantic set the bounds are
-`SemanticNeeded ⊆ GuardedDemand ⊆ SourceDemand` (`Answering.dependency_bounds`). -/
+graphs that spell exactly `Open` and `Known`. Against the semantic set the bounds are
+`SemanticOpen ⊆ Open ⊆ SourceDemand` (`Answering.dependency_bounds`). -/
 theorem Answering.query_exact (h : Answering F W) (hδ : c.δ = F.precision)
     (hc : c.Representable) (hS : Setup c A) {ts : List Entry}
     (ht : F.total c A = .returned ts) (hπ : HasEntry ts π) :
     (F.query c A π).Meets F.machine (Execution.demand (W.query c A π)) (fun g =>
-      (∀ k, GuardedDemand c A π Set.univ k ↔ g.1.Spells k) ∧ (∀ k, Known c A π k ↔ g.2.Spells k)) :=
+      (∀ k, Open c A π k ↔ g.1.Spells k) ∧ (∀ k, Known c A π k ↔ g.2.Spells k)) :=
   (h.2.2.2.2.2 c A ts π hδ hc hS ht hπ).2.1
 
-/-- A returned set spells exactly `RequiredKey` at the requested place.
+/-- A returned set spells exactly `Required` at the requested place.
 Every reported key is necessary. Completeness against semantic necessity
 requires a separate proof for the expression fragment. -/
-theorem Answering.must_exact (h : Answering F W) (hδ : c.δ = F.precision)
+theorem Answering.required_exact (h : Answering F W) (hδ : c.δ = F.precision)
     (hc : c.Representable) (hS : Setup c A) {ts : List Entry}
     (ht : F.total c A = .returned ts) (hπ : HasEntry ts π) :
-    (F.must c A π).Meets F.machine (Execution.demand (W.must c A π)) (fun mk =>
+    (F.required c A π).Meets F.machine (Execution.demand (W.required c A π)) (fun mk =>
       match mk with
-      | .all => ∀ k, RequiredKey c A π k
-      | .keys ks => ks.Pairwise Key.Before ∧ ∀ k, RequiredKey c A π k ↔ k ∈ ks) :=
+      | .all => ∀ k, Required c A π k
+      | .keys ks => ks.Pairwise Key.Before ∧ ∀ k, Required c A π k ↔ k ∈ ks) :=
   (h.2.2.2.2.2 c A ts π hδ hc hS ht hπ).2.2
 
 /-- The empty request needs no premise on the request that is discarded: it is representable and a
@@ -507,7 +507,7 @@ theorem intake_empty64 (bits : System.Platform.numBits = 64) (hδ : c.δ = δRus
     rw [bits]
     exact planWork_room64 hp ha)
 
-/-- The two pairs of graphs at the same place. Under widening the needed graph of the empty
+/-- The two pairs of graphs at the same place. Under widening the open graph of the empty
 request covers later relevant inputs. Explanation inputs cover every missing source. A newly known key is supplied
 and reached. -/
 theorem Answering.empty_query (h : Answering F W) (hδ : c.δ = F.precision)
@@ -519,7 +519,7 @@ theorem Answering.empty_query (h : Answering F W) (hδ : c.δ = F.precision)
     (∀ k, q.1.Spells k → g.1.Spells k) ∧
     (∀ k, q.2.Spells k ↔ Reach c A π k ∧ (g.2.Spells k ∨ c.req k ≠ none)) ∧
     (∀ k, q.1.Spells k ∨ q.2.Spells k → Reach c.empty A π k) ∧
-    (∀ k, SemanticNeeded c A π k → g.1.Spells k) ∧
+    (∀ k, SemanticOpen c A π k → g.1.Spells k) ∧
     (∀ e ∈ ts, e.place = π → ∀ s ∈ e.outcome.sources, s.requirement = .present →
       ∃ k, s.keyOf = some k ∧ SourceDemand c.empty A π k) := by
   have hs0 := EmptyQuery.setup hs.planned hs.ann
@@ -535,7 +535,7 @@ theorem Answering.empty_query (h : Answering F W) (hδ : c.δ = F.precision)
   · rintro k (hn | hk)
     · have hN := ((hq.1 k).mpr hn).source
       obtain ⟨-, -, -, -, -, -, hrs⟩ := id hN
-      exact (hb k).2.1 hrs (EmptyQuery.needed_reach hN)
+      exact (hb k).2.1 hrs (EmptyQuery.demand_reach hN)
     · have hK := (hq.2 k).mpr hk
       exact (hb k).2.1 (EmptyQuery.hasValue_rowsSited hs hK.2) hK.1
   · intro e he heq s hmem hr
@@ -562,7 +562,7 @@ theorem Answering.empty_unchanged (h : Answering F W) (hδ : c.δ = F.precision)
     fun k hk => agree k (hk.imp (hg.1 k).mp (hg.2 k).mp)
 
 /-- A request that gives a place a value and omits a row excludes every key below that row from
-what `must` returns. In particular `must` does not return every key. -/
+what `required` returns. In particular `required` does not return every key. -/
 theorem Answering.optional_row (h : Answering F W) {w : Ctx} {e : Entry} {v : Value}
     (hd : c.δ = F.precision) (hc : c.Representable) (hs : Setup c A) (hw : Setup w A)
     (hr : w.Representable) (hp : w.prog = c.prog) (hdw : w.δ = c.δ)
@@ -570,27 +570,27 @@ theorem Answering.optional_row (h : Answering F W) {w : Ctx} {e : Entry} {v : Va
     (he : e ∈ tw) (hv : e.outcome = .val v) (hπ : HasEntry ts e.place)
     (q : Key) (l j : Nat)
     (absent : ∀ n, w.req (q ++ [.label l]) = some (.rows n) → j > n)
-    {mk : MustKeys} (hm : F.must c A e.place = .returned mk) :
+    {mk : RequiredKeys} (hm : F.required c A e.place = .returned mk) :
     ∃ ks, mk = .keys ks ∧ ∀ rest : Key, q ++ [.label l, .position j] ++ rest ∉ ks := by
-  have hk := (Answering.must_exact h hd hc hs ht hπ).sound mk hm
+  have hk := (Answering.required_exact h hd hc hs ht hπ).sound mk hm
   have htw' := Answering.total_law h (hdw.trans hd) hr hw htw
-  have notMust (rest : Key) :
-      ¬ RequiredKey c A e.place (q ++ [.label l, .position j] ++ rest) := by
+  have notRequired (rest : Key) :
+      ¬ Required c A e.place (q ++ [.label l, .position j] ++ rest) := by
     intro mandatory
     have supplied := mandatory.required hs w
       ⟨hw,hp,hdw,hw.ann.trans hs.ann.symm,tw,htw',e,he,rfl,v,hv⟩
     obtain ⟨n,hn,_,hj⟩ := hw.intake.made _ supplied q l j rest rfl
     exact Nat.not_lt_of_ge hj (absent n hn)
   cases mk with
-  | all => exact absurd (hk (q ++ [.label l, .position j] ++ [])) (notMust [])
-  | keys ks => exact ⟨ks, rfl, fun rest hmem => notMust rest ((hk.2 _).mpr hmem)⟩
+  | all => exact absurd (hk (q ++ [.label l, .position j] ++ [])) (notRequired [])
+  | keys ks => exact ⟨ks, rfl, fun rest hmem => notRequired rest ((hk.2 _).mpr hmem)⟩
 
-/-- Every key that `must` returns is supplied in every request that gives the place a value. Finitely
-many such requests tell which keys those are, whatever `must` returns. -/
+/-- Every key that `required` returns is supplied in every request that gives the place a value. Finitely
+many such requests tell which keys those are, whatever `required` returns. -/
 theorem Answering.mandatory_inputs (h : Answering F W) (hd : c.δ = F.precision)
     (hc : c.Representable) (hs : Setup c A) {ts : List Entry}
     (ht : F.total c A = .returned ts) (hπ : HasEntry ts π)
-    {mk : MustKeys} (hm : F.must c A π = .returned mk) :
+    {mk : RequiredKeys} (hm : F.required c A π = .returned mk) :
     ∃ ws : Finset Ctx, (∀ w ∈ ws, SuccessfulInput c A π w) ∧
       (∀ k, RequiredInput (SuccessfulInput c A π) k ↔ ∀ w ∈ ws, w.req k ≠ none) ∧
       (match mk with
@@ -599,12 +599,12 @@ theorem Answering.mandatory_inputs (h : Answering F W) (hd : c.δ = F.precision)
   obtain ⟨ws, ok, eq⟩ := RequiredInput.witnesses (success := SuccessfulInput c A π)
     (fun _ hw => hw.intake)
   refine ⟨ws, ok, eq, ?_⟩
-  have hk := (Answering.must_exact h hd hc hs ht hπ).sound mk hm
+  have hk := (Answering.required_exact h hd hc hs ht hπ).sound mk hm
   cases mk with
   | all => exact fun k => (hk k).required hs
   | keys ks => exact fun k hmem => ((hk.2 k).mpr hmem).required hs
 
-/-- When no list is missing, the needed graph never asks for the key of a list, and the known
+/-- When no list is missing, the open graph never asks for the key of a list, and the known
 graph spells it precisely when the query reaches it. -/
 theorem Answering.list_dependencies (h : Answering F W) (hd : c.δ = F.precision)
     (hc : c.Representable) (hs : Setup c A) (lists : ListsNeverMissing c.prog c.ann)
@@ -614,17 +614,17 @@ theorem Answering.list_dependencies (h : Answering F W) (hd : c.δ = F.precision
     ¬ g.1.Spells k ∧ (g.2.Spells k ↔ Reach c A e.place k) := by
   have exactKeys := (Answering.query_exact h hd hc hs ht ⟨e, he, rfl⟩).sound g hg
   have law := Answering.total_law h hd hc hs ht
-  exact ⟨fun spelled => lists.not_needed hs law he key ((exactKeys.1 k).mpr spelled).source,
+  exact ⟨fun spelled => lists.not_open hs law he key ((exactKeys.1 k).mpr spelled).source,
     (exactKeys.2 k).symm.trans (lists.known key)⟩
 
 /-- Every relevant key is returned. Every returned legal key comes from a pending
 unsupplied input at that exact site. -/
-theorem Answering.needed_at_key (h : Answering F W) (hd : c.δ = F.precision)
+theorem Answering.open_at_key (h : Answering F W) (hd : c.δ = F.precision)
     (hc : c.Representable) (hs : Setup c A)
     {ts : List Entry} (ht : F.total c A = .returned ts) {e : Entry} (he : e ∈ ts)
     {k : Key} (key : c.evidence.KeyOf c.prog k)
     {g : KeyGraph × KeyGraph} (hg : F.query c A e.place = .returned g) :
-    (SemanticNeeded c A e.place k → g.1.Spells k) ∧
+    (SemanticOpen c A e.place k → g.1.Spells k) ∧
     (g.1.Spells k →
       ∃ Φ l, Pending (c.widening A) e.place ⟨Φ, .given l none⟩ ∧
         Φ.instance.argument l = none ∧ Φ.keyOf l = k ∧ c.req k = none) := by

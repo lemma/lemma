@@ -17,7 +17,7 @@ variable {ctx : context.Ctx} {h : heap.Heap} {memo : outcome.Memo}
   {M : Type} {m : Machine} {live : M → List Event → Prop}
   {state : M} {prior : List Event} {bound : Nat} {host : storage.Storage M}
   {nodes : List ir.program.Node} {solverHeap : heap.Heap} {W : query.world.World}
-  {ms : query.machine.Musts} {ps : List Place} {field : Nat × Bool}
+  {ms : query.machine.Requireds} {ps : List Place} {field : Nat × Bool}
   {word slot stride bit target guard : Usize} {b : Bool} {base : Place → Bool}
   {free same seeds : Slice Bool} [DecidableEq Place]
 

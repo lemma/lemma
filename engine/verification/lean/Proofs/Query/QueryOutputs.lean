@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.KnownGraphHost
-public import Proofs.Query.NeededGraphHost
+public import Proofs.Query.OpenGraphHost
 public import Proofs.Query.PendingComplete
 public import Proofs.Query.ClosureResult
 public import Proofs.Query.QueryWork
@@ -62,13 +62,13 @@ theorem OutputStorage.pending_graph (b : OutputStorage host m live bound)
     (kind : cl.closure = original.closure)
     (subset : ∀ g ∈ cl.givens.val, g ∈ original.givens.val)
     (here : live state prior) (paid : Passed m prior) :
-    try_needed_graph (graphOps host) (paths.PathBuffer.Blanket host) (pruneOps host)
+    try_open_graph (graphOps host) (paths.PathBuffer.Blanket host) (pruneOps host)
       heap cl state ⦃ r => WorldEnded m live prior id
-        (do let ans ← eval.query.graph.needed_graph heap cl; ok (ans,())) (r.1,(),r.2) ⦄ := by
+        (do let ans ← eval.query.graph.open_graph heap cl; ok (ans,())) (r.1,(),r.2) ⦄ := by
   obtain ⟨hk,xs,-,-,-,gs,-⟩ := closed
   have size := f.space
   have bytes := b.cells
-  refine b.graph.needed_graph b.cache (by omega) b.prune hw cl (kind.trans hk) ?_ (by omega) here paid
+  refine b.graph.open_graph b.cache (by omega) b.prune hw cl (kind.trans hk) ?_ (by omega) here paid
   intro g h
   obtain ⟨Φ,l,fb,-,-,path,-⟩ := (gs g (subset g h)).2
   exact ⟨_,path⟩

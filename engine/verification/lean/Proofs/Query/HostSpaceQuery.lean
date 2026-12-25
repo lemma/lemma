@@ -9,7 +9,7 @@ open Aeneas Aeneas.Std WP Lemma.Link Lemma.Proofs
 namespace Lemma.Ir.Execution
 
 open PlanRoom Lemma.eval Lemma.Size QueryContract RoomUnit Lemma.Link.HeapSpec
-open QueryDepthW QueryDepthW.Rank QueryDepthW.Family WorldEnsure MustLoop
+open QueryDepthW QueryDepthW.Rank QueryDepthW.Family WorldEnsure RequiredLoop
 open Lemma.Machine (maxOf le_maxOf)
 
 variable {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List Event → Prop}

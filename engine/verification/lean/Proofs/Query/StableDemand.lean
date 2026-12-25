@@ -1,18 +1,18 @@
 module
-public import Proofs.Query.MustSpec
+public import Proofs.Query.RequiredSpec
 
 @[expose] public section
 open Lemma.plan.occurrences.Direct.Insts
 
 open Aeneas Aeneas.Std Result WP Lemma.Proofs
 
-namespace Lemma.Link.MustLoop
+namespace Lemma.Link.RequiredLoop
 
-open Lemma.Ir Lemma.Ir.MustRule Lemma.Link.HeapSpec Classical
+open Lemma.Ir Lemma.Ir.RequiredRule Lemma.Link.HeapSpec Classical
 
 variable {origin heap : eval.heap.Heap} {collect : Bool} {nodes : List ir.program.Node}
   {c : Ctx} {dp : Nat} {W : eval.query.world.World} {π : Place}
-  {result : eval.query.machine.Musts × Usize}
+  {result : eval.query.machine.Requireds × Usize}
 
 /-- Every transitive dependency of the accepting rule occupies a place
 in the returned Rust table. The lookup bound applies even to dependencies
@@ -44,7 +44,7 @@ private theorem accepting_viability_spec {nodes : List ir.program.Node} {c : Ctx
     {W : eval.query.world.World} {heap : eval.heap.Heap}
     (hW : WorldRep nodes c (worldOf c .Accepting) W heap []) (hk : W.kind = .Accepting)
     (hwf : WfHeap nodes heap) {place : eval.outcome.Place} (hp : PlaceRep nodes heap place e.place) :
-    eval.query.machine.try_solve Lemma_irEvalQueryMachineMustBuffer W heap place false () ⦃ r => match r.1 with
+    eval.query.machine.try_solve Lemma_irEvalQueryMachineRequiredBuffer W heap place false () ⦃ r => match r.1 with
       | .Ok result => Solution ⟨W,heap,[]⟩ false nodes (bare c) (some c.rowDepth) e.place r.2.1 r.2.2.1 result
       | .Err s => s = .Index ⦄ := by
   have hg := CleanEntry.entry_round hS hT (O := fun _ _ => False) (E := fun _ _ => False) he
@@ -61,7 +61,7 @@ theorem solve_stop_of_excess {es : List Entry} {e : Entry}
     (hwf : WfHeap nodes origin) {place : eval.outcome.Place} (hp : PlaceRep nodes origin place e.place)
     (excess : heapRoom + 1 <
       {σ | Relation.ReflTransGen (Needs (bare c) (Rc (bare c) (some 0))) e.place σ}.ncard) :
-    eval.query.machine.try_solve Lemma_irEvalQueryMachineMustBuffer W origin place false () ⦃ r => r.1 = .Err .Index ⦄ := by
+    eval.query.machine.try_solve Lemma_irEvalQueryMachineRequiredBuffer W origin place false () ⦃ r => r.1 = .Err .Index ⦄ := by
   refine spec_mono (accepting_viability_spec hS hT he hrep hδ hW hk hwf hp) ?_
   rintro ⟨r, A, h,⟨⟩⟩ spec
   dsimp only at spec ⊢
@@ -216,7 +216,7 @@ theorem first_row_fork_stop {es : List Entry} {e : Entry}
     (fork : MemberFork c.prog r.expr 62)
     (reached : Relation.ReflTransGen (Needs (bare c) (Rc (bare c) (some 0))) e.place
       ⟨Φ,.project (.first (.name l)) label {d} ty⟩) :
-    eval.query.machine.try_solve Lemma_irEvalQueryMachineMustBuffer W origin place false () ⦃ out => out.1 = .Err .Index ⦄ := by
+    eval.query.machine.try_solve Lemma_irEvalQueryMachineRequiredBuffer W origin place false () ⦃ out => out.1 = .Err .Index ⦄ := by
   have inst := first_row_receiver (c := bare c) (Φ := Φ) free decl found given rows
   refine spec_mono (accepting_viability_spec hS hT he hrep hδ hW hk hwf hp) ?_
   rintro ⟨out, A, h,⟨⟩⟩ spec
@@ -254,4 +254,4 @@ theorem missing_guard_pending {Φ : Frame} {D : Definition} {m : MemberDecl} {l 
   · simp [Expr.bodyOp?]
   · simpa using named
 
-end Lemma.Link.MustLoop
+end Lemma.Link.RequiredLoop

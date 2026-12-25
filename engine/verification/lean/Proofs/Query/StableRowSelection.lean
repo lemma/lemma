@@ -56,7 +56,7 @@ theorem argument_matters (c : Ctx) (A : Annotations) (d l g : Nat) (path : Key) 
       | strict form => cases form
 
 namespace RowFork
-open Lemma.Link.MustLoop
+open Lemma.Link.RequiredLoop
 
 theorem selected (n : Nat) (k : Key) :
     SelectedDemand (context n) (annotations n) (place n) k ↔

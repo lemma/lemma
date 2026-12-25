@@ -2,20 +2,20 @@ module
 public import Proofs.Simulation.Public
 public import Proofs.Asked.Answer
 
-/-! The checked `query` and `must` with no premise on a size.
+/-! The checked `query` and `required` with no premise on a size.
 
 The premises say what the Rust data stand for (`QueryInputs`) and that the host answers for the
 vectors of the evaluation (`QueryHost`). None is a premise on the work of a call, on the cells of
 the heap, on a layout, on the bytes of a buffer or on what the host grants.
 
-- `try_query_ends`: `query` returns. It gives the graphs of `GuardedDemand` and `Known`, or it stops.
-- `try_must_ends`: `must` returns. It gives the keys of `RequiredKey`, or it stops.
-- `try_query_refused_call`, `try_must_refused_call`: a stop for a refusal is a call of `grow` that
+- `try_query_ends`: `query` returns. It gives the graphs of `Open` and `Known`, or it stops.
+- `try_required_ends`: `required` returns. It gives the keys of `Required`, or it stops.
+- `try_query_refused_call`, `try_required_refused_call`: a stop for a refusal is a call of `grow` that
   the host answers with `false`.
 
 `Stopped` says of a stop for a refusal or for a layout which allocation of the call it is. A stop
 for the indices leaves the host live, and the machine word does not hold 64 times the cells of the
-heap with the work of the call (`queryCost`, `mustCost`). The cost is a conclusion there and no
+heap with the work of the call (`queryCost`, `requiredCost`). The cost is a conclusion there and no
 premise.
 
 The proof is in `Proofs/Simulation`: the checked call and the direct call run the same generic
@@ -33,7 +33,7 @@ open Lemma.Ir
 variable {M : Type} {host : eval.storage.Storage M} {m : Lemma.Ir.Execution.Machine}
   {live : M → List Event → Prop}
 
-/-- The host answers for the vectors of the evaluation, of `query` and of `must`, with the element
+/-- The host answers for the vectors of the evaluation, of `query` and of `required`, with the element
 sizes that it reports. -/
 structure QueryHost {s : InferenceLayout} {a : StrictAbi s} {t : TableAbi}
     (strict : StrictVectors host m live a) (b : DependencyMachine host m live) (d : DependencyAbi)
@@ -184,7 +184,7 @@ private theorem ends {α : Type} {Good : eval.heap.Heap → α → Prop} {large 
     exact .inr ⟨reason,eq,.of_growth failed paid⟩
 
 /-- **The checked `query` ends at every size.** The call returns. It gives the graphs of
-`GuardedDemand` and `Known` (`QueryGood`), it stops for the indices when the machine word does not
+`Open` and `Known` (`QueryGood`), it stops for the indices when the machine word does not
 hold 64 times the cells of the heap with `queryCost`, or it stops at an allocation that the machine
 does not pass (`Stopped`). -/
 theorem try_query_ends (h : QueryHost (t := t) strict b d g i)
@@ -205,25 +205,25 @@ theorem try_query_ends (h : QueryHost (t := t) strict b d g i)
       room _ _ run
     cases eq
 
-/-- **The checked `must` ends at every size.** The call returns. It gives the keys of `RequiredKey`
-in the heap that it returns (`MustGood`), it stops for the indices when the machine word does not
-hold 64 times the cells of the heap with `mustCost`, or it stops at an allocation that the machine
+/-- **The checked `required` ends at every size.** The call returns. It gives the keys of `Required`
+in the heap that it returns (`RequiredGood`), it stops for the indices when the machine word does not
+hold 64 times the cells of the heap with `requiredCost`, or it stops at an allocation that the machine
 does not pass (`Stopped`). -/
-theorem try_must_ends (h : QueryHost (t := t) strict b d g i)
+theorem try_required_ends (h : QueryHost (t := t) strict b d g i)
     (inputs : QueryInputs ctx heap c memo es place π) (here : live state prior)
     (paid : Passed m prior) :
-    eval.query.try_must host ctx heap memo place state ⦃ r =>
-      Ends m live prior (MustGood c π)
-        (2 ^ Usize.numBits ≤ 64 * (heap.cells.val.length + Lemma.Size.mustCost c π)) r ⦄ := by
+    eval.query.try_required host ctx heap memo place state ⦃ r =>
+      Ends m live prior (RequiredGood c π)
+        (2 ^ Usize.numBits ≤ 64 * (heap.cells.val.length + Lemma.Size.requiredCost c π)) r ⦄ := by
   have := h.hosted
   obtain ⟨r,out,run,answer⟩ :=
-    Simulation.Guarded.Lemma.Link.QueryContract.mustCorrect_holds ctx heap c memo es place π inputs
-  refine ends paid (Simulation.must_ends paid here ctx heap memo place) run ?_
+    Simulation.Guarded.Lemma.Link.QueryContract.requiredCorrect_holds ctx heap c memo es place π inputs
+  refine ends paid (Simulation.required_ends paid here ctx heap memo place) run ?_
   cases r with
   | Ok => exact answer
   | Err reason =>
     refine ⟨answer,Nat.le_of_not_lt fun room => ?_⟩
-    obtain ⟨_,eq⟩ := Simulation.Guarded.Lemma.Size.mustWork_holds ctx heap c memo es place π inputs
+    obtain ⟨_,eq⟩ := Simulation.Guarded.Lemma.Size.requiredWork_holds ctx heap c memo es place π inputs
       room _ _ run
     cases eq
 
@@ -263,14 +263,14 @@ theorem try_query_refused_call {tables : TableVectors strict.strict t}
   spec_mono (try_query_ends (asked_host h) inputs ⟨here,.start⟩ (asked_passed (passes here)))
     fun _ ended => refused passes ended
 
-/-- **A refusal of `must` is a refused call of the host**, at every size. -/
-theorem try_must_refused_call {tables : TableVectors strict.strict t}
+/-- **A refusal of `required` is a refused call of the host**, at every size. -/
+theorem try_required_refused_call {tables : TableVectors strict.strict t}
     {passes : ∀ {s xs}, live s xs → Passed m xs} {layout : ForwardLayout strict.strict}
     (h : QueryHost (t := t) strict (tables.machine strict.width passes layout) d g i)
     (inputs : QueryInputs ctx heap c memo es place π) (here : live state prior) :
-    eval.query.try_must host ctx heap memo place state ⦃ r =>
+    eval.query.try_required host ctx heap memo place state ⦃ r =>
       r.1 = .Err .Refused → RefusedCall host m live state prior .Refused ⦄ :=
-  spec_mono (try_must_ends (asked_host h) inputs ⟨here,.start⟩ (asked_passed (passes here)))
+  spec_mono (try_required_ends (asked_host h) inputs ⟨here,.start⟩ (asked_passed (passes here)))
     fun _ ended => refused passes ended
 
 end Calls

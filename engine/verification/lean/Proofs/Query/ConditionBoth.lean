@@ -78,7 +78,7 @@ theorem Ready.active (ready : Ready host m live word slot stride bit bound es)
     ready.room,ready.space,ready.marks⟩
 
 def Joint (c : Ctx) (π : Place) (k : Key) (g : Place) :=
-  SplitMust c c.ann g (.decision false) π k ∧ SplitMust c c.ann g (.decision true) π k
+  SplitRequired c c.ann g (.decision false) π k ∧ SplitRequired c c.ann g (.decision true) π k
 
 set_option maxHeartbeats 600000 in
 theorem both_calls_active (within : region.active π) (input : QueryInputs ctx h c memo es root π)
@@ -118,7 +118,7 @@ theorem both_calls_active (within : region.active π) (input : QueryInputs ctx h
     simp only [bind_ok,WorldId.from_err,spec_ok]
     exact ⟨rfl,_,space,.inr ⟨rfl,stop⟩⟩
   obtain ⟨n,get,iff⟩ := answers.read atTarget
-  have actual : n = 0#usize ↔ SplitMust c c.ann g (.decision false) π k :=
+  have actual : n = 0#usize ↔ SplitRequired c c.ann g (.decision false) π k :=
     iff.trans ⟨fun hit => hit within,fun hit _ => hit⟩
   simp only [bind_ok,vec_index_ok get]
   by_cases zero : n = 0#usize
@@ -133,7 +133,7 @@ theorem both_calls_active (within : region.active π) (input : QueryInputs ctx h
   simp only [call2,uncurry,bind_ok]
   rcases res with ⟨ok3,paid3,right,rfl,answers2⟩ | ⟨rfl,stop⟩
   · obtain ⟨n2,get2,iff2⟩ := answers2.read atTarget
-    have second : n2 = 0#usize ↔ SplitMust c c.ann g (.decision true) π k :=
+    have second : n2 = 0#usize ↔ SplitRequired c c.ann g (.decision true) π k :=
       iff2.trans ⟨fun hit => hit within,fun hit _ => hit⟩
     simp only [bind_ok,vec_index_ok get2,spec_ok]
     exact ⟨rfl,_,room,.inl ⟨ok3,paid3,_,rfl,by simp [Joint,actual.mp zero,second]⟩⟩

@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.StableWideShrink
-public import Proofs.Query.NeededSited
+public import Proofs.Query.DemandSited
 public import Proofs.Paths.Run
 
 /-! The widening world may generalize binder positions. Every row on
@@ -9,7 +9,7 @@ the path of a key it can request is still in the current request. -/
 @[expose] public section
 namespace Lemma.Ir
 
-namespace NeededSited
+namespace DemandSited
 open Ren FramesSitedProof QueryDepthW.Rank QueryFinitePattern
 
 def madeCheck (c : Ctx) : Check where
@@ -55,9 +55,9 @@ theorem worldCheck_made {c : Ctx} {A : Annotations} (setup : Setup c A)
   list _ _ _ _ _ := trivial
   pend _ := trivial
 
-end NeededSited
+end DemandSited
 
-open NeededSited Ren FramesSitedProof QueryDepthW.Rank
+open DemandSited Ren FramesSitedProof QueryDepthW.Rank
 
 theorem SourceDemand.made {c : Ctx} {A : Annotations} {es : List Entry}
     {π : Place} {k : Key} (setup : Setup c A) (law : TotalLaw c es)

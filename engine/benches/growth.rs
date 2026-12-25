@@ -11,7 +11,7 @@
 //! nix develop -c taskset -c 2 cargo bench -p lemma-engine --bench growth -- invoice_total --max-size 1000
 //! ```
 use lemma_engine::core::{
-    eval::{heap::Seg, outcome::Outcome, query::machine::MustKeys},
+    eval::{heap::Seg, outcome::Outcome, query::machine::RequiredKeys},
     math::rationals::from_i64,
 };
 use lemma_engine::runtime::{ExecutionPlan, Input, ReqVal, Segment};
@@ -306,12 +306,12 @@ enum Phase {
     Explain,
     /// Write every root result as JSON, already evaluated.
     Serialize,
-    /// Evaluate the members of every row, which `query` and `must` need first.
+    /// Evaluate the members of every row, which `query` and `required` need first.
     Complete,
     /// Find the needed and the known inputs of the terminal rule, already completed.
     Query,
     /// Find the inputs the terminal rule cannot do without, already completed.
-    Must,
+    Required,
 }
 
 const PHASES: [(&str, Phase); 8] = [
@@ -322,7 +322,7 @@ const PHASES: [(&str, Phase); 8] = [
     ("serialize", Phase::Serialize),
     ("complete", Phase::Complete),
     ("query", Phase::Query),
-    ("must", Phase::Must),
+    ("required", Phase::Required),
 ];
 
 /// A `/proc/<pid>/status` field in KiB. A process that has ended has none.
@@ -373,7 +373,7 @@ fn check(fixture: &Fixture, answer: &Answer) {
     }
 }
 
-/// The request as the runtime takes it. `Data` is only accepted by `Plan`, which has no `must`.
+/// The request as the runtime takes it. `Data` is only accepted by `Plan`, which has no `required`.
 fn runtime_input(plan: &ExecutionPlan, data: &Data) -> Input {
     let mut input = Input::default();
     input.paths.push(Vec::new());
@@ -412,7 +412,7 @@ fn measure_one(fixture: Fixture, phase: Phase) -> ! {
         Phase::Plan | Phase::Input | Phase::Evaluate | Phase::Explain | Phase::Serialize => {
             measure_answer(fixture, phase);
         }
-        Phase::Complete | Phase::Query | Phase::Must => measure_dependencies(&fixture, phase),
+        Phase::Complete | Phase::Query | Phase::Required => measure_dependencies(&fixture, phase),
     }
     println!("checked");
     std::process::exit(0)
@@ -484,7 +484,7 @@ fn measure_dependencies(fixture: &Fixture, phase: Phase) {
     let scalar = [member(&fixture.scalar)];
     let mut complete = || {
         answer
-            .needed_at(&scalar)
+            .open_at(&scalar)
             .expect("complete workload")
             .expect("supplied scalar")
     };
@@ -501,12 +501,12 @@ fn measure_dependencies(fixture: &Fixture, phase: Phase) {
             let witness = plan.key(&fixture.witness).expect("witness input");
             assert_eq!(needed.spells(&witness), !has_value);
         }
-        Phase::Must => {
-            let keys = measure(|| answer.must(label))
+        Phase::Required => {
+            let keys = measure(|| answer.required(label))
                 .expect("required inputs of workload")
                 .expect("terminal rule");
             assert!(
-                matches!(keys, MustKeys::Keys(_)),
+                matches!(keys, RequiredKeys::Keys(_)),
                 "more data can give every workload a value"
             );
         }

@@ -61,7 +61,7 @@ theorem prepared_entry {c : Ctx} {π : Place} (width : Usize.numBits = 64)
 end Lemma.Link.QueryContract
 
 namespace Lemma.Ir.RowFork
-open Lemma.Link Lemma.Link.QueryContract Lemma.Link.QueryTop Lemma.Link.MustLoop
+open Lemma.Link Lemma.Link.QueryContract Lemma.Link.QueryTop Lemma.Link.RequiredLoop
 
 theorem no_accepting_solution (nodes : List ir.program.Node) :
     ¬ ∃ origin A heap res, Solution origin false nodes (bare (context 62))

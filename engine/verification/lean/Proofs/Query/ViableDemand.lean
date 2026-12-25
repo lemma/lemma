@@ -20,13 +20,13 @@ mandatory. No accepted request supplies that path. -/
 theorem noCompletion_of_impossible
     (impossible : ¬ CanValue (c.accepting A).ctx A π) : NoCompletion c A π := by
   intro w ext success
-  have must : Must (c.accepting A).ctx A π [] := .never impossible
-  have supplied := must.required w
+  have required : RequiredByForm (c.accepting A).ctx A π [] := .never impossible
+  have supplied := required.required w
     ⟨success.1, ext.1, ext.2.1, ext.2.2.1, success.2.2.2.2⟩
   exact supplied success.1.empty_path
 
-theorem SemanticNeeded.viable (setup : Setup c A)
-    (need : SemanticNeeded c A π k) : ViableDemand c A π k := by
+theorem SemanticOpen.viable (setup : Setup c A)
+    (need : SemanticOpen c A π k) : ViableDemand c A π k := by
   obtain ⟨_,w,ext,success,_⟩ := need.completion
   refine ⟨covering c A setup π k need, Classical.byContradiction
     (fun h => noCompletion_of_impossible h w ext success), ?_⟩
@@ -41,7 +41,7 @@ theorem ViableDemand.shrinks (setup : Setup c A) (valid : Setup t A)
     (ext : Extends c t) (need : ViableDemand t A π k) : ViableDemand c A π k := by
   unfold ViableDemand ViableSources at need
   rw [Ctx.accepting_congr ext.1 ext.2.1 ext.2.2.1] at need
-  have shrink := fun p => QueryTheorems.needed_shrinks setup valid ext p k
+  have shrink := fun p => QueryTheorems.demand_shrinks setup valid ext p k
   refine ⟨shrink π need.1, need.2.1, ?_⟩
   intro Φ d test body ty eq
   exact (need.2.2 Φ d test body ty eq).imp (shrink _) fun arms =>
@@ -50,7 +50,7 @@ theorem ViableDemand.shrinks (setup : Setup c A) (valid : Setup t A)
 theorem ViableDemand.done {es : List Entry} {e : Entry} (setup : Setup c A)
     (law : TotalLaw c es) (entry : e ∈ es) :
     (¬ e.outcome.HasPresent → ∀ k, ¬ ViableDemand c A e.place k) ∧
-    ((∀ k, ¬ ViableDemand c A e.place k) → ∀ k, ¬ SemanticNeeded c A e.place k) :=
+    ((∀ k, ¬ ViableDemand c A e.place k) → ∀ k, ¬ SemanticOpen c A e.place k) :=
   ⟨fun complete k h => (Lemma.Ir.done c A es setup law e entry).1 complete k h.1,
    fun empty k h => empty k (h.viable setup)⟩
 

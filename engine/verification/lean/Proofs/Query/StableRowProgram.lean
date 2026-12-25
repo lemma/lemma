@@ -9,7 +9,7 @@ each lower definition have distinct sites. -/
 @[expose] public section
 namespace Lemma.Ir.RowFork
 
-open Lemma.Proofs Lemma.Link.MustLoop
+open Lemma.Proofs Lemma.Link.RequiredLoop
 
 def flag : Ty := .elem .boolean
 def result (e : Expr) : MemberDecl := ⟨0,flag,0,e,[]⟩
@@ -103,7 +103,7 @@ theorem fork (n : Nat) : MemberFork (program n) (body n) n := by
 
 theorem pending (n : Nat) :
     MayBePresent ((context n).widening (annotations n)) (place n) ∧
-    MustRule.Needs (bare (context n)) (Rc (bare (context n)) (some 0)) (place n) ⟨frame n 2,field n⟩ :=
+    RequiredRule.Needs (bare (context n)) (Rc (bare (context n)) (some 0)) (place n) ⟨frame n 2,field n⟩ :=
   missing_guard_pending (c := context n) (Φ := frame n 2) (m := guard)
     rfl (root_at n) rfl rfl rfl (field n) (.boolean true) flag
 

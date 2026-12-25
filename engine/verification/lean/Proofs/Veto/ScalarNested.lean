@@ -26,9 +26,9 @@ theorem nested_probe_exact {c : Ctx} {A : Annotations} {D : Definition}
         .choose (.name l) [(.name j,.name i)] (.elem .boolean))] (.elem .boolean)⟩
     let used := k = [.label l] ∨ k = [.label j] ∨ k = [.label q]
     (PathDemand c.empty A π guards k ↔ used) ∧
-    (SemanticNeeded c.empty A π k ↔ used) ∧
-    (RefinedMust c.empty A π guards k ↔ k = [.label l]) ∧
-    (SemanticMust c.empty A π k ↔ k = [.label l]) := by
+    (SemanticOpen c.empty A π k ↔ used) ∧
+    (RefinedRequired c.empty A π guards k ↔ k = [.label l]) ∧
+    (SemanticRequired c.empty A π k ↔ k = [.label l]) := by
   intro π used
   have different : j ≠ q := by
     rintro rfl
@@ -61,14 +61,14 @@ theorem nested_probe_exact {c : Ctx} {A : Annotations} {D : Definition}
       · simp [fresh,different]
       · rw [body]
         exact .repeated (.probe tree)
-  obtain ⟨path,_,_,must,needed,required⟩ := exact_inputs setup outer target regions active k
-  have relevance : SemanticNeeded c.empty A π k ↔ used := by
+  obtain ⟨path,_,_,req,needed,required⟩ := exact_inputs setup outer target regions active k
+  have relevance : SemanticOpen c.empty A π k ↔ used := by
     rw [needed]
     simp [paths,Reads,used,or_assoc,or_left_comm,or_comm]
-  have necessity : SemanticMust c.empty A π k ↔ k = [.label l] := by
+  have necessity : SemanticRequired c.empty A π k ↔ k = [.label l] := by
     rw [required]
     simp [paths,Reads,or_left_comm,or_comm]
     exact fun h => ⟨.inl h,.inl h⟩
-  exact ⟨path.trans relevance,relevance,must.trans necessity,necessity⟩
+  exact ⟨path.trans relevance,relevance,req.trans necessity,necessity⟩
 
 end Lemma.Ir.ScalarRoutes

@@ -42,7 +42,7 @@ theorem direct_both {guard : Usize}
   have move := steps (masks := dst.deref) (by rwa [deref_val]) (g := g) (by rwa [deref_val])
   obtain ⟨left,run,answers⟩ := move false
   obtain ⟨n,get,iff⟩ := answers.read atTarget
-  have actual : n = 0#usize ↔ SplitMust c c.ann g (.decision false) π k :=
+  have actual : n = 0#usize ↔ SplitRequired c c.ann g (.decision false) π k :=
     iff.trans ⟨fun hit => hit within,fun hit _ => hit⟩
   simp only [query.conditions.both,query.conditions.flags,Lemma_irPlanPremisesTableBuffer.fresh,
     uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,call,run,vec_index_ok get]
@@ -51,7 +51,7 @@ theorem direct_both {guard : Usize}
     exact ⟨false,by simp [zero],by simp [Joint,← actual,zero]⟩
   obtain ⟨right,run₂,answers₂⟩ := move true
   obtain ⟨n₂,get₂,iff₂⟩ := answers₂.read atTarget
-  have second : n₂ = 0#usize ↔ SplitMust c c.ann g (.decision true) π k :=
+  have second : n₂ = 0#usize ↔ SplitRequired c c.ann g (.decision true) π k :=
     iff₂.trans ⟨fun hit => hit within,fun hit _ => hit⟩
   simp only [zero,bne_self_eq_false,Bool.false_eq_true,↓reduceIte,run₂,uncurry,bind_ok,
     vec_index_ok get₂]

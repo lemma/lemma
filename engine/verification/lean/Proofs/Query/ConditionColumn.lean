@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.ConditionMandatory
 public import Proofs.Query.ConditionCandidates
-public import Proofs.Query.RustMustSet
+public import Proofs.Query.RustRequiredSet
 public import Proofs.Query.GraphGivensLoop
 
 @[expose] public section
@@ -10,7 +10,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Conditions
 
-open Lemma.eval query.conditions QueryMust QueryTable PlanRoom
+open Lemma.eval query.conditions QueryRequired QueryTable PlanRoom
 
 variable {h : heap.Heap} {es : List Entry} {c : Ctx} {region : Region c} {answers : Answers}
   {id : Usize} {k : Key} {base : Place → Bool} {nodes : List ir.program.Node}

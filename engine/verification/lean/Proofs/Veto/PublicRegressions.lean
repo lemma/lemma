@@ -68,7 +68,7 @@ theorem ExactInputsAt.repeated_choice {x : Expr} (setup : Setup c.empty A)
     refine .branch (not_not.mpr free) (fun _ => .absent (not_not.mpr .number)) (fun no => ?_)
     cases (yes guard.aligned).symm.trans (no guard.aligned)
   · rintro rfl
-    exact (RequiredKey.bounds setup).1 (ForcesGuard.choice.must root)
+    exact (Required.bounds setup).1 (ForcesGuard.choice.required root)
 
 /-- A successful subtraction produces zero on every assignment but
     evaluating it requires the same operand twice. -/
@@ -109,11 +109,11 @@ theorem ExactInputsAt.independent_choice {x y : Nat} {left right : MemberDecl}
     rintro i n member number rfl
     cases root.member.symm.trans member
     cases root.boolean.symm.trans number
-  obtain ⟨_,needed,_,necessary,_,must⟩ := independent_choice_exact setup root.definition
+  obtain ⟨_,needed,_,necessary,_,req⟩ := independent_choice_exact setup root.definition
     root.member root.input root.boolean hx gx tx (different x left hx tx)
     hy gy tyy (different y right hy tyy) xy target Set.univ k
   refine ⟨⟨?_,fun h => GuardedDemand.cover setup (needed.mpr h)⟩,needed,
-    must.trans necessary,necessary⟩
+    req.trans necessary,necessary⟩
   intro hit
   obtain ⟨ρ,read,_,src⟩ := hit.1.2.2 ⟨_,_,_,_,_,rfl⟩
   have scalar : ∀ i n, D.member i = some n → n.expr = .given i none →

@@ -5,10 +5,10 @@ public import Specification.Ir.ConditionalQuery
 public import Specification.Ir.ViableDemand
 public import Specification.Ir.Query
 public import Specification.Ir.Execution
-public import Specification.Ir.MustOrder
+public import Specification.Ir.RequiredOrder
 
 /-! Theorem 0, answering: the functions of the core (`Functions`) and what they must give
-(`Answering`). They are stated after the query (`Query.lean`), whose sets of keys `query` and `must`
+(`Answering`). They are stated after the query (`Query.lean`), whose sets of keys `query` and `required`
 give; the propositions that `Answering` uses of the answers are in `Theorems.lean`.
 
 A call of a function is a run (`Execution.Run`): it returns, it stops for a resource of the machine,
@@ -22,8 +22,8 @@ namespace Lemma.Ir
 
 open Execution
 
-/-- What `must` gives: every key, or a finite list of keys. -/
-inductive MustKeys where
+/-- What `required` gives: every key, or a finite list of keys. -/
+inductive RequiredKeys where
   | all
   | keys (ks : List Key)
 
@@ -52,13 +52,13 @@ structure Functions where
   /-- `query`: the keys that the answer for a place may still need and those it knows, as key
   graphs (`KeyGraph.Spells`). -/
   query : Ctx → Annotations → Place → Run (KeyGraph × KeyGraph)
-  /-- `must`: every key, or keys without which the place never has a value (`RequiredKey`). -/
-  must : Ctx → Annotations → Place → Run MustKeys
+  /-- `required`: every key, or keys without which the place never has a value (`Required`). -/
+  required : Ctx → Annotations → Place → Run RequiredKeys
 
 /-- The work of the calls, as numbers of the call alone: of `plan` and the list check, by the program and
 its evidence; of `intake`, by the context; of a call that
 makes an answer, by the
-request and the answer, and of `query` and `must`, by the request, the annotations and the place.
+request and the answer, and of `query` and `required`, by the request, the annotations and the place.
 They are given with the functions and read with them (`Answering`): the work that the Rust does is
 `Link.works`. -/
 structure Works where
@@ -66,7 +66,7 @@ structure Works where
   request : Ctx → Nat
   answer : Ctx → List Entry → Nat
   query : Ctx → Annotations → Place → Nat
-  must : Ctx → Annotations → Place → Nat
+  required : Ctx → Annotations → Place → Nat
 
 /-- Theorem 0, answering: for the programs that `plan` takes (`Program.Representable`) and the
 working precision that the functions decide (`Faithful`), every run meets its contract
@@ -89,13 +89,13 @@ working precision that the functions decide (`Faithful`), every run meets its co
   order in which the answer of `total` holds them, when the machine has the indices that the work
   of that answer asks;
 - `query`, for a place that has an entry in the answer of `total`, returns two key graphs that spell
-  exactly `GuardedDemand` and `Known`. `GuardedDemand` holds every missing key that can enable a
-  value (`SemanticNeeded`) and only keys of missing sources (`SourceDemand`); it can hold a key that
-  cannot enable a value (`Answering.supplied_zero_query`). `must` returns every key, and then every
-  key is in `RequiredKey`, or exactly the keys of `RequiredKey`, in ascending order
-  (`Key.Before`), which determines the list. `RequiredKey` holds every key of
-  `Must` and only keys without which the place never has a value (`SemanticMust`). The two sets
-  equal `SemanticNeeded` and `SemanticMust` on the fragments of `ExactInputsAt` only. Both return
+  exactly `Open` and `Known`. `Open` holds every missing key that can enable a
+  value (`SemanticOpen`) and only keys of missing sources (`SourceDemand`); it can hold a key that
+  cannot enable a value (`Answering.supplied_zero_query`). `required` returns every key, and then every
+  key is in `Required`, or exactly the keys of `Required`, in ascending order
+  (`Key.Before`), which determines the list. `Required` holds every key of
+  `RequiredByForm` and only keys without which the place never has a value (`SemanticRequired`). The two sets
+  equal `SemanticOpen` and `SemanticRequired` on the fragments of `ExactInputsAt` only. Both return
   when the machine has the indices that their work asks, and they stop only when it does not.
 
 The reports are given in the order `Report.Before`: by the spot in the order of `Program.spots`,
@@ -122,10 +122,10 @@ def Answering (F : Functions) (W : Works) : Prop :=
     (F.explain c A π).Meets F.machine (demand (W.answer c ts))
       (fun xs => ExplainLaw c π xs ∧ Entries.Agree xs ts ∧ xs.Sublist ts) ∧
     (F.query c A π).Meets F.machine (demand (W.query c A π)) (fun g =>
-      (∀ k, GuardedDemand c A π Set.univ k ↔ g.1.Spells k) ∧ (∀ k, Known c A π k ↔ g.2.Spells k)) ∧
-    (F.must c A π).Meets F.machine (demand (W.must c A π)) (fun mk =>
+      (∀ k, Open c A π k ↔ g.1.Spells k) ∧ (∀ k, Known c A π k ↔ g.2.Spells k)) ∧
+    (F.required c A π).Meets F.machine (demand (W.required c A π)) (fun mk =>
       match mk with
-      | .all => ∀ k, RequiredKey c A π k
-      | .keys ks => ks.Pairwise Key.Before ∧ ∀ k, RequiredKey c A π k ↔ k ∈ ks))
+      | .all => ∀ k, Required c A π k
+      | .keys ks => ks.Pairwise Key.Before ∧ ∀ k, Required c A π k ↔ k ∈ ks))
 
 end Lemma.Ir

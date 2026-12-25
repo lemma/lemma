@@ -38,8 +38,8 @@ noncomputable def querySlots (c : Ctx) (π : Place) (retained : Nat := 0) : Nat 
     (max (max (C.walk + walk) (C.walk * walk))
       (18 * (totalWork c + retained + queryCost c π + queryReserve c π + 1) + 1))
 
-noncomputable def mustSlots (c : Ctx) (π : Place) (retained : Nat := 0) : Nat :=
-  18 * (totalWork c + retained + mustCost c π + 1) + 1
+noncomputable def requiredSlots (c : Ctx) (π : Place) (retained : Nat := 0) : Nat :=
+  18 * (totalWork c + retained + requiredCost c π + 1) + 1
 
 variable {retained : Nat}
 
@@ -59,11 +59,11 @@ theorem querySlots_sufficient (hin : QueryInputs ctx heap c memo es pi π)
   rw [rows]
   exact ⟨budget.1.1,budget.2.1.1,budget.2.1.2,budget.1.2,by omega⟩
 
-theorem mustSlots_sufficient (hin : QueryInputs ctx heap c memo es pi π)
-    (cells : heap.cells.val.length ≤ totalWork c + retained) (budget : mustSlots c π retained ≤ bound) :
-    es.length ≤ bound ∧ 18 * (heap.cells.val.length + mustCost c π + 1) + 1 ≤ bound := by
+theorem requiredSlots_sufficient (hin : QueryInputs ctx heap c memo es pi π)
+    (cells : heap.cells.val.length ≤ totalWork c + retained) (budget : requiredSlots c π retained ≤ bound) :
+    es.length ≤ bound ∧ 18 * (heap.cells.val.length + requiredCost c π + 1) + 1 ≤ bound := by
   have := total_marks hin.total
-  unfold mustSlots at budget
+  unfold requiredSlots at budget
   omega
 
 open Aeneas.Std.WP PlanRoom Lemma.eval eval.query.table eval.query.world QueryTable WorldStorage
@@ -96,7 +96,7 @@ theorem checked_dependencies {start : eval.heap.Heap}
     exact fun _ _ loc entry => ⟨rep,wf,small,fits,precision,setup,table,law,loc,entry⟩
 
 
-open QueryDepthW QueryDepthW.Rank QueryDepthW.Family WorldEnsure MustLoop
+open QueryDepthW QueryDepthW.Rank QueryDepthW.Family WorldEnsure RequiredLoop
 
 noncomputable def wideningStorageOfBytes {part : Usize}
     (hin : QueryInputs ctx heap c memo es pi π)

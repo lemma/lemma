@@ -9,7 +9,7 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
 
 namespace Lemma.Ir.Execution.Inspection
 
-open Lemma.eval query.inspection QueryMust InspectionScan InspectionMarks Lemma.Link.Lists
+open Lemma.eval query.inspection QueryRequired InspectionScan InspectionMarks Lemma.Link.Lists
 
 /-- Each remaining iteration can intern at most one path cell. The
 semantic state records the keys still owed by earlier entries. -/

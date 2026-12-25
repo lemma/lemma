@@ -19,7 +19,7 @@ theorem optional_row (hs : Setup w A) (ht : TotalLaw w es)
     (he : e ∈ es) {v : Value} (hv : e.outcome = .val v)
     (q : Key) (l j : Nat)
     (absent : ∀ n, w.req (q ++ [.label l]) = some (.rows n) → j > n) (rest : Key) :
-    ¬ Must c A e.place (q ++ [.label l, .position j] ++ rest) := by
+    ¬ RequiredByForm c A e.place (q ++ [.label l, .position j] ++ rest) := by
   intro hm
   apply unavoidable c w A es hs ht hp hd ha e he _ hm _ v hv
   by_contra supplied

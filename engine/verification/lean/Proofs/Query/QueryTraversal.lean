@@ -76,7 +76,7 @@ def Traversed (m : Machine) (live : M → List Event → Prop) (prior : List Eve
          m.grants (prior ++ before) bytes = false))
 
 abbrev PendingReturn := core.result.Result
-  (query.machine.Closed × Option query.machine.Musts) storage.Stop ×
+  (query.machine.Closed × Option query.machine.Requireds) storage.Stop ×
   eval.query.world.World × eval.heap.Heap
 
 /-- Pending traversal retains the solver and the extension of the input
@@ -86,7 +86,7 @@ def PendingTraversed (m : Machine) (live : M → List Event → Prop) (prior : L
     (P : Nat) (rt : Rate) (fee U cells : Nat) (pi : eval.outcome.Place) (π : Place)
     (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place)
     (direct : Result PendingReturn)
-    (r : core.result.Result (query.machine.Closed × Option query.machine.Musts) storage.Stop ×
+    (r : core.result.Result (query.machine.Closed × Option query.machine.Requireds) storage.Stop ×
       eval.query.world.World × eval.heap.Heap × M) : Prop :=
   ∃ writes, Addressable m.bits writes ∧
     ((live r.2.2.2 (prior ++ writes) ∧ Passed m (prior ++ writes) ∧
@@ -118,7 +118,7 @@ theorem ClosureHost.traverse_pending
       unitAdds C (walkAdds C U) + 1) + 1 ≤ bound)
     (active : live state prior) (pass : Passed m prior) :
     query.machine.try_viable_pending (query.machine.ClosureBuffer.Blanket host)
-      (query.machine.MustBuffer.Blanket host) W heap pi state ⦃ r =>
+      (query.machine.RequiredBuffer.Blanket host) W heap pi state ⦃ r =>
       PendingTraversed m live prior C ctx nodes c S P rt fee U (cells + pendingCost c e.place P C.insts)
         pi e.place W heap ps (query.machine.viable_pending W heap pi) r ⦄ := by
   have size := start.size

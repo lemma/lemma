@@ -35,4 +35,9 @@ def LabelPass (c : Ctx) (A : Annotations) (π : Place) (guards : Set Place) (l :
 def GuardedDemand (c : Ctx) (A : Annotations) (π : Place) (guards : Set Place) (k : Key) : Prop :=
   WideDemand c A π k ∧ ∀ l, k.getLast? = some (.label l) → LabelPass c A π guards (l,k.tail.isEmpty)
 
+/-- `open`: the keys without a value that can give the place a value, as `query` returns them. No
+other key without a value can. It can hold a key that cannot either (`Answering.supplied_zero_query`). -/
+abbrev Open (c : Ctx) (A : Annotations) (π : Place) : Key → Prop :=
+  GuardedDemand c A π Set.univ
+
 end Lemma.Ir

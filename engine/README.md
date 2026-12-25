@@ -66,7 +66,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(!answer["result"].explain().steps().is_empty());
 
     let incomplete = plan.evaluate(effective_at, evaluation_at, data! {})?;
-    assert!(incomplete["result"].needed().contains("local_tax.income"));
+    assert!(incomplete["result"].open().contains("local_tax.income"));
     Ok(())
 }
 ```
@@ -97,7 +97,13 @@ Call `plan.input_schema(effective_at)?` to generate a Draft 2020-12 JSON Schema 
 
 For the annual return above, the input object is `{"local_tax.income":"100"}`. The bound field `federal_tax.income` is absent. Write decimals as strings, amounts as strings such as `"4.50 eur"`, booleans as JSON booleans and lists as arrays. Row fields use paths relative to their row. Recursive lists refer to reusable row definitions in `$defs`. Suggestions appear in `examples` and literal fallbacks in `default`.
 
-The schema describes a form for the selected plan. Use `outcome.needed().paths()` to list concrete input paths in query order. Use `outcome.needed().contains("staff.2.salary")` to check a path, including a possible future row without a concrete position yet. A partial request can be evaluated even when it omits a field marked required in the form. Unit resolution, constraints and admission still run in the engine. A host that limits array sizes can use `plan.input_schema_with_max_items(effective_at, 7)` to apply that limit to every list in its document.
+The schema describes a form for the selected plan. An evaluated outcome tells which data matters to it:
+
+- `outcome.required()` lists the data without which it never has a value, whatever else is supplied. It is the same for every request. `None` means that no data gives it a value.
+- `outcome.open()` holds the data without a value that can still matter to it. No other data without a value can give it one. It can hold data that turns out not to help, such as `x` in `x / i` when `i` is 0. If it is empty and there is no value, there never is one.
+- `outcome.known()` holds the data with a value, supplied or by default, that it can use. Changing data that is neither open nor known doesn't change the outcome.
+
+`open` and `known` list concrete paths with `paths()` and check one with `contains("staff.2.salary")`, including a possible future row without a concrete position yet. A partial request can be evaluated even when it omits a field marked required in the form. Unit resolution, constraints and admission still run in the engine. A host that limits array sizes can use `plan.input_schema_with_max_items(effective_at, 7)` to apply that limit to every list in its document.
 
 Use `engine.load_in(repository, document)` to load a dependency bundle. Planning reports `Error::MissingRepository` when a named repository is absent. A caller that fetches bundles can report a failed fetch with `Error::Registry`, its `RegistryErrorKind` and the import location. The engine does no network I/O.
 
@@ -179,7 +185,7 @@ Create a fresh `Input` for each call. Use `input.set(&plan, "first.income", valu
 
 Read a named outcome with `answer.get("first.net")`. Use `plan.label("net")` for a root rule’s label and `answer.explain` for its reads. For ordered violation sources use `answer.violations(label)?` or `answer.violations_at(&path)?`. An unknown label or path gives `None`. A value gives an empty list. Allocation failure returns `RequestError::AllocationRefused`.
 
-`answer.query` returns the Needed and Known graphs. `answer.must` returns mandatory keys. A caller path can map to multiple internal keys across selectable versions. Check `answer.keys` against the graph.
+`answer.query` returns the graphs of the open and the known keys. `answer.required` returns the required keys. A caller path can map to multiple internal keys across selectable versions. Check `answer.keys` against the graph.
 
 ### Input values
 

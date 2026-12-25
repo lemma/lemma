@@ -69,7 +69,7 @@ Use `engine.evaluate(options)` or its alias `engine.run(options)`. Each call tak
 - Set `explain: true` to include each rule's explanation graph. A step's `reads` are indexes into earlier steps.
 - Add `explain_levels` to stop after that number of levels of rules. A step with `more: true` has steps that are left out: request its `path`, such as `staff.2.salary`, in `rules` to explain it.
 
-Read `response.results[rule]` for the formatted `result`, typed `value`, `missing_data` paths and `violations`. A number's exact rational value has a sign flag and decimal strings for its numerator and denominator. A violated rule has `vetoed: true` and reports the requirements that prevented a value. A row result's `row.index` points into `response.rows`. Its `row.instance` uses one-based paths such as `menu.2`.
+Read `response.results[rule]` for the formatted `result`, typed `value`, `violations`, and the `required` and `open` data paths. `required` is the data without which the rule never has a value (`null` when no data gives it one). `open` is the data without a value that can still give it one. A number's exact rational value has a sign flag and decimal strings for its numerator and denominator. A violated rule has `vetoed: true` and reports the requirements that prevented a value. A row result's `row.index` points into `response.rows`. Its `row.instance` uses one-based paths such as `menu.2`.
 
 ## Documents and metadata
 

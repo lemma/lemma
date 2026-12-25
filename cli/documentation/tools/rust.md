@@ -35,7 +35,7 @@ rule total: base_salary + bonus
     assert!(!answer["total"].explain().steps().is_empty());
 
     let incomplete = plan.evaluate(effective_at, evaluation_at, data! {})?;
-    assert!(incomplete["total"].needed().contains("base_salary"));
+    assert!(incomplete["total"].open().contains("base_salary"));
     Ok(())
 }
 ```
@@ -56,7 +56,7 @@ the second row.
 
 Read a typed result with `outcome.value()` and its ordered violation sources
 with `outcome.violations()`. Use `outcome.format()` for display.
-`outcome.needed()` and `outcome.explain()` compute their answers on demand.
+`outcome.required()` lists the data without which the outcome never has a value. `outcome.open()` holds the data without a value that can still give it one, and `outcome.known()` the data with a value that it can use. These and `outcome.explain()` compute their answers on demand.
 `outcome.explain_to(levels)` stops after a number of levels of rules. Look up the
 path of a step with `more` using `answer.rule(path)` to continue from there.
 

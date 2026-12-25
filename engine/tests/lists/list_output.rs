@@ -512,7 +512,7 @@ rule child_count: root.children -> count
         .iter()
         .all(|d| d.reference.to_string() != "root.children"));
     assert!(evaluate(&engine, "catalog", Data::new())["child_count"]
-        .needed()
+        .open()
         .is_empty());
 }
 

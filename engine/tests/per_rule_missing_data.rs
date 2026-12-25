@@ -9,7 +9,7 @@ use lemma_engine::{Answer, Data, Engine, Requirement};
 fn assert_gate(answer: &Answer, name: &str, decision: &str, possible: &[&str]) {
     assert_eq!(present_paths(answer, name), [decision]);
     for path in possible {
-        assert!(answer[name].needed().contains(path), "{path}");
+        assert!(answer[name].open().contains(path), "{path}");
     }
 }
 
@@ -31,7 +31,7 @@ rule main: expensive
         .evaluate("demo", "2026", "2026", data)
         .expect("evaluate");
     let outcome = &response["main"];
-    let md = outcome.needed();
+    let md = outcome.open();
     assert!(
         md.contains("expensive"),
         "expensive is still needed via default body; must not be released when flag=false: {outcome:?}"
@@ -56,7 +56,7 @@ rule main: a and b and c
         .evaluate("demo", "2026", "2026", data)
         .expect("evaluate");
     let outcome = &response["main"];
-    let md = outcome.needed();
+    let md = outcome.open();
     assert!(
         !md.contains("b"),
         "b must be released when a=false (outer And short-circuits): {outcome:?}"
@@ -86,7 +86,7 @@ rule main: a and b and c
         .evaluate("demo", "2026", "2026", data)
         .expect("evaluate");
     let outcome = &response["main"];
-    let md = outcome.needed();
+    let md = outcome.open();
     assert!(
         !md.contains("c"),
         "c must be released when b=false (inner And short-circuits): {outcome:?}"
@@ -122,7 +122,7 @@ rule main: shared
         .evaluate("demo", "2026", "2026", data)
         .expect("evaluate");
     let outcome = &response["main"];
-    let md = outcome.needed();
+    let md = outcome.open();
     assert!(
         !md.contains("shared"),
         "all routes to shared are dead when flag_b arm is taken; must be released: {outcome:?}"
@@ -151,7 +151,7 @@ rule main: 1
         .evaluate("demo", "2026", "2026", data)
         .expect("evaluate");
     let outcome = &response["main"];
-    let md = outcome.needed();
+    let md = outcome.open();
     assert!(
         !md.contains("expensive"),
         "flag=false → default wins → arm body expensive must be released: {outcome:?}"
@@ -182,7 +182,7 @@ rule main: expensive
         .evaluate("demo", "2026", "2026", data)
         .expect("evaluate");
     let outcome = &response["main"];
-    let md = outcome.needed();
+    let md = outcome.open();
     assert!(
         !md.contains("expensive"),
         "both routes to expensive are blocked by two independent piecewise decisions; \
@@ -207,7 +207,7 @@ rule main: a + b
         .expect("evaluate");
     let main = &response["main"];
     assert!(main.value().is_some(), "{main:?}");
-    assert!(main.needed().is_empty(), "{main:?}");
+    assert!(main.open().is_empty(), "{main:?}");
 }
 
 #[test]
@@ -258,7 +258,7 @@ rule main: prefilled + suggested + required
     let response = engine
         .evaluate("demo", "2026", "2026", lemma_engine::data! {})
         .expect("evaluate");
-    let md = response["main"].needed();
+    let md = response["main"].open();
     assert!(!md.contains("prefilled"));
     assert!(md.contains("suggested"));
     assert!(md.contains("required"));
@@ -300,7 +300,7 @@ rule r2: y
         .unwrap();
     let r1 = response.get("r1").unwrap();
     assert_eq!(present_paths(&response, "r1"), ["x"]);
-    assert!(!r1.needed().contains("y"));
+    assert!(!r1.open().contains("y"));
     assert!(r1
         .explain()
         .iter()
@@ -326,9 +326,9 @@ rule r2: s + t
     let response = engine
         .evaluate("demo", "2026", "2026", lemma_engine::data! {"s":3})
         .unwrap();
-    assert!(response["r1"].needed().is_empty());
+    assert!(response["r1"].open().is_empty());
     assert_eq!(present_paths(&response, "r2"), ["t"]);
-    assert!(!response["r2"].needed().contains("s"));
+    assert!(!response["r2"].open().contains("s"));
 }
 
 #[test]
@@ -346,7 +346,7 @@ rule incomplete: need
         .evaluate("demo", "2026", "2026", Data::new())
         .unwrap();
     assert!(
-        response["ok"].needed().is_empty(),
+        response["ok"].open().is_empty(),
         "ok must have empty missing_data: {:?}",
         present_paths(&response, "ok")
     );
@@ -371,7 +371,7 @@ fn c1_mode_unbound_lists_mode_and_live_arm_inputs() {
         .evaluate("chooser", "2026", "2026", lemma_engine::data! {})
         .expect("evaluate");
     let outcome = &response["result"];
-    let md = outcome.needed();
+    let md = outcome.open();
     assert!(md.contains("mode"), "mode: {outcome:?}");
     assert!(
         md.contains("simple_input"),
@@ -396,7 +396,7 @@ fn c2_mode_simple_prunes_complex_inputs() {
         .evaluate("chooser", "2026", "2026", data)
         .expect("evaluate");
     let outcome = &response["result"];
-    let md = outcome.needed();
+    let md = outcome.open();
     assert!(
         !md.contains("complex_input_a"),
         "complex pruned: {outcome:?}"
@@ -421,7 +421,7 @@ fn c3_mode_complex_prunes_simple_input() {
         .evaluate("chooser", "2026", "2026", data)
         .expect("evaluate");
     let outcome = &response["result"];
-    let md = outcome.needed();
+    let md = outcome.open();
     assert!(!md.contains("simple_input"), "simple pruned: {outcome:?}");
     assert!(md.contains("complex_input_a"), "{outcome:?}");
     assert!(md.contains("complex_input_b"), "{outcome:?}");
@@ -447,7 +447,7 @@ rule main: expensive * 2
         .evaluate("demo", "2026", "2026-03-07", data)
         .expect("evaluate");
     let outcome = &response["main"];
-    let md = outcome.needed();
+    let md = outcome.open();
     assert!(
         !md.contains("expensive"),
         "unless win must release default-only expensive: {outcome:?}"
@@ -473,7 +473,7 @@ rule main: 1
         .evaluate("demo", "2026", "2026", lemma_engine::data! {})
         .expect("evaluate");
     let outcome = &response["main"];
-    let md = outcome.needed();
+    let md = outcome.open();
     assert!(
         !md.contains("flag"),
         "statically dead unless must not require flag: {outcome:?}"
@@ -503,7 +503,7 @@ rule main: flag and expensive > 0
         .evaluate("demo", "2026", "2026", data)
         .expect("evaluate");
     let outcome = &response["main"];
-    let md = outcome.needed();
+    let md = outcome.open();
     assert!(
         !md.contains("expensive"),
         "false and must not need expensive: {outcome:?}"
@@ -525,7 +525,7 @@ rule main: a + b + c
         .evaluate("demo", "2026", "2026", lemma_engine::data! {})
         .expect("evaluate");
     let outcome = &response["main"];
-    let md = outcome.needed();
+    let md = outcome.open();
     assert!(md.contains("a"), "{outcome:?}");
     assert!(md.contains("b"), "{outcome:?}");
     assert!(md.contains("c"), "{outcome:?}");
@@ -554,7 +554,7 @@ rule main: missing_factor * loading
         .evaluate("demo", "2026", "2026", data)
         .expect("evaluate");
     let outcome = &response["main"];
-    let md = outcome.needed();
+    let md = outcome.open();
     assert!(
         md.contains("missing_factor"),
         "live unbound product operand must remain: {outcome:?}"
@@ -592,7 +592,7 @@ rule main: missing_flag and (loading > 0)
         .evaluate("demo", "2026", "2026", data)
         .expect("evaluate");
     let outcome = &response["main"];
-    let md = outcome.needed();
+    let md = outcome.open();
     assert!(
         md.contains("missing_flag"),
         "propagating left MissingData must remain listed: {outcome:?}"
@@ -630,11 +630,11 @@ fn assert_sources(
             assert_eq!(&source.requirement, requirement);
             assert_eq!(source.message.as_deref(), *message);
             if *requirement == Requirement::Present {
-                assert!(main.needed().contains(path), "{path}: {main:?}");
+                assert!(main.open().contains(path), "{path}: {main:?}");
             }
         }
         assert_eq!(
-            main.needed().is_empty(),
+            main.open().is_empty(),
             expected
                 .iter()
                 .all(|(_, req, _)| *req != Requirement::Present)
@@ -812,8 +812,8 @@ rule main: missing_flag and (base > 0)
                 Some("main: Required data 'missing_flag' was not provided., no rate")
             );
         }
-        assert!(main.needed().contains("missing_flag"));
-        assert!(!main.needed().contains("age"));
+        assert!(main.open().contains("missing_flag"));
+        assert!(!main.open().contains("age"));
     }
 }
 
@@ -841,7 +841,7 @@ rule main: missing_flag and (base > 0)
         Some(lemma_engine::Value::Boolean(false))
     ));
     assert!(main.violations().is_empty());
-    assert!(main.needed().is_empty());
+    assert!(main.open().is_empty());
 }
 
 #[test]
@@ -860,7 +860,7 @@ rule z: x and y
             .expect("evaluate");
         let z = &answer["z"];
         assert!(z.value().is_none());
-        assert!(z.needed().is_empty());
+        assert!(z.open().is_empty());
         assert_eq!(
             z.violations()
                 .iter()
@@ -920,7 +920,7 @@ rule main: missing_threshold > loading
         .evaluate("demo", "2026", "2026", data)
         .expect("evaluate");
     let outcome = &response["main"];
-    let md = outcome.needed();
+    let md = outcome.open();
     assert!(
         md.contains("missing_threshold"),
         "live unbound comparison left must remain: {outcome:?}"
@@ -1177,8 +1177,8 @@ rule main: a + b
     let graph = explained["main"].explain();
     for main in [&plain["main"], &explained["main"]] {
         assert!(main.value().is_none());
-        assert!(main.needed().contains("b"));
-        assert!(!main.needed().contains("a"));
+        assert!(main.open().contains("b"));
+        assert!(!main.open().contains("a"));
         assert_eq!(main.format(), None);
         assert_eq!(
             serde_json::to_value(main.violations()).expect("sources"),
@@ -1202,7 +1202,7 @@ rule main: a
         .expect("evaluate");
     let main = &response["main"];
     assert!(!main.explain().is_empty());
-    assert!(main.needed().is_empty(), "{main:?}");
+    assert!(main.open().is_empty(), "{main:?}");
 }
 
 // Structure / show keys / order
@@ -1266,7 +1266,7 @@ rule name: prev.name
         .data
         .iter()
         .any(|d| d.reference.name == "code"));
-    assert!(!response["name"].needed().contains("prev.code"));
+    assert!(!response["name"].open().contains("prev.code"));
 }
 fn assert_attach_invariant(response: &Answer) {
     let mut count = 0;
@@ -1274,8 +1274,8 @@ fn assert_attach_invariant(response: &Answer) {
         for source in result.violations() {
             if source.requirement == Requirement::Present {
                 count += 1;
-                assert!(!result.needed().is_empty(), "{name}");
-                assert!(result.needed().contains(&source.path), "{name}: {source:?}");
+                assert!(!result.open().is_empty(), "{name}");
+                assert!(result.open().contains(&source.path), "{name}: {source:?}");
             }
         }
     }
@@ -1434,14 +1434,14 @@ fn g6_two_hop_import_rule_attach_invariant() {
         };
         assert_eq!(source.requirement, lemma_engine::Requirement::Present);
         assert_eq!(source.path, "h.message_type_table.code");
-        assert!(via.needed().contains(&source.path));
+        assert!(via.open().contains(&source.path));
         if explain {
             assert_eq!(
                 via.explain().to_string().lines().next(),
                 Some("via: Required data 'h.message_type_table.code' was not provided.")
             );
         }
-        assert!(via.needed().contains("h.message_type_table.code"));
+        assert!(via.open().contains("h.message_type_table.code"));
     }
 }
 
@@ -1472,7 +1472,7 @@ rule via: h.lookup
         present_paths(&response, "via"),
         ["h.message_type_table.code"]
     );
-    assert!(!response["via"].needed().contains("code"));
+    assert!(!response["via"].open().contains("code"));
 }
 
 #[test]
@@ -1508,7 +1508,7 @@ rule main: expensive unless flag then 0
     let gated = engine
         .evaluate("demo", "2026", "2026", lemma_engine::data! {"flag":true})
         .unwrap();
-    assert!(gated["main"].needed().is_empty());
+    assert!(gated["main"].open().is_empty());
     assert_eq!(gated["main"], 0);
 }
 
@@ -1620,8 +1620,8 @@ rule result: veto "pick mode"
         present_paths(&complex, "result"),
         ["complex_input_a", "complex_input_b"]
     );
-    assert!(!complex["result"].needed().contains("priority"));
-    assert!(!complex["result"].needed().contains("simple_input"));
+    assert!(!complex["result"].open().contains("priority"));
+    assert!(!complex["result"].open().contains("simple_input"));
     let high = engine
         .evaluate(
             "chooser",
@@ -1636,7 +1636,7 @@ rule result: veto "pick mode"
         "mode",
         &["complex_input_a", "complex_input_b"],
     );
-    assert!(!high["result"].needed().contains("simple_input"));
+    assert!(!high["result"].open().contains("simple_input"));
     let middle = engine
         .evaluate(
             "chooser",
@@ -1645,7 +1645,7 @@ rule result: veto "pick mode"
             lemma_engine::data! {"mode":"simple","priority":"high"},
         )
         .unwrap();
-    assert!(middle["result"].needed().is_empty());
+    assert!(middle["result"].open().is_empty());
     assert_eq!(middle["result"], 100);
 }
 // An unresolved comparison keeps the guarded input reachable.
@@ -1669,7 +1669,7 @@ fn unbound_missing(condition: &str) -> Vec<String> {
     assert_eq!(present_paths(&answer, "z"), ["x"]);
     ["x", "y"]
         .into_iter()
-        .filter(|key| answer["z"].needed().contains(key))
+        .filter(|key| answer["z"].open().contains(key))
         .map(str::to_owned)
         .collect()
 }
@@ -1727,7 +1727,7 @@ fn ordered_dispatch_decided_false_releases_then_arm() {
         data.insert("x", x.parse::<i64>().unwrap());
         let response = engine.evaluate("demo", "2026", "2026", data).unwrap();
         assert_eq!(response["z"], 0, "{label}");
-        assert!(response["z"].needed().is_empty(), "{label}");
+        assert!(response["z"].open().is_empty(), "{label}");
     }
 }
 
@@ -1747,7 +1747,7 @@ rule z: 0 unless x / denom > 3 then y
     data.insert("denom", 0);
     let response = engine.evaluate("demo", "2026", "2026", data).unwrap();
     let z = &response["z"];
-    assert!(z.needed().is_empty());
+    assert!(z.open().is_empty());
     let sources = z.violations();
     assert_eq!(sources.len(), 1);
     assert_eq!(sources[0].requirement, Requirement::DivisorNotZero);

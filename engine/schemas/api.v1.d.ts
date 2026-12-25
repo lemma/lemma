@@ -116,6 +116,7 @@ export interface ShowProperty {
   "default"?: string | boolean | Array<string | boolean> | Array<Record<string, string | boolean>>;
   "x-lemma-path": Array<{   "uses": string;   "spec": string; }>;
   "x-lemma-type": ShowType;
+  "x-lemma-needed-by-rules": Array<string>;
   "pattern"?: string;
   "enum"?: Array<string>;
   "allOf"?: Array<{   "items": {   "pattern": string; }; }>;
@@ -187,5 +188,6 @@ export interface Show {
   "properties": Record<string, ShowProperty>;
   "$defs": Record<string, ShowRow>;
   "x-lemma-rules": Record<string, ShowRule>;
+  "x-lemma-row-field-needed-by-rules"?: Record<string, Record<string, Array<string>>>;
   "x-lemma-effective-from": string | null;
 }

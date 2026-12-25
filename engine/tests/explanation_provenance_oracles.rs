@@ -479,10 +479,10 @@ fn observed(answer: &lemma_engine::Answer, paths: &[&str]) -> Vec<serde_json::Va
                 "name": name,
                 "value": outcome.value(),
                 "violations": outcome.violations(),
-                "needs_nothing": outcome.needed().is_empty(),
+                "needs_nothing": outcome.open().is_empty(),
                 "needed": paths
                     .iter()
-                    .map(|path| outcome.needed().contains(path))
+                    .map(|path| outcome.open().contains(path))
                     .collect::<Vec<_>>(),
             })
         })

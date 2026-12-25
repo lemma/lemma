@@ -46,7 +46,7 @@ rule label: "amount due"
     assert_eq!(a["valid"].format(), Some("true"));
     assert_eq!(a["label"].format(), Some("amount due"));
     assert_eq!(a["missing"].format(), None);
-    assert!(a["missing"].needed().contains("missing"));
+    assert!(a["missing"].open().contains("missing"));
     Ok(())
 }
 
@@ -119,7 +119,7 @@ rule first_fee: first_bank.pounds",
         assert_eq!(magnitude.denominator().limbs, [1]);
     }
     assert_eq!(a["first_fee"].format(), Some("3 gbp"));
-    assert!(a["first_fee"].needed().is_empty());
+    assert!(a["first_fee"].open().is_empty());
     let b = plan.evaluate(
         "2026",
         "2026",
@@ -128,7 +128,7 @@ rule first_fee: first_bank.pounds",
     assert!(b["first_fee"].amount().is_none());
     assert_eq!(b["first_fee"].format(), None);
     assert!(b["first_fee"].value().is_some());
-    assert!(b["first_fee"].needed().is_empty());
+    assert!(b["first_fee"].open().is_empty());
     Ok(())
 }
 

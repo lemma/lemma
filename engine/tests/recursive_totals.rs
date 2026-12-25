@@ -34,7 +34,7 @@ fn recursive_rows_share_one_global_input() {
             data! {"lines":[{"amount":3,"parts":[{"amount":4}]}]},
         )
         .unwrap();
-    assert!(missing["overall"].needed().contains("settings.factor"));
+    assert!(missing["overall"].open().contains("settings.factor"));
     assert_eq!(
         plan.needed_by("2026", "settings.factor").unwrap(),
         ["overall"]

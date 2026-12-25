@@ -151,7 +151,7 @@ rule main: amount * 2
     assert_eq!(v[0].path, "amount");
     assert_eq!(v[0].requirement, Requirement::Minimum);
     assert!(answer["main"].value().is_none());
-    assert!(answer["main"].needed().is_empty());
+    assert!(answer["main"].open().is_empty());
 }
 
 #[test]
@@ -162,7 +162,7 @@ fn missing_data_prunes_dead_branch_after_unless_discriminator() {
         .unwrap();
     assert_eq!(present_paths(&answer, "result"), ["simple_input"]);
     for key in ["complex_input_a", "complex_input_b"] {
-        assert!(!answer["result"].needed().contains(key));
+        assert!(!answer["result"].open().contains(key));
     }
 }
 
@@ -176,7 +176,7 @@ fn missing_data_prunes_simple_branch_when_mode_is_complex() {
         present_paths(&answer, "result"),
         ["complex_input_a", "complex_input_b"]
     );
-    assert!(!answer["result"].needed().contains("simple_input"));
+    assert!(!answer["result"].open().contains("simple_input"));
 }
 
 #[test]
@@ -185,7 +185,7 @@ fn missing_data_order_follows_evaluation_order() {
     let answer = plan.evaluate("2026-03-07", "2026-03-07", data! {}).unwrap();
     assert_eq!(present_paths(&answer, "result"), ["mode"]);
     for key in ["complex_input_a", "complex_input_b", "simple_input"] {
-        assert!(answer["result"].needed().contains(key));
+        assert!(answer["result"].open().contains(key));
     }
     assert!(answer["result"].explain().iter().all(|s| !matches!(
         s.path().as_str(),

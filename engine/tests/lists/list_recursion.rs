@@ -752,7 +752,7 @@ fn nested_rows_preserve_leaf_input() {
         value(&answer, "components.1.components.1.own_cost"),
         "1 eur"
     );
-    assert!(answer["unit_cost"].needed().contains("own_cost"));
+    assert!(answer["unit_cost"].open().contains("own_cost"));
 }
 
 #[test]

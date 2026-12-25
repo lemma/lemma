@@ -275,7 +275,7 @@ fn assert_outcome(
             // These flat fixtures declare a finite set of scalar inputs. Check every one.
             for key in inputs {
                 assert_eq!(
-                    result.needed().contains(key),
+                    result.open().contains(key),
                     names.contains(key),
                     "{context}: {key}"
                 );
@@ -299,7 +299,7 @@ fn assert_outcome(
             }
             for name in inputs {
                 assert_eq!(
-                    result.needed().contains(name),
+                    result.open().contains(name),
                     names.contains(name),
                     "{context}: {name}"
                 );
@@ -374,7 +374,7 @@ fn residual_first_conjunction_folded_and_unfolded_agree() {
                     );
                     for name in names {
                         assert!(
-                            result.needed().contains(name),
+                            result.open().contains(name),
                             "{context}: missing list {:?} does not include {name}",
                             result.violations()
                         );

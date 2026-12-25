@@ -163,6 +163,6 @@ rule total: (day_shift.duration + night_shift.duration) as day_shift.std.duratio
         "2026",
         data! {"day_shift.duration":InputValue::Amount(6.into(),"hour".into())},
     )?;
-    assert!(b["total"].needed().contains("night_shift.duration"));
+    assert!(b["total"].open().contains("night_shift.duration"));
     Ok(())
 }

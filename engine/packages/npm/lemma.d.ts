@@ -124,6 +124,8 @@ export interface Show extends InputSchema {
   $defs: Record<string, InputSchema>;
   'x-lemma-effective-from': string | null;
   'x-lemma-effective-to': string | null;
+  /** The rules that need each row field, by the name of its definition in `$defs`. */
+  'x-lemma-row-field-needed-by-rules'?: Record<string, Record<string, string[]>>;
   'x-lemma-rules': Record<string, {
     path: string[];
     type: LemmaType;
@@ -210,8 +212,11 @@ export interface RuleResult extends ResultValue {
   vetoed: boolean;
   rule_type?: string;
   violations: Violation[];
-  missing_data: string[];
-  missing_data_options?: Record<string, (string | boolean)[]>;
+  /** Data without which the rule never has a value. Null: no data gives it a value. */
+  required: string[] | null;
+  /** Data without a value that can still give the rule a value. */
+  open: string[];
+  open_options?: Record<string, (string | boolean)[]>;
   measure?: Record<string, Rational>;
   explanation?: Explanation;
 }

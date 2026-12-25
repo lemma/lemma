@@ -148,7 +148,7 @@ rule price: shop.billed as eur",
     )?;
     assert!(missing["price"].amount_in("gbp").is_none());
     assert_eq!(missing["price"].format(), Some("11 eur"));
-    assert!(missing["price"].needed().is_empty());
+    assert!(missing["price"].open().is_empty());
     Ok(())
 }
 
@@ -246,7 +246,7 @@ rule due: bank.price as eur",
     )?;
     let answer = engine.evaluate("invoice", "2026", "2026", data! {})?;
     assert_eq!(answer["due"].format(), Some("30 eur"));
-    assert!(answer["due"].needed().is_empty());
+    assert!(answer["due"].open().is_empty());
     Ok(())
 }
 

@@ -136,7 +136,7 @@ fn conjunctive_rate_card_releases_weight_when_zone_misses() {
         .evaluate("rates", "2026", "2026", data! {"zone":9})
         .unwrap();
     assert!(
-        response["rate"].needed().is_empty(),
+        response["rate"].open().is_empty(),
         "no zone matches, so weight is not needed"
     );
 }
@@ -305,7 +305,7 @@ rule rate: 0
     let response = engine
         .evaluate("routing", "2026", "2026", data! {"code":"NL"})
         .unwrap();
-    assert!(!response["rate"].needed().contains("belgian_rate"));
+    assert!(!response["rate"].open().contains("belgian_rate"));
     let missing = present_paths(&response, "rate");
     assert_eq!(
         missing,
@@ -331,7 +331,7 @@ rule rate: 0
         .evaluate("routing", "2026", "2026", data! {"code":"ZZ"})
         .unwrap();
     assert!(
-        response["rate"].needed().is_empty(),
+        response["rate"].open().is_empty(),
         "no arm can win, so neither rate is needed: {:?}",
         present_paths(&response, "rate")
     );
@@ -645,7 +645,7 @@ fn issue_92_missing_data_ignores_residuals_of_regions_the_evaluator_does_not_rea
         .unwrap();
     let result = &response["r"];
     assert!(result.value().is_none(), "amount is needed: {result:?}");
-    assert!(!result.needed().contains("flag_c"));
+    assert!(!result.open().contains("flag_c"));
     assert_eq!(
         present_paths(&response, "r"),
         vec!["amount".to_string()],

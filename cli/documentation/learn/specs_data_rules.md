@@ -69,7 +69,7 @@ Constraints chain with `-> minimum`, `-> maximum`, `-> option`, `-> unit`, `-> p
 lemma show loan_application
 ```
 
-Which inputs a partial `evaluate` still needs is evaluation-data-aware: inspect each rule's `missing_data` on the evaluation response; types and suggestions are on `show` only. See [CLI reference](../reference/cli.md).
+The evaluation response tells per rule which data is `required` for any value and which data is still `open`; types and suggestions are on `show` only. See [CLI reference](../reference/cli.md).
 
 See [Data in the language reference](../reference/readme.md#data).
 

@@ -134,7 +134,7 @@ fn slot_bound_to_sibling_rule_reports_its_missing_data() {
     let answer = document::evaluate(SIBLING_RULE, "outer");
     let result = &answer["r"];
     assert!(result.value().is_none());
-    assert!(result.needed().contains("src.x"));
+    assert!(result.open().contains("src.x"));
     assert!(result
         .violations()
         .iter()

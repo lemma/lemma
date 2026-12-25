@@ -204,19 +204,6 @@ pub fn show_document(target: &crate::evaluation::Target) -> Value {
             property["x-lemma-value"] = json!({"list":rows});
         }
     }
-    for row in schema["$defs"]
-        .as_object_mut()
-        .expect("BUG: input definitions")
-        .values_mut()
-    {
-        for property in row["properties"]
-            .as_object_mut()
-            .expect("BUG: row properties")
-            .values_mut()
-        {
-            property["x-lemma-needed-by-rules"] = json!([]);
-        }
-    }
     schema
 }
 
@@ -244,8 +231,9 @@ fn definitions() -> serde_json::Map<String, Value> {
     );
     properties["rule_type"] = json!({"type":"string"});
     properties["vetoed"] = json!({"type":"boolean"});
-    properties["missing_data"] = json!({"type":"array","items":{"type":"string"}});
-    properties["missing_data_options"] = json!({"type":"object"});
+    properties["required"] = json!({"type":["array","null"],"items":{"type":"string"},"description":"Data without which this rule never has a value, whatever else is supplied. Null: no data gives it a value."});
+    properties["open"] = json!({"type":"array","items":{"type":"string"},"description":"Data without a value that can still give this rule a value. No other data without a value can."});
+    properties["open_options"] = json!({"type":"object","description":"Choices for the open data that has a list of options."});
     properties["explanation"] = json!({"$ref":"#/$defs/RuleNode"});
     defs.insert(
         "RuleResult".into(),
@@ -1333,6 +1321,26 @@ rule subtotal: lines -> sum qty
         );
         assert!(document["paths"].get("/order").is_some());
         assert!(document["paths"].get("/cart").is_some());
+        for (spec, list, fields) in [
+            (
+                "order",
+                "total",
+                json!({"LemmaRow_line":{"article.price":["total"],"qty":["total"]}}),
+            ),
+            (
+                "cart",
+                "subtotal",
+                json!({"LemmaRow_line":{"qty":["subtotal"]}}),
+            ),
+        ] {
+            let target = crate::evaluation::Target::new(&engine, spec, "2026").unwrap();
+            let show = show_document(&target);
+            assert_eq!(
+                show["properties"]["lines"]["x-lemma-needed-by-rules"],
+                json!([list])
+            );
+            assert_eq!(show["x-lemma-row-field-needed-by-rules"], fields);
+        }
     }
 
     #[test]

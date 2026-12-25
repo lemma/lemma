@@ -539,8 +539,8 @@ defmodule LemmaTest do
       assert {:ok, %{"results" => pending}} =
                Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"now" => "2026-03-15"}})
 
-      assert pending["total"]["missing_data"] == []
-      assert pending["unavailable"]["missing_data"] == ["quantity"]
+      assert pending["total"]["open"] == []
+      assert pending["unavailable"]["open"] == ["quantity"]
 
       assert [
                %{"path" => "quantity", "requirement" => "Present"},
@@ -576,7 +576,7 @@ defmodule LemmaTest do
       total = results["total"]
       assert total["result"] == "50"
       assert total["number"] == "50"
-      assert total["missing_data"] == []
+      assert total["open"] == []
       assert total["violations"] == []
 
       assert total["value"] == %{
@@ -927,7 +927,7 @@ defmodule LemmaTest do
       assert dup["message"] == "Duplicate data key 'quantity'"
     end
 
-    test "exposes per-rule missing_data when inputs unbound" do
+    test "exposes per-rule open data when inputs unbound" do
       {:ok, engine} = Lemma.new()
       :ok = Lemma.load(engine, %{"pricing.lemma" => @simple_spec})
 
@@ -936,7 +936,7 @@ defmodule LemmaTest do
 
       refute Map.has_key?(response, "data")
       total = response["results"]["total"]
-      assert total["missing_data"] == ["quantity"]
+      assert total["open"] == ["quantity"]
 
       assert total["violations"] == [
                %{
@@ -1454,7 +1454,7 @@ defmodule LemmaTest do
              vetoed: true,
              result: nil,
              value: nil,
-             missing_data: [],
+             open: [],
              explanation: nil
            } = share
 
@@ -1531,7 +1531,7 @@ defmodule LemmaTest do
 
       negated = response["results"]["negated"]
       assert negated["vetoed"] == true
-      assert negated["missing_data"] == ["remote_negated"]
+      assert negated["open"] == ["remote_negated"]
     end
   end
 end

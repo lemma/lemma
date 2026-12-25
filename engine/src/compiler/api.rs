@@ -10,7 +10,7 @@ pub(crate) use data::path_string;
 pub mod decimal;
 mod dependencies;
 pub use answer::{
-    Answer, Choice, Explanation, ExplanationGraph, ListPipeline, ListStage, Needed, Outcome,
+    Answer, Choice, Explanation, ExplanationGraph, InputPaths, ListPipeline, ListStage, Outcome,
     Requirement, Value, Violation,
 };
 pub use data::{Data, InputValue};
@@ -175,7 +175,7 @@ pub struct Spec {
 /// let plan = engine.plan("tax")?;
 /// assert_eq!(plan.evaluate("2026", "2026", data! { "income": 100 })?["net"], 80);
 /// let incomplete = plan.evaluate("2026", "2026", data! {})?;
-/// assert!(incomplete["net"].needed().contains("income"));
+/// assert!(incomplete["net"].open().contains("income"));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub struct Engine {

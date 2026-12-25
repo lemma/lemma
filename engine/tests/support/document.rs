@@ -207,7 +207,7 @@ pub fn present_paths(answer: &lemma_engine::Answer, rule: &str) -> Vec<String> {
         .into_iter()
         .map(|source| {
             assert_eq!(source.requirement, lemma_engine::Requirement::Present);
-            assert!(outcome.needed().contains(&source.path), "{}", source.path);
+            assert!(outcome.open().contains(&source.path), "{}", source.path);
             source.path
         })
         .collect()

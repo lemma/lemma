@@ -169,7 +169,7 @@ rule selected:
         )
         .unwrap();
     assert_eq!(response["selected"], 1);
-    assert!(response["selected"].needed().is_empty());
+    assert!(response["selected"].open().is_empty());
 }
 
 #[test]

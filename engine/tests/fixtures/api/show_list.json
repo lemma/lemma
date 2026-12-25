@@ -32,6 +32,24 @@
           "price": "3.5 eur",
           "size": "2"
         }
+      ],
+      "x-lemma-needed-by-rules": [
+        "all_cheap",
+        "any_large",
+        "average",
+        "cheapest",
+        "drink_count",
+        "extended",
+        "highest",
+        "large",
+        "lowest",
+        "newest",
+        "priciest",
+        "selected",
+        "selected_price",
+        "size_product",
+        "top_two",
+        "total"
       ]
     },
     "ordered": {
@@ -40,7 +58,11 @@
         "kind": "text"
       },
       "x-lemma-path": [],
-      "default": "latte"
+      "default": "latte",
+      "x-lemma-needed-by-rules": [
+        "selected",
+        "selected_price"
+      ]
     },
     "fares": {
       "type": "array",
@@ -75,6 +97,10 @@
       "default": [
         "89 eur",
         "120 eur"
+      ],
+      "x-lemma-needed-by-rules": [
+        "high_fares",
+        "more_fares"
       ]
     },
     "menu_item.drink": {
@@ -87,7 +113,8 @@
           "uses": "menu_item",
           "spec": "menu_item"
         }
-      ]
+      ],
+      "x-lemma-needed-by-rules": []
     },
     "menu_item.price": {
       "type": "string",
@@ -111,7 +138,8 @@
           "uses": "menu_item",
           "spec": "menu_item"
         }
-      ]
+      ],
+      "x-lemma-needed-by-rules": []
     },
     "menu_item.size": {
       "type": "string",
@@ -124,7 +152,8 @@
           "uses": "menu_item",
           "spec": "menu_item"
         }
-      ]
+      ],
+      "x-lemma-needed-by-rules": []
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -151,7 +180,8 @@
           "x-lemma-type": {
             "kind": "text"
           },
-          "x-lemma-path": []
+          "x-lemma-path": [],
+          "x-lemma-needed-by-rules": []
         },
         "price": {
           "type": "string",
@@ -170,7 +200,8 @@
               "menu_item.price": 1
             }
           },
-          "x-lemma-path": []
+          "x-lemma-path": [],
+          "x-lemma-needed-by-rules": []
         },
         "size": {
           "type": "string",
@@ -178,7 +209,8 @@
           "x-lemma-type": {
             "kind": "number"
           },
-          "x-lemma-path": []
+          "x-lemma-path": [],
+          "x-lemma-needed-by-rules": []
         }
       }
     }
@@ -803,6 +835,45 @@
             ]
           }
         }
+      ]
+    }
+  },
+  "x-lemma-row-field-needed-by-rules": {
+    "LemmaRow_menu_item": {
+      "drink": [
+        "all_cheap",
+        "any_large",
+        "average",
+        "cheapest",
+        "drink_count",
+        "extended",
+        "highest",
+        "large",
+        "lowest",
+        "newest",
+        "priciest",
+        "selected",
+        "selected_price",
+        "size_product",
+        "top_two",
+        "total"
+      ],
+      "price": [
+        "all_cheap",
+        "average",
+        "cheapest",
+        "extended",
+        "highest",
+        "lowest",
+        "priciest",
+        "selected_price",
+        "total"
+      ],
+      "size": [
+        "any_large",
+        "extended",
+        "large",
+        "size_product"
       ]
     }
   }

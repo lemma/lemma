@@ -40,11 +40,11 @@ rule r: false
             assert!(answer["r"].explain().iter().all(|s| s.path() != "y"));
         }
         assert_eq!(present_paths(&answer, "r"), ["m"]);
-        assert!(!answer["r"].needed().contains("y"));
+        assert!(!answer["r"].open().contains("y"));
     }
     let answer = engine.evaluate("s", "2026", "2026", data! {"x":1}).unwrap();
     assert_eq!(present_paths(&answer, "r"), ["m"]);
-    assert!(answer["r"].needed().contains("y"));
+    assert!(answer["r"].open().contains("y"));
 }
 
 #[test]
@@ -115,7 +115,7 @@ rule found: (items -> key code -> find "c").price
                 Some("found: Required field 'code' was not provided on row 2 of list 'items'.")
             );
         }
-        assert!(found.needed().contains("items.2.code"));
+        assert!(found.open().contains("items.2.code"));
     }
 }
 
@@ -141,7 +141,7 @@ rule result: 0
     let answer = engine.evaluate("outer", "2026", "2026", data! {}).unwrap();
     assert_eq!(present_paths(&answer, "result"), ["mode"]);
     for key in ["base", "extra"] {
-        assert!(answer["result"].needed().contains(key));
+        assert!(answer["result"].open().contains(key));
     }
     let answer = engine
         .evaluate("outer", "2026", "2026", data! {"mode":"use"})

@@ -28,7 +28,7 @@ fn direct_answer_keeps_the_selected_program() -> Result<(), Error> {
     let explanation = answer["result"].explain();
     assert!(explanation.iter().any(|e| e.instance() == "local_tax"));
     assert!(explanation.iter().any(|e| e.instance() == "federal_tax"));
-    assert!(answer["result"].needed().is_empty());
+    assert!(answer["result"].open().is_empty());
     assert_eq!(answer["result"], 64);
     Ok(())
 }
@@ -48,8 +48,8 @@ fn plan_requests_are_independent_and_missing_data_is_an_outcome() -> Result<(), 
     let b = plan.evaluate("2026-01-01", "2026-01-01", data! {"local_tax.income":50})?;
     let incomplete = plan.evaluate("2026-01-01", "2026-01-01", data! {})?;
     let outcome = &incomplete["result"];
-    assert!(outcome.needed().contains("local_tax.income"));
-    assert!(!outcome.needed().contains("federal_tax.income"));
+    assert!(outcome.open().contains("local_tax.income"));
+    assert!(!outcome.open().contains("federal_tax.income"));
     assert!(!outcome.explain().is_empty());
     let sources = outcome.violations();
     assert_eq!(sources.len(), 1);
@@ -141,7 +141,7 @@ fn exact_numbers_and_final_violations_are_distinct() -> Result<(), Error> {
         zero["share"].violations()[0].requirement,
         Requirement::DivisorNotZero
     );
-    assert!(zero["share"].needed().is_empty());
+    assert!(zero["share"].open().is_empty());
     Ok(())
 }
 
@@ -157,7 +157,7 @@ fn independent_rows_ask_for_their_own_data() -> Result<(), Error> {
     )?;
     assert_eq!(complete["payroll_total"], 7500);
     let partial = plan.evaluate("2026", "2026", data! {"staff":[{"salary":4000},{}]})?;
-    let needed = partial["payroll_total"].needed();
+    let needed = partial["payroll_total"].open();
     assert!(needed.contains("staff.2.salary"));
     assert!(!needed.contains("staff.1.salary"));
     assert_eq!(
@@ -180,9 +180,9 @@ fn nested_results_keep_their_own_reads_and_sources() -> Result<(), Error> {
     let first = answer.get("staff.1.net").expect("first row");
     let second = answer.get("staff.2.net").expect("second row");
     assert_eq!(first, 80);
-    assert!(first.needed().is_empty());
-    assert!(second.needed().contains("staff.2.salary"));
-    assert!(!second.needed().contains("staff.1.salary"));
+    assert!(first.open().is_empty());
+    assert!(second.open().contains("staff.2.salary"));
+    assert!(!second.open().contains("staff.1.salary"));
     assert_eq!(second.violations()[0].path, "staff.2.salary");
     assert!(second.explain().iter().any(|e| e.instance() == "staff.2"));
     for path in [
@@ -223,8 +223,8 @@ data staff: employee list",
     assert_eq!(answer.get("staff.2.payments.1.amount").unwrap(), 42);
     let path = "staff.2.payments.2.amount";
     let missing = answer.get(path).unwrap();
-    assert!(missing.needed().contains(path));
-    assert!(!missing.needed().contains("staff[2].payments[2].amount"));
+    assert!(missing.open().contains(path));
+    assert!(!missing.open().contains("staff[2].payments[2].amount"));
     assert_eq!(missing.violations()[0].path, path);
     assert!(missing
         .explain()
@@ -272,7 +272,7 @@ rule width: band as number",
     assert_eq!(answer["width"], 12);
     let item = answer.get("payments.2").expect("second payment");
     assert_eq!(item, 50);
-    assert!(item.needed().is_empty());
+    assert!(item.open().is_empty());
     assert!(item.explain().is_empty());
     assert!(plan
         .evaluate("2026", "2026", data! {"share":InputValue::Fraction(1,0)})
@@ -412,7 +412,7 @@ rule includes: 12 in band",
     let plan = engine.plan("tariff")?;
     let empty = plan.evaluate("2026", "2026", data! {})?;
     for name in ["fee", "half", "remaining", "same", "exceeds", "includes"] {
-        assert!(empty[name].needed().contains("band"), "{name}");
+        assert!(empty[name].open().contains("band"), "{name}");
     }
     let a = plan.evaluate(
         "2026",
@@ -503,7 +503,7 @@ rule width: band as number",
     let plan = engine.plan("tariff")?;
     let missing = plan.evaluate("2026", "2026", data! {})?;
     assert!(missing["width"].value().is_none());
-    assert!(missing["width"].needed().contains("band"));
+    assert!(missing["width"].open().contains("band"));
     let supplied = plan.evaluate("2026", "2026", data! {"band": 7..11})?;
     assert_eq!(supplied["width"], 4);
     Ok(())
@@ -566,8 +566,8 @@ rule width: fees as eur as number"
         let missing = plan.evaluate("2026", "2026", data! {})?;
         let width = &missing["width"];
         assert!(width.value().is_none());
-        assert!(width.needed().contains("fees"));
-        assert!(width.needed().contains("rate"));
+        assert!(width.open().contains("fees"));
+        assert!(width.open().contains("rate"));
         assert_eq!(
             width
                 .violations()
@@ -578,7 +578,7 @@ rule width: fees as eur as number"
         );
         let supplied = plan.evaluate("2026", "2026", data! {"fees": InputValue::Amount(3.into(),"eur".into())..InputValue::Amount(10.into(),"eur".into())})?;
         assert_eq!(supplied["width"], 7);
-        assert!(supplied["width"].needed().is_empty());
+        assert!(supplied["width"].open().is_empty());
     }
     Ok(())
 }
@@ -671,7 +671,7 @@ rule confirmed: dates as month as number",
     )?;
     let a = engine.evaluate("booking", "2026", "2026", data! {})?;
     assert!(a["confirmed"].value().is_none());
-    assert!(a["confirmed"].needed().contains("dates"));
+    assert!(a["confirmed"].open().contains("dates"));
     Ok(())
 }
 
@@ -738,5 +738,40 @@ rule points: band as number",
             ["band"]
         );
     }
+    Ok(())
+}
+
+#[test]
+fn an_outcome_tells_what_is_required_open_and_known() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "spec quote
+data price: number
+data quantity: 1
+data member: boolean
+data discount: number
+rule net: price * quantity
+  unless member then price * quantity - discount
+rule blocked: veto \"not for sale\"",
+    )?;
+    let plan = engine.plan("quote")?;
+    let answer = plan.evaluate("2026", "2026-03-15", data! {})?;
+    let net = &answer["net"];
+    assert_eq!(net.required(), Some(&["price".into(), "member".into()][..]));
+    let sorted = |mut paths: Vec<String>| {
+        paths.sort();
+        paths
+    };
+    assert_eq!(sorted(net.open().paths()), ["discount", "member", "price"]);
+    assert_eq!(net.known().paths(), ["quantity"]);
+    assert_eq!(answer["blocked"].required(), None);
+    assert!(answer["blocked"].open().is_empty());
+
+    let answer = plan.evaluate("2026", "2026-03-15", data! {"price":10,"member":false})?;
+    let net = &answer["net"];
+    assert_eq!(net.required(), Some(&["price".into(), "member".into()][..]));
+    assert!(net.open().is_empty());
+    assert_eq!(sorted(net.known().paths()), ["member", "price", "quantity"]);
+    assert!(!net.known().contains("discount"));
     Ok(())
 }

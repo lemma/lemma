@@ -46,9 +46,9 @@ rule total: calc.total
     assert_eq!(pricing.measure_name("2026", "price"), Some("money"));
     let answer = plan.evaluate("2026", "2026", data! {}).unwrap();
     let total = &answer["total"];
-    assert!(total.needed().contains("calc.price"));
-    assert!(!total.needed().contains("calc.quantity"));
-    assert!(!total.needed().contains("calc.is_member"));
+    assert!(total.open().contains("calc.price"));
+    assert!(!total.open().contains("calc.quantity"));
+    assert!(!total.open().contains("calc.is_member"));
     let sources = total.violations();
     assert_eq!(sources.len(), 1);
     assert_eq!(sources[0].path, "calc.price");

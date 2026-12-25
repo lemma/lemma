@@ -2158,7 +2158,7 @@ rule net: gross - tax
         let missing = plan
             .evaluate(date, date, lemma_engine::data! {"net":100})
             .unwrap();
-        assert_eq!(missing["tax"].needed().paths(), ["rate.percent"]);
+        assert_eq!(missing["tax"].open().paths(), ["rate.percent"]);
         assert!(plan
             .evaluate(date, date, lemma_engine::data! {"gross":120})
             .is_err());

@@ -753,11 +753,15 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
         }
     }
 
-    /// A ready element reads no additional data.
-    pub fn open_at(&mut self, path: &[Segment]) -> Result<Option<KeyGraph>, RequestError> {
+    /// The open and the known graph of a result below a root. A ready element reads no data.
+    pub fn query_at(
+        &mut self,
+        path: &[Segment],
+    ) -> Result<Option<(KeyGraph, KeyGraph)>, RequestError> {
+        let empty = || eval::query::graph::GraphBuilder::new().finish();
         Ok(match self.resolve_outcome(path)? {
-            Some((Some(target), _)) => Some(self.query_place(target)?.0),
-            Some((None, _)) => Some(eval::query::graph::GraphBuilder::new().finish()),
+            Some((Some(target), _)) => Some(self.query_place(target)?),
+            Some((None, _)) => Some((empty(), empty())),
             None => None,
         })
     }
@@ -792,18 +796,37 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
         label: usize,
         host: &mut impl eval::storage::Storage,
     ) -> Result<Option<RequiredKeys>, RequestError> {
-        let Some(root) = self.root(label) else {
-            return Ok(None);
-        };
+        match self.root(label) {
+            Some(root) => Ok(Some(self.required_place_on(root, host)?)),
+            None => Ok(None),
+        }
+    }
+
+    /// The required keys of a result below a root. A ready element requires no data.
+    pub fn required_at(&mut self, path: &[Segment]) -> Result<Option<RequiredKeys>, RequestError> {
+        Ok(match self.resolve_outcome(path)? {
+            Some((Some(target), _)) => {
+                Some(self.required_place_on(target, &mut storage::Allocation::Growing)?)
+            }
+            Some((None, _)) => Some(RequiredKeys::Keys(Vec::new())),
+            None => None,
+        })
+    }
+
+    fn required_place_on(
+        &mut self,
+        root: Place,
+        host: &mut impl eval::storage::Storage,
+    ) -> Result<RequiredKeys, RequestError> {
         self.ensure_total_on(host)?;
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
-        Ok(Some(eval::query::try_required(
+        Ok(eval::query::try_required(
             ctx,
             &mut self.heap,
             &self.memo,
             root,
             host,
-        )?))
+        )?)
     }
 }
 

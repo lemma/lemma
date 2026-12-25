@@ -1488,7 +1488,7 @@ rule other:
     let a = evaluate(code, "menu", data! {});
     assert_eq!(present_paths(&a, "picked"), ["drink"]);
     assert_eq!(choices(&a, "picked", "drink"), json!(["espresso", "latte"]));
-    assert!(a["other"].needed().is_empty());
+    assert!(a["other"].open().is_empty());
     assert!(a["other"].options("drink").is_none());
 }
 
@@ -1771,7 +1771,7 @@ rule direct:
             )
             .unwrap();
         for &rule in rules {
-            let _ = answer[rule].needed();
+            let _ = answer[rule].open();
         }
         (
             present_paths(&answer, "cost"),

@@ -108,7 +108,7 @@ rule weight: 5 kg";
     let result = plan
         .evaluate("2026", "2026", lemma_engine::data! {})
         .unwrap();
-    assert!(result["weight"].needed().is_empty());
+    assert!(result["weight"].open().is_empty());
     let invalid = source.replace("5 kg", "5 eur");
     assert!(document::load_err(&invalid).contains("different measures"));
 }
@@ -202,7 +202,7 @@ rule totaal:
             lemma_engine::data! {"stappen":[{"tarief":"2 eur_per_stuk"}]},
         )
         .unwrap();
-    assert!(missing["totaal"].needed().contains("gewicht"));
+    assert!(missing["totaal"].open().contains("gewicht"));
 }
 
 #[test]

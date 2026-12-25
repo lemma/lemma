@@ -254,5 +254,5 @@ rule grades: schools -> sum schools.grades",
         "schools":[{"lesson.lessons":[{"pupils":[{"answers":10}]}]}]
     };
     let answer = plan.evaluate("2026", "2026", absent).unwrap();
-    assert_eq!(answer["grades"].needed().paths(), ["grade_scale"]);
+    assert_eq!(answer["grades"].open().paths(), ["grade_scale"]);
 }

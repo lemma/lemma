@@ -85,10 +85,10 @@ impl Plan {
 }
 
 impl Outcome {
-    /// Choices for a needed input, including list rules evaluated in this answer.
+    /// Choices for an open input, including list rules evaluated in this answer.
     /// An unresolved list element prevents presenting an incomplete menu.
     pub fn options(&self, input: &str) -> Option<Vec<Choice>> {
-        if !self.needed().contains(input) {
+        if !self.open().contains(input) {
             return None;
         }
         let mut path = segments(input)?;

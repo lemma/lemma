@@ -195,9 +195,9 @@ rule recovered: total unless total is veto then 0"#;
     assert_eq!(complete["recovered"], 0);
     assert_eq!(
         (
-            partial["price"].needed().paths(),
-            partial["total"].needed().paths(),
-            partial["unavailable"].needed().paths()
+            partial["price"].open().paths(),
+            partial["total"].open().paths(),
+            partial["unavailable"].open().paths()
         ),
         (vec![], vec![], vec!["quantity".to_owned()])
     );
@@ -269,7 +269,7 @@ rule recovered: price unless price is veto then alternative_price"#;
     let partial = engine
         .evaluate("pricing", "2026", "2026", lemma_engine::data! {})
         .unwrap();
-    assert_eq!(partial["recovered"].needed().paths(), ["alternative_price"]);
+    assert_eq!(partial["recovered"].open().paths(), ["alternative_price"]);
     let complete = engine
         .evaluate(
             "pricing",
@@ -372,7 +372,7 @@ rule price: veto "Product discontinued"
 rule total: quantity * price"#,
         "pricing",
     );
-    assert_eq!(a["total"].needed().paths(), Vec::<String>::new());
+    assert_eq!(a["total"].open().paths(), Vec::<String>::new());
 }
 
 #[test]
@@ -522,7 +522,7 @@ rule ready: total is not veto"#;
         )
         .unwrap();
     assert_eq!(open["ready"].violations(), open["total"].violations());
-    assert_eq!(open["ready"].needed().paths(), ["settings.factor"]);
+    assert_eq!(open["ready"].open().paths(), ["settings.factor"]);
     let answer = plan
         .evaluate(
             "2026",

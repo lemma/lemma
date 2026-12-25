@@ -50,7 +50,7 @@ Missing inputs and violations are part of the evaluation result.
 
 ```elixir
 {:ok, response} = Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{now: "2026-03-15"}})
-["quantity"] = response["results"]["total"]["missing_data"]
+["quantity"] = response["results"]["total"]["open"]
 [%{"requirement" => "Present", "path" => "quantity"}] =
   response["results"]["total"]["violations"]
 ```

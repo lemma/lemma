@@ -32,6 +32,7 @@ assert.deepEqual(show.properties.menu['x-lemma-type'], {
   kind: 'list', element: { kind: 'instance' }, key: { fields: ['drink'] },
 });
 assert.deepEqual(show.$defs.LemmaRow_menu_item.properties.drink['x-lemma-needed-by-rules'], []);
+assert.deepEqual(show['x-lemma-row-field-needed-by-rules'].LemmaRow_menu_item.drink.length > 0, true);
 const reply = capture('Response', engine.evaluate({
   spec, effective, explain: true, data: { now, menu: [{ drink: 'espresso' }, { drink: 'latte' }] },
 }));
@@ -52,7 +53,7 @@ const source = 'spec payroll\ndata hours: number\nrule pay: hours * 20';
 engine.load([['payroll.lemma', source]]);
 capture('Show', engine.show(null, 'payroll', effective));
 const missing = capture('Response', engine.evaluate({ spec: 'payroll', effective, explain: true, data: { now } }));
-assert.deepEqual(missing.results.pay.missing_data, ['hours']);
+assert.deepEqual(missing.results.pay.open, ['hours']);
 assert.equal(missing.results.pay.violations[0].requirement, 'Present');
 const paid = capture('Response', engine.evaluate({ spec: 'payroll', effective, data: { now, hours: '7.5' } }));
 assert.equal(paid.results.pay.number, '150');

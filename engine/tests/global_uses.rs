@@ -176,9 +176,7 @@ fn global_data_through_a_slot_path_is_rejected() {
     let a = plan
         .evaluate("2026", "2026", data! {"scales.eur_usd_rate":2})
         .unwrap();
-    assert!(!a["filling_per_pack"]
-        .needed()
-        .contains("scales.eur_usd_rate"));
+    assert!(!a["filling_per_pack"].open().contains("scales.eur_usd_rate"));
 }
 
 #[test]
@@ -195,7 +193,7 @@ fn binding_through_a_global_slot_is_local() {
     assert!(a
         .get("box.scales.eur_usd_rate")
         .unwrap()
-        .needed()
+        .open()
         .contains("scales.eur_usd_rate"));
 }
 
@@ -277,7 +275,7 @@ fn a_provider_reaches_every_global_slot_below_it() {
     assert_converted(&response["filling"], "eur_per_pack", 78, 125);
     assert_converted(&response["box"], "eur_per_pack", 13, 100);
     assert_converted(&response["pack_price"], "eur_per_kg", 4283, 1300);
-    assert!(response.iter().all(|(_, rule)| rule.needed().is_empty()));
+    assert!(response.iter().all(|(_, rule)| rule.open().is_empty()));
 }
 
 #[test]
@@ -567,7 +565,7 @@ fn an_override_next_to_another_global_slot_leaves_it_open() {
         .evaluate("article", "2026", "2026", data! {})
         .unwrap();
     assert_eq!(a["fixed_weight"], 1);
-    assert!(a["shared_weight"].needed().contains("scales.pack_weight"));
+    assert!(a["shared_weight"].open().contains("scales.pack_weight"));
 }
 #[test]
 fn plain_uses_next_to_a_global_stays_its_own_instance() {
@@ -847,10 +845,10 @@ fn globals_pinned_to_different_versions_request_distinct_inputs() {
     let plan = engine.plan("bon").unwrap();
     let open = plan.evaluate("2026-07-01", "2026-07-01", data! {}).unwrap();
     let newer = &open["b"].violations()[0].path;
-    assert!(open["a"].needed().contains("tarief.btw"));
-    assert!(!open["a"].needed().contains(newer));
-    assert!(open["b"].needed().contains(newer));
-    assert!(!open["b"].needed().contains("tarief.btw"));
+    assert!(open["a"].open().contains("tarief.btw"));
+    assert!(!open["a"].open().contains(newer));
+    assert!(open["b"].open().contains(newer));
+    assert!(!open["b"].open().contains("tarief.btw"));
     let mut inputs = data! {"tarief.btw":InputValue::Percent(21.into())};
     inputs.insert(newer, InputValue::Percent(9.into()));
     let a = plan.evaluate("2026-07-01", "2026-07-01", inputs).unwrap();
@@ -991,7 +989,7 @@ fn a_fixed_override_leaves_dynamic_consumers_independent() {
         .evaluate("bon", "2026-06-01", "2026-06-01", data! {})
         .unwrap();
     assert_eq!(a["vast_bedrag"], 9);
-    assert!(a["open_bedrag"].needed().contains("open.peildatum"));
+    assert!(a["open_bedrag"].open().contains("open.peildatum"));
     assert_eq!(
         missing(&a, "laat_bedrag"),
         ["tarief@63808128000000000.btw_laag"]

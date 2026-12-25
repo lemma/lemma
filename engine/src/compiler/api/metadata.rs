@@ -84,7 +84,7 @@ impl Plan {
             key.1 = list;
         }
         // Repository inputs live at a generated root label outside the authored fields.
-        if !self.formats.references.writable.contains(&key)
+        if !self.formats.references.writable.contains_key(&key)
             && !self
                 .formats
                 .repository_declarations

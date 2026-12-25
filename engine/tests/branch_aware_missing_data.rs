@@ -11,10 +11,7 @@ fn evaluate(code: &str, spec: &str, inputs: lemma_engine::Data) -> Answer {
 fn assert_missing(answer: &Answer, rule: &str, path: &str) {
     let outcome = &answer[rule];
     assert!(outcome.value().is_none());
-    assert!(
-        outcome.needed().contains(path),
-        "{rule} {path}: {outcome:?}"
-    );
+    assert!(outcome.open().contains(path), "{rule} {path}: {outcome:?}");
     let sources = outcome.violations();
     assert!(!sources.is_empty());
     assert!(sources
@@ -41,7 +38,7 @@ fn missing_data_empty_when_all_datas_provided() {
         .rules
     {
         let outcome = &answer[rule.name.as_str()];
-        assert!(outcome.needed().is_empty(), "{outcome:?}");
+        assert!(outcome.open().is_empty(), "{outcome:?}");
     }
 }
 
@@ -164,12 +161,12 @@ fn missing_data_does_not_depend_on_other_requested_rules() {
             } else {
                 let missing = ["weight", "distance", "express"]
                     .into_iter()
-                    .filter(|input| outcome.needed().contains(input))
+                    .filter(|input| outcome.open().contains(input))
                     .collect::<Vec<_>>();
                 assert_eq!(missing, ["express"], "{rules:?}, explain={explain}");
             }
         }
-        assert!(answer["fee"].needed().contains("express"));
+        assert!(answer["fee"].open().contains("express"));
     }
 }
 
@@ -212,7 +209,7 @@ rule heavy: parcel.heavy
             assert!(!answer[rule].explain().is_empty());
         }
         assert_missing(&answer, "fee", "parcel.express");
-        assert!(!answer["fee"].needed().contains("parcel.distance"));
+        assert!(!answer["fee"].open().contains("parcel.distance"));
         let sources = answer["fee"].violations();
         assert_eq!(sources.len(), 1);
         assert_eq!(sources[0].path, "parcel.express");

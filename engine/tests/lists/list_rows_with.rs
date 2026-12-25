@@ -96,7 +96,7 @@ rule x:
             assert_eq!(graph.root().unwrap().format(), Some("46"));
             assert!(graph.iter().all(|step| step.violations().is_empty()));
         }
-        assert!(x.needed().is_empty());
+        assert!(x.open().is_empty());
         assert_eq!(x.format(), Some("46"));
     }
 }

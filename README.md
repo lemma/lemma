@@ -72,7 +72,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(answer["net"], 80);
 
     let incomplete = plan.evaluate(data! {})?;
-    assert!(incomplete["net"].needed().contains("income"));
+    assert!(incomplete["net"].open().contains("income"));
     Ok(())
 }
 ```

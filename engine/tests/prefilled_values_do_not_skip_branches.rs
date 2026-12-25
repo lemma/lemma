@@ -93,7 +93,7 @@ rule total: 1
         .any(|d| d.reference.name == "flag"));
     let answer = plan.evaluate("2026", "2026", data! {}).unwrap();
     for rule in ["discount", "total"] {
-        assert!(answer[rule].needed().is_empty());
+        assert!(answer[rule].open().is_empty());
     }
     assert_eq!(answer["discount"].format(), Some("0%"));
 }
@@ -103,7 +103,7 @@ fn prefilled_is_member_bound_not_in_missing_data() {
     let plan = plan(PRICING_SPEC, "pricing");
     assert_literal(&plan, "is_member");
     let answer = plan.evaluate("2026", "2026", data! {"quantity":5}).unwrap();
-    assert!(answer["discount"].needed().is_empty());
+    assert!(answer["discount"].open().is_empty());
     assert_eq!(answer["discount"].format(), Some("0%"));
 }
 

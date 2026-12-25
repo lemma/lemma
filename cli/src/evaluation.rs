@@ -391,17 +391,18 @@ impl<'a> Evaluation<'a> {
         let mut rows = Rows::new();
         for (name, outcome) in &self.rules {
             let violations = outcome.violations();
-            let missing = outcome.needed().paths();
+            let open = outcome.open().paths();
             let mut row = self.result_json(name, outcome, &mut rows);
             row["violations"] = json!(violations);
-            row["missing_data"] = json!(missing);
+            row["required"] = json!(outcome.required());
+            row["open"] = json!(open);
             row["vetoed"] = json!(!violations.is_empty());
             if let Some(primitive) = self.target.plan.primitive(self.target.effective_at, name) {
                 row["rule_type"] = json!(primitive.to_string());
             } else if let Some(kind) = row["value"]["type"].as_str() {
                 row["rule_type"] = json!(kind);
             }
-            let choices = missing
+            let choices = open
                 .iter()
                 .filter_map(|path| {
                     outcome
@@ -410,7 +411,7 @@ impl<'a> Evaluation<'a> {
                 })
                 .collect::<serde_json::Map<_, _>>();
             if !choices.is_empty() {
-                row["missing_data_options"] = choices.into();
+                row["open_options"] = choices.into();
             }
             if let Some(units) = self.target.plan.units(self.target.effective_at, name) {
                 let amounts = units
@@ -560,10 +561,10 @@ rule charge: quantity * 10
         for explain in [Explain::Nothing, Explain::Everything] {
             let response = evaluation.json(explain);
             let charge = &response["results"]["charge"];
-            assert_eq!(charge["missing_data"], json!(["waived", "quantity"]));
+            assert_eq!(charge["open"], json!(["waived", "quantity"]));
             assert_eq!(charge["violations"].as_array().unwrap().len(), 1);
             assert_eq!(
-                charge["missing_data_options"]["quantity"],
+                charge["open_options"]["quantity"],
                 json!(evaluation.choices("quantity").unwrap())
             );
         }

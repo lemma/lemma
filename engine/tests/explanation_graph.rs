@@ -35,7 +35,7 @@ rule total: net + net unless rush then surcharge";
         .map(|(_, span)| &source[span.start..span.end])
         .collect::<Vec<_>>();
     assert_eq!(sites, ["net", "net"]);
-    assert!(a["total"].needed().is_empty());
+    assert!(a["total"].open().is_empty());
     assert_eq!(
         serde_json::to_string(g).unwrap(),
         serde_json::to_string(a["total"].explain()).unwrap()

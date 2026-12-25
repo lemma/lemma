@@ -647,7 +647,7 @@ fn named_range_does_not_inherit_element_scalar_suggestion_or_value() {
             [("band", &lemma_engine::Requirement::Present)],
             "{element_value}"
         );
-        assert!(hit.needed().contains("band"));
+        assert!(hit.open().contains("band"));
         let supplied = plan.evaluate("2026-03-07T12:00:00Z", "2026-03-07T12:00:00Z", lemma_engine::data!{"band":InputValue::Amount(1.into(), "eur".into())..InputValue::Amount(3.into(), "eur".into())}).expect("evaluate supplied band");
         assert!(
             matches!(

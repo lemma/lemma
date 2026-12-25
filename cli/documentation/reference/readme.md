@@ -931,7 +931,7 @@ rule amount:
   price
 ```
 
-`option` and `options` constrain any type, including each element of a list. `-> option` adds one literal of that type. `-> options` adds literals of that type, or names exactly one rule whose result is a list of that type. A later `-> option` or `-> options` adds to the set. A list of spec instances takes no `-> option` or `-> options`; that is a planning error. A quoted string is text. A bare name that is both a legal value and a rule is a planning error. A value outside the set vetoes. No `options` leaves the value unconstrained by a set. On a list, `minimum`, `maximum`, `above`, `below`, `precision`, and `length` belong on the element type. Text keeps those static displays on the type as `options`, and `show` also publishes them as `enum`. A rule result's `missing_data_options` is the closed list of values for this run. A missing input with no entry is not constrained. An empty array means nothing is valid.
+`option` and `options` constrain any type, including each element of a list. `-> option` adds one literal of that type. `-> options` adds literals of that type, or names exactly one rule whose result is a list of that type. A later `-> option` or `-> options` adds to the set. A list of spec instances takes no `-> option` or `-> options`; that is a planning error. A quoted string is text. A bare name that is both a legal value and a rule is a planning error. A value outside the set vetoes. No `options` leaves the value unconstrained by a set. On a list, `minimum`, `maximum`, `above`, `below`, `precision`, and `length` belong on the element type. Text keeps those static displays on the type as `options`, and `show` also publishes them as `enum`. A rule result's `open_options` is the closed list of values for this run. An open input with no entry is not constrained. An empty array means nothing is valid.
 
 **For** `number`**:**
 
@@ -1357,7 +1357,7 @@ rule discount_as_percent:
 
 ## Evaluate JSON / explanations
 
-Evaluate responses (`lemma evaluate --json`, HTTP POST, SDK `evaluate`) carry per-rule values, optional `missing_data`, and, when explanations are opted in, a per-rule `explanation` tree. Shape: [`api.v1.json`](../../../engine/schemas/api.v1.json) (root `"type":"rule"` with a `"rules"` table; nested uses `"type":"rule_ref"` by `id`; bound data `"type":"data"`; unused cause paths `"type":"data_unused"`; list reads `"type":"row"` / `"type":"filter"`). See [CLI: Explanations](cli.md#api-defaults).
+Evaluate responses (`lemma evaluate --json`, HTTP POST, SDK `evaluate`) carry per-rule values, the `required` and `open` data of each rule, and, when explanations are opted in, a per-rule `explanation` tree. Shape: [`api.v1.json`](../../../engine/schemas/api.v1.json) (root `"type":"rule"` with a `"rules"` table; nested uses `"type":"rule_ref"` by `id`; bound data `"type":"data"`; unused cause paths `"type":"data_unused"`; list reads `"type":"row"` / `"type":"filter"`). See [CLI: Explanations](cli.md#api-defaults).
 
 ## Test coverage
 

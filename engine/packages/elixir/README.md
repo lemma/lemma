@@ -33,7 +33,7 @@ rule total: quantity * price
     explain: true
   })
 
-%{"number" => "250", "violations" => [], "missing_data" => []} =
+%{"number" => "250", "violations" => [], "open" => []} =
   response["results"]["total"]
 
 total = Lemma.Response.from_map(response).results["total"]
@@ -47,7 +47,7 @@ A target can include `:repository` and `:effective` to select a version. Omittin
 
 ```elixir
 {:ok, incomplete} = Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{now: "2026-03-15"}})
-["quantity"] = incomplete["results"]["total"]["missing_data"]
+["quantity"] = incomplete["results"]["total"]["open"]
 
 {:error, %{"kind" => "request", "path" => "quantity"}} =
   Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{now: "2026-03-15", quantity: 1.5}})

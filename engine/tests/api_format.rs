@@ -661,7 +661,7 @@ fn show_omits_slot_sealed_by_uses() {
     assert_eq!(bindings.len(), 1);
     assert_eq!(bindings[0].path.name, "money");
     let a = plan.evaluate("2026", "2026", data! {}).unwrap();
-    assert!(a["out"].needed().is_empty());
+    assert!(a["out"].open().is_empty());
 }
 
 #[test]

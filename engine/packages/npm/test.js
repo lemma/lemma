@@ -82,8 +82,8 @@ function assertResponseShape(resp, specName) {
   for (const [ruleName, rule] of Object.entries(resp.results)) {
     assert(rule && typeof rule === 'object' && !Array.isArray(rule), `results.${ruleName} must be object`);
     assert(
-      Array.isArray(rule.missing_data) && rule.missing_data.every((k) => typeof k === 'string'),
-      `results.${ruleName}.missing_data must be string[]`
+      (rule.required === null || Array.isArray(rule.required)) && Array.isArray(rule.open) && rule.open.every((k) => typeof k === 'string'),
+      `results.${ruleName}.open must be string[]`
     );
   }
 }
@@ -422,6 +422,8 @@ rule total: lines -> sum qty` });
       const fields = show.$defs[rowNames[0]].properties;
       deepStrictEqual(fields.qty['x-lemma-needed-by-rules'], []);
       deepStrictEqual(fields.label['x-lemma-needed-by-rules'], []);
+      deepStrictEqual(show.properties.lines['x-lemma-needed-by-rules'], ['total']);
+      deepStrictEqual(show['x-lemma-row-field-needed-by-rules'], { [rowNames[0]]: { qty: ['total'] } });
     });
 
     await run('show rule result units for measure and ratio', () => {
@@ -456,7 +458,7 @@ rule rate_out: rate` });
       assert(Object.keys(r.results).length === 1 && r.results.double, 'filtered');
     });
 
-    await run('evaluate missing_data per rule; no top-level data', () => {
+    await run('evaluate open data per rule; no top-level data', () => {
       engine.load({
         'missing_contract.lemma': `spec missing_contract
 data n: number
@@ -464,14 +466,14 @@ rule doubled: n * 2`,
       });
       const incomplete = runEx(engine, 'missing_contract', null, {}, null);
       assertResponseShape(incomplete, 'missing_contract');
-      deepStrictEqual(incomplete.results.doubled.missing_data, ['n']);
+      deepStrictEqual(incomplete.results.doubled.open, ['n']);
       deepStrictEqual(incomplete.results.doubled.violations, [
         { path: 'n', positions: [], requirement: 'Present', message: null },
       ]);
       const complete = runEx(engine, 'missing_contract', null, { n: 3n }, null);
       assertResponseShape(complete, 'missing_contract');
       assert(ruleNumber(complete.results.doubled) === 6, 'doubled=6');
-      deepStrictEqual(complete.results.doubled.missing_data, []);
+      deepStrictEqual(complete.results.doubled.open, []);
       deepStrictEqual(complete.results.doubled.violations, []);
     });
 
@@ -852,7 +854,7 @@ rule span: bridge_height` });
       const root = fresh.evaluate({ spec: 'roots', data: { now, x: '-1' } }).results.root;
       assert(root.vetoed === true && root.result === null);
       deepStrictEqual(root.violations, [{ path: 'root', positions: [], requirement: 'InsideDomain', message: null }]);
-      deepStrictEqual(root.missing_data, []);
+      deepStrictEqual(root.open, []);
     });
 
     await run('invalid effective must error not default to now', () => {
@@ -876,7 +878,7 @@ rule r: x` });
       const r = runEx(engine, 'missing_test', null, { x: 10n }, null);
       assert(r.results.total.vetoed === true);
       assert(r.results.total.result === null);
-      deepStrictEqual(r.results.total.missing_data, ['y']);
+      deepStrictEqual(r.results.total.open, ['y']);
       deepStrictEqual(r.results.total.violations, [{ path: 'y', positions: [], requirement: 'Present', message: null }]);
     });
 
@@ -940,7 +942,7 @@ rule m: margin` });
       const show = engine.show(null, 'policy', null);
       deepStrictEqual(show.properties.margin.examples, ['15%']);
       assert(!('default' in show.properties.margin));
-      deepStrictEqual(engine.evaluate({ spec: 'policy', data: { now } }).results.m.missing_data, ['margin']);
+      deepStrictEqual(engine.evaluate({ spec: 'policy', data: { now } }).results.m.open, ['margin']);
       const r = runEx(engine, 'policy', null, { margin: '15%' }, null);
       assertResponseShape(r, 'policy');
       const { m } = JSON.parse(JSON.stringify(r)).results;

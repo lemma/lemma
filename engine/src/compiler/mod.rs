@@ -6,7 +6,7 @@ mod api;
 mod decimal_number;
 pub use api::{
     decimal, Answer, Bound, Choice, Data, Document, Effective, Engine, Explanation,
-    ExplanationGraph, InputKind, InputValue, ListPipeline, ListStage, Needed, Outcome, Plan,
+    ExplanationGraph, InputKind, InputPaths, InputValue, ListPipeline, ListStage, Outcome, Plan,
     Requirement, Spec, SpecName, Value, Violation,
 };
 pub use decimal_number::{DecimalNumber, DecimalNumberError};

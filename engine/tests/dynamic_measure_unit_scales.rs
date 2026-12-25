@@ -2615,7 +2615,7 @@ fn all_dynamic_empty_sum_without_scale_is_zero() {
         panic!("expected empty sum")
     };
     assert!(Value::Number(n) == Decimal::ZERO);
-    assert!(response["total"].needed().is_empty());
+    assert!(response["total"].open().is_empty());
 }
 
 // =============================================================================

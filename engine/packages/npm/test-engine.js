@@ -29,8 +29,8 @@ rule total: quantity * price
 rule unavailable: total is veto
 rule recovered: total unless total is veto then 0`);
 const pending = pricing.evaluate({ spec: 'pricing', data: { now } }).results;
-assert.deepEqual(pending.total.missing_data, []);
-assert.deepEqual(pending.unavailable.missing_data, ['quantity']);
+assert.deepEqual(pending.total.open, []);
+assert.deepEqual(pending.unavailable.open, ['quantity']);
 assert.deepEqual(pending.unavailable.violations.map(v => [v.path, v.requirement]), [
   ['quantity', 'Present'], ['price', 'Stated'],
 ]);
@@ -71,7 +71,7 @@ assert.equal(pay(0n).number, '0');
 assert.equal(pay(9007199254740993n).number, '180143985094819860');
 assert.equal(pay('0.0000000000000000000000000001').number, '0.000000000000000000000000002');
 assert.throws(() => pay(7.5), error => error.kind === 'request' && error.related_data === 'hours');
-assert.deepEqual(engine.evaluate({ spec, effective, data: { now } }).results.pay.missing_data, ['hours']);
+assert.deepEqual(engine.evaluate({ spec, effective, data: { now } }).results.pay.open, ['hours']);
 const explained = engine.evaluate({ spec, effective, explain: true, data: { now, hours: '3' } });
 assert.equal(explained.results.pay.number, '60');
 assert.ok(explained.results.pay.explanation.graph.steps.length > 0);

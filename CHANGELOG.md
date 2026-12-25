@@ -19,7 +19,8 @@
 
 - One prepared plan and one saved artifact cover the root spec’s versions, inherited imports and list templates. Fixed pins keep their own selection date.
 - Named rows inherit open inputs from their source. A row-specific input overrides that value. Configured templates retain their bindings.
-- JSON evaluation reports possible missing inputs and their options separately from current violations.
+- **[breaking] Results tell which data is `required` and `open`.** In the JSON of the CLI and HTTP and in the JavaScript and Elixir packages, `open` replaces `missing_data` and `open_options` replaces `missing_data_options`. `required` is new: the data without which a rule never has a value, whatever else is supplied, or `null` when no data gives it one. In Rust, `Outcome::required`, `Outcome::open` and `Outcome::known` replace `Outcome::needed`, and `InputPaths` replaces `Needed`.
+- `show` lists `x-lemma-needed-by-rules` again for every input, and `x-lemma-row-field-needed-by-rules` for the fields of list rows.
 - Quantities passed between instances retain their coefficient and unit name. The receiving instance applies its own rate.
 - A row copied from a named use keeps every list of that use: a list bound inside an import (`-> with layer.items: i`), a list of the row's own spec bound through a template, and rows supplied with the request. Some of these lists were read as empty, which gave a total that was too low without an error.
 - **[breaking] A list name in a row expression has one meaning.** Inside `parts.parts -> sum parts.share`, `parts.share` can be the inner or the outer row and is now a planning error. Write `parts.parts.share` for the inner row and read the outer row outside the inner command. The same holds when a row has an instance with the name of the list.

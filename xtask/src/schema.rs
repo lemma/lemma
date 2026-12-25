@@ -175,7 +175,8 @@ fn show(defs: &mut Value) {
         json!({
             "type":{"enum":["array","string","boolean"]},"items":item,
             "maxItems":index(),"description":string(),"examples":array(values.clone()),"default":values,
-            "x-lemma-path":path,"x-lemma-type":reference("ShowType"),"pattern":string(),"enum":array(string()),
+            "x-lemma-path":path,"x-lemma-type":reference("ShowType"),
+            "x-lemma-needed-by-rules":array(string()),"pattern":string(),"enum":array(string()),
             "allOf":array(object(json!({"items":pattern})))
         }),
         &[
@@ -205,12 +206,16 @@ fn show(defs: &mut Value) {
         "path":path,"type":reference("ShowType"),"depends_on_rules":array(string()),
         "branches":{"type":"array","minItems":1,"prefixItems":[default],"items":branch}
     }));
-    defs["Show"] = object(json!({
-        "$schema":{"const":DRAFT},"title":string(),"type":{"const":"object"},
-        "additionalProperties":{"const":false},"required":array(string()),"properties":properties,
-        "$defs":map(reference("ShowRow")),"x-lemma-rules":map(reference("ShowRule")),
-        "x-lemma-effective-from":nullable_string()
-    }));
+    defs["Show"] = record(
+        json!({
+            "$schema":{"const":DRAFT},"title":string(),"type":{"const":"object"},
+            "additionalProperties":{"const":false},"required":array(string()),"properties":properties,
+            "$defs":map(reference("ShowRow")),"x-lemma-rules":map(reference("ShowRule")),
+            "x-lemma-row-field-needed-by-rules":map(map(array(string()))),
+            "x-lemma-effective-from":nullable_string()
+        }),
+        &["x-lemma-row-field-needed-by-rules"],
+    );
 }
 
 fn expressions(defs: &mut Value) {

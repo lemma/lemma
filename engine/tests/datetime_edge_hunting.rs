@@ -240,7 +240,7 @@ fn assert_event_violation(code: &str, rules: &[&str]) {
         Some(lemma_engine::parsing::PrimitiveKind::Date)
     );
     let answer = plan.evaluate(at, at, lemma_engine::data! {}).unwrap();
-    assert!(answer["event_date"].needed().is_empty());
+    assert!(answer["event_date"].open().is_empty());
     for &rule in rules {
         let sources = answer[rule].violations();
         assert_eq!(sources.len(), 1);

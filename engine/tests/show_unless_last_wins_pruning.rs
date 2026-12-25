@@ -71,7 +71,7 @@ fn evaluate_includes_membership_dates_when_premium_member_unknown() {
         "premium_membership.start",
         "premium_membership.length",
     ] {
-        assert!(a["can_view"].needed().contains(key), "{key}");
+        assert!(a["can_view"].open().contains(key), "{key}");
     }
 }
 
@@ -106,17 +106,17 @@ fn repeated_numeric_guards_retain_priority_and_lazy_results() {
                 .conditions()
                 .contains(&("code is 20".into(), true)));
         }
-        assert!(answer["amount"].needed().is_empty());
+        assert!(answer["amount"].open().is_empty());
         assert!(answer["amount"]
             .explain()
             .to_string()
             .contains(&format!("code: {code}")));
     }
     let missing = plan.evaluate("2026", "2026", data! {"code":78}).unwrap();
-    assert_eq!(missing["amount"].needed().paths(), ["discount"]);
+    assert_eq!(missing["amount"].open().paths(), ["discount"]);
     let unknown = plan.evaluate("2026", "2026", data! {}).unwrap();
     assert_eq!(unknown["amount"].violations()[0].path, "code");
-    assert!(unknown["amount"].needed().contains("discount"));
+    assert!(unknown["amount"].open().contains("discount"));
 }
 
 #[test]

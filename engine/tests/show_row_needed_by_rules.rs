@@ -153,3 +153,44 @@ rule subtotal: lines -> sum qty
     assert_eq!(other.needed_by("2026", "lines.qty"), Some(vec!["subtotal"]));
     assert_eq!(other.needed_by("2026", "lines.article.price"), Some(vec![]));
 }
+
+#[test]
+fn show_names_the_rules_that_need_each_input_and_row_field() {
+    let engine = document::load_ok(include_str!("fixtures/explain/lists_explain.lemma"));
+    let plan = engine.plan("coffee_order").unwrap();
+    let show = plan.input_schema("2026").unwrap();
+    let rules = |path: &str| serde_json::json!(plan.needed_by("2026", path).unwrap());
+    for (name, property) in show["properties"].as_object().unwrap() {
+        assert_eq!(property["x-lemma-needed-by-rules"], rules(name), "{name}");
+    }
+    let row = "LemmaRow_menu_item";
+    let fields = &show["x-lemma-row-field-needed-by-rules"][row];
+    for name in ["drink", "price", "size"] {
+        assert_eq!(fields[name], rules(&format!("menu.{name}")), "{name}");
+        assert_eq!(
+            show["$defs"][row]["properties"][name]["x-lemma-needed-by-rules"],
+            serde_json::json!([])
+        );
+    }
+}
+
+#[test]
+fn show_names_the_rules_that_need_a_field_of_a_recursive_row() {
+    let engine = document::load_ok(
+        r#"
+spec part
+data own_cost: number
+data label: text
+data components: part list
+rule unit_cost: own_cost + (components -> sum components.unit_cost)
+"#,
+    );
+    let show = engine.plan("part").unwrap().input_schema("2026").unwrap();
+    assert_eq!(
+        show["x-lemma-row-field-needed-by-rules"],
+        serde_json::json!({"LemmaRow_part": {
+            "own_cost": ["unit_cost"],
+            "components": ["unit_cost"],
+        }})
+    );
+}

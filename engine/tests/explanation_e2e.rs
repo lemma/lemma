@@ -229,7 +229,7 @@ rule total: bag.weight
     };
     assert_eq!(source.requirement, Requirement::Present);
     assert_eq!(source.path, "bag.weight");
-    assert!(outcome.needed().contains(&source.path));
+    assert!(outcome.open().contains(&source.path));
     assert_eq!(
         graph.to_string().lines().next(),
         Some("total: Required data 'bag.weight' was not provided.")

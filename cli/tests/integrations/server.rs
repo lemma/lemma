@@ -178,10 +178,7 @@ rule overdue: 2025-01-01 in past
     let j2026 = post("2026-06-01", r#"{"now":"2024-01-01"}"#);
     stop_child(&mut child);
 
-    assert_eq!(
-        j2025["results"]["overdue"]["missing_data"],
-        serde_json::json!([])
-    );
+    assert_eq!(j2025["results"]["overdue"]["open"], serde_json::json!([]));
     assert_eq!(j2025["results"]["overdue"]["boolean"], true);
     assert_eq!(j2026["results"]["overdue"]["boolean"], false);
     assert_eq!(
@@ -716,12 +713,10 @@ rule r: n
         rule.get("explanation").is_none(),
         "explanation must stay omitted without x-explain: {rule:?}"
     );
-    let missing = rule["missing_data"]
-        .as_array()
-        .expect("results.r.missing_data");
+    let missing = rule["open"].as_array().expect("results.r.open");
     assert!(
         missing.iter().any(|v| v.as_str() == Some("n")),
-        "unbound n must appear in missing_data: {missing:?}"
+        "unbound n must appear in open: {missing:?}"
     );
 }
 
@@ -771,14 +766,14 @@ rule main: a + b
         status.is_success(),
         "POST should return 2xx, got {status}: {body}"
     );
-    let missing = body["results"]["main"]["missing_data"]
+    let missing = body["results"]["main"]["open"]
         .as_array()
-        .expect("results.main.missing_data must be an array");
+        .expect("results.main.open must be an array");
     let keys: Vec<&str> = missing.iter().filter_map(|v| v.as_str()).collect();
     assert_eq!(
         keys,
         ["a", "b"],
-        "smoke: missing_data must list unbound inputs: {body}"
+        "smoke: open must list unbound inputs: {body}"
     );
 }
 

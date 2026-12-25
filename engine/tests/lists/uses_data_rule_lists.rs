@@ -219,7 +219,7 @@ rule check:
         .evaluate("cart", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert!(
-        response["check"].needed().is_empty(),
+        response["check"].open().is_empty(),
         "{:?}",
         response["check"]
     );
@@ -252,7 +252,7 @@ rule r: i.v
         .iter()
         .all(|d| d.reference.to_string() != "i.v"));
     assert!(!plan.evaluate("2026", "2026", Data::new()).unwrap()["r"]
-        .needed()
+        .open()
         .contains("i.v"));
 }
 
@@ -289,7 +289,7 @@ rule r: i.a + input
         .iter()
         .all(|d| d.reference.to_string() != "i.a"));
     assert!(!plan.evaluate("2026", "2026", Data::new()).unwrap()["r"]
-        .needed()
+        .open()
         .contains("i.a"));
 }
 
@@ -432,7 +432,7 @@ rule winners:
         .evaluate("cart", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert!(
-        response["winners"].needed().is_empty(),
+        response["winners"].open().is_empty(),
         "{:?}",
         response["winners"]
     );
@@ -490,7 +490,7 @@ rule winners:
         )
         .expect("evaluate");
     assert!(
-        response["winners"].needed().is_empty(),
+        response["winners"].open().is_empty(),
         "{:?}",
         response["winners"]
     );
@@ -711,7 +711,7 @@ rule winners:
         .evaluate("cart", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert!(
-        response["winners"].needed().is_empty(),
+        response["winners"].open().is_empty(),
         "{:?}",
         response["winners"]
     );
@@ -750,7 +750,7 @@ rule average:
     ));
     let response = evaluate(&engine, "cart", Data::new());
     assert_eq!(response["average"], 5);
-    assert!(response["average"].needed().paths().is_empty());
+    assert!(response["average"].open().paths().is_empty());
 }
 
 #[test]
@@ -767,7 +767,7 @@ rule later:
     ));
     let response = evaluate(&engine, "cart", Data::new());
     assert_eq!(response["later"], 10);
-    assert!(response["later"].needed().paths().is_empty());
+    assert!(response["later"].open().paths().is_empty());
 }
 
 #[test]
@@ -814,7 +814,7 @@ rule average_full:
         .evaluate("cart", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert!(
-        response["average_full"].needed().is_empty(),
+        response["average_full"].open().is_empty(),
         "{:?}",
         response["average_full"]
     );
@@ -890,7 +890,7 @@ rule winners:
         .evaluate("cart", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert!(
-        response["winners"].needed().is_empty(),
+        response["winners"].open().is_empty(),
         "{:?}",
         response["winners"]
     );
@@ -1115,7 +1115,7 @@ rule n:
     ));
     let response = evaluate(&engine, "cart", Data::new());
     assert_eq!(response["n"], 2);
-    assert!(response["n"].needed().paths().is_empty());
+    assert!(response["n"].open().paths().is_empty());
 }
 
 #[test]
@@ -1430,7 +1430,7 @@ rule out: c.total
     );
     let empty = evaluate(&engine, "root", Data::new());
     assert!(
-        empty["out"].needed().is_empty(),
+        empty["out"].open().is_empty(),
         "list without rows is empty, not missing: {:?}",
         present_paths(&empty, "out")
     );

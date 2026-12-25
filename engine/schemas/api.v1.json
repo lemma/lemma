@@ -1283,6 +1283,12 @@
         "x-lemma-type": {
           "$ref": "#/$defs/ShowType"
         },
+        "x-lemma-needed-by-rules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "pattern": {
           "type": "string"
         },
@@ -1320,7 +1326,8 @@
       "required": [
         "type",
         "x-lemma-path",
-        "x-lemma-type"
+        "x-lemma-type",
+        "x-lemma-needed-by-rules"
       ],
       "additionalProperties": false
     },
@@ -2409,6 +2416,18 @@
           "type": "object",
           "additionalProperties": {
             "$ref": "#/$defs/ShowRule"
+          }
+        },
+        "x-lemma-row-field-needed-by-rules": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           }
         },
         "x-lemma-effective-from": {

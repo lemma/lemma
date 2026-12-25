@@ -34,9 +34,9 @@ fn assert_missing(code: &str, inputs: Inputs, expected: &[&str]) {
         if explain {
             result.explain();
         }
-        assert_eq!(result.needed().paths(), expected, "given {inputs:?}");
+        assert_eq!(result.open().paths(), expected, "given {inputs:?}");
         for path in expected {
-            assert!(result.needed().contains(path));
+            assert!(result.open().contains(path));
         }
         for (name, _) in answer.iter() {
             if result.options(name).is_some() {
@@ -389,7 +389,7 @@ fn a_request_row_misses_the_same() {
     let response = engine
         .evaluate("2026", "2026", one_row(&[("c", "true")]))
         .unwrap();
-    assert_eq!(response["r"].needed().paths(), ["rows.1.b"]);
+    assert_eq!(response["r"].open().paths(), ["rows.1.b"]);
 }
 
 #[test]
@@ -400,7 +400,7 @@ fn a_member_read_of_a_request_row_misses_the_same() {
     let response = engine
         .evaluate("2026", "2026", one_row(&[("c", "true")]))
         .unwrap();
-    assert_eq!(response["r"].needed().paths(), ["rows.1.b"]);
+    assert_eq!(response["r"].open().paths(), ["rows.1.b"]);
 }
 
 #[test]
@@ -559,7 +559,7 @@ fn assert_exact(rules: &str) {
                             .iter()
                             .any(|r| r.name == *name)
                     }) {
-                        if !result.needed().paths().is_empty() {
+                        if !result.open().paths().is_empty() {
                             needed
                                 .entry(name.to_owned())
                                 .or_default()
@@ -577,10 +577,10 @@ fn assert_exact(rules: &str) {
                     .iter()
                     .any(|r| r.name == *name)
             }) {
-                if result.needed().paths().is_empty() {
+                if result.open().paths().is_empty() {
                     continue;
                 }
-                let listed: BTreeSet<String> = result.needed().paths().into_iter().collect();
+                let listed: BTreeSet<String> = result.open().paths().into_iter().collect();
                 let needed = needed.get(name).cloned().unwrap_or_default();
                 if listed != needed {
                     wrong.push(format!(

@@ -420,7 +420,7 @@ To inspect Types (local data declarations), Data (inputs rules need), and rules 
 lemma show membership_benefits --effective 2025-03-01
 ```
 
-Evaluation-data-aware discovery of what a concrete `evaluate` still needs comes from each rule's `missing_data`, not from `show`. Library specs with no rules list their declarations under Types (`x-lemma-types`); Data/`properties` stays empty.
+`show` is the same for every request. What a rule can still use in a concrete `evaluate` is in its `open` data. Library specs with no rules list their declarations under Types (`x-lemma-types`); Data/`properties` stays empty.
 ## Quick decision guide
 
 | Goal | Pattern |

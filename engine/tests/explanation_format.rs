@@ -1213,7 +1213,7 @@ rule price: bank.doubled",
         pounds["price"].amount_in("eur").unwrap().numerator().limbs,
         [12]
     );
-    assert!(pounds["price"].needed().is_empty());
+    assert!(pounds["price"].open().is_empty());
 }
 
 #[test]

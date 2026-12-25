@@ -15,6 +15,9 @@
       "x-lemma-path": [],
       "examples": [
         "1"
+      ],
+      "x-lemma-needed-by-rules": [
+        "ok"
       ]
     },
     "money": {
@@ -37,7 +40,8 @@
       "x-lemma-path": [],
       "examples": [
         "10 eur"
-      ]
+      ],
+      "x-lemma-needed-by-rules": []
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",

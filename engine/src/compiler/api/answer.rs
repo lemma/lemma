@@ -9,9 +9,9 @@ use super::AnswerFormats;
 use crate::runtime::{
     eval::{
         cells,
-        heap::Cell,
+        heap::{Cell, Seg},
         outcome::{Outcome as CoreOutcome, Place},
-        query::graph::KeyGraph,
+        query::{graph::KeyGraph, machine::RequiredKeys},
     },
     math::rationals::small_integer,
     Segment, Span,
@@ -180,18 +180,20 @@ struct ResultData {
     state: State,
     target: Target,
     result: CoreOutcome,
-    needed: OnceCell<KeyGraph>,
+    /// The open and the known data.
+    query: OnceCell<(KeyGraph, KeyGraph)>,
+    required: OnceCell<Option<Vec<String>>>,
     explanation: OnceCell<ExplanationGraph>,
 }
 
-/// Input paths that could supply missing data for this outcome.
-pub struct Needed<'a> {
+/// A set of input paths of one outcome, as a caller writes them.
+pub struct InputPaths<'a> {
     state: &'a State,
     execution: &'a crate::runtime::ExecutionPlan,
     graph: &'a KeyGraph,
 }
 
-impl Needed<'_> {
+impl InputPaths<'_> {
     /// Test a caller-visible path such as `staff.2.salary`. Row numbers start at one.
     pub fn contains(&self, path: &str) -> bool {
         segments(path).is_some_and(|parts| {
@@ -203,11 +205,10 @@ impl Needed<'_> {
         })
     }
 
-    /// Concrete caller inputs that can still contribute to this result, in
-    /// query order. A possible future row has no caller position yet. Its
+    /// The concrete paths of the set, in query order. A possible future row has no caller position yet. Its
     /// symbolic dependencies remain available through [Self::contains].
     pub fn paths(&self) -> Vec<String> {
-        use crate::runtime::eval::{heap::Seg, query::graph::SegPat};
+        use crate::runtime::eval::query::graph::SegPat;
         let graph = self.graph;
         if graph.ends.is_empty() {
             return Vec::new();
@@ -236,21 +237,7 @@ impl Needed<'_> {
             active[node] = true;
             stack.push((node, key.len(), None));
             if ends[node] {
-                let path = self
-                    .execution
-                    .caller_path(&key)
-                    .expect("BUG: query key must have a caller path");
-                // Only expose paths which resolve back to this physical
-                // input. Do not search the entire graph again for each end.
-                if self.state.borrow().keys(&path).iter().any(|candidate| {
-                    candidate.len() == key.len()
-                        && candidate
-                            .iter()
-                            .zip(&key)
-                            .all(|(&a, &b)| crate::runtime::eval::heap::same_seg(a, b))
-                }) {
-                    paths.insert(path_string(&path));
-                }
+                paths.extend(caller_name(&self.state.borrow(), self.execution, &key));
             }
             for &(part, to) in &edges[node] {
                 if active[to] {
@@ -273,6 +260,29 @@ impl Needed<'_> {
     pub fn is_empty(&self) -> bool {
         self.graph.ends.is_empty()
     }
+}
+
+/// The path that a caller writes for an input. Only a path that resolves back
+/// to this physical input is one.
+fn caller_name(
+    answer: &crate::runtime::SharedAnswer,
+    execution: &crate::runtime::ExecutionPlan,
+    key: &[Seg],
+) -> Option<String> {
+    let path = execution
+        .caller_path(key)
+        .expect("BUG: query key must have a caller path");
+    answer
+        .keys(&path)
+        .iter()
+        .any(|candidate| {
+            candidate.len() == key.len()
+                && candidate
+                    .iter()
+                    .zip(key)
+                    .all(|(&a, &b)| crate::runtime::eval::heap::same_seg(a, b))
+        })
+        .then(|| path_string(&path))
 }
 
 /// Commands in source order. A command may lower to several trace steps.
@@ -353,7 +363,8 @@ impl Outcome {
             state,
             target,
             result,
-            needed: OnceCell::new(),
+            query: OnceCell::new(),
+            required: OnceCell::new(),
             explanation: OnceCell::new(),
         }))
     }
@@ -415,21 +426,65 @@ impl Outcome {
             .collect()
     }
 
-    /// Compute missing dependencies on first use and reuse the graph on subsequent calls.
-    pub fn needed(&self) -> Needed<'_> {
-        let graph = self.0.needed.get_or_init(|| {
-            let mut answer = self.0.state.borrow_mut();
-            match &self.0.target {
-                Target::Root(label) => on_demand(answer.query(*label)).map(|pair| pair.0),
-                Target::Nested(path) => on_demand(answer.open_at(path)),
-            }
-            .expect("BUG: missing query target")
-        });
-        Needed {
+    /// The data without which this result never has a value, whatever else is supplied, in
+    /// ascending order. It doesn't depend on the data that was supplied. `None` means that no
+    /// data gives this result a value.
+    pub fn required(&self) -> Option<&[String]> {
+        self.0
+            .required
+            .get_or_init(|| {
+                let mut answer = self.0.state.borrow_mut();
+                let keys = match &self.0.target {
+                    Target::Root(label) => on_demand(answer.required(*label)),
+                    Target::Nested(path) => on_demand(answer.required_at(path)),
+                }
+                .expect("BUG: missing required target");
+                let RequiredKeys::Keys(keys) = keys else {
+                    return None;
+                };
+                let paths: indexmap::IndexSet<_> = keys
+                    .into_iter()
+                    .filter_map(|key| {
+                        let key = cells::path_segments(answer.heap(), key);
+                        caller_name(&answer, &self.0.formats.execution, &key)
+                    })
+                    .collect();
+                Some(paths.into_iter().collect())
+            })
+            .as_deref()
+    }
+
+    /// The data without a value that can still matter to this result. No other data without a
+    /// value can give it one, so if it is empty and there is no value, there never is one. It can
+    /// hold data that turns out not to help, such as `x` in `x / i` when `i` is 0.
+    pub fn open(&self) -> InputPaths<'_> {
+        self.paths(&self.query().0)
+    }
+
+    /// The data with a value, supplied or by default, that this result can use. Changing data
+    /// that is neither open nor known doesn't change the result.
+    pub fn known(&self) -> InputPaths<'_> {
+        self.paths(&self.query().1)
+    }
+
+    fn paths<'a>(&'a self, graph: &'a KeyGraph) -> InputPaths<'a> {
+        InputPaths {
             state: &self.0.state,
             execution: &self.0.formats.execution,
             graph,
         }
+    }
+
+    /// Compute the dependencies on first use and reuse the graphs on subsequent calls.
+    fn query(&self) -> &(KeyGraph, KeyGraph) {
+        self.0.query.get_or_init(|| {
+            let mut answer = self.0.state.borrow_mut();
+            match &self.0.target {
+                Target::Root(label) => on_demand(answer.query(*label)),
+                Target::Nested(path) => on_demand(answer.query_at(path)),
+            }
+            .expect("BUG: missing query target")
+        })
     }
 
     /// Trace just this result. The ordered graph is built once, on first use.

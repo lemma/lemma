@@ -181,7 +181,8 @@ fn project_arguments(
 pub(crate) struct References {
     pub inputs: BTreeMap<String, Vec<usize>>,
     pub numbered: BTreeMap<(usize, usize), (usize, usize)>,
-    pub writable: std::collections::BTreeSet<(usize, usize)>,
+    /// The inputs that a request can supply, with their nodes.
+    pub writable: BTreeMap<(usize, usize), usize>,
     pub rules: BTreeMap<usize, BTreeMap<String, usize>>,
     pub edges: Vec<Vec<usize>>,
     pub users: std::sync::OnceLock<Vec<Vec<usize>>>,
@@ -216,7 +217,7 @@ impl References {
                 {
                     continue;
                 }
-                refs.writable.insert((d, label));
+                refs.writable.insert((d, label), id);
                 if let Some(path) = member_path(scopes, d, label) {
                     refs.inputs.entry(path).or_default().push(id);
                 }
@@ -2501,7 +2502,7 @@ pub(crate) fn build(
             out.inputs.insert(key, input.clone());
         }
         if let (Some(out), Some(item)) = (formats.as_mut(), results[id].as_ref()) {
-            if (key.0 == public || out.references.writable.contains(&key))
+            if (key.0 == public || out.references.writable.contains_key(&key))
                 && !graph.polymorphic.contains_key(&key)
             {
                 let dimension = match &item.elem {

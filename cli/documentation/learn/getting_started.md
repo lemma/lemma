@@ -125,7 +125,7 @@ Show how each Rule was evaluated (human reasoning table; with `--json`, per-rule
 lemma show shipping
 ```
 
-Show the static catalog: Types (local data declarations), Data (inputs rules need), and rules. With `--json` it is a JSON Schema for the evaluation data (`properties` = Data; `x-lemma-types` = Types). Evaluation-data-aware needs for a concrete `evaluate` come from each rule's `missing_data`; types and suggestions are on `lemma show` only.
+Show the static catalog: Types (local data declarations), Data (inputs rules need), and rules. With `--json` it is a JSON Schema for the evaluation data (`properties` = Data; `x-lemma-types` = Types). What a rule can still use in a concrete `evaluate` is in its `open` data; types and suggestions are on `lemma show` only.
 
 See [CLI reference](../reference/cli.md) for all commands and flags.
 

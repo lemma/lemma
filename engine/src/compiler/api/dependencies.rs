@@ -11,7 +11,7 @@ impl Plan {
         let (instant, public) = self.selection(effective_at).ok()?;
         let input = input.to_ascii_lowercase();
         let refs = &self.formats.references;
-        let mut pending = refs.inputs.get(&input)?.clone();
+        let pending = refs.inputs.get(&input)?.clone();
         if self.input_member(instant, &input).is_none() {
             // Dependency paths omit row positions. Follow the selected schema
             // through imports and row templates without inventing a row index.
@@ -27,6 +27,12 @@ impl Plan {
             }
             self.execution.public_member(site, field)?;
         }
+        Some(self.consumers(public).of(pending))
+    }
+
+    /// Find the local rules that read inputs, over the reversed dependencies.
+    pub(super) fn consumers(&self, public: usize) -> Consumers<'_> {
+        let refs = &self.formats.references;
         let users = refs.users.get_or_init(|| {
             let mut users = vec![Vec::new(); refs.edges.len()];
             for (id, inputs) in refs.edges.iter().enumerate() {
@@ -36,18 +42,19 @@ impl Plan {
             }
             users
         });
-        let mut seen = vec![false; users.len()];
-        while let Some(id) = pending.pop() {
-            if !std::mem::replace(&mut seen[id], true) {
-                pending.extend_from_slice(&users[id]);
-            }
+        Consumers {
+            users,
+            names: self.rule_names(public),
+            seen: vec![false; users.len()],
         }
-        Some(
-            refs.rules[&public]
-                .iter()
-                .filter_map(|(name, &id)| seen[id].then_some(name.as_str()))
-                .collect(),
-        )
+    }
+
+    fn rule_names(&self, public: usize) -> RuleNames<'_> {
+        let mut names = RuleNames::new();
+        for (name, &id) in &self.formats.references.rules[&public] {
+            names.entry(id).or_default().push(name);
+        }
+        names
     }
 
     /// Direct local rule dependencies, following bindings across spec boundaries.
@@ -64,17 +71,44 @@ impl Plan {
 
     pub(super) fn direct_dependencies(&self, public: usize) -> DirectDependencies<'_> {
         let refs = &self.formats.references;
-        let mut names = std::collections::BTreeMap::<usize, Vec<&str>>::new();
-        for (name, &id) in &refs.rules[&public] {
-            names.entry(id).or_default().push(name);
-        }
         DirectDependencies {
             plan: self,
             public,
-            names,
+            names: self.rule_names(public),
             seen: vec![false; refs.edges.len()],
             visited: Vec::new(),
         }
+    }
+}
+
+/// The local rules of a spec by their nodes.
+type RuleNames<'a> = std::collections::BTreeMap<usize, Vec<&'a str>>;
+
+/// Reuse the traversal space when naming the rules that need each input of a plan.
+pub(super) struct Consumers<'a> {
+    users: &'a [Vec<usize>],
+    names: RuleNames<'a>,
+    seen: Vec<bool>,
+}
+
+impl<'a> Consumers<'a> {
+    /// The local rules that transitively reference one of these nodes, in name order.
+    pub(super) fn of(&mut self, mut pending: Vec<usize>) -> Vec<&'a str> {
+        let mut visited = Vec::new();
+        let mut rules = Vec::new();
+        while let Some(id) = pending.pop() {
+            if std::mem::replace(&mut self.seen[id], true) {
+                continue;
+            }
+            visited.push(id);
+            rules.extend(self.names.get(&id).into_iter().flatten());
+            pending.extend_from_slice(&self.users[id]);
+        }
+        for id in visited {
+            self.seen[id] = false
+        }
+        rules.sort_unstable();
+        rules
     }
 }
 
@@ -82,7 +116,7 @@ impl Plan {
 pub(super) struct DirectDependencies<'a> {
     plan: &'a Plan,
     public: usize,
-    names: std::collections::BTreeMap<usize, Vec<&'a str>>,
+    names: RuleNames<'a>,
     seen: Vec<bool>,
     visited: Vec<usize>,
 }

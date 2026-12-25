@@ -163,9 +163,10 @@ fn check_rows(plan: &ExecutionPlan) {
     assert!(!known.spells(&key));
 
     let row_needs = partial
-        .open_at(&first)
+        .query_at(&first)
         .unwrap()
-        .expect("first row dependencies");
+        .expect("first row dependencies")
+        .0;
     assert!(row_needs.spells(&key));
     assert!(!row_needs.spells(&plan.key(&bonus_path(2)).expect("second bonus")));
 

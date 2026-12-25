@@ -8,7 +8,7 @@ fn assert_source(outcome: &Outcome, requirement: Requirement, path: &str) {
     assert_eq!(sources[0].requirement, requirement);
     assert_eq!(sources[0].path, path);
     if requirement == Requirement::Present {
-        assert!(outcome.needed().contains(path));
+        assert!(outcome.open().contains(path));
     }
 }
 #[test]
@@ -38,7 +38,7 @@ rule total: rules.final_total
         .evaluate("rules_and_unless", "2026", "2026", data! {})
         .unwrap();
     assert_source(&answer["total"], Requirement::Present, "rules.quantity");
-    assert!(!answer["total"].needed().contains("rules.base_price"));
+    assert!(!answer["total"].open().contains("rules.base_price"));
 }
 
 // Test that rules not depending on missing data still evaluate correctly
@@ -132,7 +132,7 @@ rule negated_explained: -b
                 assert_eq!(root.violations().len(), 1);
                 assert_eq!(root.violations()[0].path, "b");
             }
-            assert!(result.needed().contains("b"), "{rule}, explain={explain}");
+            assert!(result.open().contains("b"), "{rule}, explain={explain}");
         }
     }
 }

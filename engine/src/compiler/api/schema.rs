@@ -1,5 +1,5 @@
 //! Request schemas are assembled from the selected declarations and resolved Core types.
-use super::{rules, Plan, Spec};
+use super::{dependencies::Consumers, rules, Plan, Spec};
 use crate::compiler::parsing::{
     CommandArg, DataValue, InstanceListRow, ParsedValue, PrimitiveKind, TypeConstraintCommand,
     WithRhs,
@@ -68,6 +68,8 @@ impl Schema<'_> {
             names: BTreeMap::new(),
             allocated: BTreeMap::new(),
             pending: Vec::new(),
+            consumers: self.consumers(self.public),
+            row_consumers: BTreeMap::new(),
         };
         let mut document = builder.object(self.public, None, &RowPath::default());
         let mut defs = BTreeMap::new();
@@ -75,7 +77,16 @@ impl Schema<'_> {
             let row = builder.object(key.0, Some(&key.1), &path);
             defs.insert(builder.names[&key].clone(), row);
         }
-        share_rows(&mut document, &mut defs);
+        let mut row_consumers = builder.row_consumers;
+        for (name, shared) in share_rows(&mut document, &mut defs) {
+            for (field, rules) in row_consumers.remove(&name).into_iter().flatten() {
+                let fields = row_consumers.entry(shared.clone()).or_default();
+                fields.entry(field).or_default().extend(rules);
+            }
+        }
+        if !row_consumers.is_empty() {
+            document["x-lemma-row-field-needed-by-rules"] = json!(row_consumers);
+        }
         document["$schema"] = json!("https://json-schema.org/draft/2020-12/schema");
         document["$defs"] = Value::Object(defs.into_iter().collect());
         document["x-lemma-effective-from"] = json!(self
@@ -218,7 +229,8 @@ fn fallback(data: &crate::compiler::parsing::LemmaData, many: bool) -> Option<Va
 
 /// Compare recursive rows modulo their own definition name. Two bindings
 /// of the same spec can leave different fields open to the caller.
-fn share_rows(document: &mut Value, defs: &mut BTreeMap<String, Value>) {
+/// Return the removed definitions with the ones that replace them.
+fn share_rows(document: &mut Value, defs: &mut BTreeMap<String, Value>) -> Vec<(String, String)> {
     fn references(row: &mut Value) -> impl Iterator<Item = &mut Value> {
         row["properties"]
             .as_object_mut()
@@ -258,6 +270,13 @@ fn share_rows(document: &mut Value, defs: &mut BTreeMap<String, Value>) {
             }
         }
     }
+    aliases
+        .into_iter()
+        .map(|(name, link)| {
+            let own = |link: &str| link.trim_start_matches("#/$defs/").to_owned();
+            (own(&name), own(&link))
+        })
+        .collect()
 }
 
 // The same definition may be used directly, or in a list whose owner
@@ -291,6 +310,10 @@ struct Builder<'a> {
     names: BTreeMap<Row, String>,
     allocated: BTreeMap<String, usize>,
     pending: Vec<(Row, RowPath)>,
+    consumers: Consumers<'a>,
+    /// The rules that need each field of a row definition. Every list of a spec
+    /// shares its definition, so these stay beside it.
+    row_consumers: BTreeMap<String, BTreeMap<String, BTreeSet<&'a str>>>,
 }
 
 impl Builder<'_> {
@@ -393,9 +416,10 @@ impl Builder<'_> {
                     }
                     continue;
                 }
-                if !plan.formats.references.writable.contains(&key) {
+                let Some(&node) = plan.formats.references.writable.get(&key) else {
                     continue;
-                }
+                };
+                let rules = self.consumers.of(vec![node]);
                 let used = plan
                     .formats
                     .references
@@ -438,6 +462,19 @@ impl Builder<'_> {
                 }
                 property["x-lemma-type"] = info;
                 property["x-lemma-path"] = json!(path);
+                if let Some(bound) = bindings {
+                    property["x-lemma-needed-by-rules"] = json!([]);
+                    if !rules.is_empty() {
+                        self.row_consumers
+                            .entry(self.names[&(site, bound.clone())].clone())
+                            .or_default()
+                            .entry(full.clone())
+                            .or_default()
+                            .extend(rules);
+                    }
+                } else {
+                    property["x-lemma-needed-by-rules"] = json!(rules);
+                }
                 if let Some(value) = fallback(data, ty.list) {
                     property["default"] = value;
                 } else if !ty.list && (row || used) {

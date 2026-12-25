@@ -144,7 +144,7 @@ fn evaluate_returns_all_data_on_fresh_plan() {
         .unwrap();
     assert_eq!(document::present_paths(&a, "result"), ["mode"]);
     for key in ["mode", "complex_input_a", "complex_input_b", "simple_input"] {
-        assert!(a["result"].needed().contains(key), "{key}");
+        assert!(a["result"].open().contains(key), "{key}");
     }
 }
 

@@ -1093,12 +1093,10 @@ rule r: n
         results.get("explanation").is_none(),
         "explanation must stay stripped without --explain: {results:?}"
     );
-    let missing = results["missing_data"]
-        .as_array()
-        .expect("results.r.missing_data");
+    let missing = results["open"].as_array().expect("results.r.open");
     assert!(
         missing.iter().any(|v| v.as_str() == Some("n")),
-        "unbound n must appear in missing_data: {missing:?}"
+        "unbound n must appear in open: {missing:?}"
     );
 }
 
@@ -1272,14 +1270,14 @@ rule main: a + b
     );
 
     let json: serde_json::Value = serde_json::from_str(&stdout).expect("stdout is valid JSON");
-    let missing = json["results"]["main"]["missing_data"]
+    let missing = json["results"]["main"]["open"]
         .as_array()
-        .expect("results.main.missing_data must be an array");
+        .expect("results.main.open must be an array");
     let keys: Vec<&str> = missing.iter().filter_map(|v| v.as_str()).collect();
     assert_eq!(
         keys,
         ["a", "b"],
-        "smoke: missing_data must list unbound inputs: {json}"
+        "smoke: open must list unbound inputs: {json}"
     );
 }
 
@@ -1325,10 +1323,7 @@ fn evaluate_stdin_data_null_is_omitted() {
         evaluate_with_stdin_json(r#"{"weight": null, "express": true}"#, &["--json"]).success();
     let stdout = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
     let json: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(
-        json["results"]["heavy"]["missing_data"][0], "weight",
-        "{json}"
-    );
+    assert_eq!(json["results"]["heavy"]["open"][0], "weight", "{json}");
 }
 
 #[test]

@@ -651,7 +651,7 @@ rule reduction:
         )
         .unwrap();
     assert_eq!(answer["reduction"], 0);
-    assert!(answer["reduction"].needed().is_empty());
+    assert!(answer["reduction"].open().is_empty());
     let a = plan.analysis("2026-01-01").unwrap();
     let nodes = &a.program().exprs.nodes;
     let Node::Choose(default, arms, _) = &nodes[a.root_member("reduction").unwrap().expr] else {

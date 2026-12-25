@@ -64,7 +64,7 @@ fn imported_source_rows_find_returns_bedrag() {
             ("schaal", InputValue::Text("A".into())),
         ]),
     );
-    assert!(response["bedrag"].needed().is_empty());
+    assert!(response["bedrag"].open().is_empty());
     assert_eq!(value(&response, "bedrag"), "1");
     assert_eq!(value(&response, "uurloon"), "1");
     assert_eq!(value(&response, "vast"), "2");
@@ -81,7 +81,7 @@ fn imported_source_rows_find_miss_is_a_veto() {
             ("schaal", InputValue::Text("A".into())),
         ]),
     );
-    assert!(response["bedrag"].needed().is_empty());
+    assert!(response["bedrag"].open().is_empty());
     assert_requirement(&response, "bedrag", Requirement::Match);
     assert_requirement(&response, "uurloon", Requirement::Match);
     assert_eq!(value(&response, "vast"), "2");
@@ -96,7 +96,7 @@ fn unbound_find_key_lists_only_that_key() {
         data([("schaal", InputValue::Text("A".into()))]),
     );
     let bedrag = response.get("bedrag").expect("bedrag");
-    assert!(!bedrag.needed().is_empty());
+    assert!(!bedrag.open().is_empty());
     assert_eq!(
         present_paths(&response, "bedrag"),
         vec!["gekozen".to_string()]
@@ -111,11 +111,11 @@ fn scale_that_skips_the_table_still_answers() {
         "loon",
         data([("schaal", InputValue::Text("B".into()))]),
     );
-    assert!(response["uurloon"].needed().is_empty());
+    assert!(response["uurloon"].open().is_empty());
     assert_eq!(value(&response, "uurloon"), "2");
     assert_eq!(value(&response, "vast"), "2");
     let bedrag = response.get("bedrag").expect("bedrag");
-    assert!(!bedrag.needed().is_empty());
+    assert!(!bedrag.open().is_empty());
     assert_eq!(
         present_paths(&response, "bedrag"),
         vec!["gekozen".to_string()]
@@ -163,7 +163,7 @@ rule n:
 "#,
     );
     let response = evaluate(&engine, "loon", Data::new());
-    assert!(response["n"].needed().is_empty());
+    assert!(response["n"].open().is_empty());
     assert_eq!(value(&response, "n"), "0");
 }
 
@@ -195,7 +195,7 @@ rule bedrag:
         data([("gekozen", InputValue::Text("c".into()))]),
     );
     let bedrag = response.get("bedrag").expect("bedrag");
-    assert!(!bedrag.needed().is_empty(), "{bedrag:?}");
+    assert!(!bedrag.open().is_empty(), "{bedrag:?}");
     assert_eq!(
         present_paths(&response, "bedrag"),
         vec!["tabellen.toeslag".to_string()]
@@ -229,7 +229,7 @@ rule bedrag:
         "loon",
         data([("gekozen", InputValue::Text("c".into()))]),
     );
-    assert!(response["bedrag"].needed().is_empty());
+    assert!(response["bedrag"].open().is_empty());
     assert_eq!(value(&response, "bedrag"), "1");
 }
 
@@ -260,7 +260,7 @@ rule amount:
         "reader",
         data([("chosen", InputValue::Text("d".into()))]),
     );
-    assert!(response["amount"].needed().is_empty());
+    assert!(response["amount"].open().is_empty());
     assert_eq!(value(&response, "amount"), "4");
 }
 
@@ -296,7 +296,7 @@ rule amount:
             ("code", InputValue::Text("2".into())),
         ]),
     );
-    assert!(response["amount"].needed().is_empty());
+    assert!(response["amount"].open().is_empty());
     assert_eq!(value(&response, "amount"), "8");
 }
 
@@ -327,7 +327,7 @@ rule amount:
         data([("chosen", InputValue::Text("c".into()))]),
     );
     let amount = response.get("amount").expect("amount");
-    assert!(!amount.needed().is_empty(), "{amount:?}");
+    assert!(!amount.open().is_empty(), "{amount:?}");
     assert_eq!(
         present_paths(&response, "amount"),
         vec!["sheet.rows.1.amount".to_string()]
@@ -361,7 +361,7 @@ rule amount:
         "reader",
         data([("chosen", InputValue::Text("c".into()))]),
     );
-    assert!(response["amount"].needed().is_empty());
+    assert!(response["amount"].open().is_empty());
     assert_eq!(response["amount"], 1);
     let err = evaluate_err(
         &engine,
@@ -400,7 +400,7 @@ rule amount:
         data([("chosen", InputValue::Text("c".into()))]),
     );
     let amount = response.get("amount").expect("amount");
-    assert!(!amount.needed().is_empty(), "{amount:?}");
+    assert!(!amount.open().is_empty(), "{amount:?}");
     assert_eq!(
         present_paths(&response, "amount"),
         vec!["sheet.rows.1.amount".to_string()]
@@ -436,7 +436,7 @@ rule amount:
         "reader",
         data([("chosen", InputValue::Text("c".into()))]),
     );
-    assert!(response["amount"].needed().is_empty());
+    assert!(response["amount"].open().is_empty());
     assert_eq!(response["amount"], 1);
 }
 
@@ -470,7 +470,7 @@ rule amount:
             ("sheet.factor", InputValue::Integer(6)),
         ]),
     );
-    assert!(response["amount"].needed().is_empty());
+    assert!(response["amount"].open().is_empty());
     assert_eq!(value(&response, "amount"), "6");
 }
 
@@ -503,7 +503,7 @@ rule amount:
         "reader",
         data([("chosen", InputValue::Text("c".into()))]),
     );
-    assert!(response["amount"].needed().is_empty());
+    assert!(response["amount"].open().is_empty());
     assert_eq!(value(&response, "amount"), "1");
 }
 const SHEET_ASSIGNED_AMOUNT: &str = r#"
@@ -540,7 +540,7 @@ fn caller_sent_sheet_rows_keep_sheets_assigned_amount() {
             ),
         ]),
     );
-    assert!(response["amount"].needed().is_empty());
+    assert!(response["amount"].open().is_empty());
     assert_eq!(response["amount"], 1);
 }
 

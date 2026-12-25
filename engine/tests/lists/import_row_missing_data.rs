@@ -73,7 +73,7 @@ rule direct: i.total
     assert_eq!(present_paths(&response, "rate"), ["base", "extra"]);
     assert_eq!(present_paths(&response, "result"), ["mode"]);
     for key in ["mode", "base", "extra"] {
-        assert!(response["result"].needed().contains(key), "{key}");
+        assert!(response["result"].open().contains(key), "{key}");
     }
     assert_eq!(present_paths(&response, "direct"), ["base", "extra"]);
     let response = evaluate(
@@ -142,7 +142,7 @@ rule result: 0
 "#,
     );
     let response = evaluate(&engine, "outer", Data::new());
-    let missing = response["result"].needed();
+    let missing = response["result"].open();
     assert!(missing.contains("mode"));
     assert!(missing.contains("base"));
     assert!(!missing.contains("i.x"));

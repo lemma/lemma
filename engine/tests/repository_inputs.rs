@@ -32,14 +32,14 @@ rule length: 1 kilometer as meter as number",
     )?;
     let plan = engine.plan(("payroll", "salary"))?;
     let a = plan.evaluate("2026", "2026", data! {})?;
-    assert!(a["today"].needed().contains("calendar.observed"));
-    assert!(a["separate"].needed().contains("tax.calendar.observed"));
-    assert!(!a["separate"].needed().contains("calendar.observed"));
+    assert!(a["today"].open().contains("calendar.observed"));
+    assert!(a["separate"].open().contains("tax.calendar.observed"));
+    assert!(!a["separate"].open().contains("calendar.observed"));
     assert!(matches!(
         a["past_result"].value(),
         Some(Value::Boolean(false))
     ));
-    assert!(a["length"].needed().is_empty());
+    assert!(a["length"].open().is_empty());
     assert_eq!(a["length"], 1000);
     let b=plan.evaluate("2026", "2026", data!{"calendar.observed":InputValue::Date("2025-05-01".into()),"tax.calendar.observed":InputValue::Date("2023-01-01".into())})?;
     assert!(matches!(b["today"].value(), Some(Value::Boolean(true))));
@@ -69,9 +69,9 @@ rule total: staff -> sum tax",
     )?;
     assert_eq!(a["total"], 16);
     let b = plan.evaluate("2026", "2026", data! {"staff":[{"salary":3},{}]})?;
-    assert!(b["total"].needed().contains("policy.rate"));
-    assert!(b["total"].needed().contains("staff.2.salary"));
-    assert!(!b["total"].needed().contains("staff.1.salary"));
+    assert!(b["total"].open().contains("policy.rate"));
+    assert!(b["total"].open().contains("staff.2.salary"));
+    assert!(!b["total"].open().contains("staff.1.salary"));
     Ok(())
 }
 
@@ -155,7 +155,7 @@ fn ten_consumers_need_one_input_on_each_evaluation() -> Result<(), Error> {
         30
     );
     assert!(plan.evaluate("2026", "2026", data! {})?["total"]
-        .needed()
+        .open()
         .contains("policy.rate"));
     let missing = plan.evaluate("2026", "2026", data! {})?;
     let causes = missing["total"].violations();
@@ -286,7 +286,7 @@ rule total: previous.rate + current.rate",
     assert_eq!(violations.len(), 2);
     let mut data = lemma_engine::Data::new();
     for cause in violations {
-        assert!(answer["total"].needed().contains(&cause.path));
+        assert!(answer["total"].open().contains(&cause.path));
         data.insert(cause.path, 3);
     }
     assert_eq!(plan.evaluate("2026", "2026", data)?["total"], 6);
@@ -356,15 +356,15 @@ rule overdue: now >= 2025-01-01",
         data! {"active":false,"observed_at":InputValue::Date("2026".into())},
     )?;
     assert!(matches!(a["late"].value(), Some(Value::Boolean(false))));
-    assert!(a["late"].needed().is_empty());
+    assert!(a["late"].open().is_empty());
     assert!(matches!(a["recent"].value(), Some(Value::Boolean(true))));
     let b = plan.evaluate("2026", "2024", data! {"active":true,})?;
-    assert!(b["recent"].needed().contains("observed_at"));
+    assert!(b["recent"].open().contains("observed_at"));
     assert!(matches!(b["late"].value(), Some(Value::Boolean(false))));
     assert!(!engine
         .plan("clock_only")?
         .evaluate("2026", "2026", data! {})?["overdue"]
-        .needed()
+        .open()
         .contains("now"));
     Ok(())
 }
@@ -385,8 +385,8 @@ rule changed: exception.rate",
     let plan = engine.plan("payroll")?;
     let a = plan.evaluate("2026", "2026", data! {"policy.rate":3})?;
     assert_eq!(a["original"], 3);
-    assert!(a["changed"].needed().contains("custom"));
-    assert!(!a["changed"].needed().contains("policy.rate"));
+    assert!(a["changed"].open().contains("custom"));
+    assert!(!a["changed"].open().contains("policy.rate"));
     assert!(plan
         .evaluate("2026", "2026", data! {"policy.rate":3,"POLICY.RATE":5})
         .is_err());
@@ -417,8 +417,8 @@ rule total: levy.rate",
         "2026",
         data! {"filed":InputValue::Date("2025".into())},
     )?;
-    assert!(old["total"].needed().contains("policy.rate"));
-    assert!(!new["total"].needed().contains("policy.rate"));
+    assert!(old["total"].open().contains("policy.rate"));
+    assert!(!new["total"].open().contains("policy.rate"));
     let missing = new["total"].violations();
     assert_eq!(missing.len(), 1);
     let mut data = data! {"filed":InputValue::Date("2025".into())};
@@ -448,7 +448,7 @@ rule total: first_bank.charge + second_bank.charge",
         "2026",
         data! {"policy.rate":2,"first_bank.exchange.spread":1},
     )?;
-    assert!(a["total"].needed().contains("second_bank.exchange.spread"));
+    assert!(a["total"].open().contains("second_bank.exchange.spread"));
     assert_eq!(
         plan.evaluate(
             "2026",
@@ -529,7 +529,7 @@ rule count_late: lines -> where(lines.late) -> count",
         assert!(schema["properties"].get("now").is_none());
         assert!(plan.input_kind(selection, "now").is_err());
         let missing = plan.evaluate(selection, selection, data! {})?;
-        assert!(!missing["late"].needed().contains("now"));
+        assert!(!missing["late"].open().contains("now"));
         for (instant, count) in [
             ("2024-01-03T02:00:00+02:00", 1),
             ("2024-01-03T00:00:00Z", 1),
@@ -599,7 +599,7 @@ rule total: lines -> sum lines.charge",
         data! {"policy.rate":2,"lines":[{"amount":3,"policy.exchange.spread":1},{"amount":5}]},
     )?;
     assert!(partial["total"]
-        .needed()
+        .open()
         .contains("lines.2.policy.exchange.spread"));
     let complete=plan.evaluate("2026", "2026", data!{"policy.rate":2,"lines":[{"amount":3,"policy.exchange.spread":1},{"amount":5,"policy.exchange.spread":2}]})?;
     assert_eq!(complete["total"], 29);

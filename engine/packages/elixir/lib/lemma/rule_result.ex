@@ -3,13 +3,19 @@ defmodule Lemma.RuleResult do
   One evaluated rule. `result` is display text and `value` is the tagged value,
   including exact rational components for numbers and ratios. A row index points
   into `Lemma.Response.rows`. A violation carries its source and requirement.
+
+  `required` lists the data without which the rule never has a value, whatever
+  else is supplied, and is `nil` when no data gives it a value. `open` lists the
+  data without a value that can still give it one. `open_options` holds the
+  choices for that data.
   """
 
   @type t :: %__MODULE__{
           vetoed: boolean(),
           result: String.t() | nil,
           violations: [map()],
-          missing_data: [String.t()],
+          required: [String.t()] | nil,
+          open: [String.t()],
           value: map() | nil,
           rule_type: String.t() | nil,
           measure: %{optional(String.t()) => map()} | nil,
@@ -21,15 +27,16 @@ defmodule Lemma.RuleResult do
           spec: map() | nil,
           row: map() | nil,
           list: [map()] | nil,
-          missing_data_options: %{optional(String.t()) => [String.t() | boolean()]} | nil,
+          open_options: %{optional(String.t()) => [String.t() | boolean()]} | nil,
           explanation: map() | nil
         }
-  @enforce_keys [:vetoed, :result, :violations, :missing_data]
+  @enforce_keys [:vetoed, :result, :violations, :required, :open]
   defstruct [
     :vetoed,
     :result,
     :violations,
-    :missing_data,
+    :required,
+    :open,
     :value,
     :rule_type,
     :measure,
@@ -41,7 +48,7 @@ defmodule Lemma.RuleResult do
     :spec,
     :row,
     :list,
-    :missing_data_options,
+    :open_options,
     :explanation
   ]
 
@@ -51,7 +58,8 @@ defmodule Lemma.RuleResult do
       vetoed: Map.fetch!(map, "vetoed"),
       result: Map.fetch!(map, "result"),
       violations: Map.fetch!(map, "violations"),
-      missing_data: Map.fetch!(map, "missing_data"),
+      required: Map.fetch!(map, "required"),
+      open: Map.fetch!(map, "open"),
       value: Map.get(map, "value"),
       rule_type: Map.get(map, "rule_type"),
       measure: Map.get(map, "measure"),
@@ -63,7 +71,7 @@ defmodule Lemma.RuleResult do
       spec: Map.get(map, "spec"),
       row: Map.get(map, "row"),
       list: Map.get(map, "list"),
-      missing_data_options: Map.get(map, "missing_data_options"),
+      open_options: Map.get(map, "open_options"),
       explanation: Map.get(map, "explanation")
     }
   end

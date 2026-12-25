@@ -71,7 +71,7 @@ rule recovered: exp rate
             assert_eq!(causes[0].path, subject);
             assert!(causes[0].positions.is_empty());
             assert_eq!(
-                answer[name].needed().contains("factor"),
+                answer[name].open().contains("factor"),
                 requirement == Requirement::Present
             );
         }
@@ -180,7 +180,7 @@ fn untaken_logarithm_branch_introduces_no_reads() {
         for name in ["rate", "recovered"] {
             let outcome = &answer[name];
             assert!(outcome.violations().is_empty(), "{name}");
-            assert!(outcome.needed().is_empty(), "{name}");
+            assert!(outcome.open().is_empty(), "{name}");
             let graph = outcome.explain();
             assert!(
                 graph

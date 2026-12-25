@@ -870,7 +870,7 @@ rule first_name:
         data([("staff", InputValue::Rows(vec![Data::new()]))]),
     );
     let first = response.get("first_name").expect("first_name");
-    assert!(!first.needed().is_empty(), "{first:?}");
+    assert!(!first.open().is_empty(), "{first:?}");
     assert_eq!(present_paths(&response, "first_name"), vec!["staff.1.name"]);
 }
 
@@ -904,7 +904,7 @@ rule out:
         )]),
     );
     let out = response.get("out").expect("out");
-    assert!(!out.needed().is_empty(), "{out:?}");
+    assert!(!out.open().is_empty(), "{out:?}");
     assert_eq!(present_paths(&response, "out"), vec!["items.1.extras.1.x"]);
 }
 
@@ -1071,7 +1071,7 @@ fn row_value_converted_outside_a_list_qualified_by_the_list_uses_its_row_scale()
 fn row_value_needs_the_import_scale_only_when_qualified() {
     let response = evaluate_order_rule("(lines -> first).amount as gbp as number");
     assert_eq!(response["out"], 10);
-    assert!(response["out"].needed().is_empty());
+    assert!(response["out"].open().is_empty());
     let imported = evaluate_order_rule("(lines -> first).amount as line.money.gbp as number");
     assert_eq!(present_paths(&imported, "out"), ["line.rate"]);
 }

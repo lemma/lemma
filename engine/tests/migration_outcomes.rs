@@ -20,7 +20,7 @@ fn replay(source: &str, name: &str, rule: &str, display: Option<&str>) -> (Value
     let direct = engine.evaluate(name, "2026", "2026", data! {}).unwrap();
     let result = &direct[rule];
     assert!(result.violations().is_empty(), "{name}.{rule}");
-    assert!(result.needed().paths().is_empty(), "{name}.{rule}");
+    assert!(result.open().paths().is_empty(), "{name}.{rule}");
     assert_eq!(result.format(), display, "{name}.{rule}");
 
     let plan = migration::saved_plan(source, name);
@@ -212,11 +212,11 @@ fn version_selection_and_a_zero_minimum_still_need_their_inputs() {
         for (inputs, mut input, value) in requests {
             let missing = plan.evaluate("2026", "2026", data! {}).unwrap();
             assert_eq!(document::present_paths(&missing, rule), [path]);
-            assert_eq!(missing[rule].needed().paths(), [path]);
+            assert_eq!(missing[rule].open().paths(), [path]);
 
             let supplied = plan.evaluate("2026", "2026", inputs).unwrap();
             document::assert_amount(&supplied[rule], unit, numerator, denominator);
-            assert!(supplied[rule].needed().is_empty());
+            assert!(supplied[rule].open().is_empty());
 
             input.supply(key.clone(), value);
             let mut answer = saved.evaluate(input).unwrap();
@@ -266,7 +266,7 @@ fn a_lookup_key_can_supply_a_projected_price_only_when_the_menu_has_rows() {
         };
         let answer = direct.evaluate("2026", "2026", data).unwrap();
         let expected = if populated { &["ordered"][..] } else { &[] };
-        assert_eq!(answer["selected_price"].needed().paths(), expected);
+        assert_eq!(answer["selected_price"].open().paths(), expected);
         let mut replayed = saved.evaluate(input).unwrap();
         let Some(ResultValue::Violation(causes)) = replayed.get("selected_price").unwrap() else {
             panic!("expected a missing drink selection")

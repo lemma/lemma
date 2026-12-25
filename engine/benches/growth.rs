@@ -484,7 +484,7 @@ fn measure_dependencies(fixture: &Fixture, phase: Phase) {
     let scalar = [member(&fixture.scalar)];
     let mut complete = || {
         answer
-            .open_at(&scalar)
+            .query_at(&scalar)
             .expect("complete workload")
             .expect("supplied scalar")
     };

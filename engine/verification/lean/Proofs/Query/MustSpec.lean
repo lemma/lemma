@@ -43,7 +43,7 @@ theorem must_entry_spec {nodes : List ir.program.Node} {c : Ctx} {es : List Entr
     (hW : WorldRep nodes c (worldOf c .Accepting) W heap []) (hk : W.kind = .Accepting)
     (hwf : WfHeap nodes heap) {place : eval.outcome.Place} (hp : PlaceRep nodes heap place e.place) :
     eval.query.machine.must W heap place ⦃ r => match r.1 with
-      | .Ok mk => KeyAnswer (Must c c.ann e.place) r.2.2 mk
+      | .Ok mk => KeyFound (Must c c.ann e.place) r.2.2 mk
       | .Err s => s = .Index ⦄ := by
   have hg := CleanEntry.entry_round hS hT (O := fun _ _ => False) (E := fun _ _ => False) he
   refine must_core (Z := none) (depth := c.rowDepth) (ps := []) (representable_none hrep) hδ .none .none

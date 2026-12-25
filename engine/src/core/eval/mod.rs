@@ -204,8 +204,15 @@ pub fn query(
 
 /// `must`: every key, or the keys without which a place of the memo of `total` never has a value
 /// in any request of the program (Lean `Functions.must`: `Must` in the world of the requests a
-/// plan may accept, `Ctx.accepting`, whose request supplies nothing).
+/// plan may accept, `Ctx.accepting`, whose request supplies nothing), in ascending order (Lean
+/// `Key.Before`).
 pub fn must(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place) -> Result<MustKeys, Stop> {
+    let keys = required_keys(ctx, heap, memo, place);
+    query::order::in_order(heap, keys)
+}
+
+/// The keys of `must` in the order in which they are found.
+fn required_keys(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place) -> Result<MustKeys, Stop> {
     let root = match memo.index_of(place) {
         Some(i) => i,
         None => panic!("BUG: a place of must has an entry"),

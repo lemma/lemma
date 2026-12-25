@@ -594,9 +594,10 @@ theorem forall₂_exists {heap : eval.heap.Heap} :
 /-- The path ids of a set represent the same predicate as the set. -/
 theorem mustGood_keys {required : Key → Prop} {s : eval.query.table.IdSet} {is : alloc.vec.Vec Usize}
     (h : KSet heap (.Keys s) {k | required k}) (hi : is.val = s.items.val) :
-    KeyAnswer required heap (.Keys is) := by
-  obtain ⟨xs, ⟨hxs, -⟩, hk, hS⟩ := h
-  refine ⟨forall₂_exists fun i h => hk i.val (hxs ▸ List.mem_map_of_mem (hi ▸ h)), fun ys hys k => ?_⟩
+    KeyFound required heap (.Keys is) := by
+  obtain ⟨xs, ⟨hxs, once, -⟩, hk, hS⟩ := h
+  refine ⟨hi ▸ (hxs ▸ once).of_map,
+    forall₂_exists fun i h => hk i.val (hxs ▸ List.mem_map_of_mem (hi ▸ h)), fun ys hys k => ?_⟩
   rw [forall₂_mem hys k, hi]
   refine (hS k).trans ?_
   rw [← hxs]
@@ -759,7 +760,7 @@ theorem Solution.entry_set {id : Usize}
 theorem output_direct (ks : eval.query.machine.KeySet) :
     ∃ out, eval.query.machine.output Lemma_irEvalQueryMachineMustBuffer ks () = ok (.Ok out,()) ∧
       ∀ {heap : eval.heap.Heap} {required : Key → Prop},
-        KSet heap ks {k | required k} → KeyAnswer required heap out := by
+        KSet heap ks {k | required k} → KeyFound required heap out := by
   cases ks with
   | All => exact ⟨.All,rfl,fun keys => Set.eq_univ_iff_forall.mp keys⟩
   | Keys s =>
@@ -778,7 +779,7 @@ theorem must_core {depth : Nat} (hrep : (requestContext c (some depth)).Fits) (h
     (hW : WState Z nodes c (some depth) W heap ps) (hk : W.kind = .Accepting) {place : eval.outcome.Place}
     (hp : PlaceRep nodes heap place π₀) (hg : Gd c (some depth) π₀) (hs : Sorted π₀.frame) :
     eval.query.machine.must W heap place ⦃ r => match r.1 with
-      | .Ok mk => KeyAnswer (Must c c.ann π₀) r.2.2 mk
+      | .Ok mk => KeyFound (Must c c.ann π₀) r.2.2 mk
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.machine.must eval.query.machine.try_must
   rw [Std.bind_assoc]

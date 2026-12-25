@@ -14,7 +14,7 @@ variable {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {memo : outc
 
 theorem select_must (rep : PlaceRep ctx.program.exprs.nodes.val heap place π)
     (found : outcome.Memo.index_of memo place = ok (some i)) :
-    eval.must ctx heap memo place =
+    eval.required_keys ctx heap memo place =
       (if probe π.expr then do
         let (r,h,_) ← query.inspection.try_inspection Lemma_irEvalTableIndexBuffer
           Lemma_irEvalCellsFrameBuffer Lemma_irEvalStepsApplicationBuffer
@@ -26,13 +26,13 @@ theorem select_must (rep : PlaceRep ctx.program.exprs.nodes.val heap place π)
         let w ← query.world.World.new c .Accepting
         let (r,_,h) ← query.dependencies ctx w heap memo i
         ok (r,h)) := by
-  unfold eval.must
+  unfold eval.required_keys
   simp only [found,bind_ok,probe_spec rep]
 
 theorem select_checked {M : Type} (host : storage.Storage M) (state : M)
     (rep : PlaceRep ctx.program.exprs.nodes.val heap place π)
     (found : outcome.Memo.index_of memo place = ok (some i)) :
-    eval.query.try_must host ctx heap memo place state =
+    eval.query.try_required_keys host ctx heap memo place state =
       (if probe π.expr then query.inspection.try_inspection (table.IndexBuffer.Blanket host)
         (cells.FrameBuffer.Blanket host) (steps.ApplicationBuffer.Blanket host)
         (plan.premises.TableBuffer.Blanket Bool host) ctx heap memo i state
@@ -54,7 +54,7 @@ theorem select_checked {M : Type} (host : storage.Storage M) (state : M)
           let r1 ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
             query.machine.MustKeys (core.convert.FromSame storage.Stop) residual
           ok (r1,heap,t)) := by
-  unfold eval.query.try_must
+  unfold eval.query.try_required_keys
   simp only [found,bind_ok,probe_spec rep]
   rfl
 

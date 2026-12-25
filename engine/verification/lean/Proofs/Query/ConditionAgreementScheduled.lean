@@ -37,7 +37,7 @@ theorem GuardRoom.collect_selected [DecidableEq Place] (limit : GuardRoom initia
       (plan.premises.TableBuffer.Blanket _ host) (table.IndexBuffer.Blanket host)
       ctx h memo target ids.deref state ⦃ r =>
         Delivered m live prior h (fun out =>
-          KeyAnswer (RequiredKey c c.ann π) h out ∧
+          KeyFound (RequiredKey c c.ann π) h out ∧
           Ordered answers h target (RequiredKey c c.ann π) out) r ⦄ := by
   obtain ⟨guards,mapped,_,_,eq⟩ := picked.exact within input.setup input.total input.entry
   have row : Row (es.map Entry.place) ids.deref.val guards := by rwa [deref_val]

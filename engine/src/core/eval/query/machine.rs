@@ -393,8 +393,9 @@ fn try_meet<M: IndexBuffer>(x: &IdSet, y: &IdSet, host: &mut M) -> Result<IdSet,
     }
 }
 
-/// What `must` gives: every key, or a finite list of keys (path ids with no position 0), in the
-/// order first met.
+/// What `must` gives: every key, or a finite list of keys (path ids with no position 0). The
+/// solver lists them in the order first met; `eval::must` and `query::try_must` give them in
+/// ascending order (`order::in_order`).
 pub enum MustKeys {
     All,
     Keys(Vec<usize>),

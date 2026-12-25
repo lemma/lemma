@@ -24,7 +24,7 @@ theorem dependencies_direct (hin : QueryInputs ctx h c memo es pi π)
     (world : WorldRep ctx.program.exprs.nodes.val c (worldOf c .Accepting) W h [])
     (ways : W.ways.ways.val.length = 1) (glob : W.global_sets.val = []) (prev : W.prev.val = []) :
     query.dependencies ctx W h memo i ⦃ r =>
-      DependencyAnswer ctx.program.exprs.nodes.val h c π r.2.2 r.1 ⦄ := by
+      DependencyFound ctx.program.exprs.nodes.val h c π r.2.2 r.1 ⦄ := by
   obtain ⟨entry,atRoot,input⟩ := hin.at_memo get same
   obtain ⟨⟨r,A,g,⟨⟩⟩,call,answer⟩ := spec_imp_exists (accepting_call input hc hk world ways glob prev)
   cases r with

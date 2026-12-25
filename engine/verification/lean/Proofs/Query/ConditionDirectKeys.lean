@@ -115,7 +115,7 @@ theorem direct_collect_keys (within : region.active π) (input : QueryInputs ctx
     ∃ out, answers.collect Lemma_irEvalCellsFrameBuffer (Lemma_irPlanPremisesTableBuffer _)
       (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _) Lemma_irEvalTableIndexBuffer
       ctx h memo target ids () = ok (.Ok out,h,()) ∧
-      KeyAnswer (RefinedMust c c.ann π {g | g ∈ guards}) h out ∧
+      KeyFound (RefinedMust c c.ann π {g | g ∈ guards}) h out ∧
       Ordered answers h target (RefinedMust c c.ann π {g | g ∈ guards}) out := by
   have empty : PathRep h (0#usize).val [] := .nil input.wf.2.2.1.1
   obtain ⟨bits,b,column,call,result⟩ := check.read input.wf.2.2.1 rep empty
@@ -129,7 +129,7 @@ theorem direct_collect_keys (within : region.active π) (input : QueryInputs ctx
   obtain ⟨keys,picked,pool⟩ := direct_candidates rep atTarget
   obtain ⟨out,run,kept⟩ := check.finite_loop (chosen := alloc.vec.Vec.new Usize) (i := 0#usize)
     input.wf.2.2.1 rep pool.paths (by simp [alloc.vec.Vec.new])
-  refine ⟨.Keys out,?_,filtered_keys pool.paths ?_ kept,finite,keys,picked,kept⟩
+  refine ⟨.Keys out,?_,filtered_keys pool.unique pool.paths ?_ kept,finite,keys,picked,kept⟩
   · simp only [Bool.false_eq_true,↓reduceIte,Answers.finite,picked,uncurry,bind_ok,
       core.result.Result.Insts.CoreOpsTry.branch,run]
   · intro k hit

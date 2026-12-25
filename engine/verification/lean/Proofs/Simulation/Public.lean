@@ -1,13 +1,14 @@
 module
 public import Proofs.Simulation.Calls16
 public import Proofs.Query.Contract
+public import Proofs.Query.KeySort
 
 /-! The checked `query` and `must` end next to the direct calls. -/
 
 @[expose] public section
 
 open Aeneas Aeneas.Std Result ControlFlow Lemma.Ir.Execution Lemma.Link.PlanRoom Lemma.Proofs
-open Lemma.Link.HeapSpec
+open Lemma.Link.HeapSpec Lemma.Link
 
 namespace Lemma.Simulation
 
@@ -51,12 +52,12 @@ theorem query_ends (paid : Passed m prior) (here : live state prior) (ctx : cont
     | Ok world => simp only [plan.types.copied,bind_ok]; simulation
   · rintro G ⟨r,s⟩; stopped
 
-theorem must_ends (paid : Passed m prior) (here : live state prior) (ctx : context.Ctx)
+theorem required_ends (paid : Passed m prior) (here : live state prior) (ctx : context.Ctx)
     (heap : heap.Heap) (memo : outcome.Memo) (place : outcome.Place) :
-    Sim m live prior (query.try_must host ctx heap memo place state)
-      (Std.bind (Guarded.Lemma.eval.must ctx heap memo place)
+    Sim m live prior (query.try_required_keys host ctx heap memo place state)
+      (Std.bind (Guarded.Lemma.eval.required_keys ctx heap memo place)
         (uncurry fun r out => ok (r,out,()))) := by
-  unfold query.try_must Guarded.Lemma.eval.must Guarded.Lemma.eval.query.world.World.new
+  unfold query.try_required_keys Guarded.Lemma.eval.required_keys Guarded.Lemma.eval.query.world.World.new
     Guarded.Lemma.eval.query.dependencies
   simp only [Std.bind_assoc]
   apply Sim.pure; intro o _
@@ -89,5 +90,27 @@ theorem must_ends (paid : Passed m prior) (here : live state prior) (ctx : conte
     | Err => simp only [plan.types.copied,Std.bind_fail]; exact Sim.absurd_fail
     | Ok world => simp only [plan.types.copied,bind_ok]; simulation
   · rintro G ⟨r,s⟩; stopped
+
+/-- The search ends next to the direct search, and both sort what it returns. -/
+theorem must_ends (paid : Passed m prior) (here : live state prior) (ctx : context.Ctx)
+    (heap : heap.Heap) (memo : outcome.Memo) (place : outcome.Place) :
+    Sim m live prior (query.try_must host ctx heap memo place state)
+      (Std.bind (Guarded.Lemma.eval.must ctx heap memo place)
+        (uncurry fun r out => ok (r,out,()))) := by
+  unfold query.try_must Guarded.Lemma.eval.must
+  simp only [Std.bind_assoc]
+  refine Sim.bind_checked (wrap := fun e => (e.1,e.2,())) (required_ends paid here ctx heap memo place)
+    (fun history a e paid same => ?_) ?_
+  · obtain ⟨r,h,s⟩ := a
+    obtain ⟨r',h'⟩ := e
+    simp only [Paired.rel] at same
+    obtain ⟨rfl,rfl,here⟩ := same
+    simp only [uncurry,Std.bind_assoc,bind_ok]
+    apply Sim.pure; intro sorted _
+    simulation
+  · rintro G ⟨r,h,s⟩ stop
+    simp only [Stopping.stop,or_false] at stop
+    obtain ⟨reason,rfl,held⟩ := stop
+    exact ⟨(.Err reason,h,s),by simp only [uncurry,KeySort.in_order_err,bind_ok]; rfl,.inl ⟨reason,rfl,held⟩⟩
 
 end Lemma.Simulation

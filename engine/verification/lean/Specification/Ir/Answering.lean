@@ -5,6 +5,7 @@ public import Specification.Ir.ConditionalQuery
 public import Specification.Ir.ViableDemand
 public import Specification.Ir.Query
 public import Specification.Ir.Execution
+public import Specification.Ir.MustOrder
 
 /-! Theorem 0, answering: the functions of the core (`Functions`) and what they must give
 (`Answering`). They are stated after the query (`Query.lean`), whose sets of keys `query` and `must`
@@ -91,7 +92,8 @@ working precision that the functions decide (`Faithful`), every run meets its co
   exactly `GuardedDemand` and `Known`. `GuardedDemand` holds every missing key that can enable a
   value (`SemanticNeeded`) and only keys of missing sources (`SourceDemand`); it can hold a key that
   cannot enable a value (`Answering.supplied_zero_query`). `must` returns every key, and then every
-  key is in `RequiredKey`, or exactly the keys of `RequiredKey`. `RequiredKey` holds every key of
+  key is in `RequiredKey`, or exactly the keys of `RequiredKey`, in ascending order
+  (`Key.Before`), which determines the list. `RequiredKey` holds every key of
   `Must` and only keys without which the place never has a value (`SemanticMust`). The two sets
   equal `SemanticNeeded` and `SemanticMust` on the fragments of `ExactInputsAt` only. Both return
   when the machine has the indices that their work asks, and they stop only when it does not.
@@ -124,6 +126,6 @@ def Answering (F : Functions) (W : Works) : Prop :=
     (F.must c A π).Meets F.machine (demand (W.must c A π)) (fun mk =>
       match mk with
       | .all => ∀ k, RequiredKey c A π k
-      | .keys ks => ∀ k, RequiredKey c A π k ↔ k ∈ ks))
+      | .keys ks => ks.Pairwise Key.Before ∧ ∀ k, RequiredKey c A π k ↔ k ∈ ks))
 
 end Lemma.Ir

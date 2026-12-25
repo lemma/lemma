@@ -40,7 +40,7 @@ def MarkOnly (ctx : eval.context.Ctx) (memo : outcome.Memo)
       (steps.ApplicationBuffer.Blanket allocator) scan ctx h memo p s = ok (.Ok (),dst,h,s) ∧
     Scan.visit Lemma_irEvalTableIndexBuffer Lemma_irEvalCellsFrameBuffer
       Lemma_irEvalStepsApplicationBuffer scan ctx h memo p () = ok (.Ok (),dst,h,()) ∧
-    Ready ctx.program.exprs.nodes.val c es memo bound keys n dst h ∧ Stepped c es n scan dst h h
+    Ready ctx.program.exprs.nodes.val c es memo bound keys n dst h
 
 theorem MarkOnly.progress (here : live state prior) (pass : Passed m prior)
     (step : MarkOnly ctx memo p scan h c es bound keys n) :
@@ -48,7 +48,7 @@ theorem MarkOnly.progress (here : live state prior) (pass : Passed m prior)
   obtain ⟨dst,left,right,next⟩ := step M host state
   unfold Progress
   rw [left,right]
-  exact Advanced.free here pass next.1
+  exact Advanced.free here pass next
 
 theorem inspect (ready : Ready ctx.program.exprs.nodes.val c es memo bound keys (n+1) scan h)
     (answer : IsAnswer c es) (get : es[n]? = some ⟨⟨Φ,.isVeto x⟩,result,reads⟩)

@@ -24,7 +24,7 @@ theorem Answering.must_test {F : Functions} {W : Works} {c : Ctx} {A : Annotatio
   | all =>
     exact iff_of_true rfl (required k)
   | keys keys =>
-    simpa only [MustKeys.test,decide_eq_true_eq] using (required k).symm
+    simpa only [MustKeys.test,decide_eq_true_eq] using (required.2 k).symm
 
 /-- The bits read back from public answers characterize the final
 predicate. The accepting solver's initial columns are specified below. -/

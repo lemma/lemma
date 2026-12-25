@@ -50,7 +50,7 @@ theorem Answering.inspection_dependencies {expr : Expr} {uses : List Nat}
   cases mk with
   | all => cases (reported []).mp (result []) with
     | intro i used => cases used.2
-  | keys ks => exact ⟨ks,rfl,fun k => (result k).symm.trans (reported k)⟩
+  | keys ks => exact ⟨ks,rfl,fun k => (result.2 k).symm.trans (reported k)⟩
 
 /-- The keys spelled by the public calls agree with independent evaluation
 witnesses on every accepted partial request in the inspection fragment.
@@ -114,7 +114,7 @@ theorem Answering.negative_inspection_complete {expr : Expr} {uses : List Nat}
     | intro i used => cases used.2
   | keys ks =>
     refine ⟨ks,rfl,fun k => ?_⟩
-    have keys := (result k).symm.trans (reported k)
+    have keys := (result.2 k).symm.trans (reported k)
     have paths := (need.sound g query).1 k
     have exactness : g.1.Spells k ↔ SemanticNeeded c A π k := by
       refine paths.symm.trans ⟨fun h => (shape k).1.mpr ?_, fun h => GuardedDemand.cover setup h⟩
@@ -161,7 +161,7 @@ theorem Answering.secondary_price_dependencies {price replacement : MemberDecl}
   cases mk with
   | all => cases (shape []).2.2.2.2.2.1.mp (result [])
   | keys ks =>
-    have exactKeys := fun k => (result k).symm.trans (shape k).2.2.2.2.2.1
+    have exactKeys := fun k => (result.2 k).symm.trans (shape k).2.2.2.2.2.1
     exact ⟨ks,rfl,exactKeys,fun k => (exactKeys k).trans (shape k).2.2.2.2.2.2.symm⟩
 
 /-- If no receiver selection can give the root a value, its query is
@@ -182,7 +182,7 @@ theorem Answering.blocked_dependencies {π : Place}
   | keys ks =>
     let inhabited : Nonempty Segment := ⟨.position 0⟩
     obtain ⟨k,missing⟩ := (List.finite_toSet ks).exists_notMem
-    exact (missing ((result k).mp ((RequiredKey.bounds setup).1 (.never (blocked _))))).elim
+    exact (missing ((result.2 k).mp ((RequiredKey.bounds setup).1 (.never (blocked _))))).elim
 
 /-- The three public queries for a discontinued product on any accepted
 partial request. The product and price cannot succeed. Their probe can

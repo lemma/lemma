@@ -147,7 +147,7 @@ theorem must_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
     (hkind : W.kind = .Accepting) :
     eval.query.machine.must W heap1 place ⦃ r =>
       match r.1 with
-      | .Ok mk => KeyAnswer (Must c c.ann π) r.2.2 mk
+      | .Ok mk => KeyFound (Must c c.ann π) r.2.2 mk
       | .Err s => s = .Index ⦄ := by
   have hT := hin.total
   obtain ⟨e, he, rfl⟩ := hin.entry

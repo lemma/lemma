@@ -64,17 +64,4 @@ theorem Ready.advance (r : Ready nodes c es memo bound keys (n+1) scan h)
     f.advance answer get onMark length edges (stores _ f.keys),
     fun k => (meaning k).trans (visit_owes _ _).symm⟩
 
-/-- What the visit of the entry at `n` does to the scan besides keeping `Ready`: it advances the
-front of every state, and the list of the keys stays as it is when the entry is no leaf, or the path
-of the key of the leaf joins it at the end unless the list holds it. -/
-def Stepped (c : Ctx) (es : List Entry) (n : Nat) (scan dst : query.inspection.Scan)
-    (h out : heap.Heap) : Prop :=
-  ∀ e, es[n]? = some e →
-    (∀ s, Front es (n+1) s scan h → Front es n (visit c.prog e s) dst out) ∧
-    (((∀ k, ¬Leaf e.place k) ∧ dst.keys = scan.keys) ∨
-      ∃ (i : Usize) (k : Key), Leaf e.place k ∧ PathRep out i.val k ∧
-        dst.keys.items.val.map (·.val) =
-          if i.val ∈ scan.keys.items.val.map (·.val) then scan.keys.items.val.map (·.val)
-          else scan.keys.items.val.map (·.val) ++ [i.val])
-
 end Lemma.Ir.Execution.Inspection

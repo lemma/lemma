@@ -56,7 +56,7 @@ theorem collect_of_active_graph (within : region.active π) (input : QueryInputs
       (plan.premises.TableBuffer.Blanket _ host) (plan.premises.TableBuffer.Blanket _ host)
       (plan.premises.TableBuffer.Blanket _ host) (table.IndexBuffer.Blanket host)
       ctx h memo target ids state ⦃ r =>
-        Delivered m live prior h (KeyAnswer (RefinedMust c c.ann π {g | g ∈ guards}) h) r ⦄ := by
+        Delivered m live prior h (KeyFound (RefinedMust c c.ann π {g | g ∈ guards}) h) r ⦄ := by
   refine collect_keys_active within input rep atTarget mapped
     (active_ready_of_bytes merge rows bits width le_rfl (le_max_left _ _) room) ?_ active paid
   rw [← two_mul]
@@ -75,7 +75,7 @@ theorem collect_of_graph (within : region.active π) (input : QueryInputs ctx h 
       (plan.premises.TableBuffer.Blanket _ host) (plan.premises.TableBuffer.Blanket _ host)
       (plan.premises.TableBuffer.Blanket _ host) (table.IndexBuffer.Blanket host)
       ctx h memo target ids state ⦃ r =>
-        Delivered m live prior h (KeyAnswer (RefinedMust c c.ann π {g | g ∈ guards}) h) r ⦄ := by
+        Delivered m live prior h (KeyFound (RefinedMust c c.ann π {g | g ∈ guards}) h) r ⦄ := by
   refine collect_keys within input rep atTarget mapped
     (ready_of_bytes merge rows bits width le_rfl (le_max_left _ _) room) ?_ active paid
   rw [← two_mul]
@@ -95,7 +95,7 @@ theorem collect_of_program (within : region.active π) (input : QueryInputs ctx 
       (plan.premises.TableBuffer.Blanket _ host) (plan.premises.TableBuffer.Blanket _ host)
       (plan.premises.TableBuffer.Blanket _ host) (table.IndexBuffer.Blanket host)
       ctx h memo target ids state ⦃ r =>
-        Delivered m live prior h (KeyAnswer (RefinedMust c c.ann π {g | g ∈ guards}) h) r ⦄ := by
+        Delivered m live prior h (KeyFound (RefinedMust c c.ann π {g | g ∈ guards}) h) r ⦄ := by
   exact collect_keys within input rep atTarget mapped
     (ready_of_program input.setup input.total merge rows bits width room)
     (candidate_room input.setup heapSize) active paid

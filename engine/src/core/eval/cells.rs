@@ -44,7 +44,8 @@ pub fn path_segments(heap: &Heap, path: usize) -> Vec<Seg> {
     }
 }
 
-fn path_step(heap: &Heap, path: usize) -> Option<(usize, Seg)> {
+/// The path before the last part of a path, and that part; none for the empty key.
+pub(crate) fn path_step(heap: &Heap, path: usize) -> Option<(usize, Seg)> {
     match heap.cells[path] {
         Cell::PathEnd => None,
         Cell::PathPush(before, part) => {

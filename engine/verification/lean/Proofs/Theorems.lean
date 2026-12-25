@@ -305,7 +305,7 @@ theorem listsRefines : ListsRefines := listsRefines_of roomRefines
 the contracts of the functions it calls (`Proofs/Query/Contracts.lean`). -/
 theorem queryCorrect : QueryCorrect := Lemma.Link.QueryContract.queryCorrect_holds
 
-/-- The Rust `must` returns the keys of `RequiredKey`, or stops for the indices: from the contracts of
+/-- The Rust `must` returns the keys of `RequiredKey` in ascending order (`Key.Before`), or stops for the indices: from the contracts of
 the functions it calls (`Proofs/Query/Contracts.lean`). -/
 theorem mustCorrect : MustCorrect := Lemma.Link.QueryContract.mustCorrect_holds
 
@@ -454,7 +454,7 @@ theorem Answering.must_exact (h : Answering F W) (hδ : c.δ = F.precision)
     (F.must c A π).Meets F.machine (Execution.demand (W.must c A π)) (fun mk =>
       match mk with
       | .all => ∀ k, RequiredKey c A π k
-      | .keys ks => ∀ k, RequiredKey c A π k ↔ k ∈ ks) :=
+      | .keys ks => ks.Pairwise Key.Before ∧ ∀ k, RequiredKey c A π k ↔ k ∈ ks) :=
   (h.2.2.2.2.2 c A ts π hδ hc hS ht hπ).2.2
 
 /-- The empty request needs no premise on the request that is discarded: it is representable and a
@@ -583,7 +583,7 @@ theorem Answering.optional_row (h : Answering F W) {w : Ctx} {e : Entry} {v : Va
     exact Nat.not_lt_of_ge hj (absent n hn)
   cases mk with
   | all => exact absurd (hk (q ++ [.label l, .position j] ++ [])) (notMust [])
-  | keys ks => exact ⟨ks, rfl, fun rest hmem => notMust rest ((hk _).mpr hmem)⟩
+  | keys ks => exact ⟨ks, rfl, fun rest hmem => notMust rest ((hk.2 _).mpr hmem)⟩
 
 /-- Every key that `must` returns is supplied in every request that gives the place a value. Finitely
 many such requests tell which keys those are, whatever `must` returns. -/
@@ -602,7 +602,7 @@ theorem Answering.mandatory_inputs (h : Answering F W) (hd : c.δ = F.precision)
   have hk := (Answering.must_exact h hd hc hs ht hπ).sound mk hm
   cases mk with
   | all => exact fun k => (hk k).required hs
-  | keys ks => exact fun k hmem => ((hk k).mpr hmem).required hs
+  | keys ks => exact fun k hmem => ((hk.2 k).mpr hmem).required hs
 
 /-- When no list is missing, the needed graph never asks for the key of a list, and the known
 graph spells it precisely when the query reaches it. -/

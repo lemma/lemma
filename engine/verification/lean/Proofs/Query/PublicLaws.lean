@@ -24,7 +24,7 @@ theorem Answering.mandatory_bounds (a : Answering F W) (precision : c.δ = F.pre
   have eq : RequiredKey c A e.place k ↔ mk.Spells k := by
     cases mk with
     | all => exact iff_of_true (keys k) trivial
-    | keys ks => exact keys k
+    | keys ks => exact keys.2 k
   have bounds := RequiredKey.bounds (π := e.place) (k := k) setup
   exact ⟨eq.mp ∘ bounds.1,bounds.2 ∘ eq.mpr⟩
 

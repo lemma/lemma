@@ -51,7 +51,7 @@ theorem GuardRoom.collect_order [DecidableEq Place] (limit : GuardRoom initial d
       (plan.premises.TableBuffer.Blanket _ host) (table.IndexBuffer.Blanket host)
       ctx h memo target ids state ⦃ r =>
         Delivered m live prior h (fun out =>
-          KeyAnswer (RefinedMust c c.ann π {g | g ∈ guards}) h out ∧
+          KeyFound (RefinedMust c c.ann π {g | g ∈ guards}) h out ∧
           Ordered answers h target (RefinedMust c c.ann π {g | g ∈ guards}) out) r ⦄ := by
   exact collect_order_active within input rep atTarget mapped (limit.ready merge rows bits width room)
     (le_max_of_le_right (limit.candidate_space growth)) active paid
@@ -72,7 +72,7 @@ theorem GuardRoom.collect [DecidableEq Place] (limit : GuardRoom initial d es π
       (plan.premises.TableBuffer.Blanket _ host) (plan.premises.TableBuffer.Blanket _ host)
       (plan.premises.TableBuffer.Blanket _ host) (table.IndexBuffer.Blanket host)
       ctx h memo target ids state ⦃ r =>
-        Delivered m live prior h (KeyAnswer (RefinedMust c c.ann π {g | g ∈ guards}) h) r ⦄ := by
+        Delivered m live prior h (KeyFound (RefinedMust c c.ann π {g | g ∈ guards}) h) r ⦄ := by
   exact spec_mono (limit.collect_order growth within input rep atTarget mapped merge rows bits
     width room active paid) (fun _ result => result.keys)
 

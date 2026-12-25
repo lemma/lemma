@@ -119,8 +119,8 @@ def QueryRefines (W : Works) : Prop :=
         (∀ k, Known c c.ann π k ↔ (decodeGraph g.2).Spells k)
 
 /-- `must`, run as `query`, returns every key, and then every key is in `RequiredKey`, or path ids
-that stand for keys in the heap it returns, and exactly the keys of `RequiredKey`; or it stops for
-its work. -/
+that stand for keys in the heap it returns: exactly the keys of `RequiredKey`, in ascending order
+(`Key.Before`); or it stops for its work. -/
 def MustRefines (W : Works) : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry)
@@ -137,6 +137,6 @@ def MustRefines (W : Works) : Prop :=
         | .Keys ks =>
           (∃ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs) ∧
           ∀ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs →
-            ∀ k, RequiredKey c c.ann π k ↔ k ∈ xs
+            xs.Pairwise Key.Before ∧ ∀ k, RequiredKey c c.ann π k ↔ k ∈ xs
 
 end Lemma.Link

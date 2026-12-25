@@ -22,8 +22,8 @@ variable {answers : Answers} {target wordSize bit idx : Usize} {ids : Slice Usiz
 
 theorem Delivered.keys {required : Key → Prop} {r : ResultKeys M}
     (result : Delivered m live prior h
-      (fun out => KeyAnswer required h out ∧ Ordered answers h target required out) r) :
-    Delivered m live prior h (KeyAnswer required h) r := by
+      (fun out => KeyFound required h out ∧ Ordered answers h target required out) r) :
+    Delivered m live prior h (KeyFound required h) r := by
   obtain ⟨eq,writes,fit,answer⟩ := result
   exact ⟨eq,writes,fit,answer.imp_left fun ⟨here,pass,out,call,keys,_⟩ => ⟨here,pass,out,call,keys⟩⟩
 
@@ -42,7 +42,7 @@ theorem finite_order_active (within : region.active π) (input : QueryInputs ctx
       (plan.premises.TableBuffer.Blanket _ host) (table.IndexBuffer.Blanket host)
       ctx h memo target ids state ⦃ r =>
         Delivered m live prior h (fun output =>
-          KeyAnswer (RefinedMust c c.ann π {g | g ∈ guards}) h output ∧
+          KeyFound (RefinedMust c c.ann π {g | g ∈ guards}) h output ∧
           Ordered answers h target (RefinedMust c c.ann π {g | g ∈ guards}) output) r ⦄ := by
   obtain ⟨⟨r,s⟩,call,writes,fit,res⟩ := spec_imp_exists
     (candidates_order rep atTarget ready.cost space active paid)
@@ -65,7 +65,7 @@ theorem finite_order_active (within : region.active π) (input : QueryInputs ctx
     within input rep atTarget mapped ready (by omega) pool.paths (by simp [alloc.vec.Vec.new]) here pass) ?_
   rintro r ⟨eq,extra,fits,success | denial⟩
   · obtain ⟨ok1,ok2,_,returned,out,rfl,selected⟩ := success
-    exact ⟨eq,_,fits,.inl ⟨ok1,ok2,_,returned,filtered_keys pool.paths full selected,
+    exact ⟨eq,_,fits,.inl ⟨ok1,ok2,_,returned,filtered_keys pool.unique pool.paths full selected,
       finite,keys,direct,selected⟩⟩
   · exact ⟨eq,_,fits,.inr denial⟩
 
@@ -81,7 +81,7 @@ theorem finite_keys_active (within : region.active π) (input : QueryInputs ctx 
       (plan.premises.TableBuffer.Blanket _ host) (plan.premises.TableBuffer.Blanket _ host)
       (plan.premises.TableBuffer.Blanket _ host) (table.IndexBuffer.Blanket host)
       ctx h memo target ids state ⦃ r =>
-        Delivered m live prior h (KeyAnswer (RefinedMust c c.ann π {g | g ∈ guards}) h) r ⦄ := by
+        Delivered m live prior h (KeyFound (RefinedMust c c.ann π {g | g ∈ guards}) h) r ⦄ := by
   exact spec_mono (finite_order_active within input rep atTarget mapped ready space finite active paid)
     (fun _ result => result.keys)
 
@@ -97,7 +97,7 @@ theorem finite_keys (within : region.active π) (input : QueryInputs ctx h c mem
       (plan.premises.TableBuffer.Blanket _ host) (plan.premises.TableBuffer.Blanket _ host)
       (plan.premises.TableBuffer.Blanket _ host) (table.IndexBuffer.Blanket host)
       ctx h memo target ids state ⦃ r =>
-        Delivered m live prior h (KeyAnswer (RefinedMust c c.ann π {g | g ∈ guards}) h) r ⦄ := by
+        Delivered m live prior h (KeyFound (RefinedMust c c.ann π {g | g ∈ guards}) h) r ⦄ := by
   exact finite_keys_active within input rep atTarget mapped
     (ready.active region) space finite active paid
 
@@ -115,7 +115,7 @@ theorem collect_order_active (within : region.active π) (input : QueryInputs ct
       (plan.premises.TableBuffer.Blanket _ host) (table.IndexBuffer.Blanket host)
       ctx h memo target ids state ⦃ r =>
         Delivered m live prior h (fun output =>
-          KeyAnswer (RefinedMust c c.ann π {g | g ∈ guards}) h output ∧
+          KeyFound (RefinedMust c c.ann π {g | g ∈ guards}) h output ∧
           Ordered answers h target (RefinedMust c c.ann π {g | g ∈ guards}) output) r ⦄ := by
   classical
   let seed := fun q => decide (region.seed q [])
@@ -165,7 +165,7 @@ theorem collect_keys_active (within : region.active π) (input : QueryInputs ctx
       (plan.premises.TableBuffer.Blanket _ host) (plan.premises.TableBuffer.Blanket _ host)
       (plan.premises.TableBuffer.Blanket _ host) (table.IndexBuffer.Blanket host)
       ctx h memo target ids state ⦃ r =>
-        Delivered m live prior h (KeyAnswer (RefinedMust c c.ann π {g | g ∈ guards}) h) r ⦄ := by
+        Delivered m live prior h (KeyFound (RefinedMust c c.ann π {g | g ∈ guards}) h) r ⦄ := by
   exact spec_mono (collect_order_active within input rep atTarget mapped ready space active paid)
     (fun _ result => result.keys)
 
@@ -180,7 +180,7 @@ theorem collect_keys (within : region.active π) (input : QueryInputs ctx h c me
       (plan.premises.TableBuffer.Blanket _ host) (plan.premises.TableBuffer.Blanket _ host)
       (plan.premises.TableBuffer.Blanket _ host) (table.IndexBuffer.Blanket host)
       ctx h memo target ids state ⦃ r =>
-        Delivered m live prior h (KeyAnswer (RefinedMust c c.ann π {g | g ∈ guards}) h) r ⦄ := by
+        Delivered m live prior h (KeyFound (RefinedMust c c.ann π {g | g ∈ guards}) h) r ⦄ := by
   exact collect_keys_active within input rep atTarget mapped
     (ready.active region) space active paid
 

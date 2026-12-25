@@ -79,12 +79,12 @@ serialized bytes to these Rust values is not proven.
   and its history at each call, the places and instances that it passes, and
   the state that it keeps after a call that stops.
 
-The full `cargo run -p xtask -- verified` gate passed on 24 December 2026,
+The full `cargo run -p xtask -- verified` gate passed on 25 December 2026,
 including graph pruning, the public query output and veto inspection.
 The fresh extraction matched the sources used for the integrated build.
-Lake completed 12,051 jobs. All 3,712 named [axiom reports](lean/Proofs/Axioms.lean)
+Lake completed 12,057 jobs. All 3,710 named [axiom reports](lean/Proofs/Axioms.lean)
 were present. The separate [declaration audit](../../xtask/src/check_axioms.lean)
-checked 87,984 theorem and axiom declarations in the specification and proofs.
+checked 88,151 theorem and axiom declarations in the specification and proofs.
 Only `propext`, `Classical.choice` and `Quot.sound` were used. Lean's kernel
 replayed the full import of Generated, Specification and Proofs with
 `leanchecker --fresh`. These checks apply to the stated theorems under
@@ -254,7 +254,7 @@ It is composed by `answering_of_refines` (proven) from these parts:
 | `Encode.intakeRefines` | `intake` takes exactly the requests of the plan, or stops for the work of the request; it takes the empty request when preparation fits (`intake_empty`), always on 64 bits (`intake_empty64`) | proven |
 | `machineOfStep` | `eval`, `sweep`, `total` and `explain` return the answers of their laws, or stop for the work of the answer | proven (step 4) |
 | `stepRefines`, `stepCursor_proof` | the rule of every place | proven |
-| `queryCorrect`, `mustCorrect` | the graphs spell `GuardedDemand` and `Known`, the edges and the ends of both graphs are between their nodes, the needed graph has no end exactly when it spells no key, and the mandatory keys spell `RequiredKey`, or the call stops for lack of index space | integrated checks pending |
+| `queryCorrect`, `mustCorrect` | the graphs spell `GuardedDemand` and `Known`, the edges and the ends of both graphs are between their nodes, the needed graph has no end exactly when it spells no key, and the mandatory keys spell `RequiredKey` in ascending order, or the call stops for lack of index space | integrated checks pending |
 | `queryWork`, `mustWork` | `query` and `must` do not stop when the machine has the indices of their work, `queryCost` and `mustCost` | proven (2026-12-20, `Proofs/Query/QueryWork.lean`, `Proofs/Query/MustWork.lean`) |
 | `Encode.encodeExists` | every representable request has Rust data | proven |
 | `faithful_δRust` | the working precision is faithful | proven |
@@ -269,8 +269,7 @@ It is composed by `answering_of_refines` (proven) from these parts:
 | Reports of `plan` | `Report.Before` ([`Specification/Ir/Reports.lean`](lean/Specification/Ir/Reports.lean)): by the spot in the order of `Program.spots`, then scope, typing, ranking, then by clause, row, path and reason |
 | Missing list | the list check names one list, `Program.firstMissingList` ([`Specification/Ir/MissingList.lean`](lean/Specification/Ir/MissingList.lean)): the root, then the definitions that have a site by index, their steps in the order of `Program.siteSteps`, and the members in their order |
 | Steps of an explanation | the order of the memo of the call. The order of the memo is stated only as far as a place comes after its reads |
-| Keys of `must` at an inspection | the order of the scan of the memo (`InspectionScan.met`, [`mustScanOrdered_holds`](lean/Proofs/Query/MustOrder.lean)) |
-| Keys of `must` at any other place | not stated: the theorems say which keys, not their order |
+| Keys of `must` | ascending by their paths at every place (`Key.Before`, [`Specification/Ir/MustOrder.lean`](lean/Specification/Ir/MustOrder.lean)): segment by segment from the root, labels before applications before positions, then by number, and a key before its extensions. The order is strict, so with the keys it determines the list ([`must_list_unique`](lean/Proofs/Query/MustOrder.lean)). It is part of `MustCorrect` and of `Answering` |
 | Edges and ends of the graphs of `query` | not stated: the theorems say which keys the graphs spell. `Needed::paths`, which lists them, is outside the extraction |
 
 ## When a run completes

@@ -8,6 +8,7 @@ pub mod graph;
 pub mod hnf;
 pub(super) mod inspection;
 pub mod machine;
+pub(super) mod order;
 pub mod table;
 pub mod ways;
 pub mod world;
@@ -75,8 +76,20 @@ pub(super) fn dependencies(
     )
 }
 
-/// Keep the caller's storage history across world creation and the accepting rounds.
+/// `must` with checked storage: the keys in ascending order (Lean `Key.Before`).
 pub fn try_must<M: Storage>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    place: Place,
+    host: &mut M,
+) -> Result<machine::MustKeys, Stop> {
+    let keys = try_required_keys(ctx, heap, memo, place, host);
+    order::in_order(heap, keys)
+}
+
+/// Keep the caller's storage history across world creation and the accepting rounds.
+fn try_required_keys<M: Storage>(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,

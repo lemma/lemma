@@ -697,7 +697,7 @@ def RootDependencies (W : Works) (ctx : eval.context.Ctx) (c : Ctx)
       | .Ok (.Keys ks) =>
         (∃ xs, List.Forall₂ (fun i k => PathRep next i.val k) ks.val xs) ∧
         ∀ xs, List.Forall₂ (fun i k => PathRep next i.val k) ks.val xs →
-          ∀ k, RequiredKey c c.ann π k ↔ k ∈ xs)
+          xs.Pairwise Key.Before ∧ ∀ k, RequiredKey c c.ann π k ↔ k ∈ xs)
 
 open Aeneas Aeneas.Std Result in
 /-- `query` and `must` of the Rust answer at every root place on the memo of an answer for every

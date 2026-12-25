@@ -2,6 +2,7 @@ module
 public import Proofs.Query.StableWideQueryCost
 public import Proofs.Query.ConditionDependencies
 public import Proofs.Query.InspectionSwitch
+public import Proofs.Query.KeySort
 
 @[expose] public section
 
@@ -11,11 +12,11 @@ namespace Lemma.Link.QueryContract
 
 open Lemma.Link.QueryTop Lemma.Link.HeapSpec Execution.Conditions
 
-theorem must_call {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
+theorem required_call {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {π : Place}
     (hin : QueryInputs ctx heap1 c memo es place π) :
-    eval.must ctx heap1 memo place ⦃ r =>
-      DependencyAnswer ctx.program.exprs.nodes.val heap1 c π r.2 r.1 ⦄ := by
+    eval.required_keys ctx heap1 memo place ⦃ r =>
+      DependencyFound ctx.program.exprs.nodes.val heap1 c π r.2 r.1 ⦄ := by
   obtain ⟨hrep1, hwf1c, hsm1, -⟩ := _root_.id hin
   obtain ⟨i,e,found,get,eq⟩ := located hin
   rw [select_must hin.place found]
@@ -43,7 +44,6 @@ theorem must_call {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
     | Ok output =>
       obtain ⟨ids,rfl,keys,ext,wf,small⟩ := res
       refine ⟨?_,ext,wf,small hsm1⟩
-      unfold MustGood
       rw [RequiredKey.probe hin.setup inspects,report_probe inspects,← eq]
       exact MustLoop.mustGood_keys keys rfl
   rw [ite_eq_right inspects]
@@ -61,6 +61,34 @@ theorem must_call {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
       eval.query.world.Kind.Accepting = ok W := hWn
   simp only [eval.accepting,request_new_eq,bind_ok,init,call,uncurry,spec_ok]
   exact answer
+
+/-- What `must` returns from the heap `start`: the keys of `RequiredKey` in ascending order in an
+extension of `start` that is well formed and has small cells, or a stop for the indices. -/
+def DependencyAnswer (nodes : List ir.program.Node) (start : eval.heap.Heap) (c : Ctx) (π : Place)
+    (out : eval.heap.Heap) :
+    core.result.Result eval.query.machine.MustKeys eval.storage.Stop → Prop
+  | .Ok keys => MustGood c π out keys ∧
+      HeapExtends start out ∧ WfHeap nodes out ∧ CellsSmall out
+  | .Err reason => reason = .Index ∧ ¬ 64 * (start.cells.val.length + mustCost c π) < 2 ^ Usize.numBits
+
+/-- The search of `must`, and then the sort of its keys. -/
+theorem must_call {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {π : Place}
+    (hin : QueryInputs ctx heap1 c memo es place π) :
+    eval.must ctx heap1 memo place ⦃ r =>
+      DependencyAnswer ctx.program.exprs.nodes.val heap1 c π r.2 r.1 ⦄ := by
+  unfold eval.must
+  refine spec_bind (required_call hin) ?_
+  rintro ⟨r,out⟩ found
+  cases r with
+  | Err =>
+    simp only [uncurry,KeySort.in_order_err,bind_ok,spec_ok]
+    exact found
+  | Ok keys =>
+    obtain ⟨good,ext,wf,small⟩ := found
+    obtain ⟨sorted,call,answer⟩ := KeySort.in_order_ok wf good
+    simp only [uncurry,call,bind_ok,spec_ok]
+    exact ⟨answer,ext,wf,small⟩
 
 theorem mustCorrect_holds : MustCorrect := by
   intro ctx h c memo es place π hin

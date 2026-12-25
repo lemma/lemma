@@ -50,8 +50,8 @@ theorem RecordHost.must_entry (b : RecordHost host m live word entry place flag 
         WorldEnded m live history id (query.dependencies ctx W heap memo i)
           (r.1,(r.2.1,r.2.2.1),r.2.2.2) ⦄)
     (active : live state prior) (paid : Passed m prior) :
-    eval.query.try_must host ctx heap memo pi state ⦃ r =>
-      WorldEnded m live prior id (eval.must ctx heap memo pi) r ⦄ := by
+    eval.query.try_required_keys host ctx heap memo pi state ⦃ r =>
+      WorldEnded m live prior id (eval.required_keys ctx heap memo pi) r ⦄ := by
   obtain ⟨⟨a,s⟩,start,writes,fits,out⟩ := spec_imp_exists
     (b.first_world layout slots bytes entries (mustCtx ctx) .Accepting
       (fun _ => by simp [mustCtx, emptyRequest, alloc.vec.Vec.new]) active paid)
@@ -75,7 +75,7 @@ open Lemma.Size QueryContract MustLoop
 
 /-- On an actual memo entry, pay for the empty accepting world first, then
     charge all solver requests after those reservations. -/
-theorem MustHost.public_must (b : MustHost host m live word entry place flag record row stride bound)
+theorem MustHost.public_required (b : MustHost host m live word entry place flag record row stride bound)
     (runtime : StrictHost host m live) (items : 65536 * 8 < 2 ^ (m.bits - 1))
     (fresh : FreshHost eval.outcome.Place host m live place)
     {way : Usize} (slots : SlotsAt query.ways.Way host m live way)
@@ -89,8 +89,8 @@ theorem MustHost.public_must (b : MustHost host m live word entry place flag rec
     {header : Usize} (layout : Conditions.GuardLayout host m live flag header es bound)
     (space : 18 * (heap.cells.val.length + mustCost c π + 1) + 1 ≤ bound)
     (active : live state prior) (paid : Passed m prior) :
-    eval.query.try_must host ctx heap memo pi state ⦃ r =>
-      WorldEnded m live prior id (eval.must ctx heap memo pi) r ⦄ := by
+    eval.query.try_required_keys host ctx heap memo pi state ⦃ r =>
+      WorldEnded m live prior id (eval.required_keys ctx heap memo pi) r ⦄ := by
   by_cases inspects : probe π.expr = true
   · obtain ⟨i,e,found,get,eq⟩ := located hin
     rw [select_checked host state hin.place found,select_must hin.place found,
@@ -140,6 +140,53 @@ theorem MustHost.public_must (b : MustHost host m live word entry place flag rec
   intro s history here pass
   exact Conditions.checked_dependencies b runtime items layout input read (by simp [get,same])
     hc hk world ways glob prev space fit pass (run here pass)
+
+/-- The sort of the keys asks the host for nothing, so the checked `must` ends as its search does. -/
+theorem WorldEnded.must_sorted {c : Ctx} {es : List Entry} {π : Place}
+    (hin : QueryInputs ctx heap c memo es pi π)
+    (done : eval.query.try_required_keys host ctx heap memo pi state ⦃ r =>
+      WorldEnded m live prior id (eval.required_keys ctx heap memo pi) r ⦄) :
+    eval.query.try_must host ctx heap memo pi state ⦃ r =>
+      WorldEnded m live prior id (eval.must ctx heap memo pi) r ⦄ := by
+  unfold eval.query.try_must
+  refine spec_bind done ?_
+  rintro ⟨r,h,s⟩ ⟨writes,fits,⟨here,pass,direct⟩ | ⟨reason,err,stop⟩⟩
+  · have found := (post_spec (required_call hin)).out direct
+    cases r with
+    | Err =>
+      simp only [uncurry,KeySort.in_order_err,bind_ok,spec_ok]
+      exact ⟨writes,fits,.inl ⟨here,pass,by
+        simp only [eval.must,direct,uncurry,KeySort.in_order_err,bind_ok]⟩⟩
+    | Ok keys =>
+      obtain ⟨sorted,call,_⟩ := KeySort.in_order_ok found.2.2.1 found.1
+      simp only [uncurry,call,bind_ok,spec_ok]
+      exact ⟨writes,fits,.inl ⟨here,pass,by
+        simp only [eval.must,direct,uncurry,call,bind_ok]⟩⟩
+  · change r = .Err reason at err
+    subst err
+    simp only [uncurry,KeySort.in_order_err,bind_ok,spec_ok]
+    exact ⟨writes,fits,.inr ⟨reason,rfl,stop⟩⟩
+
+/-- The checked `must` on an actual memo entry. -/
+theorem MustHost.public_must (b : MustHost host m live word entry place flag record row stride bound)
+    (runtime : StrictHost host m live) (items : 65536 * 8 < 2 ^ (m.bits - 1))
+    (fresh : FreshHost eval.outcome.Place host m live place)
+    {way : Usize} (slots : SlotsAt query.ways.Way host m live way)
+    (wayBytes : way.val < 2 ^ (m.bits - 1))
+    (entries : FreshHost outcome.Entry host m live dense)
+    {c : Ctx} {es : List Entry} {π : Place} (hin : QueryInputs ctx heap c memo es pi π)
+    {slot part link : Usize}
+    (buffers : AcceptingStorage host m live c π.frame.start word entry place flag record slot part bound)
+    (links : SlotsAt (Option eval.query.ways.Link) host m live link)
+    (bytes : bound * link.val < 2 ^ (m.bits - 1))
+    {header : Usize} (layout : Conditions.GuardLayout host m live flag header es bound)
+    (space : 18 * (heap.cells.val.length + mustCost c π + 1) + 1 ≤ bound)
+    (active : live state prior) (paid : Passed m prior) :
+    eval.query.try_must host ctx heap memo pi state ⦃ r =>
+      WorldEnded m live prior id (eval.must ctx heap memo pi) r ⦄ :=
+  WorldEnded.must_sorted hin
+    (b.public_required runtime items fresh slots wayBytes entries hin buffers links bytes layout space
+      active paid)
 
 /-- Under the existing work allowance every checked return is the specified
     mandatory result or the first allocation refusal. In particular a host

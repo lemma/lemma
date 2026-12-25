@@ -34,7 +34,7 @@ theorem Conditions.direct_straight
     (run : try_solve Lemma_irEvalQueryMachineMustBuffer W₀ h₀ e.place true () =
       ok (.Ok (ms,id),W,h,())) :
     ∃ out, query.dependencies ctx W₀ h₀ memo root = ok (.Ok out,W,h) ∧
-      KeyAnswer (RequiredKey c c.ann π) h out := by
+      KeyFound (RequiredKey c c.ann π) h out := by
   have decision := (post_spec (sol.can_split_deref (ctx := ctx) setup law entry)).out off rfl
   have eq : RequiredKey c c.ann π = Must c c.ann π := by
     funext k
@@ -69,7 +69,7 @@ theorem MustHost.checked_straight (b : MustHost host m live word slot place flag
       (steps.ApplicationBuffer.Blanket host) ctx W₀ h₀ memo root state ⦃ r =>
         WorldEnded m live prior _root_.id (query.dependencies ctx W₀ h₀ memo root)
           (r.1,(r.2.1,r.2.2.1),r.2.2.2) ∧
-        ∀ out, r.1 = .Ok out → KeyAnswer (RequiredKey c c.ann π) r.2.2.1 out ⦄ := by
+        ∀ out, r.1 = .Ok out → KeyFound (RequiredKey c c.ann π) r.2.2.1 out ⦄ := by
   obtain ⟨out,direct,correct⟩ := Conditions.direct_straight sol setup law entry off get run
   obtain ⟨ks,loc,keys⟩ := sol.entry_set
   have finish : output Lemma_irEvalQueryMachineMustBuffer ks () = ok (.Ok out,()) := by

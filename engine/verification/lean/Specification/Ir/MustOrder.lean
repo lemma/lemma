@@ -1,28 +1,28 @@
 module
-public import Specification.Ir.InspectionScan
+public import Specification.Ir.QueryWorld
 
-/-! **The keys of `must` at an inspection, as a list.** `RequiredKey` says which keys `must` gives.
-At an inspection (`isVeto`, or its negation) this file says in which order: that of the scan of the
-memo from the entry of the place down to the first entry. Every waiting entry that is a free `given`
-without a fallback adds its key at the end, unless the list holds it (`InspectionScan.met`). -/
+/-! **The order of the keys of `must`.** `RequiredKey` says which keys `must` gives. This file says
+in which order: ascending by their paths (`Key.Before`), at every place. Two keys are compared
+segment by segment from the root and the first difference decides; a key comes before its
+extensions. The order is strict, so no key is listed twice, and the keys determine the list
+(`ascending_unique`, `Proofs/Query/KeyOrder.lean`). -/
 
 @[expose] public section
 
 namespace Lemma.Ir
 
-namespace InspectionScan
+/-- The number that a segment holds. -/
+def Segment.number : Segment → Nat
+  | .label l => l
+  | .application n => n
+  | .position j => j
 
-open Classical in
-/-- The keys that the scan of an inspection has met after the entries `es`, the last entry first,
-in the order in which it meets them: a waiting entry that is a leaf adds its key at the end, unless
-the list holds it. The state of the scan after the entries is `run`. -/
-noncomputable def met (P : Program) (π : Place) : List Entry → List Key
-  | [] => []
-  | e :: es =>
-    if h : e.place ∈ (run P es π).waiting ∧ ∃ k, Leaf e.place k then
-      if h.2.choose ∈ met P π es then met P π es else met P π es ++ [h.2.choose]
-    else met P π es
+/-- The order of two segments: by their kinds (labels, then applications, then positions), then by
+their numbers. -/
+def Segment.Before (a b : Segment) : Prop :=
+  a.kind < b.kind ∨ a.kind = b.kind ∧ a.number < b.number
 
-end InspectionScan
+/-- The order of two keys: by the first segment that differs, and a key before its extensions. -/
+def Key.Before : Key → Key → Prop := List.Lex Segment.Before
 
 end Lemma.Ir

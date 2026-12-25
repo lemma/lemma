@@ -1,5 +1,6 @@
 module
 public import Specification.Ir.LabelFree
+public import Specification.Ir.MustOrder
 
 public import Specification.Link.Query
 public import Specification.Link.QueryReps
@@ -48,14 +49,25 @@ def QueryGood (c : Ctx) (π : Place) (g : eval.query.graph.KeyGraph × eval.quer
     GraphWf g.1 ∧ GraphWf g.2 ∧
     (g.1.ends.val = [] ↔ ∀ k, ¬ (decodeGraph g.1).Spells k)
 
-/-- The ordered path identifiers represent precisely the selected predicate. -/
+/-- The path identifiers represent precisely the selected predicate, each once and in the order in
+which they were found. -/
+def KeyFound (required : Key → Prop) (heap2 : eval.heap.Heap) :
+    eval.query.machine.MustKeys → Prop
+  | .All => ∀ k, required k
+  | .Keys ks => ks.val.Nodup ∧
+    (∃ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs) ∧
+      ∀ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs →
+        ∀ k, required k ↔ k ∈ xs
+
+/-- The path identifiers represent precisely the selected predicate, in ascending order
+(`Key.Before`). -/
 def KeyAnswer (required : Key → Prop) (heap2 : eval.heap.Heap) :
     eval.query.machine.MustKeys → Prop
   | .All => ∀ k, required k
   | .Keys ks =>
     (∃ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs) ∧
       ∀ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs →
-        ∀ k, required k ↔ k ∈ xs
+        xs.Pairwise Key.Before ∧ ∀ k, required k ↔ k ∈ xs
 
 abbrev MustGood (c : Ctx) (π : Place) := KeyAnswer (RequiredKey c c.ann π)
 
@@ -68,7 +80,8 @@ def QueryCorrect : Prop :=
       | .Ok g => QueryGood c π g
       | .Err s => s = .Index
 
-/-- **`must` is correct**: it returns the keys of `Must`, or stops for the indices. -/
+/-- **`must` is correct**: it returns the keys of `RequiredKey` in ascending order, or stops for the
+indices. -/
 def MustCorrect : Prop :=
   ∀ ctx heap c memo es place π, QueryInputs ctx heap c memo es place π →
     ∃ r heap2, eval.must ctx heap memo place = .ok (r, heap2) ∧

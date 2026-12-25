@@ -32,7 +32,7 @@ theorem Delivered.world {goal : query.machine.MustKeys → Prop}
 candidate order and the common predicate determines the filter. -/
 theorem Delivered.agreement {expected : query.machine.MustKeys}
     (result : Delivered m live prior h
-      (fun out => KeyAnswer required h out ∧ Ordered answers h target required out) r)
+      (fun out => KeyFound required h out ∧ Ordered answers h target required out) r)
     (paid : Passed m prior)
     (ordered : Ordered answers h target required expected)
     (call : direct = ok (.Ok expected,h)) :

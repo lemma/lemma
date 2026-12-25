@@ -50,12 +50,12 @@ theorem keep_iff {goal : Key → Prop} (path : PathRep h idx.val k) :
     rwa [← QueryGraph.pathRep_fun p path]
   · exact fun hit => ⟨k,path,hit⟩
 
-theorem filtered_keys {goal : Key → Prop} {keys out : Indices}
+theorem filtered_keys {goal : Key → Prop} {keys out : Indices} (once : (keys.val.map (·.val)).Nodup)
     (paths : ∀ i ∈ keys.val, ∃ k, PathRep h i.val k)
     (cover : ∀ k, goal k → ∃ i ∈ keys.val, PathRep h i.val k)
     (eq : out.val = keys.val.filter (keep h goal)) :
-    KeyAnswer goal h (.Keys out) := by
-  refine ⟨MustLoop.forall₂_exists ?_,fun xs reads k => ?_⟩
+    KeyFound goal h (.Keys out) := by
+  refine ⟨eq ▸ once.of_map.filter _,MustLoop.forall₂_exists ?_,fun xs reads k => ?_⟩
   · intro i mem
     rw [eq] at mem
     exact paths i (List.mem_filter.mp mem).1

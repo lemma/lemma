@@ -48,7 +48,7 @@ theorem direct_scheduled (within : d.active π) (input : QueryInputs ctx h c mem
       answers.collect Lemma_irEvalCellsFrameBuffer (Lemma_irPlanPremisesTableBuffer _)
         (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _) directIds
         ctx h memo target ids.deref () = ok (.Ok keys,h,()) ∧
-      KeyAnswer (RequiredKey c c.ann π) h keys ∧
+      KeyFound (RequiredKey c c.ann π) h keys ∧
       Ordered answers h target (RequiredKey c c.ann π) keys := by
   obtain ⟨guards,run,picked⟩ := direct_guards input rep current capacity
   obtain ⟨ps,mapped,_,_,eq⟩ := picked.exact within input.setup input.total input.entry

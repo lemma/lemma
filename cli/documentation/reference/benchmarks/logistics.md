@@ -10,14 +10,14 @@ Numbers are produced by `cargo benchmarks logistics`. Large multi-spec rate-shop
 
 ## Methodology
 
-- Embedded ladder: `cargo bench -p lemma-engine --bench logistics` (embedded table). One `load`, then 1 warmup + 10 measured eval (`shipment inputs` + `Engine::evaluate` → `cheapest`; catalog already in the plan). Loaded heap is `stats_alloc` net bytes retained by the loaded engine.
-- External catalog: same bench (external table) with empty keyed lists in source and catalog rows held as JSON. Timed eval = `parse_evaluate_data_object` + `Engine::evaluate` (1 warmup + 10 measured); that includes JSON parse, unlike embedded eval. Load measures the skeleton only. Each rung must match embedded `rate_shop.cheapest`.
+- Embedded ladder: `cargo bench -p lemma-engine --bench logistics` (embedded table). One `load` and `plan`, then 1 warmup + 10 measured eval (`shipment inputs` + `Plan::evaluate` → `cheapest`; catalog already in the plan). Loaded heap is `stats_alloc` net bytes retained by the loaded engine.
+- External catalog: same bench (external table) with empty keyed lists in source and catalog rows held as JSON. Timed eval = `catalog_inputs` + `Plan::evaluate` (1 warmup + 10 measured); that includes JSON parse, unlike embedded eval. Load measures the skeleton only. Each rung must match embedded `rate_shop.cheapest`.
 
 ## Environment
 
 - Host: `Linux 7.2.15-1-omarchy x86_64`
-- Lemma git SHA: `a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b`
-- Generated (UTC): `2026-11-21T12:39:48Z`
+- Lemma git SHA: `e1125e11969ddecb283f113ca4186de30d55e775`
+- Generated (UTC): `2026-12-25T18:46:25Z`
 - Rustc:
 
 ```
@@ -36,10 +36,10 @@ Multi-spec rating workspace: `rates_*` cards with 1050 list rows each (`-> key` 
 
 | Profile | Rate cells | Source | Load | Loaded heap | Eval median |
 |---------|-----------:|-------:|-----:|------------:|------------:|
-| `logistics_ground` | 1050 | 0.1 MiB | 14.414 ms | 5.6 MiB | 67.00 us |
-| `logistics_carrier` | 6300 | 0.5 MiB | 66.602 ms | 28.3 MiB | 309.00 us |
-| `logistics_d2c` | 18900 | 1.5 MiB | 185.233 ms | 82.9 MiB | 875.00 us |
-| `logistics_enterprise` | 126000 | 9.7 MiB | 1296.200 ms | 547.0 MiB | 6.260 ms |
+| `logistics_ground` | 1050 | 0.1 MiB | 63.660 ms | 5.7 MiB | 6.740 ms |
+| `logistics_carrier` | 6300 | 0.5 MiB | 608.250 ms | 66.4 MiB | 43.431 ms |
+| `logistics_d2c` | 18900 | 1.5 MiB | 1875.146 ms | 168.3 MiB | 137.527 ms |
+| `logistics_enterprise` | 126000 | 9.7 MiB | 19921.396 ms | 1202.3 MiB | 1173.437 ms |
 
 ## Load and eval (external catalog)
 
@@ -47,8 +47,8 @@ Same rate-shop workspace as the embedded ladder, but keyed catalog lists (`cells
 
 | Profile | Rate cells | Source | Load | Loaded heap | Eval median |
 |---------|-----------:|-------:|-----:|------------:|------------:|
-| `logistics_ext_ground` | 1050 | 0.0 MiB | 3.964 ms | 1.0 MiB | 6.821 ms |
-| `logistics_ext_carrier` | 6300 | 0.0 MiB | 14.412 ms | 2.0 MiB | 43.723 ms |
-| `logistics_ext_d2c` | 18900 | 0.0 MiB | 39.895 ms | 4.3 MiB | 135.004 ms |
-| `logistics_ext_enterprise` | 126000 | 0.2 MiB | 271.058 ms | 24.1 MiB | 905.693 ms |
+| `logistics_ext_ground` | 1050 | 0.0 MiB | 955.00 us | 0.2 MiB | 10.660 ms |
+| `logistics_ext_carrier` | 6300 | 0.0 MiB | 5.820 ms | 1.2 MiB | 69.134 ms |
+| `logistics_ext_d2c` | 18900 | 0.0 MiB | 18.554 ms | 3.6 MiB | 229.941 ms |
+| `logistics_ext_enterprise` | 126000 | 0.2 MiB | 162.346 ms | 22.0 MiB | 1695.048 ms |
 

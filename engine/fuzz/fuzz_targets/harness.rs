@@ -72,7 +72,7 @@ pub fn exercise_loaded(engine: &Engine, data: &Value, rules: Option<&[String]>) 
                         evaluation::Evaluation::run(&plan, input, rules.unwrap_or_default())
                     })
                     .map(|answer| {
-                        let response = answer.json(true);
+                        let response = answer.json(evaluation::Explain::Everything);
                         for row in response["results"]
                             .as_object()
                             .expect("BUG: evaluation results")

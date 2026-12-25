@@ -11,22 +11,21 @@ Numbers are produced by `cargo benchmarks engine`. Hand-written Lemma specs and 
 ## Methodology
 
 - Hand-written Lemma specs vs hand-written Python ports of the same rules, on identical inline inputs.
-- Cross-language latency compares per-request evaluation only: like comparing optimized C execution to Python, not C compile time to Python runtime.
-- Lemma: compile (`Engine::new()` + `load(in_memory_source)`, parse + plan) once before measurement; timed loop = inline input literals + `Engine::evaluate` → terminal rule. Terminal rule is `total` (shipping, pricing) or `grand_total` (order_pipeline).
-- Python: import module once before measurement; timed loop = inline input literals + `build_inputs(raw)` + `compute_terminal(inputs)`. `compute_terminal` evaluates only the terminal rule's dependency closure, matching Lemma's requested-rule walk.
+- Lemma compiles the source and loads the resulting artifact once per fixture. Each timed request constructs its inputs, runs `ExecutionPlan::evaluate` and reads the terminal rule. Shipping and pricing use `total`. The order pipeline uses `grand_total`.
+- Python: import module once before measurement; timed loop = inline input literals + `build_inputs(raw)` + `compute_terminal(inputs)`. `compute_terminal` evaluates only the terminal rule's dependency closure, using the same terminal rule.
 - Literal constants are parsed once: Lemma at plan time, Python at import time (module-level `Fraction` constants). Rounding number types (`Decimal`, `float`) are out of scope; the comparison is exact arithmetic vs exact arithmetic.
 - No disk I/O, no JSON input sidecars, no pre-built input maps outside the timed loop.
-- Effective pinned to `2026-01-01T00:00:00Z` (no timezone) on the Lemma side; Python rules carry no temporal logic.
+- Effective pinned to `2026-01-01T00:00:00Z` on the Lemma side; Python rules carry no temporal logic.
 - Latency: Criterion (3s warmup, 30s measurement) for Lemma; 100 warmup + 10_000 measured `time.perf_counter_ns()` samples with `gc.disable()` bracketing for Python. Median and standard deviation reported.
 - Numerical precision: a separate untimed pass compares all rule outputs. Lemma's `outputs` bench evaluates every local rule with explanations; Python's `compute(inputs)` returns a full `Outputs` dataclass. Both sides use exact rational arithmetic (`RationalInteger` / `fractions.Fraction`) and commit to decimal strings at the output boundary. The accuracy table compares both sides via `rust_decimal::Decimal` (28-digit precision).
-- Memory: `stats_alloc` over 100 warmup + 1_000 measured eval-only `evaluate` calls per fixture (`cargo bench -p lemma-engine --bench memory`). Engine loaded once per fixture; each iteration wraps inline inputs + `Engine::evaluate` in a fresh region. Plan memory: same bench, 5 warmup + 50 measured compiles (`Engine::new()` + `load`, parse + plan) per fixture, each in a fresh region.
+- Memory: `stats_alloc` over 100 warmup + 1_000 measured eval-only `evaluate` calls per fixture (`cargo bench -p lemma-engine --bench memory`). Engine loaded once per fixture; each iteration wraps inline inputs + `ExecutionPlan::evaluate` in a fresh region. Plan memory: same bench, 5 warmup + 50 measured compiles (source compilation and artifact loading) per fixture, each in a fresh region.
 
 ## Environment
 
 - Host: `Linux 7.2.15-1-omarchy x86_64`
-- Lemma git SHA: `a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b`
-- Generated (UTC): `2026-11-21T12:39:30Z`
-- Python: `Python 3.14.8`
+- Lemma git SHA: `e1125e11969ddecb283f113ca4186de30d55e775`
+- Generated (UTC): `2026-12-25T18:44:56Z`
+- Python: `Python 3.14.10`
 - Rustc:
 
 ```
@@ -39,49 +38,58 @@ release: 1.92.0
 LLVM version: 21.1.3
 ```
 
-## Compile (Lemma, parse + plan)
+## Compile and load
 
 One-time cost per spec load. Not included in the Python/Lemma latency ratio; amortized across requests in production.
 
 | Spec | Median | Std dev |
 |------|-------:|--------:|
-| `bench_shipping` | 1.309 ms | 20.02 us |
-| `bench_pricing` | 1.745 ms | 21.80 us |
-| `bench_order_pipeline` | 2.682 ms | 24.42 us |
+| `bench_shipping` | 242.84 us | 6.69 us |
+| `bench_pricing` | 552.36 us | 5.45 us |
+| `bench_order_pipeline` | 1.209 ms | 41.85 us |
 
 ## Latency
 
 | Spec | Terminal rule | Lemma median | Lemma std dev | Python median | Python iter | Python std dev | Python / Lemma |
 |------|---------------|-------------:|--------------:|--------------:|------------:|---------------:|---------------:|
-| `bench_shipping` | `total` | 8.25 us | 546 ns | 5.09 us | 10000 | 277 ns | 0.6167 |
-| `bench_pricing` | `total` | 20.00 us | 443 ns | 15.31 us | 10000 | 2.28 us | 0.7655 |
-| `bench_order_pipeline` | `grand_total` | 33.65 us | 430 ns | 27.14 us | 10000 | 4.60 us | 0.8064 |
+| `bench_shipping` | `total` | 9.43 us | 136 ns | 6.50 us | 10000 | 520 ns | 0.6894 |
+| `bench_pricing` | `total` | 24.78 us | 304 ns | 20.37 us | 10000 | 1.25 us | 0.8221 |
+| `bench_order_pipeline` | `grand_total` | 53.62 us | 365 ns | 35.54 us | 10000 | 3.85 us | 0.6628 |
 
 ## Explain latency (`evaluate_explain`)
 
-Same fixtures and terminal rules as the latency table, with `explain: true`. Ratio is explain median divided by `evaluate` median on the same machine run.
+Same fixtures and terminal rules as the latency table, with `Answer::explain` on the terminal rule. Ratio is explain median divided by `evaluate` median on the same machine run.
 
 | Spec | Terminal rule | `evaluate` median | `evaluate_explain` median | Explain / `evaluate` |
 |------|---------------|------------------:|--------------------------:|---------------------:|
-| `bench_shipping` | `total` | 8.25 us | 95.75 us | 11.61 |
-| `bench_pricing` | `total` | 20.00 us | 199.48 us | 9.972 |
-| `bench_order_pipeline` | `grand_total` | 33.65 us | 438.26 us | 13.02 |
+| `bench_shipping` | `total` | 9.43 us | 19.83 us | 2.102 |
+| `bench_pricing` | `total` | 24.78 us | 53.94 us | 2.177 |
+| `bench_order_pipeline` | `grand_total` | 53.62 us | 122.66 us | 2.287 |
 
 ## Memory (per `evaluate` call)
 
 | Spec | Iterations | Allocations/eval | Bytes allocated/eval | Reallocations/eval |
 |------|-----------:|-----------------:|---------------------:|-------------------:|
-| `bench_shipping` | 1000 | 45.00 | 19345 | 4.00 |
-| `bench_pricing` | 1000 | 76.00 | 35470 | 6.00 |
-| `bench_order_pipeline` | 1000 | 148.00 | 52307 | 6.00 |
+| `bench_shipping` | 1000 | 35.00 | 9234 | 10.00 |
+| `bench_pricing` | 1000 | 72.00 | 22033 | 18.00 |
+| `bench_order_pipeline` | 1000 | 118.00 | 44329 | 25.00 |
 
-## Memory (per compile, parse + plan)
+## Memory with an explanation
+
+| Spec | Iterations | Allocations/evaluate_explain | Bytes allocated/evaluate_explain | Reallocations/evaluate_explain |
+|------|-----------:|-----------------:|---------------------:|-------------------:|
+| `bench_shipping` | 1000 | 80.00 | 20578 | 23.00 |
+| `bench_pricing` | 1000 | 178.00 | 47929 | 35.00 |
+| `bench_order_pipeline` | 1000 | 297.00 | 94209 | 47.00 |
+
+
+## Memory per compile and load
 
 | Spec | Iterations | Allocations/plan | Bytes allocated/plan | Reallocations/plan |
 |------|-----------:|-----------------:|---------------------:|-------------------:|
-| `bench_shipping` | 50 | 17484.00 | 2401067 | 312.00 |
-| `bench_pricing` | 50 | 20619.00 | 2890995 | 519.00 |
-| `bench_order_pipeline` | 50 | 28093.00 | 3981889 | 1230.00 |
+| `bench_shipping` | 50 | 1337.00 | 216034 | 192.00 |
+| `bench_pricing` | 50 | 3096.00 | 524890 | 388.00 |
+| `bench_order_pipeline` | 50 | 7029.00 | 1175555 | 827.00 |
 
 ## Numerical accuracy
 
@@ -89,15 +97,15 @@ Same fixtures and terminal rules as the latency table, with `explain: true`. Rat
 
 ## Python implementation
 
-Hand-written ports of the three Lemma specs live in [`engine/benches/python/business_rules`](https://github.com/lemma/lemma/tree/a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b/engine/benches/python/business_rules). Each module exports `Inputs`, `Outputs`, `TERMINAL_RULE`, `build_inputs(raw)`, `compute_terminal(inputs)`, and `compute(inputs)`. Standard library only (`fractions`, `dataclasses`, `importlib`, `time`, `gc`, `pathlib`, `statistics`). The Python benchmark harness is [`engine/benches/python/benchmark.py`](https://github.com/lemma/lemma/blob/a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b/engine/benches/python/benchmark.py).
+Hand-written ports of the three Lemma specs live in [`engine/benches/python/business_rules`](https://github.com/lemma/lemma/tree/e1125e11969ddecb283f113ca4186de30d55e775/engine/benches/python/business_rules). Each module exports `Inputs`, `Outputs`, `TERMINAL_RULE`, `build_inputs(raw)`, `compute_terminal(inputs)`, and `compute(inputs)`. Standard library only (`fractions`, `dataclasses`, `importlib`, `time`, `gc`, `pathlib`, `statistics`). The Python benchmark harness is [`engine/benches/python/benchmark.py`](https://github.com/lemma/lemma/blob/e1125e11969ddecb283f113ca4186de30d55e775/engine/benches/python/benchmark.py).
 
 ## Inputs
 
-All fixtures share `effective = 2026-01-01T00:00:00Z` (no timezone). Input values are inline string literals built inside every timed iteration on both sides.
+All fixtures share `effective = 2026-01-01T00:00:00Z`. Input values are inline string literals built inside every timed iteration on both sides.
 
 ### `bench_shipping`
 
-Lemma source: [`engine/benches/specs/shipping.lemma`](https://github.com/lemma/lemma/blob/a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b/engine/benches/specs/shipping.lemma). Python module: `business_rules.shipping`.
+Lemma source: [`engine/benches/specs/shipping.lemma`](https://github.com/lemma/lemma/blob/e1125e11969ddecb283f113ca4186de30d55e775/engine/benches/specs/shipping.lemma). Python module: `business_rules.shipping`.
 
 | Field | Value |
 |-------|-------|
@@ -107,7 +115,7 @@ Lemma source: [`engine/benches/specs/shipping.lemma`](https://github.com/lemma/l
 
 ### `bench_pricing`
 
-Lemma source: [`engine/benches/specs/pricing.lemma`](https://github.com/lemma/lemma/blob/a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b/engine/benches/specs/pricing.lemma). Python module: `business_rules.pricing`.
+Lemma source: [`engine/benches/specs/pricing.lemma`](https://github.com/lemma/lemma/blob/e1125e11969ddecb283f113ca4186de30d55e775/engine/benches/specs/pricing.lemma). Python module: `business_rules.pricing`.
 
 | Field | Value |
 |-------|-------|
@@ -122,7 +130,7 @@ Lemma source: [`engine/benches/specs/pricing.lemma`](https://github.com/lemma/le
 
 ### `bench_order_pipeline`
 
-Lemma source: [`engine/benches/specs/order_pipeline.lemma`](https://github.com/lemma/lemma/blob/a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b/engine/benches/specs/order_pipeline.lemma). Python module: `business_rules.order_pipeline`.
+Lemma source: [`engine/benches/specs/order_pipeline.lemma`](https://github.com/lemma/lemma/blob/e1125e11969ddecb283f113ca4186de30d55e775/engine/benches/specs/order_pipeline.lemma). Python module: `business_rules.order_pipeline`.
 
 | Field | Value |
 |-------|-------|

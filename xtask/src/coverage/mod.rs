@@ -1,7 +1,7 @@
 //! Workspace test-coverage report orchestration.
 //!
 //! ```text
-//! cargo coverage engine        # lemma-engine lib + integration tests
+//! cargo coverage engine        # lemma-engine lib + integration tests, without the core
 //! cargo coverage cli           # lemma CLI lib + integration + binary
 //! cargo coverage all           # both, sequentially
 //! cargo coverage all --check   # verify committed reports match inputs

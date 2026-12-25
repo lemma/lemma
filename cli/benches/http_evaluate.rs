@@ -67,7 +67,7 @@ fn bench_evaluate(c: &mut Criterion) {
             let resp = client
                 .post(format!("{BASE}/coffee_order"))
                 .header("Content-Type", "application/x-www-form-urlencoded")
-                .body("now=2026-03-15&product=latte&size=large&number_of_cups=3&has_loyalty_card=true&age=30")
+                .body("now=2026-03-15&drink=latte&size=large&number_of_cups=3&has_loyalty_card=true&age=30")
                 .send()
                 .expect("POST coffee_order");
             assert!(resp.status().is_success());
@@ -80,7 +80,7 @@ fn bench_evaluate(c: &mut Criterion) {
             let resp = client
                 .post(format!("{BASE}/library_fees"))
                 .header("Content-Type", "application/x-www-form-urlencoded")
-                .body("now=2026-03-15&book_type=reference&days_overdue=14&is_first_offense=false")
+                .body("now=2026-03-15&book_type=reference&due_date=2026-03-01&return_date=2026-03-15&is_first_offense=false")
                 .send()
                 .expect("POST library_fees");
             assert!(resp.status().is_success());

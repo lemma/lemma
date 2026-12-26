@@ -551,8 +551,10 @@ fn input_kinds_follow_writable_members_through_rows_and_applications() {
     let plan = engine().plan("order").unwrap();
     assert_eq!(plan.input_kind("2026", "discounts").unwrap(), List(Number));
     assert_eq!(plan.input_kind("2026", "lines").unwrap(), Rows);
-    // The written row holds a price. A supplied row does not.
-    assert!(plan.input_kind("2026", "lines.1.article.price").is_err());
+    assert_eq!(
+        plan.input_kind("2026", "lines.1.article.price").unwrap(),
+        Scalar(Number)
+    );
     assert_eq!(
         plan.input_kind_in_rows("2026", "lines.1.article.price", &[1])
             .unwrap(),
@@ -619,12 +621,16 @@ rule total: (aisles -> sum total) + (overflow -> sum total)
             "{path}"
         );
     }
-    for path in [
-        "aisles.1.name",
-        "aisles.2.name",
-        "overflow.1.products.1.price",
-        "overflow.1.products.3.price",
-    ] {
+    assert_eq!(
+        plan.input_kind("2026", "aisles.1.name").unwrap(),
+        Scalar(lemma_engine::parsing::PrimitiveKind::Text)
+    );
+    assert_eq!(
+        plan.input_kind("2026", "overflow.1.products.1.price")
+            .unwrap(),
+        Scalar(Number)
+    );
+    for path in ["aisles.2.name", "overflow.1.products.3.price"] {
         assert!(plan.input_kind("2026", path).is_err(), "{path}");
     }
     let supplied = plan
@@ -642,6 +648,17 @@ rule total: (aisles -> sum total) + (overflow -> sum total)
     assert!(plan
         .evaluate("2026", "2026", data! {"aisles.1.products.3.price":7})
         .is_err());
+    let patched = plan
+        .evaluate(
+            "2026",
+            "2026",
+            data! {
+                "aisles.1.name":"north","aisles.1.products.2.price":3,
+                "overflow":[{"products.1.price":10,"products.2.price":6}]
+            },
+        )
+        .unwrap();
+    assert_eq!(patched["total"], 21);
     let replaced = plan
         .evaluate(
             "2026",
@@ -737,10 +754,18 @@ rule reserved_total: reserved -> sum reserved.total
         Scalar(Number)
     );
     for path in [
-        "shipments.1.c.items.2.fee.extra",
         "reserved.1.destination",
-        "reserved.2.c.items.1.price",
         "shipments.1.c.items.1.name",
+        "shipments.1.c.items.2.name",
+    ] {
+        assert_eq!(
+            plan.input_kind("2026", path).unwrap(),
+            Scalar(lemma_engine::parsing::PrimitiveKind::Text)
+        );
+    }
+    for path in [
+        "shipments.1.c.items.2.fee.extra",
+        "reserved.2.c.items.1.price",
         "shipments.1.c.items.2.price",
         "shipments.1.c.items.3.price",
         "shipments.1.c.items",
@@ -792,7 +817,9 @@ rule reserved_total: reserved -> sum reserved.total
             .collect::<std::collections::BTreeSet<_>>(),
         std::collections::BTreeSet::from([
             "c.items.1.fee.extra",
+            "c.items.1.name",
             "c.items.1.price",
+            "c.items.2.name",
             "c.line.fee.extra",
             "c.line.name",
             "c.line.price",

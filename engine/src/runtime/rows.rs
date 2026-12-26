@@ -1,9 +1,9 @@
 //! A supplied list selects request rows for the entire request, independent of
 //! input order. Without a replacement each written row has its own application.
 use super::row_index::RowIndex;
-use super::source::copy_name;
+use super::source::{copy_name, PathBuffers};
 use super::{ExecutionPlan, Input, LoadError, RequestError, Response, Segment};
-use crate::verified::plan::{premises::TableBuffer, types::copy_slice};
+use crate::verified::plan::{occurrences::Direct, premises::TableBuffer, types::copy_slice};
 use crate::verified::{
     eval::{
         context::Ctx,
@@ -214,6 +214,9 @@ pub(super) struct Rows {
     pub alias: RowIndex<(usize, usize), usize>,
     sealed: RowIndex<(usize, usize), Vec<Vec<Segment>>>,
     pub fixed: RowIndex<(usize, usize, usize), usize>,
+    inherited_lists: RowIndex<(usize, usize), usize>,
+    defaults: RowIndex<(usize, usize), usize>,
+    views: RowIndex<(usize, usize), usize>,
     forward: RowIndex<(usize, usize, usize), usize>,
     pub reverse: RowIndex<(usize, usize), WrittenRow>,
     nested: RowIndex<(usize, usize, usize), Vec<(usize, usize)>>,
@@ -553,12 +556,46 @@ impl Rows {
                     )?;
                     rows.private_inputs
                         .insert(host, (d, m.label), Some(label))?;
+                } else if let Some(target) = name.strip_prefix("#written") {
+                    let invalid = || LoadError::Representation("invalid written field");
+                    let field = target.parse::<usize>().map_err(|_| invalid())?;
+                    let source = def
+                        .members
+                        .iter()
+                        .find(|source| source.label == field)
+                        .ok_or_else(invalid)?;
+                    let Node::Given(_, Some(read)) = p.exprs.nodes[source.expr] else {
+                        return Err(invalid());
+                    };
+                    if !matches!(p.exprs.nodes[m.expr], Node::Given(..))
+                        || !matches!(p.exprs.nodes[read], Node::Name(port) if port == m.label)
+                    {
+                        return Err(invalid());
+                    }
+                    rows.private_inputs
+                        .insert(host, (d, m.label), Some(field))?;
+                    rows.defaults.insert(host, (d, field), m.label)?;
                 } else if let Some(target) = name.strip_prefix("#complete") {
                     append(host, &mut selections, (target, m.expr))?;
                 } else if let Some(target) = name.strip_prefix("#supplied") {
                     let invalid = || LoadError::Representation("invalid history supply marker");
                     let label = target.parse::<usize>().map_err(|_| invalid())?;
-                    if !matches!(p.exprs.nodes[m.expr], Node::Given(_, Some(v)) if matches!(p.exprs.nodes[v], Node::Boolean(false)))
+                    // Versioned fields can have a written default for the presence
+                    // marker itself. Its port must still default to false.
+                    let unsupplied = |v: usize| {
+                        match p.exprs.nodes[v] {
+                        Node::Boolean(false) => true,
+                        Node::Name(port) => def.members.iter().any(|source| {
+                            source.label == port
+                                && sources.definitions[d].members[&port].name.strip_prefix("#written")
+                                    .is_some_and(|id| decimal_id(id, m.label))
+                                && matches!(p.exprs.nodes[source.expr], Node::Given(_, Some(fallback))
+                                    if matches!(p.exprs.nodes[fallback], Node::Boolean(false)))
+                        }),
+                        _ => false,
+                    }
+                    };
+                    if !matches!(p.exprs.nodes[m.expr], Node::Given(_, Some(v)) if unsupplied(v))
                         || !def.members.iter().any(|source| {
                             source.label == label
                                 && matches!(p.exprs.nodes[source.expr], Node::Given(..))
@@ -578,6 +615,15 @@ impl Rows {
                         || name.starts_with("#override")
                         || name.starts_with("#bound"))
                 {
+                    // An inherited list is projected from the named instance.
+                    // Its own written rows live there.
+                    if name.starts_with("#override") {
+                        if let Node::Given(_, Some(read)) = p.exprs.nodes[m.expr] {
+                            if let Node::Name(list) = p.exprs.nodes[read] {
+                                rows.inherited_lists.insert(host, (d, list), m.label)?;
+                            }
+                        }
+                    }
                     rows.private_inputs.insert(host, (d, m.label), None)?;
                 }
                 let applications = |expr: usize| {
@@ -721,7 +767,8 @@ impl Rows {
                         .forward
                         .get_mut(&(d, label, position))
                         .ok_or_else(invalid)?;
-                    *slot = app;
+                    let narrow = std::mem::replace(slot, app);
+                    rows.views.insert(host, (d, app), narrow)?;
                     rows.reverse.insert(
                         host,
                         (d, app),
@@ -807,6 +854,48 @@ impl ExecutionPlan {
         (input.paths.iter().map(Vec::len).sum(), given.nodes.len())
     }
 
+    // A key scan reads its own applications of the written rows. Data supplied for a
+    // row reaches both, so the scan and every other reader see the same values.
+    fn views(
+        &self,
+        start: Option<usize>,
+        key: &[Seg],
+        host: &mut (impl PathBuffers + TableBuffer<Seg>),
+    ) -> Result<Vec<Vec<Seg>>, Stop> {
+        let request = Request::new();
+        let ctx = Ctx::new(&self.prepared, &request);
+        let mut keys: Vec<Vec<Seg>> = Vec::new();
+        let mut d = Some(start.unwrap_or(ctx.program.root));
+        for (i, &s) in key.iter().enumerate() {
+            let Some(owner) = d else { break };
+            match s {
+                Seg::Application(id) => {
+                    if let Some(&narrow) = self.rows.views.get(&(owner, id)) {
+                        let known = keys.len();
+                        for source in 0..=known {
+                            let mut view: Vec<Seg> = host.fresh(key.len())?;
+                            view.extend_from_slice(if source == known {
+                                key
+                            } else {
+                                keys[source].as_slice()
+                            });
+                            view[i] = Seg::Application(narrow);
+                            host.put(&mut keys, view)?;
+                        }
+                    }
+                    d = ctx.applied_definition(owner, id);
+                }
+                Seg::Label(list) => {
+                    if matches!(key.get(i + 1), Some(Seg::Position(_))) {
+                        d = self.rows.children.get(&(owner, list)).copied();
+                    }
+                }
+                Seg::Position(_) => {}
+            }
+        }
+        Ok(keys)
+    }
+
     pub(super) fn deliver(
         &self,
         instant: u64,
@@ -883,6 +972,12 @@ impl ExecutionPlan {
                 let Some(translated) = self.replace_rows(start, candidate, &key, &given) else {
                     continue;
                 };
+                if !self.rows.views.is_empty() {
+                    for view in self.views(start.map(|(d, _)| d), &translated, host)? {
+                        let copy = append(host, &mut input.paths, view)?;
+                        input.try_prefix(copy, prefix, host)?;
+                    }
+                }
                 if replaced {
                     let copy = append(host, &mut input.paths, translated)?;
                     input.try_prefix(copy, prefix, host)?;
@@ -1199,15 +1294,6 @@ impl ExecutionPlan {
         units.next().is_none().then_some(unit)
     }
 
-    fn supply_marker<'a>(&self, key: &'a [Seg]) -> Option<(&'a [Seg], usize)> {
-        let (Seg::Label(label), prefix) = key.split_last()? else {
-            return None;
-        };
-        let d = self.site_at(prefix)?;
-        let marker = *self.rows.supplied.get(&(d, *label))?;
-        Some((prefix, marker))
-    }
-
     fn delivery_keys<'a>(
         &'a self,
         path: &'a [Segment],
@@ -1247,6 +1333,14 @@ impl ExecutionPlan {
         let family = usize::from(start.is_none() && self.rows.family.is_some());
         let mut owner = d;
         let mut written = 0;
+        let follows_source = |owner, app, d, list| {
+            ctx.application_binds(owner, app, list)
+                || self
+                    .rows
+                    .inherited_lists
+                    .get(&(d, list))
+                    .is_some_and(|&port| ctx.application_binds(owner, app, port))
+        };
         let mut fixed_rows = 0;
         // The caller path followed so far, and its length.
         let mut caller = (Some(above), 0);
@@ -1271,14 +1365,16 @@ impl ExecutionPlan {
                         unreachable!("BUG: a row follows a list")
                     };
                     let end = i + fixed_rows - family;
-                    owner = d;
                     let supplied = match source {
                         RowSource::Request(given) => {
                             let node = path[caller.1..end]
                                 .iter()
                                 .fold(caller.0, |node, part| given.find(node?, part).ok());
                             caller = (node, end);
+                            // Leave absent positions on the request path so
+                            // intake can identify the first missing row.
                             node.is_some_and(|node| given.supplied(node))
+                                || !self.rows.forward.contains_key(&(d, list, pos))
                         }
                         // Without a request, only an open list with no written
                         // rows or an enclosing schema array uses the template.
@@ -1289,6 +1385,14 @@ impl ExecutionPlan {
                                 || !self.rows.forward.contains_key(&(d, list, 1))
                         }
                     };
+                    if !supplied {
+                        if let [.., Seg::Application(app)] = &key[..written - 1] {
+                            if follows_source(owner, *app, d, list) {
+                                return None;
+                            }
+                        }
+                    }
+                    owner = d;
                     if !supplied {
                         let &app = self.rows.forward.get(&(d, list, pos))?;
                         if let Some(sealed) = self.rows.sealed.get(&(d, app)) {
@@ -1326,7 +1430,7 @@ impl ExecutionPlan {
                     }
                     if let Some(&(list, _)) = self.rows.cell_positions.get(&(d, label)) {
                         if let [.., Seg::Application(app)] = &key[..written] {
-                            if ctx.application_binds(owner, *app, list) {
+                            if follows_source(owner, *app, d, list) {
                                 return None;
                             }
                         }
@@ -1412,9 +1516,31 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
             .plan
             .delivery_keys(&path, &self.replacements, self.instant)
             .collect();
-        if !self.plan.rows.supplied.is_empty() {
+        let rows = &self.plan.rows;
+        if !rows.views.is_empty() {
             for i in 0..keys.len() {
-                if let Some((prefix, label)) = self.plan.supply_marker(&keys[i]) {
+                let views = self
+                    .plan
+                    .views(None, &keys[i], &mut Direct)
+                    .unwrap_or_else(|_| {
+                        unreachable!("BUG: a direct path buffer cannot refuse a write")
+                    });
+                keys.extend(views);
+            }
+        }
+        for index in [&rows.supplied, &rows.defaults] {
+            if index.is_empty() {
+                continue;
+            }
+            for i in 0..keys.len() {
+                let Some((Seg::Label(field), prefix)) = keys[i].split_last() else {
+                    continue;
+                };
+                if let Some(&label) = self
+                    .plan
+                    .site_at(prefix)
+                    .and_then(|d| index.get(&(d, *field)))
+                {
                     let mut key = prefix.to_vec();
                     key.push(Seg::Label(label));
                     keys.push(key);

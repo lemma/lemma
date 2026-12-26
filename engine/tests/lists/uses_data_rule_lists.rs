@@ -550,7 +550,10 @@ rule winners:
         )
         .err()
         .expect("expected input error");
-    assert_eq!(err.to_string(), "invalid request: InvalidPath(0)");
+    assert_eq!(
+        err.to_string(),
+        "the request has no row items.9: supply the list with all of its rows"
+    );
 }
 
 #[test]

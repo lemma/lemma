@@ -388,6 +388,11 @@ impl Graph {
         styles: &BTreeMap<MemberId, Arc<Format>>,
     ) -> Passed {
         let mut passed = Passed::default();
+        let written: BTreeMap<_, _> = self
+            .default_ports
+            .iter()
+            .map(|(&(d, field), &port)| ((d, port), field))
+            .collect();
         let field = |(d, label): MemberId| label < scopes[d].spec.data.len();
         let known = |source: &UnitSource| source.format.is_some() || source.input.is_some();
         for node in &self.nodes {
@@ -395,6 +400,7 @@ impl Graph {
                 continue;
             };
             for (&label, &arg) in labels.iter().zip(&node.parts) {
+                let label = written.get(&(*d, label)).copied().unwrap_or(label);
                 let key = (*d, *application, label);
                 if !field((*d, label))
                     || self.written_units.contains_key(&key)

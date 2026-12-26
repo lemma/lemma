@@ -156,9 +156,14 @@ impl Graph {
                 let Form::Application(owner, _, labels) = &self.nodes[app].form else {
                     return false;
                 };
-                *owner == row
-                    && labels.contains(&target.1)
-                    && fields.iter().all(|key| labels.contains(key))
+                let writes = |field| {
+                    labels.contains(&field)
+                        || self
+                            .default_ports
+                            .get(&(row, field))
+                            .is_some_and(|port| labels.contains(port))
+                };
+                *owner == row && writes(target.1) && fields.iter().copied().all(writes)
             }) {
                 continue;
             }

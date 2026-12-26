@@ -984,9 +984,14 @@ rule total: staff -> sum (staff.payments -> sum (amount * rate))";
             assert_eq!(paths, [amount.clone(), field(2, "rate")]);
             let (needed, _) = a.query(total).unwrap().expect("payroll demand");
             for path in paths {
-                assert!(needed.spells(&a.key(&path).expect("required field")));
+                assert!(
+                    a.keys(&path).iter().any(|key| needed.spells(key)),
+                    "{path:?}"
+                );
             }
-            assert!(!needed.spells(&a.key(&field(1, "rate")).expect("unused rate")));
+            let unused = a.keys(&field(1, "rate"));
+            assert!(!unused.is_empty());
+            assert!(unused.iter().all(|key| !needed.spells(key)));
         }
     }
 }

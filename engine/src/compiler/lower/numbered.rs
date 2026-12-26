@@ -152,21 +152,6 @@ impl Graph {
             {
                 return Err(error(at, format!("{path} is already filled")));
             }
-            if active.is_some() && remaining.segments.is_empty() {
-                let (_, source, alias) = scope.fallback[&field][index];
-                if let DataValue::Definition {
-                    list: Some(list), ..
-                } = &scope.spec.data[field].value
-                {
-                    if alias.is_none()
-                        && matches!(&list.rows[source],
-                        crate::compiler::parsing::InstanceListRow::Fields { bindings, .. }
-                        if bindings.iter().any(|binding| binding.path == remaining))
-                    {
-                        return Err(error(at, format!("{path} is already filled")));
-                    }
-                }
-            }
             if remaining.segments.is_empty() && active.is_none() {
                 self.numbered
                     .rows
@@ -204,8 +189,8 @@ impl Graph {
         list: MemberId,
         index: usize,
         row: usize,
-        labels: &mut Vec<usize>,
-        args: &mut Vec<usize>,
+        (labels, args): (&mut Vec<usize>, &mut Vec<usize>),
+        defaults: &mut Vec<(usize, usize)>,
     ) -> Result<(), Error> {
         if let Some(writes) = self
             .numbered
@@ -214,12 +199,19 @@ impl Graph {
             .and_then(|rows| rows.remove(&index))
         {
             for (field, arg, at) in writes {
-                if labels.contains(&field) {
-                    return Err(error(&at, "row field is already filled"));
+                if let Some(i) = labels.iter().position(|&label| label == field) {
+                    let Some(written) = defaults.iter().position(|&(position, _)| position == i)
+                    else {
+                        return Err(error(&at, "row field is already filled"));
+                    };
+                    let (_, argument) = defaults.swap_remove(written);
+                    args[i] = arg;
+                    self.arguments[argument] = ((row, field), arg);
+                } else {
+                    labels.push(field);
+                    args.push(arg);
+                    self.arguments.push(((row, field), arg));
                 }
-                labels.push(field);
-                args.push(arg);
-                self.arguments.push(((row, field), arg));
                 // The instance the row is copied from gives way to the write.
                 if self.row_inherited.contains_key(&(row, field)) {
                     let marker = self.supplied_label(scopes, &at, (row, field));

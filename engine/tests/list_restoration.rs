@@ -98,7 +98,7 @@ fn numbered_binding() {
     let properties = &schema["properties"];
     assert!(properties.get("c.items.1.price").is_some(), "{schema}");
     assert!(properties.get("c.items.2.price").is_none());
-    assert!(properties.get("c.items.1.name").is_none());
+    assert!(properties.get("c.items.1.name").is_some());
     assert_eq!(
         p.evaluate("2026", "2026", data! {}).unwrap()["result"]
             .open()
@@ -175,13 +175,19 @@ rule result: t.total"#;
         both.evaluate("2026", "2026", data! {}).unwrap()["result"],
         15
     );
-    let mut engine = Engine::new();
-    engine
-        .load(&source.replace("leaves.2.q: 4", "leaves.1.q: 4"))
+    let replaced = plan(&source.replace("leaves.2.q: 4", "leaves.1.q: 4"));
+    let answer = replaced
+        .evaluate(
+            "2026",
+            "2026",
+            data! {
+                "t.branches.1.leaves.2.q": 3, "t.branches.2.leaves.2.q": 5
+            },
+        )
         .unwrap();
-    assert!(engine
-        .plan("main")
-        .and_then(|plan| plan.show("2026").map(drop))
+    assert_eq!(answer["result"], 13);
+    assert!(replaced
+        .evaluate("2026", "2026", data! {"t.branches.1.leaves.1.q":7})
         .is_err());
 }
 #[test]
@@ -202,9 +208,13 @@ rule price: (shop.products -> find "C").price"#;
         plan(src).evaluate("2026", "2026", data! {}).unwrap()["price"],
         5
     );
+    let second = plan(&src.replace("1.code", "2.code"));
+    assert_eq!(
+        second.evaluate("2026", "2026", data! {}).unwrap()["price"],
+        7
+    );
     for (from, to) in [
         ("1.code: \"C\"", "1.code: \"B\""),
-        ("1.code", "2.code"),
         ("1.code", "0.code"),
         ("1.code", "3.code"),
         ("1.code", "1.unknown"),

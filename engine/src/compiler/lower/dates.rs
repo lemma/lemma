@@ -283,7 +283,14 @@ impl Graph {
                         );
                         result
                     } else if arguments.iter().any(|&(_, v)| v != zero) {
-                        self.change_port(scopes, &at, d, &arguments, (!bound).then_some(fallback))
+                        self.auxiliary_port(
+                            scopes,
+                            &at,
+                            d,
+                            &arguments,
+                            (!bound).then_some(fallback),
+                            list,
+                        )
                     } else {
                         zero
                     }

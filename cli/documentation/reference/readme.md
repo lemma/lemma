@@ -720,7 +720,7 @@ A list is an ordered sequence of rows. Its rows are values of one type, or spec 
 | Form | Rows | Overridable |
 |------|------|-------------|
 | `data x: V list` | values of data type `V` (`money list`, `date range list`) | yes (whole list and/or dotted rows) |
-| `data vehicles: van list` | instances of the imported `van` | yes (whole list; dotted keys only for fields a row does not write) |
+| `data vehicles: van list` | instances of the imported `van` | yes (whole list or individual unbound fields, including fields set by `-> add`) |
 | `data vehicles: spec list -> options van, bicycle` | caller selects one declared import per row | yes |
 | `rule x: V list -> add ...` | fixed values | no |
 | `rule x: spec list -> add ada, order` | the named instances, of any Spec | no |
@@ -748,13 +748,13 @@ data fares: money list
 ```
 
 - On a value list, `-> add` takes comma-separated values: literals, or names of data and rules.
-- On an instance list, `-> add field: value, field: value` adds one inline row. Fields are paths relative to the row Spec (`product.price`). A row may also continue over several lines after each comma.
+- On an instance list, `-> add field: value, field: value` adds one inline row. Fields are paths relative to the row Spec (`product.price`). On a data list these values are defaults. For example, `items.1.product.price` replaces only the price in the first row. A row may also continue over several lines after each comma.
 - `-> add ada, grace` adds named instances, declared with `uses`, as rows. Open fields inherit inputs from the named instance. A row override such as `staff.1.salary` takes precedence over `ada.salary`. Bindings on the list template apply to every row. Writing the same field on both the template and the source is a planning error. One `-> add` cannot mix field pairs and references.
 - In a Rule, `spec list` can combine named instances of different Specs, and `unless` branches may return lists of different Specs. Each row keeps its own Spec. A member that is read (`vehicles -> sum cost`) must exist in every Spec that the rows can have, with types that meet; otherwise planning fails and names the member and the Spec. Members are matched by name. A name that only some of the Specs have is not a row member when the enclosing Spec defines that name: it then means the enclosing value.
 - In Data, `spec list` requires one or more local import names. Write `-> options van, bicycle` or repeat `-> option van` and `-> option bicycle`. Each supplied row names its import in `spec`, as in `{"spec":"van","payload":900}`. The import keeps its version selection and bindings. Only the selected import receives that row's inputs.
 - In a Rule, `spec list` holds the named instances of its `-> add` lines and is an error without them. A typed constructor such as `van list -> add payload: 900` accepts field pairs and instances of that selected Spec only.
 - `-> add` only appends; it never replaces a row. In a Rule, `fares -> add 64 eur` appends to the current value of `fares`.
-- A binding such as `uses order: cart -> with items.2.price: 7` sets the price on the second row written in the cart Spec. Requests may still supply open fields such as `order.items.1.price`. Replacing the list or overwriting the bound price is an error.
+- A binding such as `uses order: cart -> with items.2.price: 7` sets the price on the second row written in the cart Spec, replacing any price given by `-> add`. Requests may still supply open fields such as `order.items.1.price`. Replacing the list or overwriting the bound price is an error.
 - A Rule that constructs a row can omit fields its consumers never read. If a reader needs a field without a binding or default, planning fails.
 - A Spec may declare a list of its own rows (`data components: part list` inside `spec part`). Such a self-list has no source rows. Single-instance self-reference stays an error.
 

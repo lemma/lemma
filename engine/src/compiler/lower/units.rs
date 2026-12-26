@@ -2677,6 +2677,23 @@ impl Graph {
         value: &ParsedValue,
         at: &Span,
     ) -> Result<Option<Vec<(usize, usize)>>, Error> {
+        let Some(mut args) = self.row_default_amount(scopes, row, path, value, at)? else {
+            return Ok(None);
+        };
+        if !path.segments.is_empty() {
+            args.push(self.seal_row_path(scopes, row, path, at));
+        }
+        Ok(Some(args))
+    }
+
+    pub(super) fn row_default_amount(
+        &mut self,
+        scopes: &[Scope],
+        row: usize,
+        path: &Reference,
+        value: &ParsedValue,
+        at: &Span,
+    ) -> Result<Option<Vec<(usize, usize)>>, Error> {
         let ParsedValue::NumberWithUnit(n, name) = value else {
             return Ok(None);
         };
@@ -2696,14 +2713,15 @@ impl Graph {
                 value,
             ));
         }
-        if !path.segments.is_empty() {
-            args.push(self.seal_row_path(scopes, row, path, at));
-        }
         Ok(Some(args))
     }
 
     /// The field that a path of a row leads to, through its imports.
-    fn row_field_key(scopes: &[Scope], row: usize, path: &Reference) -> Option<MemberId> {
+    pub(super) fn row_field_key(
+        scopes: &[Scope],
+        row: usize,
+        path: &Reference,
+    ) -> Option<MemberId> {
         let mut owner = row;
         for part in &path.segments {
             let scope = &scopes[owner];

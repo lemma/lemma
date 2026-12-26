@@ -711,6 +711,10 @@ fn a_request_replaces_the_written_rows_of_a_global() -> Result<(), Error> {
     ))?;
     let plan = engine.plan("sheet")?;
     assert_eq!(plan.evaluate("2026", "2026", data! {})?["direct"], 44);
+    let patch = data! {"settings.intervals.1.minutes":3,"lines":[{"amount":2}]};
+    let answer = plan.evaluate("2026", "2026", patch)?;
+    assert_eq!(answer["direct"], 36);
+    assert_eq!(answer["total"], 36);
     let rows = data! {"settings.intervals":[{"minutes":1}]};
     assert_eq!(plan.evaluate("2026", "2026", rows)?["direct"], 4);
     let error = plan

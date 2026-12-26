@@ -216,9 +216,12 @@ rule s: (tiers -> find 5 eur).fee
     assert_eq!(answer.get("tiers.1.gbp_rate").unwrap(), 2);
     assert_eq!(answer.get("tiers.2.gbp_rate").unwrap(), 2);
     assert_eq!(answer.get("tiers.2.fee").unwrap(), 3);
-    assert!(plan
+    let supplied = plan
         .evaluate("2026", "2026", data! {"tiers.1.gbp_rate":99})
-        .is_err());
+        .unwrap();
+    assert_eq!(supplied.get("tiers.1.gbp_rate").unwrap(), 99);
+    assert_eq!(supplied["s"], 2);
+    assert_eq!(supplied.get("tiers.2.gbp_rate").unwrap(), 2);
     let eur = |n: i64| lemma_engine::InputValue::Amount(n.into(), "eur".into());
     let replacement = plan
         .evaluate(

@@ -317,13 +317,13 @@ rule unit_cost:
 
 ## Evaluation data
 
-A data list is one input. You may replace every row with one JSON array, or supply individual fields no row writes with dotted keys that match ask keys (`staff.2.salary`). In a value list the cell is a row (`fares.2`).
+A data list is one input. You may replace every row with one JSON array, or supply individual fields that no `uses -> with` binding seals with dotted keys that match ask keys (`staff.2.salary`). In a value list the cell is a row (`fares.2`).
 
 On a numbered list, array order becomes Lemma rows `1` to `n`: the first element is `staff.1`, not a 0-based host index. Ask keys, MissingData, `find`, and request errors such as `list item 2 is null` use those Lemma numbers. Keep the JSON array; do not send an object keyed by `"1"`, `"2"`, ….
 
 - Value list: an array of literal strings, `{"fares": ["89 eur", "120 eur"]}`.
 - Instance list: an array of objects, keyed by the row Spec's Data names: `{"staff": [{"name": "Linus", "salary": "7000 eur"}]}`.
-- Dotted patch: `{"staff.2.salary": "8000 eur"}` supplies a field that row does not write. A field a row writes is written once, and a dotted key for it is a request error; replace the whole list instead. Sending both the whole list key and a dotted key for the same list in one request is an error, also inside one row object.
+- Dotted patch: `{"staff.2.salary": "8000 eur"}` sets the salary for the second row, even if `-> add` gave it a salary. Other rows and fields keep their values. A field bound by `uses -> with` cannot be supplied. Sending both the whole list key and a dotted key for the same list in one request is an error, also inside one row object.
 - Value list patch: `{"fares.2": "95 eur"}` replaces row 2 of the rows the Spec writes and keeps the others. Rows are numbered from 1. A key that names no row (`fares.4` of three rows, `fares.last`) is a request error, and so is a key into a list bound by `uses -> with`. A bad value vetoes the list, and two keys for one row (`fares.1`, `fares.01`) are a request error.
 - `[]` is an explicit empty list.
 - A `null` item is a request error. A `null` field inside a row object leaves that field unsupplied, so it is reported as missing data with its row number.

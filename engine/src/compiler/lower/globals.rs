@@ -30,7 +30,6 @@ impl Graph {
                             | Form::Compound(..)
                             | Form::Name(..)
                             | Form::Projection(..)
-                            | Form::Application(..)
                     ) {
                         let at = crate::compiler::resolve::span(&data.source_location);
                         let k = self.change_label(scopes, &[d]);
@@ -277,6 +276,18 @@ impl Graph {
                 parts.clear()
             }
         }
+        // Written rows shared by the book have one qualified site each.
+        if marker.is_none() && s.rows.contains_key(&l) {
+            let list = parts[0];
+            for index in 0..self.nodes[list].parts.len() {
+                let item = self.nodes[list].parts[index];
+                if let Form::Application(_, site, _) = &mut self.nodes[item].form {
+                    let names = self.row_names.entry(root).or_default();
+                    *site = 2 * scopes[root].labels.len() + names.len();
+                    names.insert(*site, format!("{name}.{}", index + 1));
+                }
+            }
+        }
         let value = self.push(at, form, parts);
         if self.times.contains(&(d, l)) {
             self.times.insert((root, label));
@@ -392,6 +403,21 @@ impl Graph {
                     caller = parent;
                 }
                 let marker = self.book_defaults.get(&(d, l)).copied();
+                // Consumers receive the root list by argument. Keeping local
+                // copies would introduce open applications inside list operators.
+                let local = self.roots[&(d, l)];
+                let shared = marker.is_none() && s.rows.contains_key(&l);
+                if shared {
+                    let list = self.nodes[local].parts[0];
+                    for &item in &self.nodes[list].parts {
+                        if let Form::Application(_, site, _) = self.nodes[item].form {
+                            self.row_names
+                                .get_mut(&d)
+                                .expect("BUG: written row sites")
+                                .remove(&site);
+                        }
+                    }
+                }
                 let (arg, present) = if let Some(arg) = inherited {
                     (
                         arg,
@@ -411,6 +437,14 @@ impl Graph {
                         (read, present)
                     }
                 };
+                if shared {
+                    let list = self.nodes[local].parts[0];
+                    let Form::Items(ty) = &self.nodes[list].form else {
+                        unreachable!("BUG: a row input has a list fallback")
+                    };
+                    let empty = self.push(&at, Form::Items(clone_elem(ty)), vec![]);
+                    self.nodes[local].parts[0] = empty;
+                }
                 for (field, mut arg) in std::iter::once((l, arg)).chain(marker.zip(present)) {
                     for &parent in ancestors.iter().rev() {
                         if let Some(&read) = forwarded.get(&(parent, arg)) {

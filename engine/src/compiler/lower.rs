@@ -183,6 +183,9 @@ pub(super) struct Graph {
     row_assignments: BTreeMap<MemberId, (MemberId, usize)>,
     /// Marker that an application passes when it fills a path of its row.
     row_seals: BTreeMap<(usize, String), usize>,
+    /// Application, position in its arguments, and corresponding entry in arguments.
+    row_defaults: Vec<(usize, usize, usize)>,
+    default_ports: BTreeMap<MemberId, usize>,
     row_inherited: BTreeMap<MemberId, usize>,
     row_amount_labels: BTreeMap<MemberId, usize>,
     row_overrides: BTreeMap<MemberId, (usize, usize)>,
@@ -1201,6 +1204,15 @@ impl Graph {
         (marker, yes)
     }
 
+    // A written field and a field inherited from a named instance both yield
+    // to the request, even when it supplies the same value as the default.
+    fn inherit_field(&mut self, scopes: &[Scope], at: &Span, target: MemberId) {
+        if !self.row_inherited.contains_key(&target) {
+            let marker = self.supplied_label(scopes, at, target);
+            self.row_inherited.insert(target, marker);
+        }
+    }
+
     // A dotted row assignment may be absent on the next row. Pass the
     // presence bit alongside the value through the same chain of imports.
     fn row_assignment(
@@ -1671,10 +1683,7 @@ impl Graph {
                     value
                 };
                 let yes = self.push(at, Form::Boolean(true), vec![]);
-                if !self.row_inherited.contains_key(&target) {
-                    let marker = self.supplied_label(scopes, at, target);
-                    self.row_inherited.insert(target, marker);
-                }
+                self.inherit_field(scopes, at, target);
                 self.bindings.entry((row, port)).or_insert(value);
                 for (label, arg) in [(port, value), (flag, yes)] {
                     self.arguments.push(((row, label), arg));
@@ -2093,7 +2102,14 @@ impl Graph {
                         .named_rows(scopes, target, &[source], site)?
                         .expect("BUG: a named row is a local use");
                     let (id, mut labels, mut args) = rows.pop().expect("BUG: one named row");
-                    self.add_writes(scopes, (d, l), j, row, &mut labels, &mut args)?;
+                    self.add_writes(
+                        scopes,
+                        (d, l),
+                        j,
+                        row,
+                        (&mut labels, &mut args),
+                        &mut Vec::new(),
+                    )?;
                     if scope.keyed_rows.contains(&l) {
                         keys.record(row, &scopes[row].fields, &labels, &args, site);
                     }
@@ -2105,6 +2121,7 @@ impl Graph {
                 names.insert(id, format!("{}.{}", data.reference.name, j + 1));
                 let mut labels = Vec::new();
                 let mut args = Vec::new();
+                let mut defaults = Vec::new();
                 if let crate::compiler::parsing::InstanceListRow::Fields { bindings, .. } = &list
                     .as_ref()
                     .expect("BUG: written row requires a list")
@@ -2142,9 +2159,12 @@ impl Graph {
                             ));
                         }
                         if !b.path.segments.is_empty() {
+                            if let Some(target) = Self::row_field_key(scopes, row, &b.path) {
+                                self.inherit_field(scopes, &at, target);
+                            }
                             if let crate::compiler::parsing::WithRhs::Literal(v) = &b.rhs {
                                 if let Some(amount) =
-                                    self.written_row_amount(scopes, row, &b.path, v, &at)?
+                                    self.row_default_amount(scopes, row, &b.path, v, &at)?
                                 {
                                     for (port, arg) in amount {
                                         labels.push(port);
@@ -2172,11 +2192,14 @@ impl Graph {
                             }
                             let yes = self.push(&at, Form::Boolean(true), vec![]);
                             self.bindings.entry((row, value)).or_insert(arg);
-                            let (seal, sealed) = self.seal_row_path(scopes, row, &b.path, &at);
-                            labels.extend([value, flag, seal]);
-                            args.extend([arg, yes, sealed]);
-                            self.arguments
-                                .extend([((row, value), arg), ((row, flag), yes)]);
+                            // A numbered binding can replace the value and presence
+                            // of this assignment together.
+                            for (port, source) in [(value, arg), (flag, yes)] {
+                                defaults.push((labels.len(), self.arguments.len()));
+                                labels.push(port);
+                                args.push(source);
+                                self.arguments.push(((row, port), source));
+                            }
                             continue;
                         }
                         let Some(&l) = child.labels.get(b.path.name.as_str()).filter(|&&l| {
@@ -2198,6 +2221,7 @@ impl Graph {
                         };
                         if let crate::compiler::parsing::WithRhs::Literal(v) = &b.rhs {
                             if let Some(local) = self.local_amount(row, &data.reference.name, v) {
+                                self.inherit_field(scopes, &at, (row, l));
                                 for (port, arg) in
                                     self.row_amount(scopes, (row, l), id, &local, &at)?
                                 {
@@ -2208,8 +2232,9 @@ impl Graph {
                                 continue;
                             }
                             if let Some(amount) =
-                                self.written_row_amount(scopes, row, &b.path, v, &at)?
+                                self.row_default_amount(scopes, row, &b.path, v, &at)?
                             {
+                                self.inherit_field(scopes, &at, (row, l));
                                 for (port, arg) in amount {
                                     labels.push(port);
                                     args.push(arg);
@@ -2231,9 +2256,10 @@ impl Graph {
                             args.push(value);
                             self.arguments.push(((row, port), value));
                         }
+                        defaults.push((labels.len(), self.arguments.len()));
+                        self.arguments.push(((row, l), arg));
                         labels.push(l);
                         args.push(arg);
-                        self.arguments.push(((row, l), arg));
                     }
                     if let Some(&template) = scope.direct_templates.get(&l) {
                         let (fixed, values) =
@@ -2247,7 +2273,20 @@ impl Graph {
                         labels.extend(fixed);
                         args.extend(values);
                     }
-                    self.add_writes(scopes, (d, l), j, row, &mut labels, &mut args)?;
+                    self.add_writes(
+                        scopes,
+                        (d, l),
+                        j,
+                        row,
+                        (&mut labels, &mut args),
+                        &mut defaults,
+                    )?;
+                    // Imported defaults already use private arguments and a
+                    // presence marker. Only direct fields need a fallback port.
+                    defaults.retain(|&(position, _)| {
+                        labels[position] < child.spec.data.len()
+                            || child.selection_inputs.contains_key(&labels[position])
+                    });
                     let fields = &scopes[scope.rows[&l]].fields;
                     if scope.keyed_rows.contains(&l) {
                         keys.record(row, fields, &labels, &args, site);
@@ -2258,12 +2297,21 @@ impl Graph {
                     if scopes[row].selected_defaults.contains(&field) {
                         let marker = self.supplied_label(scopes, site, (row, field));
                         let yes = self.push(site, Form::Boolean(true), vec![]);
+                        if defaults.iter().any(|&(position, _)| position == i) {
+                            defaults.push((labels.len(), self.arguments.len()));
+                        }
                         self.arguments.push(((row, marker), yes));
                         labels.push(marker);
                         args.push(yes);
                     }
                 }
-                items.push(self.push(site, Form::Application(row, id, labels), args));
+                let app = self.push(site, Form::Application(row, id, labels), args);
+                self.row_defaults.extend(
+                    defaults
+                        .into_iter()
+                        .map(|(position, argument)| (app, position, argument)),
+                );
+                items.push(app);
             }
             Error::check_sources(row_errors)?;
             self.literal_keys.push(keys);
@@ -4503,6 +4551,7 @@ fn declarations(scopes: &[Scope]) -> Result<Graph, Error> {
     graph.prepare_book_defaults(scopes);
     graph.check_inputs(scopes)?;
     graph.value_cells(scopes);
+    graph.row_cells(scopes);
     graph.selected_unit_sizes(scopes)?;
     let inputs = graph.arguments.iter().map(|&(member, _)| member).collect();
     for keys in &graph.literal_keys {

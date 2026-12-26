@@ -30,7 +30,7 @@ pub fn evaluate_err(engine: &Engine, spec: &str, data: Data) -> lemma_engine::Er
         .expect("expected input error")
 }
 
-/// The request error for evaluation data under a key that a binding or a written row fills.
+/// The request error for evaluation data under a key that a binding fills.
 pub fn assert_sealed(error: &lemma_engine::Error, key: &str) {
     use lemma_engine::{runtime::RequestError, Error};
     let sealed = match error {

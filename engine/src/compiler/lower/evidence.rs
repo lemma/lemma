@@ -1001,6 +1001,7 @@ fn emit_nodes<'s>(
     while widen_projections(g, scopes, &ordering, &arguments) {
         ordering = order(g, scopes)?;
     }
+    let ranked = g.arguments.len();
     g.clock_offsets = g.clock_offsets(scopes, &ordering);
     if !g.clock_offsets.is_empty() {
         ordering = order(g, scopes)?;
@@ -1009,6 +1010,9 @@ fn emit_nodes<'s>(
     g.branch_units(scopes, &ordering);
     if !g.selected.is_empty() || g.unit_choices.values().any(|c| c.selects()) {
         ordering = order(g, scopes)?;
+    }
+    for &(member, arg) in &g.arguments[ranked..] {
+        arguments.entry(member).or_default().push(arg);
     }
     let mut results: Vec<Option<Emitted>> = (0..g.nodes.len()).map(|_| None).collect();
     let mut clock_sources = BTreeMap::new();

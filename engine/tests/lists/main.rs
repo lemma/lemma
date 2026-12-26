@@ -34,3 +34,4 @@ mod scalar_defaults;
 mod uses_data_rule_lists;
 mod value_list_cells;
 mod versioned_instances;
+mod written_values;

@@ -190,11 +190,17 @@ rule aantal: w.artikelen -> count
 }
 
 #[test]
-fn row_path_over_a_value_the_row_writes_is_planning_error() {
-    let error = load_err(written_rows("\n  -> with stappen.2.naam: \"lakken\""));
-    assert_contains(
-        &error,
-        "source-1.lemma:311..340: row field is already filled",
+fn row_path_replaces_the_written_default_and_seals_only_that_field() {
+    let source = written_rows("\n  -> with stappen.2.naam: \"lakken\"")
+        + "rule tweede: (t.stappen -> last).naam\nrule eerste: (t.stappen -> first).naam\n";
+    let engine = load_ok(&source);
+    let answer = evaluate(&engine, "probe", data! {"t.stappen.1.naam":"schuren"});
+    assert_eq!(value(&answer, "tweede"), "lakken");
+    assert_eq!(value(&answer, "eerste"), "schuren");
+    assert_probe_seals(
+        &source,
+        data! {"t.stappen.2.naam":"schuren"},
+        "t.stappen.2.naam",
     );
 }
 
@@ -236,4 +242,25 @@ fn formatting_keeps_a_row_path() {
     assert_contains(&formatted, "stappen.1.bedrag: 5");
     assert_contains(&formatted, "stappen.2.deel.toeslag: 1");
     load_ok(&formatted);
+}
+
+#[test]
+fn a_numbered_binding_replaces_an_imported_default_only_on_its_row() {
+    let source = written_rows("\n  -> with stappen.2.deel.toeslag: 9")
+        .replace("naam: \"boren\"", "naam: \"boren\", deel.toeslag: 3")
+        .replace("naam: \"zagen\"", "naam: \"zagen\", deel.toeslag: 4");
+    let engine = load_ok(&source);
+    let response = evaluate(
+        &engine,
+        "probe",
+        data! {
+            "t.stappen.1.bedrag": 2, "t.stappen.2.bedrag": 5, "t.stappen.1.deel.toeslag": 7
+        },
+    );
+    assert_eq!(value(&response, "uitkomst"), "23");
+    let error = evaluate_err(&engine, "probe", data! {"t.stappen.2.deel.toeslag": 6});
+    assert!(matches!(
+        error,
+        lemma_engine::Error::Input(lemma_engine::runtime::RequestError::InvalidPath(_))
+    ));
 }

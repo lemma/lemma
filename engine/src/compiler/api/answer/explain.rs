@@ -385,9 +385,22 @@ impl Outcome {
                 generated,
             } = &instances[t.instance];
             let place = t.step.place;
+            // The private fallback and its read forward the authored expression
+            // to the field. They do not add steps to its explanation.
+            if matches!(t.node, Node::Given(label, _) | Node::Name(label)
+                if formats.execution.sources().definitions[t.definition].members[label].name.starts_with("#written"))
+            {
+                let read = match t.step.reads.as_slice() {
+                    [] => None,
+                    [p] => indices[&(p.frame, p.expr)],
+                    _ => unreachable!("BUG: a fallback reads at most one value"),
+                };
+                indices.insert((place.frame, place.expr), read);
+                continue;
+            }
             results.push(place);
             let index = steps.len();
-            indices.insert((place.frame, place.expr), index);
+            indices.insert((place.frame, place.expr), Some(index));
             let owner = t.owner.map(|l| (t.definition, l));
             let declared = owner.filter(|_| t.member_root);
             let public =
@@ -399,7 +412,7 @@ impl Outcome {
                 .step
                 .reads
                 .iter()
-                .map(|p| indices[&(p.frame, p.expr)])
+                .filter_map(|p| indices[&(p.frame, p.expr)])
                 .collect();
             let op = operation(t.node);
             let identity = calendar.map_or(t.identity, |(identity, _)| identity);

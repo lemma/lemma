@@ -90,6 +90,10 @@ replayed the full import of Generated, Specification and Proofs with
 `leanchecker --fresh`. These checks apply to the stated theorems under
 their hypotheses, including the host contracts above.
 
+Local precommit can reuse a [previously successful full run](../../xtask/README.md#local-core-verification)
+when the verification inputs and generated Lean match. CI and
+`cargo run -p xtask -- verified --fresh` perform all steps including fresh kernel replay.
+
 ### Mandatory inputs and allocation
 
 The [checked entry](lean/Proofs/Query/RequiredEntryHost.lean) connects a place

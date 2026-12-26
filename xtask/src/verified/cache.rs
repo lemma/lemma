@@ -1,0 +1,286 @@
+//! Local receipts for a complete extraction, proof build, declaration audit and kernel replay.
+use super::{utf8, CORE_REL, GENERATED_DIR, LEAN_REL};
+use crate::benchmarks::common::capture_stdout;
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+use std::process::Command;
+
+struct Fingerprint(Sha256);
+
+impl Fingerprint {
+    fn new() -> Self {
+        Self(Sha256::new())
+    }
+
+    fn add(&mut self, bytes: &[u8]) {
+        self.0.update((bytes.len() as u64).to_le_bytes());
+        self.0.update(bytes);
+    }
+
+    fn file(&mut self, root: &Path, path: &Path) -> Result<(), String> {
+        self.add(
+            utf8(
+                path.strip_prefix(root)
+                    .expect("BUG: input outside workspace"),
+            )?
+            .as_bytes(),
+        );
+        self.add(&fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?);
+        Ok(())
+    }
+
+    fn finish(self) -> String {
+        self.0
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+}
+
+// Read the working tree, including new files, rather than relying on HEAD or timestamps.
+fn sources(root: &Path) -> Result<Fingerprint, String> {
+    let mut hash = Fingerprint::new();
+    for path in [
+        "Cargo.toml",
+        "Cargo.lock",
+        ".cargo/config.toml",
+        "rust-toolchain.toml",
+        "flake.nix",
+        "flake.lock",
+        "engine/Cargo.toml",
+        "engine/src/lib.rs",
+        "engine/src/borrowed.rs",
+        "engine/verification/extraction/Cargo.toml",
+        "engine/verification/lean/lakefile.lean",
+        "engine/verification/lean/lean-toolchain",
+        "engine/verification/lean/lake-manifest.json",
+        "xtask/Cargo.toml",
+        "xtask/src/main.rs",
+        "xtask/src/verified.rs",
+        "xtask/src/warnings.rs",
+        "xtask/src/benchmarks/common.rs",
+        "xtask/src/check_axioms.lean",
+    ] {
+        hash.file(root, &root.join(path))?;
+    }
+    for (dir, extension) in [
+        ("engine/src/core", "rs"),
+        (CORE_REL, "rs"),
+        ("xtask/src/verified", "rs"),
+        ("engine/verification/lean/Proofs", "lean"),
+        ("engine/verification/lean/Specification", "lean"),
+    ] {
+        for file in crate::source_files(&root.join(dir), extension)? {
+            hash.file(root, &file)?;
+        }
+    }
+    Ok(hash)
+}
+
+fn inputs(root: &Path) -> Result<String, String> {
+    let mut hash = sources(root)?;
+    for (program, args, dir) in [
+        ("rustc", &["-Vv"][..], CORE_REL),
+        ("cargo", &["-Vv"], CORE_REL),
+        ("charon", &["version"], CORE_REL),
+        ("charon", &["toolchain-version"], CORE_REL),
+        ("aeneas", &["-version"], LEAN_REL),
+        ("lean", &["--version"], LEAN_REL),
+        ("lake", &["--version"], LEAN_REL),
+        ("elan", &["which", "leanchecker"], LEAN_REL),
+    ] {
+        hash.add(capture_stdout(program, args, Some(&root.join(dir)))?.as_bytes());
+    }
+    for key in [
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "CARGO_BUILD_TARGET",
+        "RUSTC",
+        "RUSTC_WRAPPER",
+        "RUSTC_WORKSPACE_WRAPPER",
+        "LEAN_PATH",
+        "LEAN_SRC_PATH",
+        "LEAN_SYSROOT",
+        "LAKE_PACKAGES_DIR",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            hash.add(key.as_bytes());
+            hash.add(value.as_encoded_bytes());
+        }
+    }
+    Ok(hash.finish())
+}
+
+#[derive(serde::Deserialize)]
+struct Manifest {
+    packages: Vec<Package>,
+}
+
+#[derive(serde::Deserialize)]
+struct Package {
+    name: String,
+    rev: String,
+}
+
+// The manifest pins each dependency. A local checkout at a different revision or
+// with local changes must never be treated as that pinned dependency.
+fn pinned(lean: &Path) -> Result<bool, String> {
+    let manifest: Manifest = serde_json::from_slice(
+        &fs::read(lean.join("lake-manifest.json")).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| format!("read Lake manifest: {e}"))?;
+    for package in manifest.packages {
+        let dir = lean.join(".lake/packages").join(package.name);
+        if !dir.join(".git").exists() {
+            return Ok(false);
+        }
+        let git = |args: &[&str]| -> Result<Vec<u8>, String> {
+            let output = Command::new("git")
+                .current_dir(&dir)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .env_remove("GIT_INDEX_FILE")
+                .args(args)
+                .output()
+                .map_err(|e| e.to_string())?;
+            if !output.status.success() {
+                return Err(format!(
+                    "check {}: {}",
+                    dir.display(),
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
+            Ok(output.stdout)
+        };
+        if git(&["rev-parse", "HEAD"])? != format!("{}\n", package.rev).as_bytes()
+            || !git(&["status", "--porcelain", "--untracked-files=normal"])?.is_empty()
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+pub(super) fn generated(lean: &Path) -> Result<String, String> {
+    let dir = lean.join(GENERATED_DIR);
+    super::check_generated(&dir)?;
+    let mut hash = Fingerprint::new();
+    for file in super::CORE_FILES {
+        hash.file(lean, &dir.join(file))?;
+    }
+    Ok(hash.finish())
+}
+
+pub(super) fn run(root: &Path, fresh: bool) -> Result<(), String> {
+    cached(root, fresh, || inputs(root), || super::verify(root))
+}
+
+fn cached(
+    root: &Path,
+    fresh: bool,
+    fingerprint: impl Fn() -> Result<String, String>,
+    verify: impl FnOnce() -> Result<String, String>,
+) -> Result<(), String> {
+    let dir = root.join("target/verified/success");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // The full gate replaces Generated and the LLBC at fixed paths.
+    let lock = fs::File::create(dir.join("lock")).map_err(|e| e.to_string())?;
+    lock.lock()
+        .map_err(|e| format!("lock verification directory: {e}"))?;
+    let lean = root.join(LEAN_REL);
+    let key = fingerprint()?;
+    let receipt = dir.join(&key);
+    if !fresh && receipt.is_file() && pinned(&lean)? {
+        let stored = fs::read(&receipt).map_err(|e| e.to_string())?;
+        if generated(&lean).is_ok_and(|digest| digest.as_bytes() == stored) {
+            eprintln!("xtask: verified cache hit {key} (full gate previously passed)");
+            return Ok(());
+        }
+    }
+    if receipt.exists() {
+        fs::remove_file(&receipt).map_err(|e| e.to_string())?;
+    }
+    eprintln!("xtask: running full verification for {key}");
+    let translated = verify()?;
+    if fingerprint()? != key || generated(&lean)? != translated {
+        return Err("verification inputs changed during the run, rerun verified".into());
+    }
+    if !pinned(&lean)? {
+        eprintln!("xtask: Lake dependencies differ from their pins, leaving verification uncached");
+        return Ok(());
+    }
+    let mut temp = tempfile::NamedTempFile::new_in(&dir).map_err(|e| e.to_string())?;
+    temp.write_all(translated.as_bytes())
+        .map_err(|e| e.to_string())?;
+    temp.persist(&receipt).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_complete_stable_run_can_be_reused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let lean = root.join(LEAN_REL);
+        let output = lean.join(GENERATED_DIR);
+        fs::create_dir_all(&output).unwrap();
+        fs::write(lean.join("lake-manifest.json"), r#"{"packages":[]}"#).unwrap();
+        for name in super::super::CORE_FILES {
+            fs::write(output.join(name), "namespace Lemma\nend Lemma\n").unwrap();
+        }
+        let proof = lean.join("Proof.lean");
+        fs::write(&proof, "theorem add_zero (n : Nat) : n + 0 = n := rfl").unwrap();
+        let key = || {
+            let mut hash = Fingerprint::new();
+            hash.file(root, &proof)?;
+            Ok(hash.finish())
+        };
+        let success = || generated(&lean);
+        let failed = || Err("replay failed".to_string());
+        cached(root, false, key, success).unwrap();
+        cached(root, false, key, || panic!("expected a cache hit")).unwrap();
+        assert_eq!(
+            cached(root, true, key, failed).unwrap_err(),
+            "replay failed"
+        );
+        assert_eq!(
+            cached(root, false, key, failed).unwrap_err(),
+            "replay failed"
+        );
+        cached(root, false, key, success).unwrap();
+        fs::write(output.join("Funs.lean"), "import Generated.Types").unwrap();
+        assert_eq!(
+            cached(root, false, key, failed).unwrap_err(),
+            "replay failed"
+        );
+        cached(root, false, key, success).unwrap();
+        fs::write(
+            &proof,
+            "theorem mul_one (n : Nat) : n * 1 = n := Nat.mul_one n",
+        )
+        .unwrap();
+        assert_eq!(
+            cached(root, false, key, failed).unwrap_err(),
+            "replay failed"
+        );
+        let changed = cached(root, false, key, || {
+            fs::write(
+                &proof,
+                "theorem zero_add (n : Nat) : 0 + n = n := Nat.zero_add n",
+            )
+            .unwrap();
+            success()
+        });
+        assert!(changed.is_err());
+        assert_eq!(
+            cached(root, false, key, failed).unwrap_err(),
+            "replay failed"
+        );
+    }
+}

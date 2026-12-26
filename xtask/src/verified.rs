@@ -10,6 +10,8 @@
 //! **`translate`:** the translation alone, with nothing excluded. Aeneas continues past an error, so its output is the list of what is
 //! left to make translatable. The command fails until that list is empty.
 
+mod cache;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -24,7 +26,14 @@ const CORE_FILES: [&str; 2] = ["Funs.lean", "Types.lean"];
 const CORE_NAMESPACE: &str = "Lemma";
 const STANDARD_AXIOMS: &[&str] = &["propext", "Classical.choice", "Quot.sound"];
 
-pub fn run(workspace: &Path) -> Result<(), String> {
+pub fn run(workspace: &Path, fresh: bool) -> Result<(), String> {
+    if std::env::var_os("CI").is_some() {
+        return verify(workspace).map(drop);
+    }
+    cache::run(workspace, fresh)
+}
+
+fn verify(workspace: &Path) -> Result<String, String> {
     let llbc = extract(workspace, CORE_REL, CORE_LLBC_REL)?;
 
     let verified = workspace.join(LEAN_REL);
@@ -35,7 +44,7 @@ pub fn run(workspace: &Path) -> Result<(), String> {
         CORE_NAMESPACE,
         &["-warnings-as-errors", "-abort-on-error"],
     )?;
-    check_generated(&verified.join(GENERATED_DIR))?;
+    let translated = cache::generated(&verified)?;
 
     eprintln!("xtask: verified lake exe cache get");
     run_tool(
@@ -61,7 +70,7 @@ pub fn run(workspace: &Path) -> Result<(), String> {
             .current_dir(&verified),
         "leanchecker",
     )?;
-    Ok(())
+    Ok(translated)
 }
 
 /// Import every source module, including proofs outside the public import graph.

@@ -7,6 +7,8 @@ description = "Workspace automation (precommit, version bump/verify, LSP build)"
 license.workspace = true
 
 [dependencies]
+sha2 = "0.11"
+tempfile = "3.27"
 semver = "1"
 serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }

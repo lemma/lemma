@@ -8,8 +8,7 @@ public import Specification.Link.QueryReps
 /-! The contract of `query` and `required` of the Rust, split in two.
 
 - `QueryCorrect`, `RequiredCorrect`: the call returns; what it returns stands for exactly the keys of
-  `Open` and `Known`, or of `RequiredByForm`, or it is a stop for the indices (`Stop.Index`). Step 6 of
-  `archive/NO_LIMITS_PLAN.md`.
+  `Open` and `Known`, or of `RequiredByForm`, or it is a stop for the indices (`Stop.Index`).
 - `QueryWork`, `RequiredWork`: for a work, the call does not stop when the machine has the indices
   that the work asks. `rustWorks` (`Theorems.lean`) has the works.
 

@@ -171,11 +171,10 @@ fn compose_report(
         "Multi-spec rating workspace: `rates_*` cards with 1050 list rows each (`-> key` / `find`), \
          `zones_*` with 900 ZIP3 rows per service, fuel brackets as range-keyed lists, one quote \
          pipeline per carrier and service, and a `rate_shop` that `uses` every quote. Eval median \
-         is shipment inputs + `run` to `cheapest` (catalog already planned). Spec-written rows \
-         are checked once against the row spec's \
-         shared template plan, and every nested consumer Arc-shares the one interned row store, \
-         so load and loaded heap scale with the unique catalog bodies, not with rows x \
-         consumers. Path strings are deduped by content across all path copies.\n\n",
+         is shipment inputs + `run` to `cheapest` (catalog already planned). Every `uses` has its \
+         own copy of the tables it imports, so each quote of a carrier holds the zone tables of all \
+         its services. Load and loaded heap grow with the rows of all copies. An evaluation checks \
+         and indexes the keys of the tables it reads.\n\n",
     );
     push_ladder_table(&mut out, embedded_rows);
 

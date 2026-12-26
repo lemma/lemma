@@ -1699,7 +1699,8 @@ room for the program is a premise of the laws about steps (`ExprRoom`, `MeasureR
 by `planWork_room64`. The step proofs obtain their bounds from `Program.Fits`. On a 32-bit machine
 a program without room is still valid. The planner can stop before it examines the rules.
 `Reason.dimensionTooLarge` is a typing rule that `plan` reports, and `Value.DimBounded` a premise of
-the rules that follows from it. The reasons are in section 8 of [the archived plan](../../archive/NO_LIMITS_PLAN.md).
+the rules that follows from it: no request and no evaluation can meet the limit, and no theorem about a
+call speaks of it.
 
 ## What functions that meet `Answering` give
 
@@ -1746,8 +1747,7 @@ Dropped because they only spoke about a limit or a size: `finite_answers_of_repo
 `query_graph_sizes`, `key_graphs_with_paths`, `numericCapacity`, `heapBytes`, `queryBytes`,
 `requiredBytes`, `queryStateBytes`, `answerWithinBound`, and `lengthSoundness` (the planned lengths of
 lists, which the program no longer has; its part about types is `frameSoundness`). The bound on the size of a key graph and the byte bounds
-per vector are the two public guarantees that
-[the plan to remove the limits](../../archive/REMOVE_LIMITS_PLAN.md) gives up.
+per vector are the two public guarantees that were given up when the limits were removed.
 
 ## The theorems of the specification
 

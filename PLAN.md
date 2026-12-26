@@ -1,7 +1,6 @@
 # Plan: `answering` on every machine, and when a call completes
 
 The five phases below govern work after checkpoint `5ef2af26`. Retain the completed 32-bit proof, including wasm32, and every existing 64-bit return guarantee.
-The finished plans are in `archive/`.
 
 **Rules:**
 
@@ -24,7 +23,7 @@ the caller's allocation history forward. Before using a denied slot, stop cleanl
 of required storage or justified index or layout exhaustion permits a stop. With grants and room,
 return the specified result, including ordered diagnostics. Keep existing bounds valid throughout.
 
-Follow the [veto design](VETO_RESTORATION_PLAN.md) within phases 2 and 3.
+Implement the restored veto inspection within phases 2 and 3.
 Begin with the outcome specification and proof audit. Finish evaluation safety
 and sharing with inspection, then implement the dependency algorithms once
 for the full language. The compiler now lowers inspection after the focused Core dependency
@@ -1550,8 +1549,7 @@ Of 1,762 migration sources, 1,760 compiled and all 2,457 results matched
 runtime-only replay. Both rejected sources convert currency to mass.
 Compared with 0.11.5 there are 19 differences in value versus violation
 status, including nine inspections that retain missing sources. There are
-151 display differences and 55 differences in input sets. See the
-[migration comparison](VETO_RESTORATION_PLAN.md) for the causes.
+151 display differences and 55 differences in input sets.
 
 #### Core list restoration
 

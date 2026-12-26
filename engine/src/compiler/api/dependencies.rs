@@ -14,7 +14,7 @@ impl Plan {
         let pending = refs.inputs.get(&input)?.clone();
         let mut own = !self
             .formats
-            .repository_declarations
+            .book_declarations
             .contains_key(&(public, input.clone()));
         if self.input_member(instant, &input).is_none() {
             // Dependency paths omit row positions. Follow the selected schema

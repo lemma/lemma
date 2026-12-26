@@ -64,7 +64,7 @@ pub(super) struct Scope<'a> {
     pub request_root: usize,
     /// Whether the data without a value are shared inputs. Each row of a list has its own data.
     pub global: bool,
-    pub repo: Option<String>,
+    pub book: Option<String>,
     pub effective: Option<u64>,
     pub at: Span,
     pub labels: BTreeMap<&'a str, usize>,
@@ -85,7 +85,7 @@ pub(super) struct Scope<'a> {
     pub keyed_rows: BTreeSet<usize>,
     pub fallback: BTreeMap<usize, Vec<(Span, usize, Option<usize>)>>,
     pub fields: Vec<usize>,
-    pub repository_rows: BTreeSet<usize>,
+    pub book_rows: BTreeSet<usize>,
     pub recursive_template: Option<usize>,
     pub templates: BTreeMap<usize, usize>,
     pub direct_templates: BTreeMap<usize, usize>,
@@ -125,11 +125,11 @@ impl<'a> Resolution<'a> {
         }
     }
 
-    fn versions(&mut self, repo: Option<&str>, name: &str) -> Option<&'a Versions> {
+    fn versions(&mut self, book: Option<&str>, name: &str) -> Option<&'a Versions> {
         *self
             .lookups
-            .entry((repo.map(str::to_owned), name.to_owned()))
-            .or_insert_with_key(|key| repository_catalog(self.specs, repo).get(key))
+            .entry((book.map(str::to_owned), name.to_owned()))
+            .or_insert_with_key(|key| book_catalog(self.specs, book).get(key))
     }
 
     pub fn dependencies(self) -> BTreeSet<Family> {
@@ -137,8 +137,8 @@ impl<'a> Resolution<'a> {
     }
 }
 
-fn repository_catalog<'a>(catalog: &'a Catalog, repo: Option<&str>) -> &'a Catalog {
-    if repo == Some(STANDARD_REPO) {
+fn book_catalog<'a>(catalog: &'a Catalog, book: Option<&str>) -> &'a Catalog {
+    if book == Some(STANDARD_BOOK) {
         standard_catalog()
     } else {
         catalog
@@ -147,31 +147,31 @@ fn repository_catalog<'a>(catalog: &'a Catalog, repo: Option<&str>) -> &'a Catal
 
 fn unknown_spec(
     catalog: &Catalog,
-    repo: Option<&str>,
+    book: Option<&str>,
     name: &str,
     at: Option<&Span>,
     consumer: Option<&LemmaSpec>,
 ) -> Error {
-    if let (Some("lemma"), "units", Some(at)) = (repo, name, at) {
+    if let (Some("lemma"), "units", Some(at)) = (book, name, at) {
         return error(at,"lemma units moved to lemma std. Write uses units: lemma std to keep the units qualifier");
     }
     let message = match consumer {
         Some(owner) => format!("unknown spec {name} required by {}", owner.name),
         None => format!("unknown spec {name}"),
     };
-    if let Some(repository) = repo {
-        if !repository_catalog(catalog, repo)
+    if let Some(book) = book {
+        if !book_catalog(catalog, Some(book))
             .keys()
-            .any(|(loaded, _)| loaded.as_deref() == Some(repository))
+            .any(|(loaded, _)| loaded.as_deref() == Some(book))
         {
-            return Error::MissingRepository {
+            return Error::MissingBook {
                 at: at.cloned(),
-                repository: repository.to_owned(),
+                book: book.to_owned(),
                 name: name.to_owned(),
                 message: if at.is_some() {
                     message
                 } else {
-                    format!("{message} in {repository}")
+                    format!("{message} in {book}")
                 },
             };
         }
@@ -179,7 +179,7 @@ fn unknown_spec(
     match at {
         Some(at) => error(at, message),
         None => Error::SpecNotFound {
-            repository: repo.map(str::to_owned),
+            book: book.map(str::to_owned),
             name: name.to_owned(),
         },
     }
@@ -187,16 +187,16 @@ fn unknown_spec(
 
 fn select<'a>(
     catalog: &mut Resolution<'a>,
-    repo: Option<&str>,
+    book: Option<&str>,
     name: &str,
     key: u64,
     at: &Span,
     parent: Option<usize>,
     consumer: Option<&LemmaSpec>,
 ) -> Result<Scope<'a>, Error> {
-    let Some(versions) = catalog.versions(repo, name) else {
+    let Some(versions) = catalog.versions(book, name) else {
         let source = (parent.is_some() || consumer.is_some()).then_some(at);
-        return Err(unknown_spec(catalog.specs, repo, name, source, consumer));
+        return Err(unknown_spec(catalog.specs, book, name, source, consumer));
     };
     let Some((&effective, spec)) = versions.range(..=Some(key)).next_back() else {
         if let Some(spec) = consumer {
@@ -223,7 +223,7 @@ fn select<'a>(
     };
     let mut scope = Scope::new(
         &spec.declaration,
-        spec.repository.clone(),
+        spec.book.clone(),
         effective,
         &spec.location,
         parent,
@@ -243,7 +243,7 @@ fn select<'a>(
 impl<'a> Scope<'a> {
     pub fn new(
         spec: &'a LemmaSpec,
-        repo: Option<String>,
+        book: Option<String>,
         effective: Option<u64>,
         location: &Span,
         parent: Option<usize>,
@@ -262,7 +262,7 @@ impl<'a> Scope<'a> {
                     spec.data.get(first).map(|d| &d.value)
                 {
                     if spec_ref.name == *name
-                        && spec_ref.repository.is_none()
+                        && spec_ref.book.is_none()
                         && spec_ref.effective.is_none()
                     {
                         return Err(error(&span(loc),format!("duplicate member {name}. Rename the import to 'uses {name}_spec: {name}'.")));
@@ -278,7 +278,7 @@ impl<'a> Scope<'a> {
             spec,
             request_root: 0,
             global: spec.global,
-            repo,
+            book,
             effective,
             at: location.clone(),
             labels,
@@ -292,7 +292,7 @@ impl<'a> Scope<'a> {
             typed_rows: BTreeMap::new(),
             named_rows: BTreeMap::new(),
             keyed_rows: BTreeSet::new(),
-            repository_rows: BTreeSet::new(),
+            book_rows: BTreeSet::new(),
             recursive_template: None,
             templates: BTreeMap::new(),
             direct_templates: BTreeMap::new(),
@@ -327,8 +327,8 @@ impl<'a> Scope<'a> {
     }
 
     pub(super) fn identity(&self) -> String {
-        let repo = self
-            .repo
+        let book = self
+            .book
             .as_ref()
             .map(|name| format!("{name}/"))
             .unwrap_or_default();
@@ -336,7 +336,7 @@ impl<'a> Scope<'a> {
             .effective
             .map(|t| format!(" effective {}", Self::display_instant(t)))
             .unwrap_or_default();
-        format!("{repo}{}{start}", self.spec.name)
+        format!("{book}{}{start}", self.spec.name)
     }
 
     fn display_instant(micros: u64) -> String {
@@ -472,7 +472,7 @@ impl<'a> Scope<'a> {
 
     pub fn mapped_list(&self, label: usize) -> bool {
         self.variant_rows.contains_key(&label)
-            || self.repository_rows.contains(&label)
+            || self.book_rows.contains(&label)
             || self.templates.contains_key(&label)
             || self.mapped_children.contains_key(&label)
     }
@@ -529,7 +529,7 @@ impl<'a> Scope<'a> {
 // At each start, inspect just that selected subtree for the next split.
 fn slices<'a>(
     catalog: &mut Resolution<'a>,
-    repo: Option<&str>,
+    book: Option<&str>,
     name: &str,
     at: &Span,
     parent: usize,
@@ -539,7 +539,7 @@ fn slices<'a>(
     // period. A date read from data may select the entire dependency family.
     let mut start = match inherited {
         Some(owner) => owner.effective,
-        None => first_start(catalog.specs, repo, name, Some(at))?,
+        None => first_start(catalog.specs, book, name, Some(at))?,
     };
     let end = inherited.and_then(|owner| owner.next);
     let mut result = Vec::new();
@@ -547,18 +547,18 @@ fn slices<'a>(
         let key = start.unwrap_or(0);
         let mut root = select(
             catalog,
-            repo,
+            book,
             name,
             key,
             at,
             Some(parent),
             inherited.map(|owner| owner.spec),
         )?;
-        let mut pending = vec![(root.repo.clone(), root.spec)];
+        let mut pending = vec![(root.book.clone(), root.spec)];
         let mut seen = BTreeSet::new();
         let mut next = root.next;
-        while let Some((repo, spec)) = pending.pop() {
-            if !seen.insert((repo.clone(), spec.name.clone())) {
+        while let Some((book, spec)) = pending.pop() {
+            if !seen.insert((book.clone(), spec.name.clone())) {
                 continue;
             }
             for data in &spec.data {
@@ -570,10 +570,10 @@ fn slices<'a>(
                 {
                     if spec_ref.effective.is_none() {
                         let target = spec_ref
-                            .repository
+                            .book
                             .as_ref()
                             .map(|r| r.name.as_str())
-                            .or(repo.as_deref());
+                            .or(book.as_deref());
                         let selected = select(
                             catalog,
                             target,
@@ -584,7 +584,7 @@ fn slices<'a>(
                             Some(spec),
                         )?;
                         next = next.into_iter().chain(selected.next).min();
-                        pending.push((selected.repo, selected.spec));
+                        pending.push((selected.book, selected.spec));
                     }
                 }
             }
@@ -1278,10 +1278,10 @@ fn defer_selections<'a>(
     Ok(())
 }
 
-pub const STANDARD_REPO: &str = "lemma";
+pub const STANDARD_BOOK: &str = "lemma";
 
 pub(super) fn standard() -> &'static Arc<Spec> {
-    &standard_catalog()[&(Some(STANDARD_REPO.into()), "std".into())][&None]
+    &standard_catalog()[&(Some(STANDARD_BOOK.into()), "std".into())][&None]
 }
 
 fn standard_catalog() -> &'static Catalog {
@@ -1292,7 +1292,7 @@ fn standard_catalog() -> &'static Catalog {
             "lemma/std.lemma",
             source,
             &crate::compiler::ResourceLimits::representation(),
-            crate::compiler::SourceType::Dependency(STANDARD_REPO.into()),
+            crate::compiler::SourceType::Dependency(STANDARD_BOOK.into()),
         )
         .expect("BUG: embedded standard library must parse");
         catalog(parsed, source, &program, None).expect("BUG: valid standard library catalog")
@@ -1306,13 +1306,13 @@ pub(super) fn user_catalog(
     dependency: Option<&str>,
 ) -> Result<Catalog, Error> {
     let declarations = catalog(parsed, text, program, dependency)?;
-    for ((repo, _), versions) in &declarations {
-        if repo.as_deref() == Some(STANDARD_REPO) {
+    for ((book, _), versions) in &declarations {
+        if book.as_deref() == Some(STANDARD_BOOK) {
             let first = versions
                 .values()
                 .next()
                 .expect("BUG: a declared family has a version");
-            return Err(error(&first.location, "repository lemma is reserved"));
+            return Err(error(&first.location, "book lemma is reserved"));
         }
     }
     Ok(declarations)
@@ -1324,7 +1324,7 @@ use crate::runtime::VARIANT_PREFIX;
 /// the import to project. Each import is resolved in a fresh row scope.
 fn variant_specs(
     spec: &LemmaSpec,
-    repository: &Option<String>,
+    book: &Option<String>,
     source: &Arc<str>,
     dependency: Option<&str>,
 ) -> Result<BTreeMap<usize, Spec>, Error> {
@@ -1414,7 +1414,7 @@ fn variant_specs(
             Spec {
                 variants: BTreeMap::new(),
                 dependency: dependency.map(str::to_owned),
-                repository: repository.clone(),
+                book: book.clone(),
                 declaration: row,
                 source: source.clone(),
                 location: at,
@@ -1445,8 +1445,8 @@ fn catalog(
             at
         })
         .collect();
-    for (repo, specs) in parsed.repositories {
-        let repository = repo.name.as_deref().or(dependency).map(str::to_owned);
+    for (book, specs) in parsed.books {
+        let book = book.name.as_deref().or(dependency).map(str::to_owned);
         for spec in specs {
             let at = &lines[spec.start_line - 1];
             let date = spec
@@ -1455,16 +1455,16 @@ fn catalog(
                 .map(|t| instant(t, at))
                 .transpose()?;
             let versions = catalog
-                .entry((repository.clone(), spec.name.clone()))
+                .entry((book.clone(), spec.name.clone()))
                 .or_default();
             let std::collections::btree_map::Entry::Vacant(slot) = versions.entry(date) else {
                 return Err(error(at, format!("duplicate version of {}", spec.name)));
             };
-            let variants = variant_specs(&spec, &repository, &source, dependency)?;
+            let variants = variant_specs(&spec, &book, &source, dependency)?;
             slot.insert(Arc::new(Spec {
                 variants,
                 dependency: dependency.map(str::to_owned),
-                repository: repository.clone(),
+                book: book.clone(),
                 declaration: spec,
                 source: source.clone(),
                 location: at.clone(),
@@ -1476,13 +1476,13 @@ fn catalog(
 
 pub(super) fn first_start(
     catalog: &Catalog,
-    repo: Option<&str>,
+    book: Option<&str>,
     name: &str,
     at: Option<&Span>,
 ) -> Result<Option<u64>, Error> {
-    let versions = repository_catalog(catalog, repo)
-        .get(&(repo.map(str::to_owned), name.to_owned()))
-        .ok_or_else(|| unknown_spec(catalog, repo, name, at, None))?;
+    let versions = book_catalog(catalog, book)
+        .get(&(book.map(str::to_owned), name.to_owned()))
+        .ok_or_else(|| unknown_spec(catalog, book, name, at, None))?;
     Ok(*versions
         .first_key_value()
         .expect("BUG: a family has a declaration")
@@ -1500,7 +1500,7 @@ pub(super) fn first_covered(
     }
     let first = first_start(
         catalog,
-        root.repository,
+        root.book,
         &root.name.to_ascii_lowercase(),
         Some(program),
     )?;
@@ -1525,7 +1525,7 @@ pub(super) fn resolve_catalog<'a>(
     }
     let mut scopes = vec![select(
         catalog,
-        root.repository,
+        root.book,
         &root.name.to_ascii_lowercase(),
         root.instant,
         program,
@@ -1567,7 +1567,7 @@ pub(super) fn resolve_catalog<'a>(
                     use crate::compiler::parsing::ParentType;
                     if spec_ref.name == spec.name
                         && data.reference.name == spec.name
-                        && spec_ref.repository.is_none()
+                        && spec_ref.book.is_none()
                         && spec_ref.effective.is_none()
                         && effective_ref.is_none()
                         && !bindings.is_empty()
@@ -1580,11 +1580,11 @@ pub(super) fn resolve_catalog<'a>(
                         scopes[i].recursive_template = Some(label);
                         continue;
                     }
-                    let repo = spec_ref
-                        .repository
+                    let book = spec_ref
+                        .book
                         .as_ref()
                         .map(|r| r.name.as_str())
-                        .or(scopes[i].repo.as_deref());
+                        .or(scopes[i].book.as_deref());
                     let inherited = selection == RootSelection::Declaration
                         && i == 0
                         && spec_ref.effective.is_none()
@@ -1592,7 +1592,7 @@ pub(super) fn resolve_catalog<'a>(
                     if inherited || effective_ref.is_some() {
                         let mut candidates = slices(
                             catalog,
-                            repo,
+                            book,
                             &spec_ref.name,
                             &at,
                             i,
@@ -1624,7 +1624,7 @@ pub(super) fn resolve_catalog<'a>(
                         (
                             select(
                                 catalog,
-                                repo,
+                                book,
                                 &spec_ref.name,
                                 key,
                                 &at,
@@ -1652,7 +1652,7 @@ pub(super) fn resolve_catalog<'a>(
                             .ok_or_else(|| error(&at, "expected a spec list declaration"))?;
                         let mut raw = Scope::new(
                             &storage.declaration,
-                            scopes[i].repo.clone(),
+                            scopes[i].book.clone(),
                             scopes[i].effective,
                             &at,
                             Some(i),
@@ -1731,7 +1731,7 @@ pub(super) fn resolve_catalog<'a>(
                             let s = &scopes[i];
                             let mut child = Scope::new(
                                 spec,
-                                s.repo.clone(),
+                                s.book.clone(),
                                 s.effective,
                                 &s.at,
                                 Some(i),
@@ -1819,7 +1819,7 @@ pub(super) fn resolve_catalog<'a>(
                         return Err(missing_row_import(&at, name));
                     };
                     let mut key = scopes[i].key;
-                    let repo = scopes[i].repo.as_deref();
+                    let book = scopes[i].book.as_deref();
                     let versions = scopes[i].alternatives.get(&alias);
                     follows &= spec_ref.effective.is_none()
                         && versions.is_none()
@@ -1831,11 +1831,7 @@ pub(super) fn resolve_catalog<'a>(
                     {
                         template = Some(alias);
                     }
-                    let repo = spec_ref
-                        .repository
-                        .as_ref()
-                        .map(|r| r.name.as_str())
-                        .or(repo);
+                    let book = spec_ref.book.as_ref().map(|r| r.name.as_str()).or(book);
                     let target = &spec_ref.name;
                     if let Some(versions) = versions {
                         key = scopes[versions[0].1].key;
@@ -1844,7 +1840,7 @@ pub(super) fn resolve_catalog<'a>(
                         key = instant(t, &at)?
                     }
                     (
-                        select(catalog, repo, target, key, &at, Some(i), None)?,
+                        select(catalog, book, target, key, &at, Some(i), None)?,
                         true,
                     )
                 }
@@ -1940,7 +1936,7 @@ pub(super) fn resolve_catalog<'a>(
                 let mut target = name;
                 let mut follows = scopes[i].follows;
                 let mut key = scopes[i].key;
-                let mut repo = scopes[i].repo.as_deref();
+                let mut book = scopes[i].book.as_deref();
                 if let Some(data) = scopes[i].labels.get(target).and_then(|&l| spec.data.get(l)) {
                     let DataValue::Import {
                         spec_ref,
@@ -1954,11 +1950,7 @@ pub(super) fn resolve_catalog<'a>(
                         return Err(error(&at, "a sealed catalog needs a fixed row definition"));
                     }
                     target = &spec_ref.name;
-                    repo = spec_ref
-                        .repository
-                        .as_ref()
-                        .map(|r| r.name.as_str())
-                        .or(repo);
+                    book = spec_ref.book.as_ref().map(|r| r.name.as_str()).or(book);
                     if let Some(date) = &spec_ref.effective {
                         follows = false;
                         key = instant(date, &at)?;
@@ -1969,11 +1961,11 @@ pub(super) fn resolve_catalog<'a>(
                 let candidates = if selection == RootSelection::Declaration
                     && i == 0
                     && follows
-                    && catalog.versions(repo, target).is_some()
+                    && catalog.versions(book, target).is_some()
                 {
-                    slices(catalog, repo, target, &at, i, Some(&scopes[i]))?
+                    slices(catalog, book, target, &at, i, Some(&scopes[i]))?
                 } else {
-                    let mut child = select(catalog, repo, target, key, &at, Some(i), None)?;
+                    let mut child = select(catalog, book, target, key, &at, Some(i), None)?;
                     child.inherit_selection(&scopes[i], follows);
                     vec![(None, child)]
                 };
@@ -2232,8 +2224,8 @@ pub(super) fn resolve_catalog<'a>(
         }
         i += 1;
     }
-    // A row that reads a repository input needs a calculated application.
-    // Keep the repository import off the open request row.
+    // A row that reads a book input needs a calculated application.
+    // Keep the book import off the open request row.
     // A list sealed with named uses has no request rows. Apply its
     // template directly at each copy, without a second storage instance
     // that could not read its configured unit sizes.
@@ -2331,13 +2323,13 @@ pub(super) fn resolve_catalog<'a>(
                 && !scopes[d].mapped_list(list)
                 && !sealed_rows.contains(&(d, list))
             {
-                scopes[d].repository_rows.insert(list);
+                scopes[d].book_rows.insert(list);
             }
         }
         let lists = scopes[d]
             .templates
             .keys()
-            .chain(&scopes[d].repository_rows)
+            .chain(&scopes[d].book_rows)
             .copied()
             .collect::<Vec<_>>();
         for list in lists {
@@ -2488,7 +2480,7 @@ pub(super) fn resolve_catalog<'a>(
                     }
                 }
                 raw.templates.clear();
-                raw.repository_rows.clear();
+                raw.book_rows.clear();
                 let mut copies = Vec::new();
                 for child in raw.children.values_mut() {
                     if let Some(storage) = scopes[*child].storage {
@@ -2503,7 +2495,7 @@ pub(super) fn resolve_catalog<'a>(
                         .collect(),
                 );
                 // Request rows need unit tables to decode supplied amounts. A
-                // table-only copy exposes no repository inputs, and the
+                // table-only copy exposes no book inputs, and the
                 // calculated row reads the sizes that depend on them.
                 for (&field, child) in &mut raw.children {
                     let source = &scopes[*child];
@@ -3228,7 +3220,7 @@ fn without_given_rows(catalog: &mut Resolution, version: &Spec) -> Option<LemmaS
         ExpressionKind, InstanceListRow, ListAddRows, ListCommand, UsesBindingRhs, WithRhs,
     };
     let source = &version.declaration;
-    let owner = (version.repository.clone(), source);
+    let owner = (version.book.clone(), source);
     let mut declaration = None;
     for (index, data) in source.data.iter().enumerate() {
         match &data.value {
@@ -3332,28 +3324,28 @@ type Owner<'s> = (Option<String>, &'s LemmaSpec);
 /// The versions of the spec that a local `uses` or a list type names.
 fn named_versions<'a>(
     catalog: &mut Resolution<'a>,
-    (repo, spec): &Owner,
+    (book, spec): &Owner,
     name: &str,
 ) -> Vec<Owner<'a>> {
     let declared = spec.data.iter().find(|data| data.reference.name == name);
-    let (repo, name) = match declared.map(|data| &data.value) {
+    let (book, name) = match declared.map(|data| &data.value) {
         Some(DataValue::Import { spec_ref, .. }) => (
             spec_ref
-                .repository
+                .book
                 .as_ref()
                 .map(|r| r.name.as_str())
-                .or(repo.as_deref()),
+                .or(book.as_deref()),
             spec_ref.name.as_str(),
         ),
         Some(_) => return Vec::new(),
-        None if name == spec.name => (repo.as_deref(), name),
+        None if name == spec.name => (book.as_deref(), name),
         None => return Vec::new(),
     };
     catalog
-        .versions(repo, name)
+        .versions(book, name)
         .into_iter()
         .flat_map(|versions| versions.values())
-        .map(|version| (version.repository.clone(), &version.declaration))
+        .map(|version| (version.book.clone(), &version.declaration))
         .collect()
 }
 
@@ -3423,7 +3415,7 @@ pub(super) fn compared_versions(
         return None;
     }
     let family = (
-        request.repository.map(str::to_owned),
+        request.book.map(str::to_owned),
         request.name.to_ascii_lowercase(),
     );
     let mut resolution = Resolution::new(specs);
@@ -3485,8 +3477,8 @@ pub(super) fn family<'a>(
 ) -> Result<Vec<Scope<'a>>, Error> {
     use super::parsing::{source::SourceType, LemmaData, Reference, SpecRef};
     let name = request.name.to_ascii_lowercase();
-    let repo = request.repository.map(str::to_owned);
-    let versions = catalog.versions(request.repository, &name);
+    let book = request.book.map(str::to_owned);
+    let versions = catalog.versions(request.book, &name);
     let fills = versions.is_some_and(|versions| {
         versions.values().any(|version| {
             !version.variants.is_empty() || without_given_rows(catalog, version).is_some()
@@ -3497,7 +3489,7 @@ pub(super) fn family<'a>(
     };
     let active = select(
         catalog,
-        request.repository,
+        request.book,
         &name,
         request.instant,
         at,
@@ -3531,7 +3523,7 @@ pub(super) fn family<'a>(
     }
     wrapper.data.push(LemmaData {
         reference: Reference::local("#root".into()),
-        value: DataValue::import(SpecRef::same_repository(name)),
+        value: DataValue::import(SpecRef::same_book(name)),
         source_location: Source::new(
             active
                 .spec
@@ -3548,7 +3540,7 @@ pub(super) fn family<'a>(
     });
     let mut scopes = vec![Scope::new(
         wrapper,
-        repo,
+        book,
         first,
         &active.at,
         None,

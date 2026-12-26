@@ -48,7 +48,7 @@ const ERROR_KINDS = new Set([
   'request',
   'resource_limit',
   'admission',
-  'missing_repository',
+  'missing_book',
   'duplicate_spec',
   'cycle',
 ]);
@@ -102,9 +102,9 @@ async function case_(name, fn) {
 function flattenListGroups(groups) {
   const out = [];
   for (const g of groups) {
-    const repository = g.repository;
+    const book = g.book;
     for (const lemmaSpec of g.specs) {
-      out.push({ ...lemmaSpec, repository });
+      out.push({ ...lemmaSpec, book });
     }
   }
   return out;
@@ -211,10 +211,10 @@ export async function test() {
 
     await run('embedded lemma std in list and source', () => {
       const fresh = new Engine();
-      const group = fresh.specs().find((g) => g.repository === 'lemma');
+      const group = fresh.specs().find((g) => g.book === 'lemma');
       deepStrictEqual(group.specs, [{ name: 'std' }]);
       const std = fresh.source('lemma', 'std', null);
-      assert(fresh.source('lemma', null, null) === `repo lemma\n\n${std}`);
+      assert(fresh.source('lemma', null, null) === `book lemma\n\n${std}`);
       assert(std.startsWith('global spec std\n'));
       assert(/^data duration: measure\n(  -> unit \w+: [\d.]+\n)+  -> trait duration$/m.test(std));
     });
@@ -315,7 +315,7 @@ rule r: n`,
 data n: 1
 rule r: n`,
       });
-      const workspace = fresh.specs().find((g) => g.repository == null);
+      const workspace = fresh.specs().find((g) => g.book == null);
       assert(workspace, 'workspace group must be present');
       const names = workspace.specs.map((s) => s.name);
       assert(

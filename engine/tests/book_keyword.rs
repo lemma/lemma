@@ -1,14 +1,12 @@
 #![cfg(feature = "compiler")]
 
-//! Repository scope and dependency isolation.
+//! Book scope and dependency isolation.
 use lemma_engine::{data, Engine, Error};
 #[test]
-fn engine_run_resolves_unambiguous_spec_from_any_repo() {
+fn engine_run_resolves_unambiguous_spec_from_any_book() {
     let mut engine = Engine::new();
-    engine.load("repo scoped\nspec tax\ndata rate: 21%\ndata price: 100\nrule tax_amount: price * rate\nrule total: price + tax_amount").unwrap();
-    assert!(
-        matches!(engine.plan("tax"),Err(Error::SpecNotFound{name, repository: None}) if name=="tax")
-    );
+    engine.load("book scoped\nspec tax\ndata rate: 21%\ndata price: 100\nrule tax_amount: price * rate\nrule total: price + tax_amount").unwrap();
+    assert!(matches!(engine.plan("tax"),Err(Error::SpecNotFound{name, book: None}) if name=="tax"));
     assert_eq!(
         engine
             .evaluate(("scoped", "tax"), "2026", "2026", data! {})
@@ -17,40 +15,38 @@ fn engine_run_resolves_unambiguous_spec_from_any_repo() {
     );
 }
 #[test]
-fn engine_two_repositories_same_spec_name_both_loaded_planning_behavior() {
+fn engine_two_books_same_spec_name_both_loaded_planning_behavior() {
     let mut engine = Engine::new();
     engine
         .load(
-            r#"repo a
+            r#"book a
 spec s
 data x: 1
 rule r: x
 
-repo b
+book b
 spec s
 data x: 2
 rule r: x"#,
         )
         .unwrap();
-    assert!(
-        matches!(engine.plan("s"),Err(Error::SpecNotFound{name, repository: None}) if name=="s")
-    );
-    for (repo, x) in [("a", 1), ("b", 2)] {
+    assert!(matches!(engine.plan("s"),Err(Error::SpecNotFound{name, book: None}) if name=="s"));
+    for (book, x) in [("a", 1), ("b", 2)] {
         assert_eq!(
             engine
-                .evaluate((repo, "s"), "2026", "2026", data! {})
+                .evaluate((book, "s"), "2026", "2026", data! {})
                 .unwrap()["r"],
             x
         );
     }
 }
 #[test]
-fn engine_cross_repo_uses_from_workspace_qualifier_in_main_spec() {
+fn engine_cross_book_uses_from_workspace_qualifier_in_main_spec() {
     let mut engine = Engine::new();
     engine
         .load((
             "prov.lemma",
-            r#"repo prov
+            r#"book prov
 spec provider
 data x: 1
 rule val: x"#,
@@ -72,11 +68,11 @@ rule out: dep.val"#,
     );
 }
 #[test]
-fn engine_temporal_versions_inside_named_repository_evaluate() {
+fn engine_temporal_versions_inside_named_book_evaluate() {
     let mut engine = Engine::new();
     engine
         .load(
-            r#"repo t
+            r#"book t
 spec v
 data x: 1
 rule r: x
@@ -89,7 +85,7 @@ rule r: x"#,
     assert_eq!(
         engine
             .specs()
-            .filter(|s| s.repository.as_deref() == Some("t") && s.declaration.name == "v")
+            .filter(|s| s.book.as_deref() == Some("t") && s.declaration.name == "v")
             .count(),
         2
     );
@@ -101,10 +97,10 @@ rule r: x"#,
     }
 }
 #[test]
-fn mixed_case_repository_lookups_preserve_temporal_and_repository_scope() {
+fn mixed_case_book_lookups_preserve_temporal_and_book_scope() {
     let mut engine = Engine::new();
     engine
-        .load("repo Accounting\nspec tax\nrule rate: 10\nspec tax 2026\nrule rate: 12")
+        .load("book Accounting\nspec tax\nrule rate: 10\nspec tax 2026\nrule rate: 12")
         .unwrap();
     engine
         .load_in("@acme/accounting", "spec tax\nrule rate: 20")
@@ -125,11 +121,11 @@ fn mixed_case_repository_lookups_preserve_temporal_and_repository_scope() {
 }
 
 #[test]
-fn engine_list_includes_specs_declared_under_named_repo() {
+fn engine_list_includes_specs_declared_under_named_book() {
     let mut engine = Engine::new();
     engine
         .load(
-            r#"repo z
+            r#"book z
 spec one
 data a: 1
 rule x: a
@@ -142,17 +138,17 @@ rule y: b"#,
     assert_eq!(
         engine
             .specs()
-            .map(|s| (s.repository.as_deref(), s.declaration.name.as_str()))
+            .map(|s| (s.book.as_deref(), s.declaration.name.as_str()))
             .collect::<Vec<_>>(),
         [(Some("z"), "one"), (Some("z"), "two")]
     );
 }
 #[test]
-fn engine_show_resolves_unambiguous_spec_from_named_repo() {
+fn engine_show_resolves_unambiguous_spec_from_named_book() {
     let mut engine = Engine::new();
     engine
         .load(
-            r#"repo z
+            r#"book z
 spec listed
 data n: number -> minimum 0
 rule r: n"#,
@@ -169,16 +165,16 @@ rule r: n"#,
         "listed"
     );
     assert!(
-        matches!(engine.plan("listed"),Err(Error::SpecNotFound{name, repository: None}) if name=="listed")
+        matches!(engine.plan("listed"),Err(Error::SpecNotFound{name, book: None}) if name=="listed")
     );
 }
 #[test]
-fn engine_dependency_bundle_with_repo_keyword_loads() {
+fn engine_dependency_bundle_with_book_keyword_loads() {
     let mut engine = Engine::new();
     engine
         .load_in(
             "@pkg/lib",
-            ("@pkg/lib", "repo @pkg/lib\nspec s\ndata x: 1\nrule r: x"),
+            ("@pkg/lib", "book @pkg/lib\nspec s\ndata x: 1\nrule r: x"),
         )
         .unwrap();
     assert_eq!(
@@ -213,17 +209,17 @@ fn anonymous_dependency_bundle_does_not_collide_with_workspace_main() {
         1
     );
     assert!(
-        matches!(engine.plan("dep_spec"), Err(Error::SpecNotFound{name, repository: None}) if name=="dep_spec")
+        matches!(engine.plan("dep_spec"), Err(Error::SpecNotFound{name, book: None}) if name=="dep_spec")
     );
 }
 #[test]
-fn engine_empty_repo_section_then_specs_still_loads() {
+fn engine_empty_book_section_then_specs_still_loads() {
     let mut engine = Engine::new();
     engine
         .load(
-            r#"repo empty
+            r#"book empty
 
-repo real
+book real
 spec s
 data x: 1
 rule r: x"#,
@@ -232,13 +228,13 @@ rule r: x"#,
     assert_eq!(
         engine
             .specs()
-            .map(|s| (s.repository.as_deref(), s.declaration.name.as_str()))
+            .map(|s| (s.book.as_deref(), s.declaration.name.as_str()))
             .collect::<Vec<_>>(),
         [(Some("real"), "s")]
     );
 }
 #[test]
-fn engine_bare_file_then_repo_file_coexist() {
+fn engine_bare_file_then_book_file_coexist() {
     let mut engine = Engine::new();
     engine
         .load(("m.lemma", "spec main_only\ndata q: 1\nrule z: q"))
@@ -246,7 +242,7 @@ fn engine_bare_file_then_repo_file_coexist() {
     engine
         .load((
             "r.lemma",
-            r#"repo r
+            r#"book r
 spec named_only
 data q: 2
 rule z: q"#,
@@ -259,7 +255,7 @@ rule z: q"#,
         1
     );
     assert!(
-        matches!(engine.plan("named_only"),Err(Error::SpecNotFound{name, repository: None}) if name=="named_only")
+        matches!(engine.plan("named_only"),Err(Error::SpecNotFound{name, book: None}) if name=="named_only")
     );
     assert_eq!(
         engine
@@ -269,12 +265,12 @@ rule z: q"#,
     );
 }
 #[test]
-fn engine_duplicate_spec_same_name_different_repositories_allowed() {
+fn engine_duplicate_spec_same_name_different_books_allowed() {
     let mut engine = Engine::new();
     engine
         .load((
             "a.lemma",
-            r#"repo r1
+            r#"book r1
 spec dup
 data x: 1
 rule m: x"#,
@@ -283,29 +279,29 @@ rule m: x"#,
     engine
         .load((
             "b.lemma",
-            r#"repo r2
+            r#"book r2
 spec dup
 data x: 2
 rule m: x"#,
         ))
         .unwrap();
     assert_eq!(engine.specs().count(), 2);
-    for (repo, n) in [("r1", 1), ("r2", 2)] {
+    for (book, n) in [("r1", 1), ("r2", 2)] {
         assert_eq!(
             engine
-                .evaluate((repo, "dup"), "2026", "2026", data! {})
+                .evaluate((book, "dup"), "2026", "2026", data! {})
                 .unwrap()["m"],
             n
         );
     }
 }
 #[test]
-fn engine_duplicate_spec_same_repository_across_second_load_errors() {
+fn engine_duplicate_spec_same_book_across_second_load_errors() {
     let mut engine = Engine::new();
     engine
         .load((
             "one.lemma",
-            r#"repo shared
+            r#"book shared
 spec dup
 data x: 1
 rule m: x"#,
@@ -314,7 +310,7 @@ rule m: x"#,
     let err = engine
         .load((
             "two.lemma",
-            r#"repo shared
+            r#"book shared
 spec dup
 data x: 9
 rule m: x"#,
@@ -327,7 +323,7 @@ rule m: x"#,
     assert_eq!(second.file, "two.lemma");
 }
 #[test]
-fn engine_bare_uses_in_named_repo_errors_when_target_only_in_main_repo() {
+fn engine_bare_uses_in_named_book_errors_when_target_only_in_main_book() {
     let mut engine = Engine::new();
     engine
         .load((
@@ -340,7 +336,7 @@ rule v: k"#,
     engine
         .load((
             "layer.lemma",
-            r#"repo ext
+            r#"book ext
 spec layered
 uses u: foundation
 rule w: u.v"#,
@@ -349,19 +345,19 @@ rule w: u.v"#,
     let err = engine
         .plan(("ext", "layered"))
         .err()
-        .expect("bare use must stay in its repository");
+        .expect("bare use must stay in its book");
     assert_eq!(
         err.to_string(),
         "layer.lemma:22..40: unknown spec foundation required by layered"
     );
 }
 #[test]
-fn engine_bare_uses_in_named_repo_succeeds_when_target_in_same_repo() {
+fn engine_bare_uses_in_named_book_succeeds_when_target_in_same_book() {
     let mut engine = Engine::new();
     engine
         .load((
             "bundle.lemma",
-            r#"repo ext
+            r#"book ext
 spec foundation
 data k: 10
 rule v: k
@@ -382,25 +378,25 @@ rule w: u.v"#,
 fn dependency_cannot_merge_with_other_dependency() {
     let mut engine = Engine::new();
     engine
-        .load_in("@dep/a", ("@dep/a", "repo utils\nspec shared\ndata x: 1"))
+        .load_in("@dep/a", ("@dep/a", "book utils\nspec shared\ndata x: 1"))
         .unwrap();
     let err = engine
-        .load_in("@dep/b", ("@dep/b", "repo utils\nspec other\ndata y: 2"))
+        .load_in("@dep/b", ("@dep/b", "book utils\nspec other\ndata y: 2"))
         .expect_err("conflicting declaration");
     assert_eq!(
         err.to_string(),
-        "@dep/b:11..21: repository utils already belongs to @dep/a"
+        "@dep/b:11..21: book utils already belongs to @dep/a"
     );
     assert_eq!(engine.specs().count(), 1);
 }
 #[test]
-fn dependency_can_have_multiple_repos() {
+fn dependency_can_have_multiple_books() {
     let mut engine = Engine::new();
-    engine.load_in("@pkg/bundle",("@pkg/bundle","repo @pkg/core\nspec core_spec\ndata x: 1\n\nrepo @pkg/utils\nspec util_spec\ndata y: 2")).unwrap();
+    engine.load_in("@pkg/bundle",("@pkg/bundle","book @pkg/core\nspec core_spec\ndata x: 1\n\nbook @pkg/utils\nspec util_spec\ndata y: 2")).unwrap();
     assert_eq!(
         engine
             .specs()
-            .map(|s| (s.repository.as_deref(), s.declaration.name.as_str()))
+            .map(|s| (s.book.as_deref(), s.declaration.name.as_str()))
             .collect::<Vec<_>>(),
         [
             (Some("@pkg/core"), "core_spec"),
@@ -409,18 +405,18 @@ fn dependency_can_have_multiple_repos() {
     );
 }
 #[test]
-fn workspace_files_can_share_repo() {
+fn workspace_files_can_share_book() {
     let mut engine = Engine::new();
     engine
-        .load(("a.lemma", "repo billing\nspec invoices\ndata x: 1"))
+        .load(("a.lemma", "book billing\nspec invoices\ndata x: 1"))
         .unwrap();
     engine
-        .load(("b.lemma", "repo billing\nspec payments\ndata y: 2"))
+        .load(("b.lemma", "book billing\nspec payments\ndata y: 2"))
         .unwrap();
     assert_eq!(
         engine
             .specs()
-            .map(|s| (s.repository.as_deref(), s.declaration.name.as_str()))
+            .map(|s| (s.book.as_deref(), s.declaration.name.as_str()))
             .collect::<Vec<_>>(),
         [(Some("billing"), "invoices"), (Some("billing"), "payments")]
     );
@@ -429,21 +425,21 @@ fn workspace_files_can_share_repo() {
 fn dependency_and_workspace_different_names_coexist() {
     let mut engine = Engine::new();
     engine
-        .load(("local.lemma", "repo billing\nspec finance_spec\ndata x: 1"))
+        .load(("local.lemma", "book billing\nspec finance_spec\ndata x: 1"))
         .unwrap();
     engine
         .load_in(
             "@jack/finance",
             (
                 "@jack/finance",
-                "repo @jack/finance\nspec finance_spec\ndata y: 2",
+                "book @jack/finance\nspec finance_spec\ndata y: 2",
             ),
         )
         .unwrap();
     assert_eq!(
         engine
             .specs()
-            .map(|s| (s.repository.as_deref(), s.declaration.name.as_str()))
+            .map(|s| (s.book.as_deref(), s.declaration.name.as_str()))
             .collect::<Vec<_>>(),
         [
             (Some("@jack/finance"), "finance_spec"),
@@ -453,7 +449,7 @@ fn dependency_and_workspace_different_names_coexist() {
 }
 
 #[test]
-fn replacing_a_dependency_keeps_its_anonymous_repository() {
+fn replacing_a_dependency_keeps_its_anonymous_book() {
     let mut engine = Engine::new();
     engine
         .load_in(
@@ -471,16 +467,33 @@ fn replacing_a_dependency_keeps_its_anonymous_repository() {
 }
 
 #[test]
-fn workspace_cannot_add_to_a_dependency_repository() {
+fn workspace_cannot_add_to_a_dependency_book() {
     let mut engine = Engine::new();
     engine
         .load_in("@pkg/core", "spec taxes\nrule rate: 21%")
         .unwrap();
     let error = engine
-        .load("repo @pkg/core\nspec finance\nrule value: 10")
+        .load("book @pkg/core\nspec finance\nrule value: 10")
         .unwrap_err();
     assert_eq!(
         error.to_string(),
-        "source-2.lemma:15..27: repository @pkg/core already belongs to @pkg/core"
+        "source-2.lemma:15..27: book @pkg/core already belongs to @pkg/core"
     );
+}
+
+#[test]
+fn book_declares_a_namespace_and_repo_is_an_ordinary_identifier() {
+    let mut engine = Engine::new();
+    engine
+        .load("book finance\nspec repo\ndata principal: 200\nrule interest: principal * 5%")
+        .unwrap();
+    assert_eq!(
+        engine
+            .evaluate(("finance", "repo"), "2026", "2026", data! {})
+            .unwrap()["interest"],
+        10
+    );
+    assert!(Engine::new()
+        .load("repo finance\nspec loan\ndata principal: 200")
+        .is_err());
 }

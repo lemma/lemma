@@ -41,7 +41,7 @@ impl Span {
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Identity {
-    pub repository: Option<String>,
+    pub book: Option<String>,
     pub name: String,
     /// UTC microseconds from 0001-01-01. Undated declarations have no lower bound.
     pub effective_from: Option<u64>,
@@ -106,7 +106,7 @@ pub enum Segment {
 pub(super) struct Names {
     members: Vec<usize>,
     applications: Vec<usize>,
-    repository_inputs: Vec<usize>,
+    book_inputs: Vec<usize>,
 }
 
 // Compare without allocating normalized copies during checked input resolution.
@@ -369,10 +369,10 @@ impl Names {
             .filter(|m| qualified(&m.name).is_some())
             .count();
         let mut members = host.fresh(src.members.len() - shared)?;
-        let mut repository_inputs = host.fresh(shared)?;
+        let mut book_inputs = host.fresh(shared)?;
         for (&id, member) in &src.members {
             if qualified(&member.name).is_some() {
-                repository_inputs.push((member.name.as_str(), id));
+                book_inputs.push((member.name.as_str(), id));
             } else {
                 members.push((member.name.as_str(), id));
             }
@@ -386,9 +386,7 @@ impl Names {
         Ok(Self {
             members: labels_by_name(host, members, compare_names)?,
             applications: labels_by_name(host, applications, compare_names)?,
-            repository_inputs: labels_by_name(host, repository_inputs, |a, b| {
-                compare_path(a, b.split('.'))
-            })?,
+            book_inputs: labels_by_name(host, book_inputs, |a, b| compare_path(a, b.split('.')))?,
         })
     }
 
@@ -410,7 +408,7 @@ impl Names {
 
     /// The shared input that a path starts with, and the number of segments of its name.
     fn shared(&self, src: &DefinitionSource, path: &[Segment]) -> Option<(usize, usize)> {
-        if self.repository_inputs.is_empty() {
+        if self.book_inputs.is_empty() {
             return None;
         }
         let end = path
@@ -430,10 +428,10 @@ impl Names {
             })
             .chain([field.as_str()]);
         let i = self
-            .repository_inputs
+            .book_inputs
             .binary_search_by(|id| compare_path(&src.members[id].name, parts.clone()))
             .ok()?;
-        Some((self.repository_inputs[i], end + 1))
+        Some((self.book_inputs[i], end + 1))
     }
 }
 
@@ -565,11 +563,7 @@ impl Sources {
         for (d, (def, src)) in p.definitions.iter().zip(&self.definitions).enumerate() {
             if !src.span.valid()
                 || src.identity.name.is_empty()
-                || src
-                    .identity
-                    .repository
-                    .as_ref()
-                    .is_some_and(String::is_empty)
+                || src.identity.book.as_ref().is_some_and(String::is_empty)
                 || src
                     .identity
                     .effective_from
@@ -641,7 +635,7 @@ impl Sources {
                         let private = (key.0, key.1, 1);
                         if let Some(first) = entries.get(private) {
                             let (first, own) = (&self.definitions[first].identity, &src.identity);
-                            if first.repository != own.repository
+                            if first.book != own.book
                                 || first.name != own.name
                                 || first.effective_from != own.effective_from
                             {

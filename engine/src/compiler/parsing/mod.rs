@@ -9,7 +9,7 @@ pub mod source;
 
 pub use crate::compiler::literals::Value as ParsedValue;
 pub use ast::*;
-pub use parser::{parse_repository_qualifier_str, ParseResult};
+pub use parser::{parse_book_qualifier_str, ParseResult};
 pub use source::Source;
 
 pub fn parse(
@@ -143,11 +143,11 @@ data name: "Jack""#;
     }
 
     #[test]
-    fn parse_dotted_repository_name_is_rejected() {
+    fn parse_dotted_book_name_is_rejected() {
         for (input, name) in [
-            ("repo bieb.nl\n\nspec rates\ndata x: 1", "bieb.nl"),
+            ("book bieb.nl\n\nspec rates\ndata x: 1", "bieb.nl"),
             (
-                "repo @bieb.nl/rekenen\n\nspec rates\ndata x: 1",
+                "book @bieb.nl/rekenen\n\nspec rates\ndata x: 1",
                 "@bieb.nl/rekenen",
             ),
             (
@@ -160,11 +160,11 @@ data name: "Jack""#;
                 crate::compiler::parsing::source::SourceType::Volatile,
                 &ResourceLimits::representation(),
             )
-            .expect_err("a repository name has no '.'");
+            .expect_err("a book name has no '.'");
             assert!(
                 error
                     .to_string()
-                    .contains(&format!("'.' is not allowed in repository names: '{name}'")),
+                    .contains(&format!("'.' is not allowed in book names: '{name}'")),
                 "{input}: {error}"
             );
         }
@@ -581,11 +581,11 @@ rule rate: 10 usd
 rule rate: 10 usd as eur"#,
             ),
             (
-                "next repo",
+                "next book",
                 r#"spec s
 rule rate: 10 usd as eur
 
-repo other
+book other
 spec t
 rule x: 1"#,
             ),
@@ -1287,11 +1287,8 @@ uses external: @user/workspace somespec"#;
         match &specs[0].data[0].value {
             crate::compiler::parsing::ast::DataValue::Import { spec_ref, .. } => {
                 assert_eq!(spec_ref.name, "somespec");
-                let repository_hdr = spec_ref
-                    .repository
-                    .as_ref()
-                    .expect("expected repository qualifier");
-                assert_eq!(repository_hdr.name, "@user/workspace");
+                let book_hdr = spec_ref.book.as_ref().expect("expected book qualifier");
+                assert_eq!(book_hdr.name, "@user/workspace");
             }
             other => panic!("Expected Import, got: {:?}", other),
         }
@@ -1319,7 +1316,7 @@ uses a: spec_a"#;
 
     #[test]
     fn parse_uses_registry_spec_default_alias() {
-        let input = "spec example\nuses @owner/repo somespec";
+        let input = "spec example\nuses @owner/book somespec";
         let specs = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
@@ -1330,11 +1327,8 @@ uses a: spec_a"#;
         match &specs[0].data[0].value {
             crate::compiler::parsing::ast::DataValue::Import { spec_ref, .. } => {
                 assert_eq!(spec_ref.name, "somespec");
-                let repository_hdr = spec_ref
-                    .repository
-                    .as_ref()
-                    .expect("expected repository qualifier");
-                assert_eq!(repository_hdr.name, "@owner/repo");
+                let book_hdr = spec_ref.book.as_ref().expect("expected book qualifier");
+                assert_eq!(book_hdr.name, "@owner/book");
             }
             other => panic!("Expected Import, got: {:?}", other),
         }
@@ -1354,8 +1348,8 @@ uses a: spec_a"#;
             crate::compiler::parsing::ast::DataValue::Import { spec_ref, .. } => {
                 assert_eq!(spec_ref.name, "myspec");
                 assert!(
-                    spec_ref.repository.is_none(),
-                    "same-repository reference must omit repository qualifier"
+                    spec_ref.book.is_none(),
+                    "same-book reference must omit book qualifier"
                 );
             }
             other => panic!("Expected Import, got: {:?}", other),
@@ -1433,7 +1427,7 @@ uses a: spec_a"#;
     }
 
     #[test]
-    fn parse_uses_registry_spec_ref_records_repository_and_target_spans() {
+    fn parse_uses_registry_spec_ref_records_book_and_target_spans() {
         let input = "spec consumer\nuses @iso/countries alpha2 2026";
         let result = parse(
             input,
@@ -1447,9 +1441,9 @@ uses a: spec_a"#;
             _ => panic!("expected Import"),
         };
         let rs = sr
-            .repository_span
+            .book_span
             .as_ref()
-            .expect("repository_span should be set for @-qualified uses");
+            .expect("book_span should be set for @-qualified uses");
         let ts = sr
             .target_span
             .as_ref()
@@ -1475,15 +1469,12 @@ uses a: spec_a"#;
             _ => panic!("expected Import"),
         };
         assert_eq!(sr.name, "retail");
-        let repository_hdr = sr
-            .repository
-            .as_ref()
-            .expect("expected repository qualifier");
-        assert_eq!(repository_hdr.name, "pricing");
+        let book_hdr = sr.book.as_ref().expect("expected book qualifier");
+        assert_eq!(book_hdr.name, "pricing");
     }
 
     #[test]
-    fn parse_data_qualified_type_with_effective_and_repository_on_uses() {
+    fn parse_data_qualified_type_with_effective_and_book_on_uses() {
         let input = "spec consumer\nuses @iso/countries alpha2 2026-06-01\ndata country: alpha2.code -> option \"NL\"";
         let result = parse(
             input,
@@ -1505,10 +1496,7 @@ uses a: spec_a"#;
         assert_eq!(eff.year, 2026);
         assert_eq!(eff.month, 6);
 
-        let qualifier = spec_ref
-            .repository
-            .as_ref()
-            .expect("expected repository qualifier");
+        let qualifier = spec_ref.book.as_ref().expect("expected book qualifier");
         assert_eq!(qualifier.name, "@iso/countries");
 
         match &result[0].data[1].value {
@@ -1562,7 +1550,7 @@ data incoterm: logistics/terms.incoterm_type
             other => panic!("expected Import, got: {other:?}"),
         };
         assert_eq!(import.name, "logistics/terms");
-        assert!(import.repository.is_none());
+        assert!(import.book.is_none());
         match &result[1].data[1].value {
             crate::compiler::parsing::ast::DataValue::Definition {
                 base: Some(base), ..
@@ -1597,7 +1585,7 @@ data incoterm: logistics/terms.incoterm_type
             other => panic!("expected Import, got: {other:?}"),
         };
         assert_eq!(sr.name, "finance/units");
-        assert!(sr.repository.is_none());
+        assert!(sr.book.is_none());
     }
 
     #[test]
@@ -1616,7 +1604,7 @@ data incoterm: logistics/terms.incoterm_type
             other => panic!("expected Import, got: {other:?}"),
         };
         assert_eq!(sr.name, "terms");
-        assert!(sr.repository.is_none());
+        assert!(sr.book.is_none());
     }
 
     #[test]
@@ -1975,7 +1963,7 @@ data outer.inner: 1"#,
     }
 
     #[test]
-    fn parse_bare_file_yields_single_anonymous_repository_group() {
+    fn parse_bare_file_yields_single_anonymous_book_group() {
         let input = "spec a\ndata x: 1\nspec b\ndata y: 2";
         let parsed = parse(
             input,
@@ -1983,22 +1971,22 @@ data outer.inner: 1"#,
             &ResourceLimits::representation(),
         )
         .unwrap();
-        assert_eq!(parsed.repositories.len(), 1);
-        let (repo, specs) = parsed.repositories.iter().next().unwrap();
-        assert!(repo.name.is_none());
+        assert_eq!(parsed.books.len(), 1);
+        let (book, specs) = parsed.books.iter().next().unwrap();
+        assert!(book.name.is_none());
         assert_eq!(specs.len(), 2);
         assert_eq!(specs[0].name, "a");
         assert_eq!(specs[1].name, "b");
     }
 
     #[test]
-    fn parse_repo_sections_preserve_order_and_names() {
-        let input = r#"repo r1
+    fn parse_book_sections_preserve_order_and_names() {
+        let input = r#"book r1
 
 spec a
 data x: 1
 
-repo r2
+book r2
 
 spec b
 data y: 2"#;
@@ -2008,20 +1996,20 @@ data y: 2"#;
             &ResourceLimits::representation(),
         )
         .unwrap();
-        assert_eq!(parsed.repositories.len(), 2);
-        let keys: Vec<_> = parsed.repositories.keys().collect();
+        assert_eq!(parsed.books.len(), 2);
+        let keys: Vec<_> = parsed.books.keys().collect();
         assert_eq!(keys[0].name.as_deref(), Some("r1"));
         assert_eq!(keys[1].name.as_deref(), Some("r2"));
     }
 
     #[test]
-    fn parse_duplicate_repo_name_merges_spec_lists() {
-        let input = r#"repo dup
+    fn parse_duplicate_book_name_merges_spec_lists() {
+        let input = r#"book dup
 
 spec a
 data x: 1
 
-repo dup
+book dup
 
 spec b
 data y: 2"#;
@@ -2031,144 +2019,140 @@ data y: 2"#;
             &ResourceLimits::representation(),
         )
         .unwrap();
-        assert_eq!(parsed.repositories.len(), 1);
+        assert_eq!(parsed.books.len(), 1);
         assert_eq!(parsed.flatten_specs().len(), 2);
     }
 
     #[test]
-    fn parse_repo_with_no_specs_then_eof_yields_empty_spec_vec_for_that_repo() {
-        let input = "repo empty";
+    fn parse_book_with_no_specs_then_eof_yields_empty_spec_vec_for_that_book() {
+        let input = "book empty";
         let parsed = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
             &ResourceLimits::representation(),
         )
         .unwrap();
-        assert_eq!(parsed.repositories.len(), 1);
-        let (_, specs) = parsed.repositories.iter().next().unwrap();
+        assert_eq!(parsed.books.len(), 1);
+        let (_, specs) = parsed.books.iter().next().unwrap();
         assert_eq!(specs.len(), 0);
     }
 
     #[test]
-    fn parse_repo_followed_by_repo_without_specs_first_repo_empty_second_has_spec() {
-        let input = "repo a\n\nrepo b\n\nspec s\ndata x: 1";
+    fn parse_book_followed_by_book_without_specs_first_book_empty_second_has_spec() {
+        let input = "book a\n\nbook b\n\nspec s\ndata x: 1";
         let parsed = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
             &ResourceLimits::representation(),
         )
         .unwrap();
-        assert_eq!(parsed.repositories.len(), 2);
-        let names: Vec<_> = parsed
-            .repositories
-            .keys()
-            .map(|r| r.name.as_deref())
-            .collect();
+        assert_eq!(parsed.books.len(), 2);
+        let names: Vec<_> = parsed.books.keys().map(|r| r.name.as_deref()).collect();
         assert_eq!(names, vec![Some("a"), Some("b")]);
-        assert!(parsed.repositories.values().next().unwrap().is_empty());
-        assert_eq!(parsed.repositories.values().nth(1).unwrap().len(), 1);
+        assert!(parsed.books.values().next().unwrap().is_empty());
+        assert_eq!(parsed.books.values().nth(1).unwrap().len(), 1);
     }
 
     #[test]
-    fn parse_spec_named_repo_keyword_should_be_rejected() {
+    fn parse_spec_named_book_keyword_should_be_rejected() {
         assert!(
             parse(
-                "spec repo\ndata x: 1",
+                "spec book\ndata x: 1",
                 crate::compiler::parsing::source::SourceType::Volatile,
                 &ResourceLimits::representation(),
             )
             .is_err(),
-            "spec must not be allowed to use reserved keyword `repo` as its name"
+            "spec must not be allowed to use reserved keyword `book` as its name"
         );
     }
 
     #[test]
-    fn parse_repo_declaration_cannot_use_spec_keyword_as_repository_name() {
+    fn parse_book_declaration_cannot_use_spec_keyword_as_book_name() {
         assert!(
             parse(
-                "repo spec\n\nspec z\ndata q: 1\nrule r: q",
+                "book spec\n\nspec z\ndata q: 1\nrule r: q",
                 crate::compiler::parsing::source::SourceType::Volatile,
                 &ResourceLimits::representation(),
             )
             .is_err(),
-            "repository name cannot be the token `spec`"
+            "book name cannot be the token `spec`"
         );
     }
 
     #[test]
-    fn parse_repo_declaration_cannot_use_data_keyword_as_repository_name() {
+    fn parse_book_declaration_cannot_use_data_keyword_as_book_name() {
         assert!(
             parse(
-                "repo data\n\nspec z\ndata q: 1\nrule r: q",
+                "book data\n\nspec z\ndata q: 1\nrule r: q",
                 crate::compiler::parsing::source::SourceType::Volatile,
                 &ResourceLimits::representation(),
             )
             .is_err(),
-            "repository name cannot be the token `data`"
+            "book name cannot be the token `data`"
         );
     }
 
     #[test]
-    fn parse_repo_declaration_cannot_use_rule_keyword_as_repository_name() {
+    fn parse_book_declaration_cannot_use_rule_keyword_as_book_name() {
         assert!(
             parse(
-                "repo rule\n\nspec z\ndata q: 1\nrule r: q",
+                "book rule\n\nspec z\ndata q: 1\nrule r: q",
                 crate::compiler::parsing::source::SourceType::Volatile,
                 &ResourceLimits::representation(),
             )
             .is_err(),
-            "repository name cannot be the token `rule`"
+            "book name cannot be the token `rule`"
         );
     }
 
     #[test]
-    fn parse_data_named_repo_keyword_is_rejected() {
+    fn parse_data_named_book_keyword_is_rejected() {
         let err = parse(
-            "spec s\ndata repo: 1",
+            "spec s\ndata book: 1",
             crate::compiler::parsing::source::SourceType::Volatile,
             &ResourceLimits::representation(),
         )
         .unwrap_err();
         assert!(
-            err.to_string().contains("repo"),
-            "data named repo should not parse: {}",
+            err.to_string().contains("book"),
+            "data named book should not parse: {}",
             err
         );
     }
 
     #[test]
-    fn parse_rule_named_repo_keyword_is_rejected() {
+    fn parse_rule_named_book_keyword_is_rejected() {
         let err = parse(
-            "spec s\ndata x: 1\nrule repo: x",
+            "spec s\ndata x: 1\nrule book: x",
             crate::compiler::parsing::source::SourceType::Volatile,
             &ResourceLimits::representation(),
         )
         .unwrap_err();
         let msg = err.to_string();
         assert!(
-            msg.contains("repo") || msg.contains("reserved"),
-            "rule named repo should not parse: {msg}"
+            msg.contains("book") || msg.contains("reserved"),
+            "rule named book should not parse: {msg}"
         );
     }
 
     #[test]
-    fn parse_repo_declaration_accepts_non_keyword_repository_identifier() {
+    fn parse_book_declaration_accepts_non_keyword_book_identifier() {
         let parsed = parse(
-            "repo warehouse\n\nspec z\ndata q: 1\nrule r: q",
+            "book warehouse\n\nspec z\ndata q: 1\nrule r: q",
             crate::compiler::parsing::source::SourceType::Volatile,
             &ResourceLimits::representation(),
         )
         .unwrap();
-        assert_eq!(parsed.repositories.len(), 1);
+        assert_eq!(parsed.books.len(), 1);
         assert_eq!(
-            parsed.repositories.keys().next().unwrap().name.as_deref(),
+            parsed.books.keys().next().unwrap().name.as_deref(),
             Some("warehouse")
         );
     }
 
     #[test]
-    fn parse_repo_name_case_insensitive_same_repository_merged() {
-        let input = "repo Foo\n\nspec a\ndata x: 1\n\nrepo foo\n\nspec b\ndata y: 2";
+    fn parse_book_name_case_insensitive_same_book_merged() {
+        let input = "book Foo\n\nspec a\ndata x: 1\n\nbook foo\n\nspec b\ndata y: 2";
         let parsed = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
@@ -2176,33 +2160,33 @@ data y: 2"#;
         )
         .unwrap();
         assert_eq!(
-            parsed.repositories.len(),
+            parsed.books.len(),
             1,
-            "Foo and foo are the same repository after canonicalization"
+            "Foo and foo are the same book after canonicalization"
         );
-        let specs: Vec<_> = parsed.repositories.values().next().unwrap().clone();
+        let specs: Vec<_> = parsed.books.values().next().unwrap().clone();
         assert_eq!(specs.len(), 2);
         assert_eq!(specs[0].name, "a");
         assert_eq!(specs[1].name, "b");
     }
 
     #[test]
-    fn parse_repo_empty_name_errors() {
+    fn parse_book_empty_name_errors() {
         let err = parse(
-            "repo \nspec a\ndata x: 1",
+            "book \nspec a\ndata x: 1",
             crate::compiler::parsing::source::SourceType::Volatile,
             &ResourceLimits::representation(),
         )
         .unwrap_err();
         assert!(
             !err.to_string().is_empty(),
-            "empty repo name should not parse quietly: {err}"
+            "empty book name should not parse quietly: {err}"
         );
     }
 
     #[test]
-    fn parse_repo_numeric_name_behavior() {
-        let input = "repo 123\n\nspec a\ndata x: 1";
+    fn parse_book_numeric_name_behavior() {
+        let input = "book 123\n\nspec a\ndata x: 1";
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
@@ -2211,33 +2195,33 @@ data y: 2"#;
         match result {
             Ok(parsed) => {
                 assert_eq!(
-                    parsed.repositories.keys().next().unwrap().name.as_deref(),
+                    parsed.books.keys().next().unwrap().name.as_deref(),
                     Some("123"),
-                    "if numeric repo names parse, identity must be stable"
+                    "if numeric book names parse, identity must be stable"
                 );
             }
             Err(e) => {
                 assert!(
                     !e.to_string().is_empty(),
-                    "rejecting numeric repo name is ok if explicit: {e}"
+                    "rejecting numeric book name is ok if explicit: {e}"
                 );
             }
         }
     }
 
     #[test]
-    fn parse_duplicate_repo_three_sections_preserves_spec_order_abc() {
-        let input = r#"repo dup
+    fn parse_duplicate_book_three_sections_preserves_spec_order_abc() {
+        let input = r#"book dup
 
 spec a
 data x: 1
 
-repo dup
+book dup
 
 spec b
 data y: 2
 
-repo dup
+book dup
 
 spec c
 data z: 3"#;
@@ -2247,8 +2231,8 @@ data z: 3"#;
             &ResourceLimits::representation(),
         )
         .unwrap();
-        assert_eq!(parsed.repositories.len(), 1);
-        let specs = parsed.repositories.values().next().unwrap();
+        assert_eq!(parsed.books.len(), 1);
+        let specs = parsed.books.values().next().unwrap();
         assert_eq!(
             specs.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
             vec!["a", "b", "c"]
@@ -2256,8 +2240,8 @@ data z: 3"#;
     }
 
     #[test]
-    fn parse_repo_single_section_roundtrips_through_formatter() {
-        let input = "repo r\n\nspec a\ndata x: 1";
+    fn parse_book_single_section_roundtrips_through_formatter() {
+        let input = "book r\n\nspec a\ndata x: 1";
         let parsed = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
@@ -2271,7 +2255,7 @@ data z: 3"#;
             &ResourceLimits::representation(),
         )
         .unwrap();
-        assert_eq!(again.repositories.len(), parsed.repositories.len());
+        assert_eq!(again.books.len(), parsed.books.len());
         assert_eq!(again.flatten_specs().len(), parsed.flatten_specs().len());
         assert_eq!(
             again.flatten_specs()[0].name,
@@ -2280,8 +2264,8 @@ data z: 3"#;
     }
 
     #[test]
-    fn parse_repo_two_sections_roundtrips_through_formatter() {
-        let input = "repo r1\n\nspec a\ndata x: 1\n\nrepo r2\n\nspec b\ndata y: 2";
+    fn parse_book_two_sections_roundtrips_through_formatter() {
+        let input = "book r1\n\nspec a\ndata x: 1\n\nbook r2\n\nspec b\ndata y: 2";
         let parsed = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
@@ -2295,18 +2279,18 @@ data z: 3"#;
             &ResourceLimits::representation(),
         )
         .unwrap();
-        assert_eq!(again.repositories.len(), 2);
+        assert_eq!(again.books.len(), 2);
         assert_eq!(again.flatten_specs().len(), 2);
     }
 
     #[test]
-    fn parse_repo_duplicate_merge_formatter_emits_single_repo_block_or_equivalent_parse() {
-        let input = r#"repo dup
+    fn parse_book_duplicate_merge_formatter_emits_single_book_block_or_equivalent_parse() {
+        let input = r#"book dup
 
 spec a
 data x: 1
 
-repo dup
+book dup
 
 spec b
 data y: 2"#;
@@ -2324,9 +2308,9 @@ data y: 2"#;
         )
         .unwrap();
         assert_eq!(
-            again.repositories.len(),
+            again.books.len(),
             1,
-            "formatted duplicate-repo file must still merge to one logical repo"
+            "formatted duplicate-book file must still merge to one logical book"
         );
         assert_eq!(again.flatten_specs().len(), 2);
     }

@@ -2,8 +2,8 @@
   "spec" @context
   name: (logical_name) @name) @item
 
-(repo_header
-  "repo" @context
+(book_header
+  "book" @context
   name: (logical_name) @name) @item
 
 (data_header

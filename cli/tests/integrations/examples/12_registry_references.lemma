@@ -35,7 +35,7 @@ rule label:
   fallback_code
 
 
-repo x
+book x
 
 spec alpha2
 

@@ -78,7 +78,7 @@ assert.ok(explained.results.pay.explanation.graph.steps.length > 0);
 assert.throws(() => engine.evaluate({ spec, effective, explain_levels: 1, data: { now } }), error => /explain levels/.test(error.message));
 assert.throws(() => engine.evaluate({ spec, effective, explain: true, explain_levels: 0, data: { now } }));
 assert.deepEqual(
-  engine.specs().find(group => group.repository == null).specs.map(row => row.name),
+  engine.specs().find(group => group.book == null).specs.map(row => row.name),
   ['payroll'],
 );
 assert.equal(engine.source(null, spec, effective), engine.format(payroll));
@@ -130,8 +130,8 @@ try {
   assert.equal(calls, 0);
   assert.deepEqual(await engine.install(id), { id, source: countries });
   assert.equal(calls, 1);
-  assert.equal(engine.specs().some(group => group.repository === id), false);
-  globalThis.fetch = async () => new Response('repo @iso/languages\nspec languages\ndata code: text');
+  assert.equal(engine.specs().some(group => group.book === id), false);
+  globalThis.fetch = async () => new Response('book @iso/languages\nspec languages\ndata code: text');
   await assert.rejects(engine.install(id), errors => errors[0].registry_kind === 'other');
   globalThis.fetch = async () => new Response('spec partial\ndata name:');
   await assert.rejects(engine.install(id), errors => errors[0].kind === 'parsing');

@@ -31,7 +31,7 @@
     "keywords": {
       "patterns": [
         {
-          "match": "(?i)\\b(spec|repo|data|rule|uses|global|with|meta)\\b",
+          "match": "(?i)\\b(spec|book|data|rule|uses|global|with|meta)\\b",
           "name": "keyword.declaration.lemma"
         },
         {
@@ -129,8 +129,8 @@
     "declaration-names": {
       "patterns": [
         {
-          "comment": "repo @qualifier/path or repo localname \u2014 all parts colored as namespace",
-          "match": "(?i)\\b(repo)\\s+(@?[a-zA-Z_][a-zA-Z0-9_\\-.]*(?:/[a-zA-Z_][a-zA-Z0-9_\\-.]*)*)",
+          "comment": "book @qualifier/path or book localname \u2014 all parts colored as namespace",
+          "match": "(?i)\\b(book)\\s+(@?[a-zA-Z_][a-zA-Z0-9_\\-.]*(?:/[a-zA-Z_][a-zA-Z0-9_\\-.]*)*)",
           "captures": {
             "1": {
               "name": "keyword.declaration.lemma"

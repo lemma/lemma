@@ -29,7 +29,7 @@ Start with [Getting started](getting_started.md). It walks you through installin
 
 ### 6. Composing Specs
 
-[Composing Specs](composing_specs.md) brings everything together with Uses, temporal versions, planning checks, repositories, and the registry.
+[Composing Specs](composing_specs.md) brings everything together with Uses, temporal versions, planning checks, books, and the registry.
 
 ### 7. Lists
 

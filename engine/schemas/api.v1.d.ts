@@ -14,7 +14,7 @@ export interface Declaration {
 
 export interface Spec {
   "name": string;
-  "repository": string | null;
+  "book": string | null;
   "dependency": string | null;
   "effective_from": string | null;
   "global": boolean;
@@ -30,9 +30,9 @@ export type Specs = Array<Spec>;
 export type Error = {   "errors": Errors;   "kind": "multiple";   "message": string; }
   | {   "source"?: {   "attribute": string;   "line": number;   "column": number;   "start": number;   "length": number; };   "suggestion"?: string;   "kind": "parsing";   "message": string; }
   | {   "source"?: {   "attribute": string;   "line": number;   "column": number;   "start": number;   "length": number; };   "suggestion"?: string;   "limit_name": string;   "limit_value": string;   "actual_value": string;   "kind": "resource_limit";   "message": string; }
-  | {   "source": Span;   "repository": string;   "registry_kind": "not_found" | "unauthorized" | "network_error" | "server_error" | "other";   "kind": "registry";   "message": string; }
-  | {   "source"?: Span;   "repository": string;   "spec": string;   "kind": "missing_repository";   "message": string; }
-  | {   "request_kind": "spec_not_found";   "repository": string | null;   "spec": string;   "kind": "request";   "message": string; }
+  | {   "source": Span;   "book": string;   "registry_kind": "not_found" | "unauthorized" | "network_error" | "server_error" | "other";   "kind": "registry";   "message": string; }
+  | {   "source"?: Span;   "book": string;   "spec": string;   "kind": "missing_book";   "message": string; }
+  | {   "request_kind": "spec_not_found";   "book": string | null;   "spec": string;   "kind": "request";   "message": string; }
   | {   "request_kind": "invalid_path";   "path": string;   "suggestion"?: string;   "kind": "request";   "message": string; }
   | {   "request_kind": "invalid_value" | "missing_row";   "path": string;   "kind": "request";   "message": string; }
   | {   "request_kind": "invalid_path" | "invalid_value" | "duplicate_key";   "index": number;   "kind": "request";   "message": string; }
@@ -83,7 +83,7 @@ export interface Explanation {
   "value": Value | null;
   "formatted": string | null;
   "violations": Array<Violation>;
-  "repository": string | null;
+  "book": string | null;
   "spec": string;
   "effective_from": number | null;
   "instance": string;

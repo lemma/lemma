@@ -65,10 +65,10 @@ pub fn assert_instance(answer: &Answer, field: &str, spec: &str, instance: &str,
     assert_eq!(root.instance(), instance);
 }
 
-pub fn load_with_dependency(repository: &str, dependency: &str, files: &[(&str, &str)]) -> Engine {
+pub fn load_with_dependency(book: &str, dependency: &str, files: &[(&str, &str)]) -> Engine {
     let mut engine = load_files(files);
     engine
-        .load(format!("repo {repository}\n{dependency}").as_str())
+        .load(format!("book {book}\n{dependency}").as_str())
         .unwrap();
     engine
 }

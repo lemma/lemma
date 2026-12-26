@@ -1,7 +1,7 @@
 use crate::compiler::error::Error;
 use crate::compiler::parsing::source::Source;
 
-/// The most characters of a name: of a repository, spec, data, rule, unit or import.
+/// The most characters of a name: of a book, spec, data, rule, unit or import.
 pub const MAX_NAME_LENGTH: usize = 256;
 
 /// Maximum magnitude of a written unit exponent, including repeated

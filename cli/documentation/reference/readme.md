@@ -9,15 +9,15 @@ Lemma syntax is meant to be hard to misuse. It favours readable keywords over pu
 
 ## Building blocks
 
-Lemma can be written in `.lemma` files however you like. The CLI ignores file names and reads only what those files contain. A file may hold one `spec` or many, optionally organized under a `repo`. Inside a spec, after an optional commentary, `data`, `uses` (optional `  -> with` bindings), `rule`, and `meta` may appear in any order.
+Lemma can be written in `.lemma` files however you like. The CLI ignores file names and reads only what those files contain. A file may hold one `spec` or many, optionally organized under a `book`. Inside a spec, after an optional commentary, `data`, `uses` (optional `  -> with` bindings), `rule`, and `meta` may appear in any order.
 
-### `repo`
+### `book`
 
-A `repo <name>` declaration groups the specs that follow, until the next `repo` line. You can leave out a `repo` statement and the specs in your file join the default repository with everything else that has no name. The name `lemma` is reserved for the embedded units stdlib (`uses lemma std`). See [Composing specs: Repositories](../learn/composing_specs.md#repositories).
+A `book <name>` declaration groups the specs that follow, until the next `book` line. You can leave out a `book` statement and the specs in your file join the default book with everything else that has no name. The name `lemma` is reserved for the embedded units stdlib (`uses lemma std`). See [Composing specs: Books](../learn/composing_specs.md#books).
 
 ### `spec`
 
-`spec <name>` starts a namespace for data and rules. An optional effective datetime on the same line (`spec pricing 2026-01-01`) places that body on a temporal timeline. A name is one opaque token of `[A-Za-z0-9_/-]` characters (`spec employee/contract`, `spec nl/tax/brackets`); registry qualifiers add a leading `@` (`@iso/countries`). A spec or repository name has no `.`: `.` separates path segments (`alias.Type`, `rates.usd_per_eur`). Versioning is temporal only: there is no version tag in the name. A file may contain several specs.
+`spec <name>` starts a namespace for data and rules. An optional effective datetime on the same line (`spec pricing 2026-01-01`) places that body on a temporal timeline. A name is one opaque token of `[A-Za-z0-9_/-]` characters (`spec employee/contract`, `spec nl/tax/brackets`); registry qualifiers add a leading `@` (`@iso/countries`). A spec or book name has no `.`: `.` separates path segments (`alias.Type`, `rates.usd_per_eur`). Versioning is temporal only: there is no version tag in the name. A file may contain several specs.
 
 ### Commentary
 
@@ -296,7 +296,7 @@ depending on 2027 while 2027 depends on 2026) are rejected as spec dependency cy
 
 ### LemmaBase references
 
-LemmaBase repositories use the `@` prefix:
+LemmaBase books use the `@` prefix:
 
 ```lemma
 spec ledger_spec
@@ -306,12 +306,12 @@ uses iso: @iso/countries alpha2
 data country: iso.code
 ```
 
-### Cross-repo references
+### Cross-book references
 
-Local multi-repo workspaces qualify the target with a repository name (no `@`):
+Local multi-book workspaces qualify the target with a book name (no `@`):
 
 ```lemma
-repo accounting
+book accounting
 
 spec invoice
 
@@ -319,7 +319,7 @@ data amount: number
 ```
 
 ```lemma
-repo billing
+book billing
 
 spec statement
 
@@ -329,7 +329,7 @@ rule total:
   inv.amount
 ```
 
-`uses inv: accounting invoice` imports `invoice` from the `accounting` repository. LemmaBase imports keep the `@` form (`uses iso: @iso/countries alpha2`). See [Composing specs: Repositories](../learn/composing_specs.md#repositories).
+`uses inv: accounting invoice` imports `invoice` from the `accounting` book. LemmaBase imports keep the `@` form (`uses iso: @iso/countries alpha2`). See [Composing specs: Books](../learn/composing_specs.md#books).
 
 ### Unpinned vs pinned imports
 
@@ -419,11 +419,11 @@ rule employee_summary:
   employee.name
 ```
 
-### Repository inputs (`global spec`)
+### Book inputs (`global spec`)
 
-Declare `global spec rates` and import it with `uses rates`. Each import creates an isolated instance. The external field `rates.usd_per_eur` has one input key across all uses in the consuming repository, including aliases and list rows. Rules and ordinary descendants remain local to each instance.
+Declare `global spec rates` and import it with `uses rates`. Each import creates an isolated instance. The external field `rates.usd_per_eur` has one input key across all uses in the consuming book, including aliases and list rows. Rules and ordinary descendants remain local to each instance.
 
-A different repository has its own inputs. Use `-> with` to supply a field to a branch. A nearer explicit binding takes precedence over an inherited binding, which takes precedence over the repository input. If the chosen expression has missing data or a violation, that is the result.
+A different book has its own inputs. Use `-> with` to supply a field to a branch. A nearer explicit binding takes precedence over an inherited binding, which takes precedence over the book input. If the chosen expression has missing data or a violation, that is the result.
 
 ### A rule can return a spec instance
 
@@ -726,9 +726,9 @@ A list is an ordered sequence of rows. Its rows are values of one type, or spec 
 | `rule x: spec list -> add ada, order` | the named instances, of any Spec | no |
 | `rule x: <list expression>` | computed / sealed catalog | no |
 
-- An instance list names the local import in both data and rules. With `uses myrepo van`, write `data vehicles: van list`. With `uses vehicle: myrepo van`, write `vehicle list`. A recursive list can name its enclosing Spec directly.
-- A row supplied to an imported list must match the selected repository, Spec and effective start. An unpinned import follows its parent. Each row has its own inputs and bindings.
-- Pin and `@repo` stay on `uses`: `uses tax_bracket 2024` then `data brackets: tax_bracket list`; `uses @carrier/tariffs rate 2025-06-01` then `data rates: rate list`.
+- An instance list names the local import in both data and rules. With `uses mybook van`, write `data vehicles: van list`. With `uses vehicle: mybook van`, write `vehicle list`. A recursive list can name its enclosing Spec directly.
+- A row supplied to an imported list must match the selected book, Spec and effective start. An unpinned import follows its parent. Each row has its own inputs and bindings.
+- Pin and `@book` stay on `uses`: `uses tax_bracket 2024` then `data brackets: tax_bracket list`; `uses @carrier/tariffs rate 2025-06-01` then `data rates: rate list`.
 - A list without rows is empty. A list is never missing data.
 - In a type position, a **`uses` Spec alias** or a **`data` instance list** names row fields: `data ordered: menu_item.drink` and `data ordered: menu.drink`. A list-valued rule is not a type path. A type with a unit that row data sizes is named through the `uses` alias in `data` (see [Qualifying units](#qualifying-units)). In an expression, a dot on a list alias is allowed only inside a command argument, where it names the current row.
 
@@ -1124,7 +1124,7 @@ Layer compounds: a later unit may reference an earlier named compound (`eur_per_
 
 ### Built-in Lemma units (`uses lemma std`)
 
-`Engine::new()` embeds `repo lemma` / `spec units`. Import with `uses lemma std` (or `uses si: lemma std`).
+`Engine::new()` embeds `book lemma` / `spec units`. Import with `uses lemma std` (or `uses si: lemma std`).
 
 Unit names are **singular only** (`8 hour`, not `8 hours`). Length uses American spelling (`meter`, not `metre`). Thermodynamic temperature is `kelvin` only (no Celsius/Fahrenheit: affine scales need a local single-unit type).
 
@@ -1164,7 +1164,7 @@ data transit_time:   std.duration
 
 Or use unit literals once the types are in scope (`12 kilogram`, `8 hour`, `1 inch`). Prefer the stdlib types over redefining kilogram or hour in every spec.
 
-User loads cannot claim the reserved repository name `lemma`.
+User loads cannot claim the reserved book name `lemma`.
 
 ## Boolean Literals
 

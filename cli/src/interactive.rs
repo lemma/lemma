@@ -15,8 +15,8 @@ use std::str::FromStr;
 
 fn spec_picker_label(spec: &Spec) -> String {
     let name = &spec.declaration.name;
-    let title = match &spec.repository {
-        Some(repo) => format!("{repo} {name}"),
+    let title = match &spec.book {
+        Some(book) => format!("{book} {name}"),
         None => name.clone(),
     };
     format!(
@@ -31,34 +31,34 @@ pub fn select_plan(engine: &Engine, args: &[String], effective: Option<&String>)
         Some(raw) => lemma_engine::parsing::parser::selection_date(raw)?,
         None => crate::openapi::now(),
     };
-    let (repo, name) = match args {
+    let (book, name) = match args {
         [] => (None, None),
         [arg] => {
-            let repo = engine.specs_in(arg).next().is_some();
+            let book = engine.specs_in(arg).next().is_some();
             let local = engine
                 .specs()
-                .any(|s| s.repository.is_none() && s.declaration.name.eq_ignore_ascii_case(arg));
-            if repo && local {
-                anyhow::bail!("'{arg}' resolves to both a repository and a specification. Please specify both [repo] [spec] to disambiguate.");
+                .any(|s| s.book.is_none() && s.declaration.name.eq_ignore_ascii_case(arg));
+            if book && local {
+                anyhow::bail!("'{arg}' resolves to both a book and a specification. Please specify both [book] [spec] to disambiguate.");
             }
-            if repo {
+            if book {
                 (Some(arg.as_str()), None)
             } else {
                 (None, Some(arg.as_str()))
             }
         }
-        [repo, spec] => (Some(repo.as_str()), Some(spec.as_str())),
+        [book, spec] => (Some(book.as_str()), Some(spec.as_str())),
         _ => unreachable!("BUG: expected at most two positionals"),
     };
-    let (repository, name) = if let Some(spec) = name {
-        (repo, spec)
+    let (book, name) = if let Some(spec) = name {
+        (book, spec)
     } else {
         let mut specs: Vec<_> = engine
             .active_specs(&date)?
-            .filter(|s| repo.is_none() || s.repository.as_deref() == repo)
+            .filter(|s| book.is_none() || s.book.as_deref() == book)
             .collect();
-        if repo == Some(lemma_engine::STANDARD_REPO) {
-            specs.extend(engine.specs_in(lemma_engine::STANDARD_REPO));
+        if book == Some(lemma_engine::STANDARD_BOOK) {
+            specs.extend(engine.specs_in(lemma_engine::STANDARD_BOOK));
         }
         let selected = match specs.as_slice() {
             [] => anyhow::bail!("No specs found. Add .lemma files to get started."),
@@ -69,13 +69,10 @@ pub fn select_plan(engine: &Engine, args: &[String], effective: Option<&String>)
                 &specs[index]
             }
         };
-        (
-            selected.repository.as_deref(),
-            selected.declaration.name.as_str(),
-        )
+        (selected.book.as_deref(), selected.declaration.name.as_str())
     };
-    let target: SpecName = match repository {
-        Some(repo) => (repo, name).into(),
+    let target: SpecName = match book {
+        Some(book) => (book, name).into(),
         None => name.into(),
     };
     Ok(Target::new(engine, target, &date.to_string())?)
@@ -879,7 +876,7 @@ mod tests {
                 "@iso/countries",
                 (
                     "@iso/countries",
-                    "repo @iso/countries
+                    "book @iso/countries
 spec alpha2
 data code: text
 ",
@@ -990,14 +987,14 @@ rule out: mass
     }
 
     #[test]
-    fn picker_label_omits_repo_for_default_when_dep_shares_spec_name() {
+    fn picker_label_omits_book_for_default_when_dep_shares_spec_name() {
         let e = colliding_alpha2_engine();
         let p = select_plan(&e, &["alpha2".into()], Some(&"2026".into())).unwrap();
         assert_eq!(spec_picker_label(p.spec()), "alpha2 (1 data, 1 rules)");
     }
 
     #[test]
-    fn picker_label_uses_named_repo_when_spec_name_is_unique() {
+    fn picker_label_uses_named_book_when_spec_name_is_unique() {
         let e = Engine::new();
         let std = e
             .specs_in("lemma")

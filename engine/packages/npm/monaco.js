@@ -5,7 +5,7 @@
 
 // Must stay in exact index order with TOKEN_TYPES in cli/src/lsp/semantic_tokens.rs.
 export const SEMANTIC_TOKEN_TYPES = [
-  'namespace',          // 0 — repo qualifier
+  'namespace',          // 0 — book qualifier
   'class',              // 1 — spec name
   'property',           // 2 — data field path (before colon)
   'function',           // 3 — rule name (colon is punctuation)
@@ -13,11 +13,11 @@ export const SEMANTIC_TOKEN_TYPES = [
   'comment',            // 5
   'keyword',            // 6 — type keywords, math functions, constraint words
   'operator',           // 7
-  'controlKeyword',     // 8 — unless, then, not, and, in, type, veto, now, past, future, stray repo
+  'controlKeyword',     // 8 — unless, then, not, and, in, type, veto, now, past, future, stray book
   'dataBody',           // 9 — data block after the colon
   'punctuation',        // 10 — colons after data field and rule name
   'reference',          // 11 — identifiers in spec/rule body
-  'declarationKeyword', // 12 — declaration keywords: spec, data, with, rule, repo, uses, meta
+  'declarationKeyword', // 12 — declaration keywords: spec, data, with, rule, book, uses, meta
 ];
 
 export const SEMANTIC_TOKEN_MODIFIERS = [];
@@ -33,7 +33,7 @@ export const SEMANTIC_TOKEN_MODIFIERS = [];
  * Use in monaco.editor.defineTheme: { ..., rules: LEMMA_MONACO_RULES }
  */
 export const LEMMA_MONACO_RULES = [
-  { token: 'namespace',          foreground: 'BD8EBB' }, // repo qualifier
+  { token: 'namespace',          foreground: 'BD8EBB' }, // book qualifier
   { token: 'class',              foreground: '5DBDAA' }, // spec name
   { token: 'property',           foreground: 'A3B5DF' }, // data field path
   { token: 'function',           foreground: 'A3B5DF' }, // rule name
@@ -45,7 +45,7 @@ export const LEMMA_MONACO_RULES = [
   { token: 'dataBody',           foreground: 'D07868' }, // data block after colon
   { token: 'punctuation',        foreground: '79987F' }, // declaration colons
   { token: 'reference',          foreground: 'A59582' }, // paths, aliases, …
-  { token: 'declarationKeyword', foreground: '80807A' }, // spec, data, with, rule, repo, uses, meta
+  { token: 'declarationKeyword', foreground: '80807A' }, // spec, data, with, rule, book, uses, meta
 ];
 
 /**
@@ -53,7 +53,7 @@ export const LEMMA_MONACO_RULES = [
  * Monaco uses dot notation for modifier-qualified rules (type.modifier).
  */
 export const LEMMA_SEMANTIC_COLORS = {
-  'namespace':          '#BD8EBB', // repo qualifier
+  'namespace':          '#BD8EBB', // book qualifier
   'class':              '#5DBDAA', // spec name
   'property':           '#A3B5DF', // data field path
   'function':           '#A3B5DF', // rule name
@@ -65,7 +65,7 @@ export const LEMMA_SEMANTIC_COLORS = {
   'dataBody':           '#D07868', // data after colon
   'punctuation':        '#79987F', // data/rule colons
   'reference':          '#A59582',
-  'declarationKeyword': '#80807A', // spec, data, with, rule, repo, uses, meta
+  'declarationKeyword': '#80807A', // spec, data, with, rule, book, uses, meta
 };
 
 /**

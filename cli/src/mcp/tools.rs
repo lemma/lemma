@@ -18,8 +18,8 @@ fn target(args: &Value) -> Result<SpecName<'_>, ToolError> {
     if name.is_empty() {
         return Err(ToolError::invalid_arguments("Spec set id cannot be empty"));
     }
-    Ok(match optional_nonempty_string(args, "repository")? {
-        Some(repo) => (repo, name).into(),
+    Ok(match optional_nonempty_string(args, "book")? {
+        Some(book) => (book, name).into(),
         None => name.into(),
     })
 }
@@ -100,7 +100,7 @@ pub fn evaluate(engine: &Engine, args: &Value) -> Result<String, ToolError> {
 pub fn specs(engine: &Engine, args: &Value) -> Result<String, ToolError> {
     require_object(args)?;
     let all = optional_bool(args, "all")?;
-    let groups = catalog::repositories(engine, all);
+    let groups = catalog::books(engine, all);
     if optional_bool(args, "text")? {
         return Ok(catalog::listing(&groups, all));
     }
@@ -128,13 +128,11 @@ pub fn source(engine: &Engine, args: &Value) -> Result<String, ToolError> {
             &spec.declaration
         ]));
     }
-    let repo = optional_nonempty_string(args, "repository")?
-        .ok_or_else(|| ToolError::invalid_arguments("Provide 'spec' or 'repository'"))?;
-    let mut specs: Vec<_> = engine.specs_in(repo).collect();
+    let book = optional_nonempty_string(args, "book")?
+        .ok_or_else(|| ToolError::invalid_arguments("Provide 'spec' or 'book'"))?;
+    let mut specs: Vec<_> = engine.specs_in(book).collect();
     if specs.is_empty() {
-        return Err(ToolError::not_found(format!(
-            "Repository '{repo}' not found"
-        )));
+        return Err(ToolError::not_found(format!("Book '{book}' not found")));
     }
     specs.sort_by_key(|s| (&s.location.file, s.location.start));
     let declarations = specs
@@ -142,7 +140,7 @@ pub fn source(engine: &Engine, args: &Value) -> Result<String, ToolError> {
         .map(|spec| &spec.declaration)
         .collect::<Vec<_>>();
     Ok(format!(
-        "repo {repo}\n\n{}",
+        "book {book}\n\n{}",
         lemma_engine::formatting::format_spec_refs(&declarations)
     ))
 }

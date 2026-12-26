@@ -35,9 +35,9 @@ fn evaluate_input_schema() -> serde_json::Value {
                 "type": "string",
                 "description": "Spec set id, e.g. pricing"
             },
-            "repository": {
+            "book": {
                 "type": "string",
-                "description": "Optional repository qualifier (e.g. lemma, @org/repo). Omit for the default repository."
+                "description": "Optional book qualifier (e.g. lemma, @org/book). Omit for the default book."
             },
             "rules": {
                 "description": "Optional: one rule name (string) or several (string array). Omit for all rules.",
@@ -69,14 +69,14 @@ pub fn list_tools() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "specs",
-            description: "Local specs with their uses targets (JSON: name, effective_from, effective_to, dependencies; `text: true`: as `lemma specs` prints them). Pass `all: true` for every loaded repository including lemma and lemma_deps (`lemma specs --all`). Call this first when you do not already know the exact spec name. Do not invent or guess spec names. For human intake call guide (default evaluate guide), then show once and evaluate. When the workspace is empty and write mode is enabled, use add_spec to load Lemma source.",
+            description: "Local specs with their uses targets (JSON: name, effective_from, effective_to, dependencies; `text: true`: as `lemma specs` prints them). Pass `all: true` for every loaded book including lemma and lemma_deps (`lemma specs --all`). Call this first when you do not already know the exact spec name. Do not invent or guess spec names. For human intake call guide (default evaluate guide), then show once and evaluate. When the workspace is empty and write mode is enabled, use add_spec to load Lemma source.",
             input_schema: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "text": text_property(),
                     "all": {
                         "type": "boolean",
-                        "description": "Every loaded repository (lemma stdlib, lemma_deps), without nested uses in the text view (default: local specs and their uses)"
+                        "description": "Every loaded book (lemma stdlib, lemma_deps), without nested uses in the text view (default: local specs and their uses)"
                     }
                 }
             }),
@@ -91,9 +91,9 @@ pub fn list_tools() -> Vec<ToolDefinition> {
                         "type": "string",
                         "description": "Spec set id, e.g. pricing"
                     },
-                    "repository": {
+                    "book": {
                         "type": "string",
-                        "description": "Optional repository qualifier (e.g. lemma, @org/repo). Omit for the default repository."
+                        "description": "Optional book qualifier (e.g. lemma, @org/book). Omit for the default book."
                     },
                     "effective": {
                         "type": "string",
@@ -106,17 +106,17 @@ pub fn list_tools() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "source",
-            description: "Return formatted Lemma source. Pass `repository` (e.g. `lemma` for embedded units stdlib) for the whole repo, or `spec` for a spec. After add_spec / update_spec, call this and paste the result in chat for user verify; do not present the draft you authored.",
+            description: "Return formatted Lemma source. Pass `book` (e.g. `lemma` for embedded units stdlib) for the whole book, or `spec` for a spec. After add_spec / update_spec, call this and paste the result in chat for user verify; do not present the draft you authored.",
             input_schema: serde_json::json!({
                 "type": "object",
                 "properties": {
-                    "repository": {
+                    "book": {
                         "type": "string",
-                        "description": "Repository qualifier (e.g. lemma). Alone: whole repository. With `spec`: that repo's spec."
+                        "description": "Book qualifier (e.g. lemma). Alone: whole book. With `spec`: that book's spec."
                     },
                     "spec": {
                         "type": "string",
-                        "description": "Spec set id (default repository when repository omitted)"
+                        "description": "Spec set id (default book when book omitted)"
                     },
                     "effective": {
                         "type": "string",
@@ -139,7 +139,7 @@ pub fn list_tools() -> Vec<ToolDefinition> {
                             "minItems": 2,
                             "maxItems": 2
                         },
-                        "description": "Array of [label, code] pairs. Label is the source path (e.g. 'pricing.lemma') or a dependency identifier (e.g. '@org/repo')."
+                        "description": "Array of [label, code] pairs. Label is the source path (e.g. 'pricing.lemma') or a dependency identifier (e.g. '@org/book')."
                     },
                     "text": text_property()
                 },

@@ -19,11 +19,11 @@ Embed Lemma directly in your language:
 
 - [Lemma CLI](../reference/cli.md): `lemma evaluate`, `show`, `specs`, `format`, `install`, plus `server`, `lsp`, and `mcp`
 - [Lemma MCP](mcp.md): connect Claude, Gemini CLI, or Cursor to your specs over the Model Context Protocol
-- [LemmaBase](../reference/registry.md): install shared repositories via `@owner/name` imports on `uses`
+- [LemmaBase](../reference/registry.md): install shared books via `@owner/name` imports on `uses`
 
 ## Planning and evaluation
 
-Resolve repository imports before planning. The CLI can install registry
+Resolve book imports before planning. The CLI can install registry
 dependencies. Embedded applications provide the source documents to the engine.
 A prepared plan can evaluate multiple independent requests.
 

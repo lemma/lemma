@@ -341,12 +341,12 @@ data y: 2
 }
 
 #[test]
-fn test_cli_specs_scopes_main_repository() {
+fn test_cli_specs_scopes_main_book() {
     let temp_dir = TempDir::new().unwrap();
 
     fs::write(
         temp_dir.path().join("named.lemma"),
-        r#"repo deps_repo
+        r#"book deps_book
 
 spec dep_only
 data d: 1
@@ -366,19 +366,19 @@ data x: 1"#,
 
     cmd.assert().success().stdout(
         predicate::str::contains("entry")
-            .and(predicate::str::contains("deps_repo"))
+            .and(predicate::str::contains("deps_book"))
             .and(predicate::str::contains("dep_only"))
             .and(predicate::str::contains("Found").not())
-            .and(predicate::str::contains("Repositories:").not()),
+            .and(predicate::str::contains("Books:").not()),
     );
 }
 
 #[test]
-fn test_cli_specs_text_groups_unique_names_per_repository() {
+fn test_cli_specs_text_groups_unique_names_per_book() {
     let temp_dir = TempDir::new().unwrap();
     fs::write(
         temp_dir.path().join("named.lemma"),
-        "repo deps_repo\n\nspec dep_only\ndata d: 1\n",
+        "book deps_book\n\nspec dep_only\ndata d: 1\n",
     )
     .unwrap();
     fs::write(
@@ -397,7 +397,7 @@ fn test_cli_specs_text_groups_unique_names_per_repository() {
 
     cmd.assert()
         .success()
-        .stdout("entry ...2026-01-01\nentry 2026-01-01\n\ndeps_repo\n  dep_only\n");
+        .stdout("entry ...2026-01-01\nentry 2026-01-01\n\ndeps_book\n  dep_only\n");
 }
 
 #[test]
@@ -1135,7 +1135,7 @@ rule r: x
         .as_array()
         .expect("specs is array")
         .iter()
-        .find(|g| g["repository"].is_null())
+        .find(|g| g["book"].is_null())
         .expect("workspace group");
     let specs = workspace["specs"].as_array().expect("specs array");
     let pricing: Vec<_> = specs.iter().filter(|s| s["name"] == "pricing").collect();
@@ -1153,13 +1153,13 @@ rule r: x
             .as_array()
             .expect("specs is array")
             .iter()
-            .any(|g| g["repository"] == "lemma"),
+            .any(|g| g["book"] == "lemma"),
         "default specs --json omits lemma: {json}"
     );
 }
 
 #[test]
-fn specs_text_lists_uses_and_all_lists_loaded_repositories() {
+fn specs_text_lists_uses_and_all_lists_loaded_books() {
     let temp_dir = TempDir::new().unwrap();
     fs::write(
         temp_dir.path().join("compose.lemma"),
@@ -1223,7 +1223,7 @@ rule r: inner.x
         .as_array()
         .expect("array")
         .iter()
-        .find(|g| g["repository"].is_null())
+        .find(|g| g["book"].is_null())
         .expect("workspace");
     let outer = workspace["specs"]
         .as_array()
@@ -1235,7 +1235,7 @@ rule r: inner.x
         outer["dependencies"],
         serde_json::json!([
             { "name": "inner" },
-            { "repository": "lemma", "name": "std" }
+            { "book": "lemma", "name": "std" }
         ])
     );
 }

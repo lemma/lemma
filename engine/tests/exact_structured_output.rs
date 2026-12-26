@@ -355,7 +355,7 @@ fn portable() -> ExecutionPlan {
         FILE,
         SOURCE,
         Selection {
-            repository: None,
+            book: None,
             name: "exact_values",
             instant: 0,
         },

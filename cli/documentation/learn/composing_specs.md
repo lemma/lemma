@@ -5,7 +5,7 @@ nav_order: 60
 
 # Composing Specs
 
-Once a Spec can reference its own Data and Rules, it can import another Spec with Uses and reference its members through an alias. This chapter covers composition, temporal versions, planning checks, and (last) repositories and registry imports for advanced usage.
+Once a Spec can reference its own Data and Rules, it can import another Spec with Uses and reference its members through an alias. This chapter covers composition, temporal versions, planning checks, and (last) books and registry imports for advanced usage.
 
 For syntax details see [Using other Specs](../reference/readme.md#using-other-specs).
 
@@ -95,9 +95,9 @@ A slot bound under `uses` is sealed. A value (`-> with x: 42`) fixes `i.x`; a da
 
 See [Setting data on an imported spec](../reference/readme.md#setting-data-on-an-imported-spec-uses-block).
 
-### Repository inputs
+### Book inputs
 
-Mark the declaration with `global spec` when several specs in the same repository need the same external input. Each use still creates an isolated instance. In this order, purchase and shipping read the same exchange rate.
+Mark the declaration with `global spec` when several specs in the same book need the same external input. Each use still creates an isolated instance. In this order, purchase and shipping read the same exchange rate.
 
 ```lemma
 global spec rates
@@ -141,7 +141,7 @@ rule cost_eur:
   purchase.price_eur + shipping.freight_eur
 ```
 
-Evaluate `order` with `rates.usd_per_eur=1.25`. Both calculations use that rate and `cost_eur` is 1080. The input belongs to the consuming repository. A library in a different repository asks for its own rate unless the caller binds it explicitly.
+Evaluate `order` with `rates.usd_per_eur=1.25`. Both calculations use that rate and `cost_eur` is 1080. The input belongs to the consuming book. A library in a different book asks for its own rate unless the caller binds it explicitly.
 
 A binding such as `-> with rates.usd_per_eur: 1.25` on `uses purchase` supplies the purchase branch only. Shipping still asks for the rate. A nearer explicit binding wins within its branch.
 
@@ -347,9 +347,9 @@ A later row must not use unpinned `uses finance` when that resolves to itself at
 
 Cycles across temporal rows (2026 → 2027 → 2026) are rejected as dependency cycles.
 
-## Repositories
+## Books
 
-When Specs in the same project share a name, Repo blocks namespace them so they do not collide. Cross-repo targets use a repo qualifier on the Uses line:
+When Specs in the same project share a name, Book blocks namespace them so they do not collide. Cross-book targets use a book qualifier on the Uses line:
 
 ```lemma
 spec billing
@@ -360,20 +360,20 @@ rule out:
   inv.total
 
 
-repo accounting
+book accounting
 
 spec invoice
 
 data total: 1
 ```
 
-Cross-repo targets use a repo qualifier on the Uses line (`accounting invoice`). When you `evaluate` a Spec from the default repository, use its unqualified name; the CLI does not pick between two loaded Specs with the same name in different repos.
+Cross-book targets use a book qualifier on the Uses line (`accounting invoice`). When you `evaluate` a Spec from the default book, use its unqualified name; the CLI does not pick between two loaded Specs with the same name in different books.
 
-Most projects never need Repo blocks: files without one belong to the default repository. Repositories installed from LemmaBase live under their own `@owner/name` names (see [LemmaBase](#lemmabase) below).
+Most projects never need Book blocks: files without one belong to the default book. Books installed from LemmaBase live under their own `@owner/name` names (see [LemmaBase](#lemmabase) below).
 
 ## LemmaBase
 
-When Specs live outside your project, import them from LemmaBase with `@owner/repo` qualifiers:
+When Specs live outside your project, import them from LemmaBase with `@owner/book` qualifiers:
 
 ```lemma
 spec invoicing
@@ -393,10 +393,10 @@ rule total:
   price + tariff
 ```
 
-Install repositories before running:
+Install books before running:
 
 ```bash
-lemma install --all           # install all @... repositories into lemma_deps/
+lemma install --all           # install all @... books into lemma_deps/
 lemma install @iso/countries -f   # force re-install if content changed
 ```
 
@@ -404,7 +404,7 @@ Importing from LemmaBase uses `@owner/name` on the `uses` line (for example `use
 
 ## Evaluating a composed Spec
 
-You always `evaluate` (or call the API for) a named root Spec in a repository, with an effective instant:
+You always `evaluate` (or call the API for) a named root Spec in a book, with an effective instant:
 
 ```bash
 lemma evaluate membership_benefits now=2026-03-15 --effective 2025-03-01

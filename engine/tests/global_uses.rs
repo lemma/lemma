@@ -1,6 +1,6 @@
 #![cfg(feature = "compiler")]
 
-//! Repository inputs are shared by declaration and version. Bindings belong to a branch.
+//! Book inputs are shared by declaration and version. Bindings belong to a branch.
 
 use lemma_engine::{data, InputValue};
 
@@ -738,7 +738,7 @@ rule via_library:
   conversion.amount_eur
 
 
-repo library
+book library
 
 global spec rates
 
@@ -759,7 +759,7 @@ rule amount_eur:
 "#;
 
 #[test]
-fn a_library_repository_keeps_its_own_global() {
+fn a_library_book_keeps_its_own_global() {
     let engine = load(LIBRARY);
     let open = engine
         .evaluate("invoice", "2026", "2026", data! {})
@@ -772,7 +772,7 @@ fn a_library_repository_keeps_its_own_global() {
 }
 
 #[test]
-fn one_repository_naming_two_bodies_for_one_global_is_a_planning_error() {
+fn one_book_naming_two_bodies_for_one_global_is_a_planning_error() {
     let code = LIBRARY.replace(
         "uses conversion: library conversion",
         "uses library_rates: library rates\n\nuses conversion: library conversion",
@@ -780,7 +780,7 @@ fn one_repository_naming_two_bodies_for_one_global_is_a_planning_error() {
     let message = document::load_err(&code);
     assert_eq!(
         message,
-        "source-1.lemma:322..346: ambiguous repository input rates.usd_per_eur"
+        "source-1.lemma:322..346: ambiguous book input rates.usd_per_eur"
     );
 }
 

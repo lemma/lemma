@@ -1,9 +1,9 @@
 #![cfg(feature = "compiler")]
 
-//! Main calculation chain across two repositories and four specs.
+//! Main calculation chain across two books and four specs.
 //!
-//! `invoice` (repo `commerce`) imports `packing` (repo `geometry`) and `rates`
-//! (repo `commerce`) and wires rule results into their data slots. Every
+//! `invoice` (book `commerce`) imports `packing` (book `geometry`) and `rates`
+//! (book `commerce`) and wires rule results into their data slots. Every
 //! arithmetic and mathematical operator sits on the live path to `total`.
 //!
 //! Rational backbone (exact): crates 3, net_per_unit 105, leftover 10,
@@ -18,7 +18,7 @@ use lemma_engine::Engine;
 use rust_decimal::{Decimal, MathematicalOps};
 use std::str::FromStr;
 const MAIN_CALC: &str = r#"
-repo geometry
+book geometry
 
 spec dimensions
 
@@ -46,7 +46,7 @@ rule crate_gap: abs(crates - floored_crates)
 rule geometry_check: d.face_diagonal + d.excess - d.volume
 
 
-repo commerce
+book commerce
 
 spec rates
 
@@ -152,7 +152,7 @@ fn oracle_total() -> Decimal {
 }
 
 #[test]
-fn main_calc_cross_repo_operator_chain() {
+fn main_calc_cross_book_operator_chain() {
     let mut engine = Engine::new();
     engine
         .load(("main_calc_integration.lemma", MAIN_CALC))

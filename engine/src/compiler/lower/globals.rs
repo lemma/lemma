@@ -1,4 +1,4 @@
-//! Repository inputs have one request key. Every consumer gets a lazy argument.
+//! Book inputs have one request key. Every consumer gets a lazy argument.
 use super::{error, DataValue, Error, Form, Graph, Scope, Span};
 use crate::runtime::plan::types::clone_elem;
 use std::collections::BTreeMap;
@@ -7,7 +7,7 @@ impl Graph {
     // A unit in a written default can read the receiving instance's own data, and a written
     // row is an instance of the global.
     // Forward presence separately so Core evaluates that default in its owner.
-    pub(super) fn prepare_repository_defaults(&mut self, scopes: &[Scope]) {
+    pub(super) fn prepare_book_defaults(&mut self, scopes: &[Scope]) {
         for (d, s) in scopes.iter().enumerate().skip(1) {
             if d == s.request_root || !s.global || s.open_fields.is_some() {
                 continue;
@@ -38,7 +38,7 @@ impl Graph {
                         self.member(d, k, format!("#provided{k}"), root);
                         let marker = self.push(&at, Form::Name((d, k)), vec![]);
                         self.row_supplied.insert((d, l), marker);
-                        self.repository_defaults.insert((d, l), k);
+                        self.book_defaults.insert((d, l), k);
                         break;
                     }
                     pending.extend(&self.nodes[i].parts);
@@ -100,7 +100,7 @@ impl Graph {
                 _ => {
                     return Err(error(
                         at,
-                        "repository inputs require a configured row application",
+                        "book inputs require a configured row application",
                     ))
                 }
             };
@@ -188,7 +188,7 @@ impl Graph {
         if apps.is_empty() && !rows {
             return Err(error(
                 at,
-                "repository inputs require a configured row application",
+                "book inputs require a configured row application",
             ));
         }
         for &app in apps {
@@ -197,7 +197,7 @@ impl Graph {
                 unreachable!("BUG: expected a resolved application")
             };
             if labels.contains(&label) {
-                return Err(error(at, "duplicate binding for repository input"));
+                return Err(error(at, "duplicate binding for book input"));
             }
             labels.push(label);
             node.parts.push(arg);
@@ -205,7 +205,7 @@ impl Graph {
         Ok(())
     }
 
-    fn repository_source(
+    fn book_source(
         &mut self,
         scopes: &[Scope],
         (d, l): super::MemberId,
@@ -213,14 +213,14 @@ impl Graph {
     ) -> Result<(usize, Option<usize>), Error> {
         let s = &scopes[d];
         let root = s.request_root;
-        let repo = &scopes[s.parent.unwrap_or(0)].repo;
-        let marker = self.repository_defaults.get(&(d, l)).copied();
+        let book = &scopes[s.parent.unwrap_or(0)].book;
+        let marker = self.book_defaults.get(&(d, l)).copied();
         let label = self.change_label(scopes, &[root]);
         let field = &s.spec.data[l].reference.name;
-        let mut name = if repo == &scopes[root].repo {
+        let mut name = if book == &scopes[root].book {
             String::new()
         } else {
-            format!("{}.", repo.as_deref().unwrap_or("local"))
+            format!("{}.", book.as_deref().unwrap_or("local"))
         };
         name.push_str(&s.spec.name);
         if let Some(date) = s.effective {
@@ -254,7 +254,7 @@ impl Graph {
             .get(&root)
             .is_some_and(|e| e.values().any(|n| n == &name))
         {
-            return Err(error(at, format!("ambiguous repository input {name}")));
+            return Err(error(at, format!("ambiguous book input {name}")));
         }
         let original = &self.nodes[self.roots[&(d, l)]];
         let mut parts = original.parts.clone();
@@ -284,11 +284,10 @@ impl Graph {
         if self.durations.contains(&(d, l)) {
             self.durations.insert((root, label));
         }
-        self.repository_declarations
-            .insert((root, name.clone()), (d, l));
+        self.book_declarations.insert((root, name.clone()), (d, l));
         self.member(root, label, name, value);
         if s.rows.contains_key(&l) {
-            self.repository_rows.insert((root, label), (d, l));
+            self.book_rows.insert((root, label), (d, l));
         }
         self.inherit_input(scopes, root, label);
         let read = self.push(at, Form::Name((root, label)), vec![]);
@@ -302,7 +301,7 @@ impl Graph {
     }
 
     // A clock is ordinary date data at the request root. Every use below
-    // it receives a lazy argument, including uses across repositories.
+    // it receives a lazy argument, including uses across books.
     pub(super) fn clock(&mut self, scopes: &[Scope], d: usize, at: &Span) -> usize {
         let label = if let Some(&label) = self.clocks.get(&d) {
             label
@@ -355,7 +354,7 @@ impl Graph {
                 continue;
             }
             let owner = s.parent.unwrap_or(0);
-            let repo = &scopes[owner].repo;
+            let book = &scopes[owner].book;
             for (l, data) in s.spec.data.iter().enumerate() {
                 if !matches!(data.value, DataValue::Definition { .. })
                     || self.bindings.contains_key(&(d, l))
@@ -370,17 +369,17 @@ impl Graph {
                 let mut ancestors = Vec::new();
                 let mut caller = owner;
                 let mut inherited = None;
-                while caller != s.request_root && scopes[caller].repo == *repo {
+                while caller != s.request_root && scopes[caller].book == *book {
                     ancestors.push(caller);
                     let parent = scopes[caller].parent.unwrap_or(0);
-                    if scopes[parent].repo != *repo {
+                    if scopes[parent].book != *book {
                         for (&(_, target, field), &arg) in self
-                            .repository_bindings
+                            .book_bindings
                             .range((caller, 0, 0)..=(caller, usize::MAX, usize::MAX))
                         {
                             let other = &scopes[target];
                             if other.spec.name == s.spec.name
-                                && other.repo == s.repo
+                                && other.book == s.book
                                 && other.effective == s.effective
                                 && field == l
                             {
@@ -392,7 +391,7 @@ impl Graph {
                     }
                     caller = parent;
                 }
-                let marker = self.repository_defaults.get(&(d, l)).copied();
+                let marker = self.book_defaults.get(&(d, l)).copied();
                 let (arg, present) = if let Some(arg) = inherited {
                     (
                         arg,
@@ -403,11 +402,11 @@ impl Graph {
                         ancestors.push(caller);
                         caller = scopes[caller].parent.unwrap_or(0);
                     }
-                    let id = (s.request_root, repo, &s.repo, &s.spec.name, s.effective, l);
+                    let id = (s.request_root, book, &s.book, &s.spec.name, s.effective, l);
                     if let Some(&read) = sources.get(&id) {
                         read
                     } else {
-                        let (read, present) = self.repository_source(scopes, (d, l), &at)?;
+                        let (read, present) = self.book_source(scopes, (d, l), &at)?;
                         sources.insert(id, (read, present));
                         (read, present)
                     }
@@ -426,7 +425,7 @@ impl Graph {
                         forwarded.insert((parent, arg), read);
                         arg = read;
                     }
-                    if let Some(&(source, bound)) = self.repository_overrides.get(&(d, l)) {
+                    if let Some(&(source, bound)) = self.book_overrides.get(&(d, l)) {
                         let value = if field == l {
                             source
                         } else {

@@ -449,7 +449,7 @@ fn tax_sources() -> Sources {
     let tax = |text| location("tax.lemma", TAX, text);
     let annual = |text| location("annual_return.lemma", RETURN, text);
     let identity = |name: &str| Identity {
-        repository: None,
+        book: None,
         name: name.into(),
         effective_from: None,
     };

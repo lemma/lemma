@@ -4,7 +4,7 @@ use lemma_engine::{
     parsing::{
         lexer::{can_be_label, Lexer, TokenKind, COMPLETION_KEYWORD_LABELS},
         source::SourceType,
-        CommandArg, DataValue, LemmaData, LemmaRepository, LemmaSpec, ParentType, ParseResult,
+        CommandArg, DataValue, LemmaBook, LemmaData, LemmaSpec, ParentType, ParseResult,
         TypeConstraintCommand,
     },
     Engine,
@@ -137,9 +137,9 @@ fn classify_full(text: &str, position: Position, parse: Option<&ParseResult>) ->
         };
     }
 
-    let spec = enclosing.map(|(repo, spec)| {
+    let spec = enclosing.map(|(book, spec)| {
         (
-            repo.name.clone(),
+            book.name.clone(),
             spec.name.clone(),
             spec.effective_from().cloned(),
         )
@@ -169,7 +169,7 @@ fn collect(
 
     match &classified.context {
         CompletionContext::FileTop => {
-            push_keywords(&mut items, &["repo", "global", "spec"], Group::Keyword);
+            push_keywords(&mut items, &["book", "global", "spec"], Group::Keyword);
         }
         CompletionContext::SpecBody => {
             push_keywords(
@@ -298,11 +298,11 @@ fn collect(
         }
         CompletionContext::UsesTarget => {
             if let Some(engine) = engine {
-                for repo in engine
+                for spec in engine
                     .specs()
-                    .chain(engine.specs_in(lemma_engine::STANDARD_REPO))
+                    .chain(engine.specs_in(lemma_engine::STANDARD_BOOK))
                 {
-                    if let Some(name) = repo.repository.clone() {
+                    if let Some(name) = spec.book.clone() {
                         push_item(
                             &mut items,
                             name,
@@ -315,7 +315,7 @@ fn collect(
                     {
                         push_item(
                             &mut items,
-                            repo.declaration.name.clone(),
+                            spec.declaration.name.clone(),
                             CompletionItemKind::CLASS,
                             Group::Spec,
                             None,
@@ -481,7 +481,7 @@ fn context_from_prefix(
         }
         return Some(CompletionContext::Expression);
     }
-    if matches!(kinds[0], TokenKind::Spec | TokenKind::Repo) && kinds.len() <= 3 {
+    if matches!(kinds[0], TokenKind::Spec | TokenKind::Book) && kinds.len() <= 3 {
         return Some(CompletionContext::FileTop);
     }
     None
@@ -543,7 +543,7 @@ fn list_cursor(text: &str, offset: usize) -> Option<ListCursor> {
                     result = Some(ListCursor::UsesCommand);
                 }
             }
-            TokenKind::Rule | TokenKind::Meta | TokenKind::Repo => {
+            TokenKind::Rule | TokenKind::Meta | TokenKind::Book => {
                 result = None;
                 i += 1;
             }
@@ -616,7 +616,7 @@ fn is_decl(kind: &TokenKind) -> bool {
             | TokenKind::Rule
             | TokenKind::Uses
             | TokenKind::Meta
-            | TokenKind::Repo
+            | TokenKind::Book
     )
 }
 
@@ -906,15 +906,15 @@ fn unit_command_after_arrow(after: &[TokenKind], tokens: &PrefixTokens) -> bool 
 pub(crate) fn enclosing_spec<'a>(
     parse: &'a ParseResult,
     cursor_line: usize,
-) -> Option<(&'a LemmaRepository, &'a LemmaSpec)> {
-    let mut best: Option<(&'a LemmaRepository, &'a LemmaSpec)> = None;
-    for (repo, specs) in &parse.repositories {
+) -> Option<(&'a LemmaBook, &'a LemmaSpec)> {
+    let mut best: Option<(&'a LemmaBook, &'a LemmaSpec)> = None;
+    for (book, specs) in &parse.books {
         for spec in specs {
             if spec.start_line <= cursor_line {
                 match best {
-                    None => best = Some((repo.as_ref(), spec)),
+                    None => best = Some((book.as_ref(), spec)),
                     Some((_, prev)) if spec.start_line >= prev.start_line => {
-                        best = Some((repo.as_ref(), spec));
+                        best = Some((book.as_ref(), spec));
                     }
                     _ => {}
                 }
@@ -927,11 +927,11 @@ pub(crate) fn enclosing_spec<'a>(
 fn enclosing_spec_named<'a>(
     parse: &'a ParseResult,
     name: &str,
-) -> Option<(&'a LemmaRepository, &'a LemmaSpec)> {
-    for (repo, specs) in &parse.repositories {
+) -> Option<(&'a LemmaBook, &'a LemmaSpec)> {
+    for (book, specs) in &parse.books {
         for spec in specs {
             if spec.name == name {
-                return Some((repo.as_ref(), spec));
+                return Some((book.as_ref(), spec));
             }
         }
     }
@@ -1054,10 +1054,10 @@ fn push_show(
     let Some(engine) = engine else {
         return;
     };
-    let Some((repo, name, effective)) = &classified.spec else {
+    let Some((book, name, effective)) = &classified.spec else {
         return;
     };
-    let Ok(show) = engine.selected_plan(repo.as_deref(), name, effective.as_ref()) else {
+    let Ok(show) = engine.selected_plan(book.as_deref(), name, effective.as_ref()) else {
         return;
     };
     for data in &show.spec().declaration.data {
@@ -1095,7 +1095,7 @@ fn push_spec_members(
     engine: Option<&Engine>,
     alias: &str,
 ) {
-    let (Some(engine), Some(parse), Some((consumer_repo, consumer_spec, consumer_effective))) =
+    let (Some(engine), Some(parse), Some((consumer_book, consumer_spec, consumer_effective))) =
         (engine, parse, classified.spec.as_ref())
     else {
         return;
@@ -1109,13 +1109,13 @@ fn push_spec_members(
     let DataValue::Import { spec_ref, .. } = &import.value else {
         return;
     };
-    let repository = spec_ref
-        .repository
+    let book = spec_ref
+        .book
         .as_ref()
         .map(|qualifier| qualifier.name.clone())
-        .or_else(|| consumer_repo.clone());
+        .or_else(|| consumer_book.clone());
     let effective = spec_ref.effective.as_ref().or(consumer_effective.as_ref());
-    let Ok(declaration) = engine.spec_declaration(repository.as_deref(), &spec_ref.name, effective)
+    let Ok(declaration) = engine.spec_declaration(book.as_deref(), &spec_ref.name, effective)
     else {
         return;
     };
@@ -1257,13 +1257,13 @@ fn fields_of_spec_ref(
     let Some(engine) = engine else {
         return Vec::new();
     };
-    let repository = spec_ref
-        .repository
+    let book = spec_ref
+        .book
         .as_ref()
         .map(|qualifier| qualifier.name.as_str());
     let effective = spec_ref.effective.as_ref().or(consumer.effective_from());
     engine
-        .spec_declaration(repository, &spec_ref.name, effective)
+        .spec_declaration(book, &spec_ref.name, effective)
         .map(definition_names)
         .unwrap_or_default()
 }
@@ -1271,7 +1271,7 @@ fn fields_of_spec_ref(
 fn find_parsed_spec<'a>(parse: &'a ParseResult, name: &str) -> Option<&'a LemmaSpec> {
     let canonical = name.to_ascii_lowercase();
     parse
-        .repositories
+        .books
         .iter()
         .find_map(|(_, specs)| specs.iter().find(|spec| spec.name == canonical))
 }
@@ -1293,10 +1293,10 @@ fn push_units(
     engine: Option<&Engine>,
     data_name: Option<&str>,
 ) {
-    if let (Some(engine), Some((repo, spec, effective)), Some(data_name)) =
+    if let (Some(engine), Some((book, spec, effective)), Some(data_name)) =
         (engine, classified.spec.as_ref(), data_name)
     {
-        if let Ok(show) = engine.selected_plan(repo.as_deref(), spec, effective.as_ref()) {
+        if let Ok(show) = engine.selected_plan(book.as_deref(), spec, effective.as_ref()) {
             if let Some(units) = show.plan.units(show.effective_at, data_name) {
                 for name in units.into_iter().map(str::to_owned) {
                     push_item(
@@ -1440,10 +1440,10 @@ mod tests {
     }
 
     #[test]
-    fn file_top_offers_repo_and_spec() {
+    fn file_top_offers_book_and_spec() {
         let labels = labels_at("|", "|");
         assert!(labels.contains(&"spec".to_string()));
-        assert!(labels.contains(&"repo".to_string()));
+        assert!(labels.contains(&"book".to_string()));
         assert!(!labels.contains(&"data".to_string()));
     }
 

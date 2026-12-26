@@ -109,23 +109,23 @@ fn typed_rule_lists_require_the_local_import_even_inside_a_projection() {
 }
 
 #[test]
-fn repository_row_imports_use_the_local_name_and_selected_version() -> Result<(), Error> {
+fn book_row_imports_use_the_local_name_and_selected_version() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
-        "repo myrepo
+        "book mybook
 spec van
 data payload: number
 rule cost: 95 * payload
 spec van 2027
 data payload: number
 rule cost: 100 * payload
-repo dispatch
+book dispatch
 spec van
 rule cost: 0
 spec bus
 data vehicles: van list
-uses myrepo van
-uses old: myrepo van 2026
+uses mybook van
+uses old: mybook van 2026
 rule fixed: old list -> add payload: 5
 rule total: vehicles -> sum cost
 rule frozen: fixed -> sum cost",
@@ -144,16 +144,16 @@ rule frozen: fixed -> sum cost",
 }
 
 #[test]
-fn the_same_name_in_another_repository_cannot_supply_a_row() -> Result<(), Error> {
+fn the_same_name_in_another_book_cannot_supply_a_row() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
-        "repo carrier
+        "book carrier
 spec van
 data payload: number
 spec bus
 uses van
 data vehicles: van list
-repo dispatch
+book dispatch
 spec van
 data payload: number
 spec fleet

@@ -12,7 +12,7 @@ pub mod document;
 #[test]
 fn scale_target_bound_to_later_rule_evaluates() {
     let code = r#"
-repo scale_repo
+book scale_book
 
 spec inner
 data x: number
@@ -29,7 +29,7 @@ rule z_rate: 2
     let engine = document::load_ok(code);
     let response = engine
         .evaluate(
-            ("scale_repo", "outer"),
+            ("scale_book", "outer"),
             "2026",
             "2026",
             lemma_engine::data! {},
@@ -42,7 +42,7 @@ rule z_rate: 2
 #[test]
 fn scale_target_bound_to_dependent_rule_is_cycle() {
     let code = r#"
-repo scale_repo
+book scale_book
 
 spec inner
 data x: number
@@ -63,7 +63,7 @@ rule z_rate: a_total as eur as number
 #[test]
 fn scale_target_bound_to_earlier_rule_evaluates() {
     let code = r#"
-repo scale_repo
+book scale_book
 
 spec inner
 data x: number
@@ -80,7 +80,7 @@ rule a_rate: 2
     let engine = document::load_ok(code);
     let response = engine
         .evaluate(
-            ("scale_repo", "outer"),
+            ("scale_book", "outer"),
             "2026",
             "2026",
             lemma_engine::data! {},

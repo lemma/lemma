@@ -397,7 +397,7 @@ rule r: rate
 }
 
 #[test]
-fn dependency_row_spec_is_titled_and_keyed_with_repository_then_spec() {
+fn dependency_row_spec_is_titled_and_keyed_with_book_then_spec() {
     let mut engine = Engine::new();
     engine
         .load_in(

@@ -31,7 +31,7 @@ data bins: bin list
         "vault.lemma",
         code,
         lemma_engine::Selection {
-            repository: None,
+            book: None,
             name: "vault",
             instant: 0,
         },
@@ -78,7 +78,7 @@ rule extended:
         "vault.lemma",
         code,
         lemma_engine::Selection {
-            repository: None,
+            book: None,
             name: "vault",
             instant: 0,
         },
@@ -1667,7 +1667,7 @@ fn parts_plan(source: &str) -> lemma_engine::runtime::ExecutionPlan {
         "parts.lemma",
         source,
         lemma_engine::Selection {
-            repository: None,
+            book: None,
             name: "part",
             instant: 0,
         },

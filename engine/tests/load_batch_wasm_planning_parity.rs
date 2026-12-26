@@ -14,7 +14,7 @@ fn wasm_style_instants() -> [DateTime<Utc>; 4] {
 }
 
 #[test]
-fn dependency_batch_show_via_repo_qualifier() {
+fn dependency_batch_show_via_book_qualifier() {
     let mut engine = Engine::new();
     engine
         .load_in(
@@ -37,7 +37,7 @@ rule country: C.code
             let show = plan.show(instant).unwrap();
             assert_eq!(show.declaration.name, name);
             assert_eq!(show.dependency.as_deref(), Some("@iso/countries"));
-            assert_eq!(show.repository.as_deref(), Some("@iso/countries"));
+            assert_eq!(show.book.as_deref(), Some("@iso/countries"));
         }
     }
 }
@@ -79,12 +79,12 @@ rule tally: country
 }
 
 #[test]
-fn duplicate_named_finance_across_named_repositories_plan_without_panic() {
+fn duplicate_named_finance_across_named_books_plan_without_panic() {
     let mut engine = Engine::new();
     engine
         .load((
             "a.lemma",
-            r#"repo tier_a
+            r#"book tier_a
 
 spec finance
 data x: number
@@ -95,7 +95,7 @@ rule gross: x
     engine
         .load_in(
             "tier_b_dep",
-            r#"repo tier_b
+            r#"book tier_b
 
 spec finance
 data y: number
@@ -107,7 +107,7 @@ rule gross: y
         .specs()
         .map(|s| {
             (
-                s.repository.as_deref(),
+                s.book.as_deref(),
                 s.dependency.as_deref(),
                 s.declaration.name.as_str(),
             )
@@ -121,8 +121,8 @@ rule gross: y
         ]
     );
     let now = Utc::now().trunc_subsecs(6);
-    for (repo, input) in [("tier_a", "x"), ("tier_b", "y")] {
-        let plan = engine.plan((repo, "finance")).unwrap();
+    for (book, input) in [("tier_a", "x"), ("tier_b", "y")] {
+        let plan = engine.plan((book, "finance")).unwrap();
         assert_eq!(
             plan.show(now).unwrap().declaration.data[0].reference.name,
             input

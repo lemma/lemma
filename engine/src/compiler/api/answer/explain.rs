@@ -486,7 +486,7 @@ impl Outcome {
                 temporal,
                 shared: shared.clone(),
                 result: t.step.outcome,
-                repository: identity.repository.clone(),
+                book: identity.book.clone(),
                 spec: identity.name.clone(),
                 effective_from: identity.effective_from,
                 instance,
@@ -751,7 +751,7 @@ impl Serialize for Explanation {
         s.serialize_field("value", &self.value())?;
         s.serialize_field("formatted", &self.format())?;
         s.serialize_field("violations", self.violations())?;
-        s.serialize_field("repository", &self.repository)?;
+        s.serialize_field("book", &self.book)?;
         s.serialize_field("spec", &self.spec)?;
         s.serialize_field("effective_from", &self.effective_from)?;
         s.serialize_field("instance", &self.instance())?;

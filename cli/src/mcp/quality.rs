@@ -13,7 +13,7 @@ use std::fmt;
 pub struct Recommendation {
     /// Advisory prose only. Does not encode which temporal slice was analyzed.
     pub message: String,
-    pub repository: Option<String>,
+    pub book: Option<String>,
     pub spec: String,
     pub effective_from: Option<lemma_engine::parsing::ast::DateTimeValue>,
     pub source_location: Source,
@@ -45,7 +45,7 @@ pub fn recommendations(engine: &Engine) -> Vec<serde_json::Value> {
             serde_json::json!({
                 "message": r.message,
                 "spec": r.spec,
-                "repository": r.repository,
+                "book": r.book,
                 "effective_from": r.effective_from,
                 "source": {
                     "attribute": source.source_type.to_string(),
@@ -61,18 +61,18 @@ pub fn recommendations(engine: &Engine) -> Vec<serde_json::Value> {
 pub fn quality(engine: &Engine) -> Vec<Recommendation> {
     let mut out = Vec::new();
     for spec in engine.specs().filter(|spec| spec.dependency.is_none()) {
-        analyze_spec(spec.repository.clone(), &spec.declaration, &mut out);
+        analyze_spec(spec.book.clone(), &spec.declaration, &mut out);
     }
     out.sort_by(|a, b| {
         (
-            a.repository.as_deref().unwrap_or(""),
+            a.book.as_deref().unwrap_or(""),
             a.spec.as_str(),
             a.source_location.span.line,
             a.source_location.span.col,
             a.source_location.span.start,
         )
             .cmp(&(
-                b.repository.as_deref().unwrap_or(""),
+                b.book.as_deref().unwrap_or(""),
                 b.spec.as_str(),
                 b.source_location.span.line,
                 b.source_location.span.col,
@@ -82,17 +82,17 @@ pub fn quality(engine: &Engine) -> Vec<Recommendation> {
     out
 }
 
-fn analyze_spec(repository: Option<String>, spec: &LemmaSpec, out: &mut Vec<Recommendation>) {
+fn analyze_spec(book: Option<String>, spec: &LemmaSpec, out: &mut Vec<Recommendation>) {
     for data in &spec.data {
-        analyze_data(repository.clone(), spec, data, out);
+        analyze_data(book.clone(), spec, data, out);
     }
     for rule in &spec.rules {
-        analyze_rule(repository.clone(), spec, rule, out);
+        analyze_rule(book.clone(), spec, rule, out);
     }
 }
 
 fn analyze_data(
-    repository: Option<String>,
+    book: Option<String>,
     spec: &LemmaSpec,
     data: &LemmaData,
     out: &mut Vec<Recommendation>,
@@ -142,7 +142,7 @@ fn analyze_data(
         }
         out.push(Recommendation {
             message: "`-> unit name value` is deprecated; use `-> unit name: value`.".to_string(),
-            repository: repository.clone(),
+            book: book.clone(),
             spec: spec.name.clone(),
             effective_from: spec.effective_from.to_option(),
             source_location: row.source_location.clone(),
@@ -154,7 +154,7 @@ fn analyze_data(
             message: format!(
                 "`{name}` has no `-> help`. Consider adding a message to help users understand this data."
             ),
-            repository: repository.clone(),
+            book: book.clone(),
             spec: spec.name.clone(),
             effective_from: spec.effective_from.to_option(),
             source_location: data.source_location.clone(),
@@ -172,7 +172,7 @@ fn analyze_data(
             message: format!(
                 "`{name}` has {gap}. Consider adding bounds so out-of-range values are rejected."
             ),
-            repository: repository.clone(),
+            book: book.clone(),
             spec: spec.name.clone(),
             effective_from: spec.effective_from.to_option(),
             source_location: data.source_location.clone(),
@@ -184,7 +184,7 @@ fn analyze_data(
             message: format!(
                 "`{name}` accepts any text. Adding `-> option` values allows forms and APIs to offer options."
             ),
-            repository,
+            book,
             spec: spec.name.clone(),
             effective_from: spec.effective_from.to_option(),
             source_location: data.source_location.clone(),
@@ -223,18 +223,18 @@ fn is_primitive_bounded_quantity(base: Option<&ParentType>) -> bool {
 }
 
 fn analyze_rule(
-    repository: Option<String>,
+    book: Option<String>,
     spec: &LemmaSpec,
     rule: &LemmaRule,
     out: &mut Vec<Recommendation>,
 ) {
-    walk_expr_for_ambiguous_and(repository.clone(), spec, rule.expression.root(), out);
+    walk_expr_for_ambiguous_and(book.clone(), spec, rule.expression.root(), out);
     for unless in &rule.unless_clauses {
-        walk_expr_for_ambiguous_and(repository.clone(), spec, unless.condition.root(), out);
-        walk_expr_for_ambiguous_and(repository.clone(), spec, unless.result.root(), out);
+        walk_expr_for_ambiguous_and(book.clone(), spec, unless.condition.root(), out);
+        walk_expr_for_ambiguous_and(book.clone(), spec, unless.result.root(), out);
     }
 
-    analyze_redundant_boolean_default_unless(repository.clone(), spec, rule, out);
+    analyze_redundant_boolean_default_unless(book.clone(), spec, rule, out);
 
     if is_boolean_literal(&rule.expression)
         && !rule.unless_clauses.is_empty()
@@ -248,7 +248,7 @@ fn analyze_rule(
                 "`{}` treats a yes/no outcome as veto. Consider `false` or `no` when denying — veto means there is no answer, and it blocks every rule that depends on this one.",
                 rule.name
             ),
-            repository,
+            book,
             spec: spec.name.clone(),
             effective_from: spec.effective_from.to_option(),
             source_location: rule.source_location.clone(),
@@ -264,7 +264,7 @@ fn boolean_literal_truth(expr: &Expression) -> Option<bool> {
 }
 
 fn analyze_redundant_boolean_default_unless(
-    repository: Option<String>,
+    book: Option<String>,
     spec: &LemmaSpec,
     rule: &LemmaRule,
     out: &mut Vec<Recommendation>,
@@ -285,7 +285,7 @@ fn analyze_redundant_boolean_default_unless(
             "`{}` uses `no` (or `false`) with a single `unless … then yes`. Equivalent to `{condition}`; use a direct expression instead.",
             rule.name
         ),
-        repository,
+        book,
         spec: spec.name.clone(),
         effective_from: spec.effective_from.to_option(),
         source_location: rule.source_location.clone(),
@@ -338,7 +338,7 @@ const AMBIGUOUS_AND_MESSAGE: &str = "Boolean `and` mixes a bare name with `is fa
 /// A flat `and` chain is one left fold, so only its first two operands can form the ambiguous
 /// pair: the fold's inner node holds them and every other step has a compound left side.
 fn walk_expr_for_ambiguous_and(
-    repository: Option<String>,
+    book: Option<String>,
     spec: &LemmaSpec,
     expr: ExprRef<'_, ExpressionKind>,
     out: &mut Vec<Recommendation>,
@@ -357,7 +357,7 @@ fn walk_expr_for_ambiguous_and(
             if is_ambiguous_logical_and(node.child(*first), node.child(first_step.operand)) {
                 out.push(Recommendation {
                     message: AMBIGUOUS_AND_MESSAGE.to_string(),
-                    repository: repository.clone(),
+                    book: book.clone(),
                     spec: spec.name.clone(),
                     effective_from: spec.effective_from.to_option(),
                     source_location: first_step.source_location.clone(),

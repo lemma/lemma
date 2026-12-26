@@ -463,7 +463,7 @@ fn measure_dependencies(fixture: &Fixture, phase: Phase) {
         "workload.lemma",
         &fixture.source,
         Selection {
-            repository: None,
+            book: None,
             name: fixture.spec,
             instant: 0,
         },

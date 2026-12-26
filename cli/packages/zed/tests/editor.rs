@@ -36,7 +36,7 @@ fn captures(query: &str) -> Vec<(String, String)> {
 fn overtime_outline_and_highlights() {
     let outline = captures("languages/lemma/outline.scm");
     let expected = [
-        ("repo", "@payroll/contracts"),
+        ("book", "@payroll/contracts"),
         ("spec", "shift"),
         ("data", "hours"),
         ("spec", "timesheet"),

@@ -74,12 +74,12 @@ pub fn try_generate_openapi_effective(
     explain: bool,
     effective: &DateTimeValue,
 ) -> Result<Value, lemma_engine::Error> {
-    let repositories = crate::catalog::repositories(engine, false);
+    let books = crate::catalog::books(engine, false);
     let mut interfaces = Vec::new();
     let instant = effective.to_string();
     for spec in engine
         .active_specs(effective)?
-        .filter(|s| s.repository.is_none() && s.dependency.is_none())
+        .filter(|s| s.book.is_none() && s.dependency.is_none())
     {
         let target = crate::evaluation::Target::new(engine, &spec.declaration.name[..], &instant)?;
         let declaration = &target.spec().declaration;
@@ -98,7 +98,7 @@ pub fn try_generate_openapi_effective(
         });
     }
     Ok(document::render(
-        serde_json::json!(repositories),
+        serde_json::json!(books),
         interfaces,
         explain,
         effective,

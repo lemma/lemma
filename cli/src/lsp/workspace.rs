@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tower_lsp_server::ls_types::Uri;
 
-/// Web virtual dependency docs use `file:///lemma/repo/<hex-utf8>.lemma` (`hex` lowercase per client).
+/// Web virtual dependency docs use `file:///lemma/book/<hex-utf8>.lemma` (`hex` lowercase per client).
 /// Attributed like [`SourceType::Dependency`] when loading dependency bundles.
-const VIRTUAL_LEMMA_REPO_PREFIX: &str = "/lemma/repo/";
+const VIRTUAL_LEMMA_BOOK_PREFIX: &str = "/lemma/book/";
 
 /// Filesystem path of a `file:` URI. `None` for every other scheme, so `untitled:` and similar
 /// URIs are never mistaken for paths (`Uri::to_file_path` does not check the scheme).
@@ -25,7 +25,7 @@ pub(crate) fn file_path_of(uri: &Uri) -> Option<std::borrow::Cow<'_, std::path::
 
 /// Result of parsing a single file's content.
 enum ParseOutcome {
-    /// Parsing succeeded; repositories group specs as in source order.
+    /// Parsing succeeded; books group specs as in source order.
     Success(ParseResult),
     /// Parsing failed with errors.
     Failed(Vec<Error>),
@@ -132,10 +132,10 @@ impl WorkspaceModel {
         (!s.trim().is_empty()).then_some(s)
     }
 
-    /// Canonical dependency id extracted from `/lemma/repo/<hex>.lemma` (RFC `file:` path).
+    /// Canonical dependency id extracted from `/lemma/book/<hex>.lemma` (RFC `file:` path).
     fn virtual_bundle_dependency_id(url: &Uri) -> Option<String> {
         let path = url.path().as_str();
-        let rest = path.strip_prefix(VIRTUAL_LEMMA_REPO_PREFIX)?;
+        let rest = path.strip_prefix(VIRTUAL_LEMMA_BOOK_PREFIX)?;
         let seg = rest.strip_suffix(".lemma")?;
         Self::dependency_id_from_hex_segment(seg)
     }
@@ -792,8 +792,8 @@ mod tests {
             for err in &diag.errors {
                 let msg = format!("{err}");
                 assert!(
-                    !msg.contains("Missing repository"),
-                    "unexpected missing repository: {msg}"
+                    !msg.contains("Missing book"),
+                    "unexpected missing book: {msg}"
                 );
                 assert!(!msg.contains("not loaded"), "unexpected not loaded: {msg}");
             }
@@ -804,14 +804,14 @@ mod tests {
     }
 
     #[test]
-    fn inline_registry_repo_spec_loads_with_dependency_provenance() {
-        let root = std::env::temp_dir().join("lemma_lsp_inline_registry_repo_test");
+    fn inline_registry_book_spec_loads_with_dependency_provenance() {
+        let root = std::env::temp_dir().join("lemma_lsp_inline_registry_book_test");
         if root.exists() {
             std::fs::remove_dir_all(&root).expect("BUG: remove test workspace");
         }
         let dep_path = crate::deps::dependency_cache_file(&root, "@user/somedep");
         std::fs::create_dir_all(dep_path.parent().expect("dep parent")).expect("create dep dir");
-        let src = "spec consumer\nuses @user/somedep some_spec\ndata x: 1\n\nrepo @user/somedep\nspec some_spec\ndata y: 2\n";
+        let src = "spec consumer\nuses @user/somedep some_spec\ndata x: 1\n\nbook @user/somedep\nspec some_spec\ndata y: 2\n";
         std::fs::write(&dep_path, src).expect("write dep");
 
         let mut workspace = WorkspaceModel::new();
@@ -840,10 +840,10 @@ mod tests {
     }
 
     #[test]
-    fn virtual_bundle_hex_path_scopes_unnamed_repo_like_dependency_load() {
+    fn virtual_bundle_hex_path_scopes_unnamed_book_like_dependency_load() {
         let dep_id = "@scope/pkg";
         let hex = hex_utf8_path_segment(dep_id);
-        let dep_url = format!("file:///lemma/repo/{hex}.lemma")
+        let dep_url = format!("file:///lemma/book/{hex}.lemma")
             .parse::<Uri>()
             .expect("dep url");
         let main_url = url_from_path("/tmp/main.lemma");

@@ -13,10 +13,10 @@ impl Engine {
     fn validation_selections(&self) -> impl Iterator<Item = (Selection<'_>, Result<(), Error>)> {
         self.specs
             .iter()
-            .flat_map(move |(family @ (repo, name), versions)| {
+            .flat_map(move |(family @ (book, name), versions)| {
                 let (start, spec) = versions.first_key_value().expect("BUG: empty spec family");
                 let root = Selection {
-                    repository: repo.as_deref(),
+                    book: book.as_deref(),
                     name,
                     instant: start.unwrap_or(0),
                 };
@@ -55,7 +55,7 @@ impl Engine {
         let mut errors = Vec::new();
         let mut error = first;
         let mut catalog = self.clone();
-        let family = (root.repository.map(str::to_owned), root.name.to_owned());
+        let family = (root.book.map(str::to_owned), root.name.to_owned());
         loop {
             let Error::Source { at: site, .. } = &error else {
                 break;

@@ -54,8 +54,8 @@ pub fn exercise_loaded(engine: &Engine, data: &Value, rules: Option<&[String]>) 
             .filter(|date| *date != &fixed);
         for at in std::iter::once(&fixed).chain(from) {
             let target = || -> SpecName<'_> {
-                match spec.repository.as_deref() {
-                    Some(repo) => (repo, name).into(),
+                match spec.book.as_deref() {
+                    Some(book) => (book, name).into(),
                     None => name.into(),
                 }
             };

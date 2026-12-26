@@ -136,33 +136,23 @@ impl serde::Serialize for crate::compiler::Error {
                     }
                 }
             }
-            Self::Registry {
-                at,
-                repository,
-                kind,
-                ..
-            } => {
+            Self::Registry { at, book, kind, .. } => {
                 map.serialize_entry("source", at)?;
-                map.serialize_entry("repository", repository)?;
+                map.serialize_entry("book", book)?;
                 map.serialize_entry("registry_kind", kind)?;
                 "registry"
             }
-            Self::MissingRepository {
-                at,
-                repository,
-                name,
-                ..
-            } => {
+            Self::MissingBook { at, book, name, .. } => {
                 if let Some(at) = at {
                     map.serialize_entry("source", at)?;
                 }
-                map.serialize_entry("repository", repository)?;
+                map.serialize_entry("book", book)?;
                 map.serialize_entry("spec", name)?;
-                "missing_repository"
+                "missing_book"
             }
-            Self::SpecNotFound { repository, name } => {
+            Self::SpecNotFound { book, name } => {
                 map.serialize_entry("request_kind", "spec_not_found")?;
-                map.serialize_entry("repository", repository)?;
+                map.serialize_entry("book", book)?;
                 map.serialize_entry("spec", name)?;
                 "request"
             }

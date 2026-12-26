@@ -492,7 +492,7 @@ spec invoice
 uses order -> with items.2.price: 7
 rule due: order.total"#,
                     Selection {
-                        repository: None,
+                        book: None,
                         name: "invoice",
                         instant: 0,
                     },
@@ -837,7 +837,7 @@ rule premium: 5
 rule tax: net * rate
 rule due: tax + premium",
             crate::Selection {
-                repository: None,
+                book: None,
                 name: "duty",
                 instant: 0,
             },
@@ -883,7 +883,7 @@ rule net: 100
 rule rate: 2
 rule due: net * rate",
             crate::Selection {
-                repository: None,
+                book: None,
                 name: "levy",
                 instant: 0,
             },
@@ -942,7 +942,7 @@ data filed: date
 uses fee: duty -> effective filed
 rule due: fee.tax",
             crate::Selection {
-                repository: None,
+                book: None,
                 name: "declaration",
                 instant: 0,
             },

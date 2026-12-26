@@ -1,6 +1,6 @@
 #![cfg(feature = "compiler")]
 
-//! Decomposition promotion with cross-repo `units` basename collision (bugs.md §1–§3).
+//! Decomposition promotion with cross-book `units` basename collision (bugs.md §1–§3).
 
 #[path = "support/document.rs"]
 pub mod document;
@@ -12,7 +12,7 @@ fn area_calc_promotes_to_sqwidget() {
         &mut engine,
         (
             "decomposition_promotion_collision.lemma",
-            r#"repo alpha
+            r#"book alpha
 spec units
 data length: measure
   -> unit widget: 1

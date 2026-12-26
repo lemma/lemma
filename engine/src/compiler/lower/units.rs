@@ -186,7 +186,7 @@ type MeasureName<'a> = (
 fn measure_name<'a>(scopes: &'a [Scope], owner: usize, member: usize) -> MeasureName<'a> {
     let source = &scopes[owner];
     (
-        source.repo.as_deref(),
+        source.book.as_deref(),
         source.spec.name.as_str(),
         source.spec.data[member].reference.name.as_str(),
         source.request_root,
@@ -567,9 +567,9 @@ impl Graph {
                     let id = *links.get(&parent_name).unwrap_or(&parent_name);
                     let measure = *identities.entry(id).or_insert_with(|| {
                         self.measures.spans.push(span(&parent.source_location));
-                        let (repo, spec, field, ..) = id;
-                        let family = match repo {
-                            Some(repo) => format!("{repo} {spec}.{field}"),
+                        let (book, spec, field, ..) = id;
+                        let family = match book {
+                            Some(book) => format!("{book} {spec}.{field}"),
                             None => format!("{spec}.{field}"),
                         };
                         self.measures

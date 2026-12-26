@@ -58,4 +58,4 @@ See [Extending Data in the language reference](../reference/readme.md#extending-
 
 ## Next up
 
-[Composing Specs](composing_specs.md): Uses, temporal versions, planning checks, repositories, and the registry.
+[Composing Specs](composing_specs.md): Uses, temporal versions, planning checks, books, and the registry.

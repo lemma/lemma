@@ -31,7 +31,7 @@ fn request_error_carries_sub_kind() {
         .plan("no spec")
         .err()
         .expect("unknown selection");
-    assert!(matches!(&err, Error::SpecNotFound { name, repository: None } if name=="no spec"));
+    assert!(matches!(&err, Error::SpecNotFound { name, book: None } if name=="no spec"));
     let json = to_value(err).unwrap();
     assert_eq!(json["kind"], "request");
     assert_eq!(json["request_kind"], "spec_not_found");
@@ -121,14 +121,14 @@ fn registry_error_carries_sub_kind() {
                 start: 0,
                 end: 4,
             },
-            repository: "@iso/missing".into(),
+            book: "@iso/missing".into(),
             kind,
             message: message.into(),
         };
         assert_eq!(
             to_value(error).unwrap(),
             serde_json::json!({
-                "kind":"registry","registry_kind":spelling,"repository":"@iso/missing",
+                "kind":"registry","registry_kind":spelling,"book":"@iso/missing",
                 "message":format!("reg.lemma:0..4: {message}"),"source":{"file":"reg.lemma","start":0,"end":4}
             })
         );
@@ -152,7 +152,7 @@ fn all_six_error_kind_snake_case_spellings_appear() {
             start: 0,
             end: 4,
         },
-        repository: "@x/y".into(),
+        book: "@x/y".into(),
         kind: RegistryErrorKind::NotFound,
         message: "gone".into(),
     };
@@ -193,7 +193,7 @@ fn all_six_error_kind_snake_case_spellings_appear() {
             "parsing",
             "validation",
             "registry",
-            "missing_repository",
+            "missing_book",
             "request",
             "resource_limit"
         ]
@@ -201,15 +201,15 @@ fn all_six_error_kind_snake_case_spellings_appear() {
 }
 
 #[test]
-fn unloaded_repository_and_missing_spec_are_distinct() {
+fn unloaded_book_and_missing_spec_are_distinct() {
     let mut engine = Engine::new();
     let target = ("@iso/countries", "country");
-    let missing = engine.plan(target).err().expect("unloaded repository");
+    let missing = engine.plan(target).err().expect("unloaded book");
     assert_eq!(
         to_value(missing).unwrap(),
         serde_json::json!({
-            "kind":"missing_repository","message":"unknown spec country in @iso/countries",
-            "repository":"@iso/countries","spec":"country"
+            "kind":"missing_book","message":"unknown spec country in @iso/countries",
+            "book":"@iso/countries","spec":"country"
         })
     );
     engine
@@ -217,7 +217,7 @@ fn unloaded_repository_and_missing_spec_are_distinct() {
         .unwrap();
     let unknown = engine.plan(target).err().expect("unknown spec");
     assert!(
-        matches!(unknown,Error::SpecNotFound{repository:Some(repo),name} if repo==target.0 && name==target.1)
+        matches!(unknown,Error::SpecNotFound{book:Some(book),name} if book==target.0 && name==target.1)
     );
     engine
         .load(("consumer.lemma", "spec sample\nuses @iso/countries country"))
@@ -229,7 +229,7 @@ fn unloaded_repository_and_missing_spec_are_distinct() {
 }
 
 #[test]
-fn missing_repository_is_reported_at_fixed_and_dynamic_imports() {
+fn missing_book_is_reported_at_fixed_and_dynamic_imports() {
     for import in [
         "uses c: @iso/countries country 2025-01-01",
         "uses c: @iso/countries country -> effective chosen",
@@ -237,16 +237,16 @@ fn missing_repository_is_reported_at_fixed_and_dynamic_imports() {
         let code = format!("spec sample\ndata chosen: date\n{import}\nrule name: c.name");
         let mut engine = Engine::new();
         engine.load(("sample.lemma", code.as_str())).unwrap();
-        let Err(Error::MissingRepository {
+        let Err(Error::MissingBook {
             at: Some(at),
-            repository,
+            book,
             name,
             message,
         }) = engine.plan("sample")
         else {
-            panic!("expected a missing repository at {import}")
+            panic!("expected a missing book at {import}")
         };
-        assert_eq!(repository, "@iso/countries");
+        assert_eq!(book, "@iso/countries");
         assert_eq!(name, "country");
         assert_eq!(message, "unknown spec country");
         assert_eq!(at.file, "sample.lemma");

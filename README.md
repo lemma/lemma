@@ -8,7 +8,7 @@
 
 Lemma is a declarative language for business rules. A **spec** declares the data it accepts and the rules it calculates. Each use of a spec creates an isolated instance, including each row of a list.
 
-Select a spec by repository, name and date. Planning resolves imports and validates the calculation. Each evaluation starts with its own inputs. An invalid request returns an error. For an accepted request, each rule produces a value or a violation that identifies the unmet requirements.
+Select a spec by book, name and date. Planning resolves imports and validates the calculation. Each evaluation starts with its own inputs. An invalid request returns an error. For an accepted request, each rule produces a value or a violation that identifies the unmet requirements.
 
 ```lemma
 spec pricing 2026-01-01
@@ -345,7 +345,7 @@ rule total:
 ```
 
 ```bash
-lemma install --all           # install all @... repositories from LemmaBase
+lemma install --all           # install all @... books from LemmaBase
 lemma install @iso/countries -f   # force re-install if content changed
 ```
 
@@ -367,10 +367,10 @@ lemma evaluate pricing now=2026-03-15 -x                      # show reasoning
 lemma show pricing                                            # inputs, types and rules of a spec
 lemma show pricing --json                                     # the same, as a JSON Schema for the evaluation data
 lemma specs                                                   # local specs and their uses
-lemma specs --all                                             # every loaded repository
+lemma specs --all                                             # every loaded book
 lemma format                                                  # format .lemma files and 
 ```lemma fences in .md/.txt
-lemma install --all                       # install all @... repositories from LemmaBase
+lemma install --all                       # install all @... books from LemmaBase
 lemma lsp                                 # language server (stdio)
 ```
 

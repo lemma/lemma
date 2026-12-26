@@ -515,7 +515,7 @@ impl LanguageServer for LemmaLanguageServer {
             let root = root.as_path();
 
             let mut links: Vec<DocumentLink> = Vec::new();
-            for consumer in parse_result.repositories.values().flatten() {
+            for consumer in parse_result.books.values().flatten() {
                 for data in &consumer.data {
                     let DataValue::Import { spec_ref, .. } = &data.value else {
                         continue;
@@ -548,24 +548,24 @@ impl LanguageServer for LemmaLanguageServer {
             return Ok(None);
         };
 
-        for specs in parse_result.repositories.values() {
+        for specs in parse_result.books.values() {
             for consumer in specs {
                 for data in &consumer.data {
                     let DataValue::Import { spec_ref, .. } = &data.value else {
                         continue;
                     };
-                    let Some(repo_qual) = spec_ref.repository.as_ref() else {
+                    let Some(book_qual) = spec_ref.book.as_ref() else {
                         continue;
                     };
-                    if !repo_qual.is_registry() {
+                    if !book_qual.is_registry() {
                         continue;
                     }
-                    let qualifier_name = repo_qual.name.as_str();
+                    let qualifier_name = book_qual.name.as_str();
                     let Some(hit_range) = spec_ref_hit_range(spec_ref, &text, position) else {
                         continue;
                     };
-                    let repo_url = format!("{}/{qualifier_name}", crate::deps::REGISTRY_URL);
-                    let markdown = format!("[Open `{qualifier_name}` in LemmaBase]({repo_url})");
+                    let book_url = format!("{}/{qualifier_name}", crate::deps::REGISTRY_URL);
+                    let markdown = format!("[Open `{qualifier_name}` in LemmaBase]({book_url})");
                     return Ok(Some(Hover {
                         contents: HoverContents::Markup(MarkupContent {
                             kind: MarkupKind::Markdown,
@@ -656,7 +656,7 @@ fn text_for_definition<'a>(
     sources: &'a [crate::lsp::workspace::LoadedSource],
     source_type: &lemma_engine::parsing::source::SourceType,
 ) -> Option<&'a str> {
-    if matches!(source_type,lemma_engine::parsing::source::SourceType::Dependency(id) if id==lemma_engine::STANDARD_REPO)
+    if matches!(source_type,lemma_engine::parsing::source::SourceType::Dependency(id) if id==lemma_engine::STANDARD_BOOK)
     {
         return Some(lemma_engine::STANDARD_SOURCE);
     }
@@ -699,7 +699,7 @@ fn uri_for_definition(
     workspace_root: Option<&std::path::Path>,
     source_type: &lemma_engine::parsing::source::SourceType,
 ) -> Option<Uri> {
-    if matches!(source_type,lemma_engine::parsing::source::SourceType::Dependency(id) if id==lemma_engine::STANDARD_REPO)
+    if matches!(source_type,lemma_engine::parsing::source::SourceType::Dependency(id) if id==lemma_engine::STANDARD_BOOK)
     {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -725,7 +725,7 @@ fn uri_for_definition(
 /// portion of the reference.
 fn spec_ref_hit_range(spec_ref: &SpecRef, text: &str, position: Position) -> Option<Range> {
     let qualifier_range = spec_ref
-        .repository_span
+        .book_span
         .as_ref()
         .map(|s| diagnostics::span_to_range(text, s.start, s.end));
     let target_range = spec_ref
@@ -742,26 +742,26 @@ fn spec_ref_hit_range(spec_ref: &SpecRef, text: &str, position: Position) -> Opt
 /// Return one LSP `Range` covering the full `uses` reference from the qualifier
 /// (e.g. `@iso/countries` or `lemma`) through the target span (`alpha2 2026-01-01`,
 /// `units`). Used by `document_link` so the entire reference is a single clickable
-/// region, instead of two separate hot spots on `repository_span` and
+/// region, instead of two separate hot spots on `book_span` and
 /// `target_span`. Falls back to whichever span is present if one is missing.
 #[cfg(not(target_arch = "wasm32"))]
 fn full_ref_range(spec_ref: &SpecRef, text: &str) -> Option<Range> {
     let start = spec_ref
-        .repository_span
+        .book_span
         .as_ref()
         .or(spec_ref.target_span.as_ref())
         .map(|s| s.start)?;
     let end = spec_ref
         .target_span
         .as_ref()
-        .or(spec_ref.repository_span.as_ref())
+        .or(spec_ref.book_span.as_ref())
         .map(|s| s.end)?;
     Some(diagnostics::span_to_range(text, start, end))
 }
 
 /// Build a single `DocumentLink` covering the entire `uses` reference (qualifier +
 /// target span) and pointing at the local on-disk file backing the reference:
-/// - Registry refs (`@user/repo`): `<workspace>/lemma_deps/<qualifier>.lemma#L<line>` or the
+/// - Registry refs (`@user/book`): `<workspace>/lemma_deps/<qualifier>.lemma#L<line>` or the
 ///   actual `SourceType::Path` of the resolved spec if the workspace already has it.
 /// - Embedded stdlib (`uses lemma ...`): `<workspace>/lemma_deps/lemma.std#L<line>`, lazily
 ///   materialised on first call.
@@ -780,10 +780,10 @@ fn build_uses_document_link(
     workspace_root: &Path,
     engine: &lemma_engine::Engine,
 ) -> Option<DocumentLink> {
-    let repo_qual = spec_ref.repository.as_ref()?;
-    let qualifier_name = repo_qual.name.as_str();
-    let is_embedded_stdlib = qualifier_name == lemma_engine::STANDARD_REPO;
-    if !repo_qual.is_registry() && !is_embedded_stdlib {
+    let book_qual = spec_ref.book.as_ref()?;
+    let qualifier_name = book_qual.name.as_str();
+    let is_embedded_stdlib = qualifier_name == lemma_engine::STANDARD_BOOK;
+    if !book_qual.is_registry() && !is_embedded_stdlib {
         return None;
     }
     let full_range = full_ref_range(spec_ref, text)?;
@@ -858,7 +858,7 @@ fn ensure_embedded_stdlib_view(workspace_root: &Path) -> Option<std::path::PathB
 mod tests {
     use super::*;
     use lemma_engine::parsing::DataValue;
-    use lemma_engine::STANDARD_REPO;
+    use lemma_engine::STANDARD_BOOK;
 
     #[test]
     fn position_within_range_treats_end_as_exclusive() {
@@ -1062,7 +1062,7 @@ mod tests {
             .expect("load consumer");
 
         let consumer_spec = parse_result
-            .repositories
+            .books
             .values()
             .flatten()
             .next()
@@ -1076,11 +1076,11 @@ mod tests {
             })
             .expect("consumer must contain a uses import");
 
-        let repo_qual = spec_ref.repository.as_ref().expect("qualified import");
-        assert_eq!(repo_qual.name, STANDARD_REPO);
+        let book_qual = spec_ref.book.as_ref().expect("qualified import");
+        assert_eq!(book_qual.name, STANDARD_BOOK);
         assert!(
-            !repo_qual.is_registry(),
-            "lemma is the reserved embedded stdlib repository, not a registry id",
+            !book_qual.is_registry(),
+            "lemma is the reserved embedded stdlib book, not a registry id",
         );
 
         let view_path = ensure_embedded_stdlib_view(workspace_root)
@@ -1091,16 +1091,15 @@ mod tests {
             "embedded stdlib view file must exist on disk",
         );
 
-        let repository_link_target =
-            Uri::from_file_path(&view_path).expect("file URL for repository span");
+        let book_link_target = Uri::from_file_path(&view_path).expect("file URL for book span");
         assert_eq!(
-            repository_link_target.scheme().as_str(),
+            book_link_target.scheme().as_str(),
             "file",
-            "repository link must be a file:// URL",
+            "book link must be a file:// URL",
         );
 
         let shown = engine
-            .spec_declaration(Some(STANDARD_REPO), spec_ref.name.as_str(), None)
+            .spec_declaration(Some(STANDARD_BOOK), spec_ref.name.as_str(), None)
             .expect("embedded stdlib spec must show");
         assert!(
             shown.start_line >= 1,
@@ -1123,9 +1122,9 @@ mod tests {
         );
 
         let qualifier_span = spec_ref
-            .repository_span
+            .book_span
             .as_ref()
-            .expect("embedded stdlib uses must carry a repository span");
+            .expect("embedded stdlib uses must carry a book span");
         let target_span = spec_ref
             .target_span
             .as_ref()
@@ -1141,10 +1140,10 @@ mod tests {
 
     /// Mirrors the markdown-building body of `hover` for a registry `uses` reference
     /// so we can assert the popup shape without spinning up a `tower_lsp_server::Client`.
-    /// Verifies exactly one repository-level LemmaBase link and the absence of any
+    /// Verifies exactly one book-level LemmaBase link and the absence of any
     /// spec-level LemmaBase link or local `lemma_deps/` link.
     #[test]
-    fn hover_on_registry_ref_emits_only_repository_lemmabase_link() {
+    fn hover_on_registry_ref_emits_only_book_lemmabase_link() {
         let workspace = test_workspace();
         let workspace_root = workspace.as_path();
         let source = "spec consumer\nuses @iso/countries alpha2\n";
@@ -1159,7 +1158,7 @@ mod tests {
         .expect("parse consumer");
 
         let consumer_spec = parse_result
-            .repositories
+            .books
             .values()
             .flatten()
             .next()
@@ -1172,18 +1171,18 @@ mod tests {
                 _ => None,
             })
             .expect("consumer must contain a uses import");
-        let repo_qual = spec_ref.repository.as_ref().expect("qualified import");
+        let book_qual = spec_ref.book.as_ref().expect("qualified import");
         assert!(
-            repo_qual.is_registry(),
+            book_qual.is_registry(),
             "@iso/countries must be a registry id"
         );
-        let qualifier_name = repo_qual.name.as_str();
+        let qualifier_name = book_qual.name.as_str();
         assert_eq!(qualifier_name, "@iso/countries");
 
         let qualifier_span = spec_ref
-            .repository_span
+            .book_span
             .as_ref()
-            .expect("registry uses must carry a repository span");
+            .expect("registry uses must carry a book span");
         let qualifier_range =
             diagnostics::span_to_range(source, qualifier_span.start, qualifier_span.end);
         let inside_qualifier = qualifier_range.start;
@@ -1210,8 +1209,8 @@ mod tests {
             "positions outside both spans must not produce a hit",
         );
 
-        let repo_url = format!("{}/{qualifier_name}", crate::deps::REGISTRY_URL);
-        let markdown = format!("[Open `{qualifier_name}` in LemmaBase]({repo_url})");
+        let book_url = format!("{}/{qualifier_name}", crate::deps::REGISTRY_URL);
+        let markdown = format!("[Open `{qualifier_name}` in LemmaBase]({book_url})");
 
         assert_eq!(
             markdown,
@@ -1289,7 +1288,7 @@ mod tests {
         assert!(
             engine
                 .specs()
-                .any(|r| r.repository.as_deref() == Some("@iso/countries")),
+                .any(|r| r.book.as_deref() == Some("@iso/countries")),
             "engine must contain @iso/countries after loading lemma_deps/@iso/countries.lemma",
         );
 
@@ -1298,7 +1297,7 @@ mod tests {
             .expect("consumer must parse cleanly");
 
         let mut links: Vec<DocumentLink> = Vec::new();
-        for specs in parse_result.repositories.values() {
+        for specs in parse_result.books.values() {
             for consumer in specs {
                 for data in &consumer.data {
                     let DataValue::Import { spec_ref, .. } = &data.value else {

@@ -75,7 +75,7 @@ rule total: amount
 fn dual_import_alias_consumer_loads_and_rule_result_includes_percent() {
     let a = document::load_ok(
         r#"
-repo dual_alias
+book dual_alias
 
 spec margin_spec
 data margin: ratio

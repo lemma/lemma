@@ -7,8 +7,8 @@ pub fn plan_all<'a>(
     engine.load(source)?;
     for spec in engine.specs() {
         let name = spec.declaration.name.as_str();
-        match &spec.repository {
-            Some(repo) => engine.plan((repo.as_str(), name))?,
+        match &spec.book {
+            Some(book) => engine.plan((book.as_str(), name))?,
             None => engine.plan(name)?,
         };
     }

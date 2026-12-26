@@ -588,31 +588,31 @@ data fee: finance/units.money
 }
 
 // =============================================================================
-// `repo` declaration formatting
+// `book` declaration formatting
 // =============================================================================
 
 #[test]
-fn format_repo_block_preserves_repository_header_in_output() {
-    let src = "repo pack\n\nspec a\ndata x: 1";
+fn format_book_block_preserves_book_header_in_output() {
+    let src = "book pack\n\nspec a\ndata x: 1";
     let parsed = parse(src, SourceType::Volatile, &ResourceLimits::representation()).unwrap();
     let out = format_parse_result(&parsed);
     assert!(
-        out.contains("repo pack"),
-        "formatted output must retain repo header:\n{out}"
+        out.contains("book pack"),
+        "formatted output must retain book header:\n{out}"
     );
 }
 
 #[test]
-fn format_two_repo_blocks_emit_two_headers() {
-    let src = "repo p1\n\nspec a\ndata x: 1\n\nrepo p2\n\nspec b\ndata y: 2";
+fn format_two_book_blocks_emit_two_headers() {
+    let src = "book p1\n\nspec a\ndata x: 1\n\nbook p2\n\nspec b\ndata y: 2";
     let parsed = parse(src, SourceType::Volatile, &ResourceLimits::representation()).unwrap();
     let out = format_parse_result(&parsed);
-    assert!(out.contains("repo p1") && out.contains("repo p2"), "{out}");
+    assert!(out.contains("book p1") && out.contains("book p2"), "{out}");
 }
 
 #[test]
-fn format_repo_sections_idempotent_under_format_parse_result_roundtrip() {
-    let src = "repo q\n\nspec z\ndata n: 7";
+fn format_book_sections_idempotent_under_format_parse_result_roundtrip() {
+    let src = "book q\n\nspec z\ndata n: 7";
     let parsed = parse(src, SourceType::Volatile, &ResourceLimits::representation()).unwrap();
     let once = format_parse_result(&parsed);
     let again = parse(

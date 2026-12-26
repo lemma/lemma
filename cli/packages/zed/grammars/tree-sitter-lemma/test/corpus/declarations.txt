@@ -90,16 +90,16 @@ uses employee: base_employee
   (number))
 
 ==================
-repo and meta
+book and meta
 ==================
 
-repo @lemma/units
+book @lemma/units
 meta directive: "Directive 2003/88/EC, Article 6"
 
 ---
 
 (source_file
-  (repo_header
+  (book_header
     (logical_name))
   (meta_header
     (identifier))

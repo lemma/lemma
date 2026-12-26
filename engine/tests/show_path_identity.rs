@@ -4,7 +4,7 @@
 pub mod document;
 
 #[test]
-fn show_omits_repository_for_unnamed_workspace_local_paths_empty() {
+fn show_omits_book_for_unnamed_workspace_local_paths_empty() {
     let mut engine = lemma_engine::Engine::new();
     engine
         .load((
@@ -17,7 +17,7 @@ rule r: n
         ))
         .unwrap();
     let plan = engine.plan("s").unwrap();
-    assert!(plan.show("2026").unwrap().repository.is_none());
+    assert!(plan.show("2026").unwrap().book.is_none());
     assert_eq!(
         plan.show("2026").unwrap().declaration.data[0]
             .reference
@@ -28,12 +28,12 @@ rule r: n
 }
 
 #[test]
-fn show_interns_named_repository() {
+fn show_interns_named_book() {
     let mut engine = lemma_engine::Engine::new();
     engine
         .load((
             "alpha.lemma",
-            r#"repo alpha
+            r#"book alpha
 spec duped
 rule answer: 1
 "#,
@@ -42,17 +42,14 @@ rule answer: 1
     engine
         .load((
             "beta.lemma",
-            r#"repo beta
+            r#"book beta
 spec duped
 rule answer: 99
 "#,
         ))
         .unwrap();
     let plan = engine.plan(("alpha", "duped")).unwrap();
-    assert_eq!(
-        plan.show("2026").unwrap().repository.as_deref(),
-        Some("alpha")
-    );
+    assert_eq!(plan.show("2026").unwrap().book.as_deref(), Some("alpha"));
     assert_eq!(
         plan.evaluate("2026", "2026", lemma_engine::data! {})
             .unwrap()["answer"],
@@ -61,7 +58,7 @@ rule answer: 99
 }
 
 #[test]
-fn show_data_path_one_level_same_repo_import() {
+fn show_data_path_one_level_same_book_import() {
     let mut engine = lemma_engine::Engine::new();
     engine
         .load((
@@ -79,7 +76,7 @@ rule total: calc.price
     let plan = engine.plan("cashier").unwrap();
     let id = plan.identity_at("2026", "calc").unwrap();
     assert_eq!(id.name, "pricing");
-    assert_eq!(id.repository.as_deref(), None);
+    assert_eq!(id.book.as_deref(), None);
     assert_eq!(plan.needed_by("2026", "calc.price"), Some(vec!["total"]));
 }
 
@@ -105,20 +102,20 @@ rule r: a.b.x
     let plan = engine.plan("outer").unwrap();
     let id = plan.identity_at("2026", "a").unwrap();
     assert_eq!(id.name, "mid");
-    assert_eq!(id.repository.as_deref(), None);
+    assert_eq!(id.book.as_deref(), None);
     let id = plan.identity_at("2026", "a.b").unwrap();
     assert_eq!(id.name, "leaf");
-    assert_eq!(id.repository.as_deref(), None);
+    assert_eq!(id.book.as_deref(), None);
     assert_eq!(plan.needed_by("2026", "a.b.x"), Some(vec!["r"]));
 }
 
 #[test]
-fn show_data_path_cross_repo_same_spec_basename() {
+fn show_data_path_cross_book_same_spec_basename() {
     let mut engine = lemma_engine::Engine::new();
     engine
         .load((
             "alpha.lemma",
-            r#"repo alpha
+            r#"book alpha
 spec duped
 data n: number
 "#,
@@ -127,7 +124,7 @@ data n: number
     engine
         .load((
             "beta.lemma",
-            r#"repo beta
+            r#"book beta
 spec duped
 data n: number
 "#,
@@ -148,16 +145,16 @@ rule right: b.n
     let plan = engine.plan("consumer").unwrap();
     let id = plan.identity_at("2026", "a").unwrap();
     assert_eq!(id.name, "duped");
-    assert_eq!(id.repository.as_deref(), Some("alpha"));
+    assert_eq!(id.book.as_deref(), Some("alpha"));
     let id = plan.identity_at("2026", "b").unwrap();
     assert_eq!(id.name, "duped");
-    assert_eq!(id.repository.as_deref(), Some("beta"));
+    assert_eq!(id.book.as_deref(), Some("beta"));
     assert_eq!(plan.needed_by("2026", "a.n"), Some(vec!["left"]));
     assert_eq!(plan.needed_by("2026", "b.n"), Some(vec!["right"]));
 }
 
 #[test]
-fn show_lemma_units_segment_has_lemma_repository() {
+fn show_lemma_units_segment_has_lemma_book() {
     let mut engine = lemma_engine::Engine::new();
     engine
         .load((
@@ -173,7 +170,7 @@ rule r: elapsed
     let plan = engine.plan("s").unwrap();
     let id = plan.identity_at("2026", "u").unwrap();
     assert_eq!(id.name, "std");
-    assert_eq!(id.repository.as_deref(), Some("lemma"));
+    assert_eq!(id.book.as_deref(), Some("lemma"));
     assert_eq!(plan.needed_by("2026", "elapsed"), Some(vec!["r"]));
     let lemma_engine::parsing::DataValue::Definition {
         base: Some(base), ..

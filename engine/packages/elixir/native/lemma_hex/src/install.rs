@@ -8,10 +8,10 @@ use serde_json::{json, Value};
 rustler::atoms! { fetch, finished }
 
 fn registry_error(name: &str, kind: RegistryErrorKind, message: String) -> Value {
-    json!({"kind":"registry","registry_kind":kind,"repository":name.trim(),"message":message})
+    json!({"kind":"registry","registry_kind":kind,"book":name.trim(),"message":message})
 }
 
-fn repository_id(name: &str) -> Result<String, Value> {
+fn book_id(name: &str) -> Result<String, Value> {
     registry_id(name).map_err(|message| registry_error(name, RegistryErrorKind::Other, message))
 }
 
@@ -38,7 +38,7 @@ fn bundle(id: &str, status: u16, body: &[u8]) -> Result<Value, Value> {
     })?;
     check_bundle(id, source).map_err(|error| match error {
         BundleError::Parse(parse) => json!(Error::Parse(Box::new(parse))),
-        BundleError::Repository(message) => registry_error(id, RegistryErrorKind::Other, message),
+        BundleError::Book(message) => registry_error(id, RegistryErrorKind::Other, message),
     })?;
     Ok(json!({"id":id,"source":source}))
 }
@@ -55,10 +55,10 @@ fn finish(env: Env<'_>, result: Result<Value, Value>) -> Term<'_> {
 pub fn lemma_install_start<'a>(
     env: Env<'a>,
     engine: ResourceArc<LemmaEngineResource>,
-    repository: String,
+    book: String,
 ) -> Term<'a> {
     drop(engine);
-    match repository_id(&repository) {
+    match book_id(&book) {
         Ok(id) => {
             let headers = Vec::<(String, String)>::new();
             (fetch(), registry_url(&id), headers, id).encode(env)
@@ -72,10 +72,10 @@ type FetchReply<'a> = (Atom, u16, Vec<(String, String)>, Binary<'a>);
 #[rustler::nif(schedule = "DirtyCpu")]
 pub fn lemma_install_respond<'a>(
     env: Env<'a>,
-    repository: String,
+    book: String,
     response: Term<'a>,
 ) -> NifResult<Term<'a>> {
-    let result = match repository_id(&repository) {
+    let result = match book_id(&book) {
         Err(error) => Err(error),
         Ok(id) => match response.decode::<FetchReply>() {
             Ok((tag, status, _, body)) if tag == atom::ok() => bundle(&id, status, body.as_slice()),
@@ -101,14 +101,14 @@ mod tests {
 
     #[test]
     fn install_rejects_empty_id() {
-        let error = repository_id("   ").expect_err("empty id");
+        let error = book_id("   ").expect_err("empty id");
         assert_eq!(error["kind"], "registry");
         assert_eq!(error["registry_kind"], "other");
     }
 
     #[test]
     fn install_fixture_countries() {
-        let id = repository_id("@iso/countries").expect("valid registry id");
+        let id = book_id("@iso/countries").expect("valid registry id");
         let body = include_str!("../../../../../tests/registry_fixtures/@iso/countries.lemma");
         let result = bundle(&id, 200, body.as_bytes()).expect("valid country bundle");
         assert_eq!(result, json!({"id":"@iso/countries","source":body}));

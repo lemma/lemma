@@ -34,7 +34,7 @@ pub fn diagnostics(error: EngineError) -> Vec<Error> {
             EngineError::Source { at, .. }
             | EngineError::DependencyGap { at, .. }
             | EngineError::Registry { at, .. } => vec![at],
-            EngineError::MissingRepository { at, .. } => at.into_iter().collect(),
+            EngineError::MissingBook { at, .. } => at.into_iter().collect(),
             EngineError::DuplicateSpec { first, second } => vec![first, second],
             EngineError::Cycle(cycle) => cycle.sites,
             _ => Vec::new(),

@@ -8,16 +8,16 @@ export function Lemma(): Promise<Engine>;
 export class Engine {
   readonly version: string;
   load(sources: string | Record<string, string> | [string, string][]): void;
-  update(repository: string | null | undefined, code: string, attribute: string): void;
+  update(book: string | null | undefined, code: string, attribute: string): void;
   format(code: string, attribute?: string | null): string;
   evaluate(options: EvaluationOptions): Response;
   run(options: EvaluationOptions): Response;
-  specs(): Repository[];
-  source(repository?: string | null, spec?: string | null, effective?: string | null): string;
-  show(repository: string | null | undefined, spec: string, effective?: string | null): Show;
+  specs(): Book[];
+  source(book?: string | null, spec?: string | null, effective?: string | null): string;
+  show(book: string | null | undefined, spec: string, effective?: string | null): Show;
   quality(): Recommendation[];
-  /** Fetch and validate a repository without loading it. */
-  install(name: string): Promise<RepositoryInstallResult>;
+  /** Fetch and validate a book without loading it. */
+  install(name: string): Promise<BookInstallResult>;
   free(): void;
   [Symbol.dispose](): void;
 }
@@ -26,7 +26,7 @@ export type Input = string | bigint | boolean | Input[] | { [field: string]: Inp
 
 export interface EvaluationOptions {
   spec: string;
-  repository?: string | null;
+  book?: string | null;
   effective?: string | null;
   rules?: string | string[] | null;
   /** `now` is the moment of the calculation. */
@@ -36,13 +36,13 @@ export interface EvaluationOptions {
   explain_levels?: number | null;
 }
 
-export interface RepositoryInstallResult {
+export interface BookInstallResult {
   source: string;
   id: string;
 }
 
-export interface Repository {
-  repository?: string;
+export interface Book {
+  book?: string;
   specs: SpecVersion[];
 }
 
@@ -50,7 +50,7 @@ export interface SpecVersion {
   name: string;
   effective_from?: string;
   effective_to?: string;
-  dependencies?: { name: string; repository?: string; effective?: string }[];
+  dependencies?: { name: string; book?: string; effective?: string }[];
 }
 
 export interface Span {
@@ -69,18 +69,18 @@ export interface SourceLocation {
 export interface Recommendation {
   message: string;
   spec: string;
-  repository: string | null;
+  book: string | null;
   effective_from: string | null;
   source: SourceLocation;
 }
 
 export interface Diagnostic {
-  kind: 'parsing' | 'resource_limit' | 'registry' | 'missing_repository' | 'request'
+  kind: 'parsing' | 'resource_limit' | 'registry' | 'missing_book' | 'request'
     | 'duplicate_spec' | 'validation' | 'cycle' | 'admission';
   message: string;
   source: (SourceLocation & { start: number }) | Span | null;
   suggestion: string | null;
-  repository: string | null;
+  book: string | null;
   related_data: string | null;
   spec: string | null;
   related_spec: string | null;
@@ -178,7 +178,7 @@ export interface ExplanationStep {
   value: Value | null;
   formatted: string | null;
   violations: Violation[];
-  repository: string | null;
+  book: string | null;
   spec: string;
   effective_from: string | null;
   instance: string;
@@ -235,7 +235,7 @@ export interface Response {
   results: Record<string, RuleResult>;
   rows?: {
     spec: string;
-    repository?: string;
+    book?: string;
     effective: string;
     data: Record<string, { result: ResultValue }>;
     rules: Record<string, { result: ResultValue }>;

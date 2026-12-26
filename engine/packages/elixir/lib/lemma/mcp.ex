@@ -7,7 +7,7 @@ defmodule Lemma.Mcp do
 
   `evaluate/2` always includes explanations and returns formatted ASCII trees
   (plus a Missing data block when inputs are unbound). Args match SDK `evaluate`:
-    `spec`, optional `repository`, `rules`, `data` (object), `effective`.
+    `spec`, optional `book`, `rules`, `data` (object), `effective`.
   Do not pass `explain`. User phrasing "ask Lemma" means `evaluate`.
   """
 

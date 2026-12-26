@@ -17,7 +17,7 @@ pub struct Fixture {
 impl Fixture {
     pub fn plan(&self, direct: bool) -> ExecutionPlan {
         let selection = Selection {
-            repository: None,
+            book: None,
             name: self.spec_name,
             instant: 63_902_822_400_000_000,
         };

@@ -16,7 +16,7 @@ Point the server at a workspace directory (or a single `.lemma` file) with `--pa
 
 ## Connect
 
-Clients can use stdio (spawn `lemma mcp`) or Streamable HTTP (`lemma mcp --http`). Replace `/path/to/workspace` with your project directory. Add `--write` to the args only when the assistant should create, update, remove, or install repositories from LemmaBase (see [Read-only vs write](#read-only-vs-write)).
+Clients can use stdio (spawn `lemma mcp`) or Streamable HTTP (`lemma mcp --http`). Replace `/path/to/workspace` with your project directory. Add `--write` to the args only when the assistant should create, update, remove, or install books from LemmaBase (see [Read-only vs write](#read-only-vs-write)).
 
 ### Stdio
 
@@ -120,9 +120,9 @@ Once connected, ask the assistant in natural language, for example:
 - Evaluate a spec with given inputs and explain how a result was reached
 - See the specs in the workspace or show what data and rules a page defines
 - Check whether draft Lemma source is valid before you keep it
-- Install a repository from LemmaBase into the workspace (needs write access)
+- Install a book from LemmaBase into the workspace (needs write access)
 
-`specs`, `show` and `check` return JSON by default: `show` is the spec's evaluation-data JSON Schema, the same document as `lemma show --json`. Pass `text: true` for the human-readable view: `specs` and `show` as `lemma specs` and `lemma show` print them, `check` one recommendation per line (or `No recommendations.`). `specs` lists local specs and their `uses`; pass `all: true` for every loaded repository (`lemma specs --all`). A non-boolean `text` or `all` is an invalid-arguments error.
+`specs`, `show` and `check` return JSON by default: `show` is the spec's evaluation-data JSON Schema, the same document as `lemma show --json`. Pass `text: true` for the human-readable view: `specs` and `show` as `lemma specs` and `lemma show` print them, `check` one recommendation per line (or `No recommendations.`). `specs` lists local specs and their `uses`; pass `all: true` for every loaded book (`lemma specs --all`). A non-boolean `text` or `all` is an invalid-arguments error.
 
 `evaluate` takes list data as a whole JSON array per list (strings for a value list, objects keyed by row data names for an instance list), which replaces every source row, and/or dotted keys that match ask keys (`staff.2.salary`) for fields no row writes. Do not send both the whole list key and a dotted key for the same list in one request.
 
@@ -132,7 +132,7 @@ The server already ships authoring and evaluate guidance for the model. For lear
 
 By default the server is read-only: evaluate and inspect, no changes to the engine or disk.
 
-Pass `--write` when you want the assistant to load or replace specs, remove them, clear the workspace load, or `install` (download a LemmaBase repository into `lemma_deps/` and load). Only enable that for workspaces and agents you trust.
+Pass `--write` when you want the assistant to load or replace specs, remove them, clear the workspace load, or `install` (download a LemmaBase book into `lemma_deps/` and load). Only enable that for workspaces and agents you trust.
 
 ## How to work
 

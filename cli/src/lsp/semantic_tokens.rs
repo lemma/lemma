@@ -6,7 +6,7 @@ use lemma_engine::parsing::{
 use tower_lsp_server::ls_types::*;
 
 /// Legend indices — must stay in sync with TOKEN_TYPES order and monaco.js SEMANTIC_TOKEN_TYPES.
-const IDX_NAMESPACE: u32 = 0; // repo qualifier tokens
+const IDX_NAMESPACE: u32 = 0; // book qualifier tokens
 const IDX_CLASS: u32 = 1; // spec name tokens
 const IDX_PROPERTY: u32 = 2; // data field path tokens (before colon)
 const IDX_FUNCTION: u32 = 3; // rule name token (colon excluded)
@@ -14,11 +14,11 @@ const IDX_VALUE: u32 = 4; // every value: literals, booleans, duration units, id
 const IDX_COMMENT: u32 = 5;
 const IDX_KEYWORD: u32 = 6; // type/constraint words (muted; business users don't need them)
 const IDX_OPERATOR: u32 = 7;
-const IDX_CONTROL: u32 = 8; // unless, then, not, and, in, veto, past, future, stray repo
+const IDX_CONTROL: u32 = 8; // unless, then, not, and, in, veto, past, future, stray book
 const IDX_DATA_BODY: u32 = 9; // data block after the colon
 const IDX_PUNCTUATION: u32 = 10; // colons after data field path and rule name
 const IDX_REFERENCE: u32 = 11; // identifiers in rule/spec body (paths, aliases, …)
-const IDX_DECLARATION: u32 = 12; // declaration keywords: spec, data, with, rule, repo, uses, meta
+const IDX_DECLARATION: u32 = 12; // declaration keywords: spec, data, with, rule, book, uses, meta
 
 /// Custom LSP token types not in the standard set.
 pub const CONTROL_KEYWORD: SemanticTokenType = SemanticTokenType::new("controlKeyword");
@@ -51,8 +51,8 @@ pub const TOKEN_MODIFIERS: &[SemanticTokenModifier] = &[];
 enum HeaderState {
     /// Not inside a declaration header — standard body context.
     None,
-    /// After `repo`: consume one opaque qualifier [`TokenKind::LogicalName`].
-    Repo,
+    /// After `book`: consume one opaque qualifier [`TokenKind::LogicalName`].
+    Book,
     /// After `spec`: consume opaque spec name / uses targets.
     Spec,
     /// After `data` or `-> with`: consume field-path tokens until Colon.
@@ -112,8 +112,8 @@ fn type_in_body(kind: &TokenKind) -> Option<u32> {
         | TokenKind::Veto
         | TokenKind::Past
         | TokenKind::Future
-        // Structural `repo` in body/stray position (not `repo` declaration or qualifier segment)
-        | TokenKind::Repo => Some(IDX_CONTROL),
+        // Structural `book` in body/stray position (not `book` declaration or qualifier segment)
+        | TokenKind::Book => Some(IDX_CONTROL),
 
         // Type system / constraint keywords — muted; business users skip past these
         _ if is_type_keyword(kind) => Some(IDX_KEYWORD),
@@ -189,7 +189,7 @@ fn type_in_body(kind: &TokenKind) -> Option<u32> {
     }
 }
 
-/// Semantic type in spec/rule/repo body: literals and operators from
+/// Semantic type in spec/rule/book body: literals and operators from
 /// [`type_in_body`], plus [`TokenKind::Identifier`] as [`IDX_REFERENCE`].
 fn expression_semantic_type(kind: &TokenKind) -> Option<u32> {
     type_in_body(kind).or(match kind {
@@ -274,7 +274,7 @@ fn uses_alias_ahead(lexer: &mut Lexer) -> bool {
 /// Produce LSP delta-encoded semantic tokens for `text` using a stateful
 /// single-pass scan over the lexer token stream.
 ///
-/// Declaration headers (`repo`, `spec`, `data`, `with`, `rule`, `uses`, `meta`) emit
+/// Declaration headers (`book`, `spec`, `data`, `with`, `rule`, `uses`, `meta`) emit
 /// declarationKeyword followed by names (spec/data/rule) or body tokens (uses/meta).
 /// After `data name:`, a type annotation (`employee list`, `money range`, `menu.drink`)
 /// is reference and keyword until the first `->`. `-> key` paths are properties.
@@ -293,7 +293,7 @@ pub fn tokenize(text: &str) -> Vec<SemanticToken> {
     let mut prev_token_kind: Option<TokenKind> = None;
     let mut uses_import = false;
     let mut uses_alias = false;
-    // Next token in Repo/Spec header is an opaque name — use Lexer::next_logical_name.
+    // Next token in Book/Spec header is an opaque name — use Lexer::next_logical_name.
     let mut expect_opaque_name = false;
 
     loop {
@@ -314,8 +314,8 @@ pub fn tokenize(text: &str) -> Vec<SemanticToken> {
         }
 
         // Declaration keywords always (re-)start a header state from any context.
-        // `repo` is handled inside [`HeaderState::None`] and [`HeaderState::Repo`] so
-        // `spec repo` does not reinterpret the keyword as a new repository declaration.
+        // `book` is handled inside [`HeaderState::None`] and [`HeaderState::Book`] so
+        // `spec book` does not reinterpret the keyword as a new book declaration.
         // Returns (type_index, modifier_bits).
         let token_info: Option<(u32, u32)> = match tok.kind {
             TokenKind::Global if matches!(lexer.peek(), Ok(next) if next.kind == TokenKind::Spec) => {
@@ -393,7 +393,7 @@ pub fn tokenize(text: &str) -> Vec<SemanticToken> {
             }
 
             _ => match state {
-                HeaderState::Repo => match tok.kind {
+                HeaderState::Book => match tok.kind {
                     TokenKind::LogicalName => Some((IDX_NAMESPACE, 0)),
                     _ => {
                         state = HeaderState::None;
@@ -623,8 +623,8 @@ pub fn tokenize(text: &str) -> Vec<SemanticToken> {
                 }
 
                 HeaderState::None => {
-                    if tok.kind == TokenKind::Repo {
-                        state = HeaderState::Repo;
+                    if tok.kind == TokenKind::Book {
+                        state = HeaderState::Book;
                         expect_opaque_name = true;
                         Some((IDX_DECLARATION, 0))
                     } else if tok.kind == TokenKind::Dot
@@ -713,19 +713,19 @@ mod tests {
     }
 
     #[test]
-    fn repo_keyword_and_qualifier_same_colour() {
-        // repo → DECLARATION, @iso/countries → one NAMESPACE LogicalName
+    fn book_keyword_and_qualifier_same_colour() {
+        // book → DECLARATION, @iso/countries → one NAMESPACE LogicalName
         assert_eq!(
-            token_types("repo @iso/countries"),
+            token_types("book @iso/countries"),
             vec![IDX_DECLARATION, IDX_NAMESPACE]
         );
     }
 
     #[test]
-    fn simple_repo_name_no_qualifier() {
-        // repo → DECLARATION, local → NAMESPACE
+    fn simple_book_name_no_qualifier() {
+        // book → DECLARATION, local → NAMESPACE
         assert_eq!(
-            token_types("repo local"),
+            token_types("book local"),
             vec![IDX_DECLARATION, IDX_NAMESPACE]
         );
     }
@@ -765,10 +765,10 @@ mod tests {
         );
     }
 
-    /// `repo` after `spec` is invalid Lemma; opaque name scan yields CLASS, not a `repo` declaration.
+    /// `book` after `spec` is invalid Lemma; opaque name scan yields CLASS, not a `book` declaration.
     #[test]
-    fn spec_followed_by_repo_spelling_is_class_not_namespace() {
-        assert_eq!(token_types("spec repo"), vec![IDX_DECLARATION, IDX_CLASS]);
+    fn spec_followed_by_book_spelling_is_class_not_namespace() {
+        assert_eq!(token_types("spec book"), vec![IDX_DECLARATION, IDX_CLASS]);
     }
 
     #[test]
@@ -1068,9 +1068,9 @@ mod tests {
     }
 
     #[test]
-    fn repo_declaration_one_logical_name() {
+    fn book_declaration_one_logical_name() {
         assert_eq!(
-            token_types("repo @org/repo"),
+            token_types("book @org/book"),
             vec![IDX_DECLARATION, IDX_NAMESPACE]
         );
     }

@@ -305,7 +305,7 @@ fn assert_outcomes(code: &str, spec: &str, data: Data, expected: &[(&str, &str)]
     }
 }
 
-/// Every spec of the repository's example workspaces, with no data.
+/// Every spec of the book's example workspaces, with no data.
 #[test]
 fn evaluation_order_does_not_change_the_examples() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -331,7 +331,7 @@ fn evaluation_order_does_not_change_the_examples() {
                 .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
             let specs = engine
                 .specs()
-                .filter(|spec| spec.repository.is_none())
+                .filter(|spec| spec.book.is_none())
                 .map(|spec| spec.declaration.name.clone())
                 .collect::<std::collections::BTreeSet<_>>();
             for spec in specs {

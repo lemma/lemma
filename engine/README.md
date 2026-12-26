@@ -17,7 +17,7 @@ For the shorter import `use lemma::Engine;`, install with `cargo add lemma-engin
 
 ## Load and select a specification
 
-Load one or more documents with `Engine::load`. Use `Engine::validate` to check each root declaration and its reachable dependencies, or `Engine::plan` to prepare a particular root. Pass a name or a `(repository, name)` pair. Unpinned imports inherit the effective date supplied to each call. A literal pin selects the imported subtree at its own date. Each evaluation supplies its own calculation clock.
+Load one or more documents with `Engine::load`. Use `Engine::validate` to check each root declaration and its reachable dependencies, or `Engine::plan` to prepare a particular root. Pass a name or a `(book, name)` pair. Unpinned imports inherit the effective date supplied to each call. A literal pin selects the imported subtree at its own date. Each evaluation supplies its own calculation clock.
 
 Save this document as `return.lemma` beside `main.rs`.
 
@@ -77,7 +77,7 @@ Use `outcome.amount()` to read a measurement in its display unit as a unit name 
 
 Inspect a plan before supplying data. `plan.primitive(effective_at, "band")` reports a scalar or range kind. `plan.measure_name(effective_at, "fee")` reports the unambiguous measure name for a result with an amount unit. `plan.bounds(effective_at, "band")` lists the static input limits in their declared units. For a range, inherited scalar limits become `lower` and `upper` endpoint checks. The range’s own `minimum` and `maximum` limit its width. An empty slice means there are no static limits. Unknown names, rules and limits that depend on a version selected by input return `None`.
 
-For a single request, use `engine.evaluate("annual_return", effective_at, evaluation_at, data! { "local_tax.income": 100 })?`. A named repository uses a pair such as `("regional", "annual_return")`. Use `engine.specs()` to list loaded declarations and `plan.show(effective_at)?` to inspect the selected declaration. Use `engine.specs_in("regional")` for all versions in one repository or `engine.specs_in("lemma")` for the embedded standard library.
+For a single request, use `engine.evaluate("annual_return", effective_at, evaluation_at, data! { "local_tax.income": 100 })?`. A named book uses a pair such as `("regional", "annual_return")`. Use `engine.specs()` to list loaded declarations and `plan.show(effective_at)?` to inspect the selected declaration. Use `engine.specs_in("regional")` for all versions in one book or `engine.specs_in("lemma")` for the embedded standard library.
 
 Use `engine.load(("tax.lemma", source))?` to identify a document in diagnostics. Both timestamps accept a Lemma date literal or a Chrono date and time with microsecond precision. `plan.show(effective_at)?` identifies the declaration in force at the requested instant.
 
@@ -105,7 +105,7 @@ The schema describes a form for the selected plan. An evaluated outcome tells wh
 
 `open` and `known` list concrete paths with `paths()` and check one with `contains("staff.2.salary")`, including a possible future row without a concrete position yet. A partial request can be evaluated even when it omits a field marked required in the form. Unit resolution, constraints and admission still run in the engine. A host that limits array sizes can use `plan.input_schema_with_max_items(effective_at, 7)` to apply that limit to every list in its document.
 
-Use `engine.load_in(repository, document)` to load a dependency bundle. Planning reports `Error::MissingRepository` when a named repository is absent. A caller that fetches bundles can report a failed fetch with `Error::Registry`, its `RegistryErrorKind` and the import location. The engine does no network I/O.
+Use `engine.load_in(book, document)` to load a dependency bundle. Planning reports `Error::MissingBook` when a named book is absent. A caller that fetches bundles can report a failed fetch with `Error::Registry`, its `RegistryErrorKind` and the import location. The engine does no network I/O.
 
 The [JSON Schema](schemas/api.v1.json) and [TypeScript declarations](schemas/api.v1.d.ts) describe the serialized documents. Regenerate both with `nix develop -c cargo run -p xtask -- schema` and verify them with `nix develop -c cargo run -p xtask -- schema --check`.
 
@@ -141,7 +141,7 @@ for step in graph.iter().filter(|step| step.more) {
 }
 ```
 
-Steps identify the repository, spec, effective date, instance, enclosing positions and source spans. For list formulas, `pipeline` records the written commands in order. `row_keys` maps each keyed row path to the steps that read its key fields.
+Steps identify the book, spec, effective date, instance, enclosing positions and source spans. For list formulas, `pipeline` records the written commands in order. `row_keys` maps each keyed row path to the steps that read its key fields.
 
 Serialize the graph with Serde to keep the same indices and step order. Rational values carry a sign flag and decimal strings for the numerator and denominator. For instance, negative one third is represented by `{"negative":true,"numerator":"1","denominator":"3"}`. The separate `formatted` field carries the display text.
 
@@ -199,7 +199,7 @@ For the exact input representation and validation rules see [input.rs](src/runti
 
 ## Inputs and selection
 
-A definition is identified by its repository, name and effective start. A use creates its own instance. A nested spec asks for its own open inputs. Each written row and each supplied row has its own descendants. A binding such as `-> with employer_rate: rate` deliberately shares the caller’s rate across copies. Supplying a different salary for the template leaves every row’s salary independent.
+A definition is identified by its book, name and effective start. A use creates its own instance. A nested spec asks for its own open inputs. Each written row and each supplied row has its own descendants. A binding such as `-> with employer_rate: rate` deliberately shares the caller’s rate across copies. Supplying a different salary for the template leaves every row’s salary independent.
 
 An unpinned use follows the selection instant. A dated use pins its whole subtree. A use with `-> effective filed` selects from the date read at `filed`. The chosen version and its unpinned descendants apply at that exact instant. A data-driven pin before the first version gives a `NO_VERSION_IN_FORCE` requirement. Missing coverage for a literal pin or an inherited use fails planning. Each member read through an inherited use needs a common type for the consumer declaration’s lifetime. For a selectable instance the same public path can correspond to several internal keys. Supply it once with `ExecutionPlan::key`. Use `Answer::keys` to find which keys a dependency graph spells.
 

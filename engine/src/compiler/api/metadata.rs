@@ -83,11 +83,11 @@ impl Plan {
         if let Some(list) = cell {
             key.1 = list;
         }
-        // Repository inputs live at a generated root label outside the authored fields.
+        // Book inputs live at a generated root label outside the authored fields.
         if !self.formats.references.writable.contains_key(&key)
             && !self
                 .formats
-                .repository_declarations
+                .book_declarations
                 .contains_key(&(public, path.clone()))
         {
             return Err(Error::InvalidValue {
@@ -304,7 +304,7 @@ impl serde::Serialize for super::Spec {
             location: crate::compiler::resolve::span(location),
         };
         let mut output = serializer.serialize_struct("Spec", 10)?;
-        output.serialize_field("repository", &self.repository)?;
+        output.serialize_field("book", &self.book)?;
         output.serialize_field("dependency", &self.dependency)?;
         output.serialize_field("name", &spec.name)?;
         output.serialize_field(

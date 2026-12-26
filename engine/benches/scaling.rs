@@ -30,7 +30,7 @@ fn scaling(c: &mut Criterion) {
                     "balances.lemma",
                     &source,
                     Selection {
-                        repository: None,
+                        book: None,
                         name: "balances",
                         instant: 0,
                     },
@@ -66,7 +66,7 @@ fn discounts(source: &str) -> lemma_engine::runtime::ExecutionPlan {
         "discounts.lemma",
         source,
         Selection {
-            repository: None,
+            book: None,
             name: "discounts",
             instant: 0,
         },

@@ -22,7 +22,7 @@
         },
         {
           "type": "SYMBOL",
-          "name": "repo_header"
+          "name": "book_header"
         },
         {
           "type": "SYMBOL",
@@ -136,7 +136,7 @@
         }
       ]
     },
-    "repo_header": {
+    "book_header": {
       "type": "SEQ",
       "members": [
         {
@@ -148,12 +148,12 @@
               "value": 1,
               "content": {
                 "type": "PATTERN",
-                "value": "[rR][eE][pP][oO]"
+                "value": "[bB][oO][oO][kK]"
               }
             }
           },
           "named": false,
-          "value": "repo"
+          "value": "book"
         },
         {
           "type": "FIELD",

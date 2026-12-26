@@ -60,7 +60,7 @@ fn repeated_show_is_identical() {
         runs.push((
             serde_json::to_string_pretty(show).unwrap(),
             show.declaration.clone(),
-            show.repository.clone(),
+            show.book.clone(),
             show.location.clone(),
         ));
     }

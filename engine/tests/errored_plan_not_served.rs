@@ -13,30 +13,30 @@ rule y: x + some_spec.value
     "#;
     engine.load(code).expect("well-formed source");
     let errors = engine.validate().expect_err("missing dependency");
-    let [lemma_engine::Error::MissingRepository {
+    let [lemma_engine::Error::MissingBook {
         at: Some(at),
         message,
-        repository,
+        book,
         name,
     }] = errors.as_slice()
     else {
         panic!("expected one missing dependency, got {errors:?}");
     };
-    assert_eq!(repository, "@missing/dep");
+    assert_eq!(book, "@missing/dep");
     assert_eq!(name, "some_spec");
     assert_eq!(&code[at.start..at.end], "uses @missing/dep some_spec");
     assert_eq!(message, "unknown spec some_spec required by consumer");
     let err = engine.plan("consumer").err().expect("invalid plan");
-    let lemma_engine::Error::MissingRepository {
+    let lemma_engine::Error::MissingBook {
         at: Some(site),
-        repository: repo,
+        book: planned_book,
         name: spec,
         message: detail,
     } = err
     else {
         panic!("expected source error")
     };
-    assert_eq!(&repo, repository);
+    assert_eq!(&planned_book, book);
     assert_eq!(&spec, name);
     assert_eq!(&detail, message);
     assert_eq!(&site, at);

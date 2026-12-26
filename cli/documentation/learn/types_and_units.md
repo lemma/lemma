@@ -205,7 +205,7 @@ With 100 minute at 85.30 eur and 20.6% VAT, `billed_time` is 105 minute, `net` i
 
 ## Standard library: `uses lemma std`
 
-Lemma embeds SI bases, derived compounds, imperial, and information units in the standard library (Repo `lemma`, Spec `units`). Import with `uses lemma std`, then use units directly in literals or reference types as `std.mass`, `std.duration`, `std.length`, `std.calendar`, `std.force`, and others. When a local type reuses a stdlib unit name, qualify (`std.mass.kilogram`): see [Qualifying units](#qualifying-units).
+Lemma embeds SI bases, derived compounds, imperial, and information units in the standard library (Book `lemma`, Spec `units`). Import with `uses lemma std`, then use units directly in literals or reference types as `std.mass`, `std.duration`, `std.length`, `std.calendar`, `std.force`, and others. When a local type reuses a stdlib unit name, qualify (`std.mass.kilogram`): see [Qualifying units](#qualifying-units).
 
 Names are singular only (`8 hour`, not `8 hours`). Length uses American `meter` (not `metre`).
 

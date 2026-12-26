@@ -1,7 +1,7 @@
 /**
  * Lexical tree-sitter grammar for Lemma.
  *
- * Scope: token-level highlighting plus declaration headers (spec, repo, data,
+ * Scope: token-level highlighting plus declaration headers (spec, book, data,
  * rule, meta) for outline. The engine parser (engine/src/compiler/parsing/parser.rs) is
  * authoritative for structure and validity; full coloring comes from the Lemma
  * LSP semantic tokens. Token shapes mirror engine/src/compiler/parsing/lexer.rs.
@@ -35,7 +35,7 @@ module.exports = grammar({
       choice(
         $.spec_list,
         $.spec_header,
-        $.repo_header,
+        $.book_header,
         $.data_header,
         $.rule_header,
         $.meta_header,
@@ -55,8 +55,8 @@ module.exports = grammar({
     // `spec <logical name>`; an optional effective datetime follows as flat tokens.
     spec_header: ($) => seq(keyword("spec"), field("name", $.logical_name)),
 
-    // `repo <logical name>`; registry qualifiers keep their leading `@`.
-    repo_header: ($) => seq(keyword("repo"), field("name", $.logical_name)),
+    // `book <logical name>`; registry qualifiers keep their leading `@`.
+    book_header: ($) => seq(keyword("book"), field("name", $.logical_name)),
 
     // `data <path>`; the colon and body follow as flat tokens.
     data_header: ($) => seq(keyword("data"), field("name", $.data_path)),
@@ -67,7 +67,7 @@ module.exports = grammar({
     // `meta <key>`; the colon and literal follow as flat tokens.
     meta_header: ($) => seq(keyword("meta"), field("name", $.identifier)),
 
-    // Opaque spec / repo name: `[A-Za-z0-9_/-]` characters, optional leading `@`; no `.`.
+    // Opaque spec / book name: `[A-Za-z0-9_/-]` characters, optional leading `@`; no `.`.
     logical_name: (_) => /@?[A-Za-z0-9_/-]+/,
 
     data_path: (_) => /[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*/,

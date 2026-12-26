@@ -61,7 +61,7 @@ The `lemmaEngineEsbuildPlugin()` plugin from `@lemmabase/lemma-engine/esbuild` r
 
 Use `engine.evaluate(options)` or its alias `engine.run(options)`. Each call takes independent input data.
 
-- `spec` selects a specification by name. Supply `repository` for a named repository.
+- `spec` selects a specification by name. Supply `book` for a named book.
 - `effective` selects the version in force at that instant. An omitted instant uses the current UTC time. Supply an explicit instant for reproducible selection.
 - `rules` selects a single rule or an array of names. Omit it to evaluate all rules.
 - `data.now` is the moment of the calculation, which `now` reads in a spec. It is required. Use `new Date().toISOString()` for the current moment, and repeat the same moment to explain more of the same results.
@@ -74,12 +74,12 @@ Read `response.results[rule]` for the formatted `result`, typed `value`, `violat
 ## Documents and metadata
 
 - `engine.load(sources)` accepts source text, an object mapping labels to source text, or an array of label and text pairs. A duplicate label or invalid document rejects the entire batch.
-- `engine.update(repository, code, label)` replaces a labeled document. Pass `null` for the workspace. A new workspace label adds a document.
-- `engine.specs()` lists spec families in document order within each repository and versions chronologically within each family. `engine.show(repository, spec, effective)` returns a JSON Schema with input types under `x-lemma-type` and rule descriptions under `x-lemma-rules`.
-- `engine.source(repository, spec, effective)` returns formatted source. Omit the spec for the whole repository. `engine.format(code, label)` formats source without loading it.
+- `engine.update(book, code, label)` replaces a labeled document. Pass `null` for the workspace. A new workspace label adds a document.
+- `engine.specs()` lists spec families in document order within each book and versions chronologically within each family. `engine.show(book, spec, effective)` returns a JSON Schema with input types under `x-lemma-type` and rule descriptions under `x-lemma-rules`.
+- `engine.source(book, spec, effective)` returns formatted source. Omit the spec for the whole book. `engine.format(code, label)` formats source without loading it.
 - `engine.quality()` returns recommendations with source locations.
 
-Fetch a repository from LemmaBase and load it explicitly.
+Fetch a book from LemmaBase and load it explicitly.
 
 ```js
 const { id, source } = await engine.install('@iso/countries');

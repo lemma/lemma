@@ -20,10 +20,7 @@ fn observe(engine: &Engine, specs: &[&str]) -> Vec<String> {
         .map(|spec| {
             format!(
                 "{:?} {} {} {}",
-                spec.repository,
-                spec.declaration.name,
-                spec.declaration.effective_from,
-                spec.source
+                spec.book, spec.declaration.name, spec.declaration.effective_from, spec.source
             )
         })
         .collect();

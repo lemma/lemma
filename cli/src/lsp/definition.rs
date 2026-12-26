@@ -42,14 +42,14 @@ where
 {
     let offset = position_to_byte_offset(text, position);
     let cursor_line = (position.line as usize).saturating_add(1);
-    let Some((repository, spec)) = enclosing_spec(parse, cursor_line) else {
+    let Some((book, spec)) = enclosing_spec(parse, cursor_line) else {
         return Vec::new();
     };
-    let repo_name = repository.name.clone();
+    let book_name = book.name.clone();
     let effective = spec.effective_from().cloned();
     let tokens = lex_tokens(text);
     let mut hits = Vec::new();
-    collect_hits(spec, repo_name.as_deref(), text, offset, &tokens, &mut hits);
+    collect_hits(spec, book_name.as_deref(), text, offset, &tokens, &mut hits);
     hits.sort_by(|left, right| {
         (left.end - left.start)
             .cmp(&(right.end - right.start))
@@ -61,18 +61,18 @@ where
     match hit.kind {
         HitKind::Spec {
             name,
-            repository,
+            book,
             effective,
             qualifier,
         } => engine
-            .spec_declaration(repository.as_deref(), &name, effective.as_ref())
+            .spec_declaration(book.as_deref(), &name, effective.as_ref())
             .ok()
             .and_then(|declared| spec_site(declared, qualifier, &text_of))
             .into_iter()
             .collect(),
         HitKind::LocalPath { names } => resolve_path(
             spec,
-            repo_name.as_deref(),
+            book_name.as_deref(),
             effective.as_ref(),
             &names,
             engine,
@@ -80,7 +80,7 @@ where
         ),
         HitKind::ElementPath { element, names } => resolve_element_path(
             spec,
-            repo_name.as_deref(),
+            book_name.as_deref(),
             effective.as_ref(),
             &element,
             &names,
@@ -99,7 +99,7 @@ struct Hit {
 enum HitKind {
     Spec {
         name: String,
-        repository: Option<String>,
+        book: Option<String>,
         effective: Option<DateTimeValue>,
         qualifier: bool,
     },
@@ -124,7 +124,7 @@ struct Label {
 
 fn collect_hits(
     spec: &LemmaSpec,
-    consumer_repo: Option<&str>,
+    consumer_book: Option<&str>,
     text: &str,
     offset: usize,
     tokens: &[Tok],
@@ -145,7 +145,7 @@ fn collect_hits(
                 effective_ref,
                 ..
             } => {
-                hit_spec_ref(spec, spec_ref, consumer_repo, offset, hits);
+                hit_spec_ref(spec, spec_ref, consumer_book, offset, hits);
                 let alias = data.reference.name.clone();
                 for binding in bindings {
                     let mut groups =
@@ -177,7 +177,7 @@ fn collect_hits(
                 }
             }
             DataValue::ImportList { spec_ref, list } => {
-                hit_spec_ref(spec, spec_ref, consumer_repo, offset, hits);
+                hit_spec_ref(spec, spec_ref, consumer_book, offset, hits);
                 walk_list(
                     spec,
                     list,
@@ -250,27 +250,27 @@ fn walk_expression(expr: &Expression, text: &str, offset: usize, hits: &mut Vec<
 fn hit_spec_ref(
     spec: &LemmaSpec,
     spec_ref: &SpecRef,
-    consumer_repo: Option<&str>,
+    consumer_book: Option<&str>,
     offset: usize,
     hits: &mut Vec<Hit>,
 ) {
-    let repository = spec_ref
-        .repository
+    let book = spec_ref
+        .book
         .as_ref()
         .map(|qualifier| qualifier.name.clone())
-        .or_else(|| consumer_repo.map(str::to_string));
+        .or_else(|| consumer_book.map(str::to_string));
     let effective = spec_ref
         .effective
         .clone()
         .or_else(|| spec.effective_from().cloned());
-    if let Some(span) = spec_ref.repository_span.as_ref() {
+    if let Some(span) = spec_ref.book_span.as_ref() {
         if span.start <= offset && offset < span.end {
             hits.push(Hit {
                 start: span.start,
                 end: span.end,
                 kind: HitKind::Spec {
                     name: spec_ref.name.clone(),
-                    repository: repository.clone(),
+                    book: book.clone(),
                     effective: effective.clone(),
                     qualifier: true,
                 },
@@ -284,7 +284,7 @@ fn hit_spec_ref(
                 end: span.end,
                 kind: HitKind::Spec {
                     name: spec_ref.name.clone(),
-                    repository,
+                    book,
                     effective,
                     qualifier: false,
                 },
@@ -545,7 +545,7 @@ fn hit_after_keyword(
 /// A `uses` alias is a [`HitKind::LocalPath`] that starts with that alias.
 fn resolve_element_path<'a, F>(
     spec: &'a LemmaSpec,
-    repository: Option<&str>,
+    book: Option<&str>,
     effective: Option<&DateTimeValue>,
     element: &str,
     names: &[String],
@@ -558,16 +558,16 @@ where
     if import_alias(spec, element).is_some() {
         let mut full = vec![element.to_string()];
         full.extend(names.iter().cloned());
-        return resolve_path(spec, repository, effective, &full, engine, text_of);
+        return resolve_path(spec, book, effective, &full, engine, text_of);
     }
-    let Ok(next) = engine.spec_declaration(repository, element, effective) else {
+    let Ok(next) = engine.spec_declaration(book, element, effective) else {
         return Vec::new();
     };
     let deeper = next.effective_from().cloned();
-    let next_repo = repository.map(str::to_string);
+    let next_book = book.map(str::to_string);
     resolve_path(
         next,
-        next_repo.as_deref(),
+        next_book.as_deref(),
         deeper.as_ref(),
         names,
         engine,
@@ -577,7 +577,7 @@ where
 
 fn resolve_path<'a, F>(
     spec: &'a LemmaSpec,
-    repository: Option<&str>,
+    book: Option<&str>,
     effective: Option<&DateTimeValue>,
     names: &[String],
     engine: &'a Engine,
@@ -588,7 +588,7 @@ where
 {
     struct Frame<'a> {
         spec: &'a LemmaSpec,
-        repository: Option<String>,
+        book: Option<String>,
         effective: Option<DateTimeValue>,
         names: &'a [String],
     }
@@ -596,7 +596,7 @@ where
     let mut sites = Vec::new();
     let mut stack = vec![Frame {
         spec,
-        repository: repository.map(str::to_string),
+        book: book.map(str::to_string),
         effective: effective.cloned(),
         names,
     }];
@@ -612,17 +612,17 @@ where
         // matching a depth-first walk of the path.
         let imports = imports_named(frame.spec, segment);
         for spec_ref in imports.into_iter().rev() {
-            let next_repo = spec_ref
-                .repository
+            let next_book = spec_ref
+                .book
                 .as_ref()
                 .map(|qualifier| qualifier.name.clone())
-                .or_else(|| frame.repository.clone());
+                .or_else(|| frame.book.clone());
             let next_effective = spec_ref
                 .effective
                 .clone()
                 .or_else(|| frame.effective.clone());
             let Ok(next) = engine.spec_declaration(
-                next_repo.as_deref(),
+                next_book.as_deref(),
                 &spec_ref.name,
                 next_effective.as_ref(),
             ) else {
@@ -630,7 +630,7 @@ where
             };
             stack.push(Frame {
                 spec: next,
-                repository: next_repo,
+                book: next_book,
                 effective: next.effective_from().cloned(),
                 names: rest,
             });
@@ -718,7 +718,7 @@ where
     let source_type = spec.source_type.clone()?;
     let text = text_of(&source_type)?;
     let (start, end) = if qualifier {
-        repo_name_span(text).or_else(|| spec_name_span(text, spec.start_line))?
+        book_name_span(text).or_else(|| spec_name_span(text, spec.start_line))?
     } else {
         spec_name_span(text, spec.start_line)?
     };
@@ -769,14 +769,14 @@ fn spec_name_span(text: &str, start_line: usize) -> Option<(usize, usize)> {
     }
 }
 
-fn repo_name_span(text: &str) -> Option<(usize, usize)> {
+fn book_name_span(text: &str) -> Option<(usize, usize)> {
     let mut lexer = Lexer::new(text, &SourceType::Volatile);
     loop {
         let tok = lexer.next_token().ok()?;
         if tok.kind == TokenKind::Eof {
             return None;
         }
-        if tok.kind == TokenKind::Repo {
+        if tok.kind == TokenKind::Book {
             let name = lexer.next_logical_name().ok()?;
             return Some((name.span.start, name.span.end));
         }

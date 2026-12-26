@@ -922,7 +922,7 @@ rule total: runs -> sum runs.in_km
     assert_eq!(value(&response, "total"), "11");
 }
 
-/// Every `uses` that names the rows writes the factor of the repository input on them:
+/// Every `uses` that names the rows writes the factor of the book input on them:
 /// every row reads it, and evaluation data cannot supply it.
 #[test]
 fn rows_read_the_global_a_spec_writes() {

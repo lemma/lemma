@@ -170,8 +170,8 @@ fn instant(date: Option<&str>) -> Result<DateTimeValue, Error> {
         None => Ok(openapi::now()),
     }
 }
-fn selected<'a>(repo: Option<&'a str>, spec: &'a str) -> SpecName<'a> {
-    match repo {
+fn selected<'a>(book: Option<&'a str>, spec: &'a str) -> SpecName<'a> {
+    match book {
         Some(name) => (name, spec).into(),
         None => spec.into(),
     }
@@ -180,7 +180,7 @@ fn selected<'a>(repo: Option<&'a str>, spec: &'a str) -> SpecName<'a> {
 fn lemma_show(
     env: Env,
     resource: Handle,
-    repo: Option<String>,
+    book: Option<String>,
     spec: String,
     effective: Option<String>,
 ) -> Term {
@@ -189,7 +189,7 @@ fn lemma_show(
         env,
         instant(effective.as_deref())
             .and_then(|at| {
-                evaluation::Target::new(&engine, selected(repo.as_deref(), &spec), &at.to_string())
+                evaluation::Target::new(&engine, selected(book.as_deref(), &spec), &at.to_string())
             })
             .map(|p| openapi::request_document(&p)),
     )
@@ -198,33 +198,31 @@ fn lemma_show(
 fn lemma_source(
     env: Env,
     resource: Handle,
-    repo: Option<String>,
+    book: Option<String>,
     spec: Option<String>,
     effective: Option<String>,
 ) -> Term {
     let engine = resource.snapshot();
     if let Some(name) = spec {
         return match instant(effective.as_deref())
-            .and_then(|at| engine.declaration(selected(repo.as_deref(), &name), &at))
+            .and_then(|at| engine.declaration(selected(book.as_deref(), &name), &at))
         {
             Ok(s) => (atom::ok(), formatting::format_spec_refs(&[&s.declaration])).encode(env),
             Err(e) => failure(env, json!(e)),
         };
     }
-    let specs: Vec<_> = match repo.as_deref() {
+    let specs: Vec<_> = match book.as_deref() {
         Some(name) => engine.specs_in(name).map(|s| &s.declaration).collect(),
         None => engine
             .specs()
-            .filter(|s| s.repository.is_none())
+            .filter(|s| s.book.is_none())
             .map(|s| &s.declaration)
             .collect(),
     };
     let source = formatting::format_spec_refs(&specs);
-    match repo {
-        Some(name) if specs.is_empty() => {
-            failure(env, request(format!("unknown repository {name}")))
-        }
-        Some(name) => (atom::ok(), format!("repo {name}\n\n{source}")).encode(env),
+    match book {
+        Some(name) if specs.is_empty() => failure(env, request(format!("unknown book {name}"))),
+        Some(name) => (atom::ok(), format!("book {name}\n\n{source}")).encode(env),
         None => (atom::ok(), source).encode(env),
     }
 }
@@ -278,13 +276,13 @@ fn decode_evaluate_target(
     term: Term,
 ) -> Result<(Option<String>, String, Option<String>), rustler::Error> {
     let iter = MapIterator::new(term).ok_or(rustler::Error::BadArg)?;
-    let mut repository = None;
+    let mut book = None;
     let mut spec = None;
     let mut effective = None;
     for (key, value) in iter {
         let key_str = map_key_string(key)?;
         match key_str.as_str() {
-            "repo" | "repository" => repository = optional_string(value)?,
+            "book" => book = optional_string(value)?,
             "spec" => {
                 spec = Some(
                     value
@@ -303,7 +301,7 @@ fn decode_evaluate_target(
     let spec = spec.ok_or(rustler::Error::RaiseTerm(Box::new(
         "evaluate target must include :spec".to_string(),
     )))?;
-    Ok((repository, spec, effective))
+    Ok((book, spec, effective))
 }
 
 struct EvaluateOptions<'a> {
@@ -589,7 +587,7 @@ fn payload(data: Term) -> Result<Value, Value> {
 
 #[rustler::nif(schedule = "DirtyCpu")]
 fn lemma_run<'a>(env: Env<'a>, resource: Handle, target: Term<'a>, options: Term<'a>) -> Term<'a> {
-    let Ok((repo, spec, effective)) = decode_evaluate_target(target) else {
+    let Ok((book, spec, effective)) = decode_evaluate_target(target) else {
         return failure(env, request("Invalid evaluation target"));
     };
     let Ok(opts) = decode_evaluate_options(options) else {
@@ -597,7 +595,7 @@ fn lemma_run<'a>(env: Env<'a>, resource: Handle, target: Term<'a>, options: Term
     };
     let engine = resource.snapshot();
     let plan = match instant(effective.as_deref()).and_then(|at| {
-        evaluation::Target::new(&engine, selected(repo.as_deref(), &spec), &at.to_string())
+        evaluation::Target::new(&engine, selected(book.as_deref(), &spec), &at.to_string())
     }) {
         Ok(plan) => plan,
         Err(error) => return failure(env, json!(error)),

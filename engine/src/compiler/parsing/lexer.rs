@@ -7,7 +7,7 @@ use std::sync::Arc;
 pub enum TokenKind {
     // Keywords
     Spec,
-    Repo,
+    Book,
     Data,
     Rule,
     Unless,
@@ -119,7 +119,7 @@ pub enum TokenKind {
     // Identifiers
     Identifier,
 
-    /// Opaque spec / repo / registry name: optional `@` + `[A-Za-z0-9_./-]+`.
+    /// Opaque spec / book / registry name: optional `@` + `[A-Za-z0-9_./-]+`.
     LogicalName,
 
     // End of file
@@ -130,7 +130,7 @@ impl std::fmt::Display for TokenKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             TokenKind::Spec => write!(f, "'spec'"),
-            TokenKind::Repo => write!(f, "'repo'"),
+            TokenKind::Book => write!(f, "'book'"),
             TokenKind::Data => write!(f, "'data'"),
             TokenKind::Rule => write!(f, "'rule'"),
             TokenKind::Unless => write!(f, "'unless'"),
@@ -333,7 +333,7 @@ impl Lexer {
         self.lex_token()
     }
 
-    /// Opaque spec / repo / registry name for name positions only.
+    /// Opaque spec / book / registry name for name positions only.
     ///
     /// If a normal peek already materialized a prefix token, rewind and rescan
     /// so connectors (`/`, `.`, `-`) are absorbed into one [`TokenKind::LogicalName`].
@@ -818,7 +818,7 @@ macro_rules! lemma_keywords {
 
 lemma_keywords! {
     ("spec", Spec),
-    ("repo", Repo),
+    ("book", Book),
     ("data", Data),
     ("rule", Rule),
     ("unless", Unless),
@@ -893,7 +893,7 @@ pub fn is_keyword(kind: &TokenKind) -> bool {
     matches!(
         kind,
         TokenKind::Spec
-            | TokenKind::Repo
+            | TokenKind::Book
             | TokenKind::Data
             | TokenKind::Rule
             | TokenKind::Unless
@@ -1068,9 +1068,9 @@ pub fn can_be_unit_name(kind: &TokenKind) -> bool {
     matches!(kind, TokenKind::Identifier)
 }
 
-/// True when a bare (non-`@`) repository name spelling is a reserved keyword.
+/// True when a bare (non-`@`) book name spelling is a reserved keyword.
 #[must_use]
-pub fn is_reserved_repository_name(name: &str) -> bool {
+pub fn is_reserved_book_name(name: &str) -> bool {
     is_keyword(&keyword_from_identifier(name))
 }
 

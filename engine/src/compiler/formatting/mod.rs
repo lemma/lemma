@@ -49,14 +49,14 @@ pub fn format_spec_refs(specs: &[&LemmaSpec]) -> String {
     out
 }
 
-/// Format a [`ParseResult`] (repository groups + specs) into canonical Lemma source.
+/// Format a [`ParseResult`] (book groups + specs) into canonical Lemma source.
 #[must_use]
 pub fn format_parse_result(result: &ParseResult) -> String {
     let mut blocks: Vec<String> = Vec::new();
-    for (repo, specs) in &result.repositories {
+    for (book, specs) in &result.books {
         let mut prefix = String::new();
-        if let Some(name) = repo.name.as_deref() {
-            prefix.push_str("repo ");
+        if let Some(name) = book.name.as_deref() {
+            prefix.push_str("book ");
             prefix.push_str(name);
             prefix.push_str("\n\n");
         }

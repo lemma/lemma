@@ -1,4 +1,4 @@
-repo @payroll/contracts
+book @payroll/contracts
 spec shift
 data hours: number
 spec timesheet

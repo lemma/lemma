@@ -15,7 +15,7 @@ defmodule Lemma do
 
   @type engine :: reference()
   @type spec_name :: String.t()
-  @type repository :: String.t() | nil
+  @type book :: String.t() | nil
   @type sources :: String.t() | %{String.t() => String.t()} | [{String.t(), String.t()}]
 
   @doc "Returns the engine version."
@@ -49,7 +49,7 @@ defmodule Lemma do
     do: Native.lemma_remove(engine, label) |> Native.decode_error()
 
   @doc """
-  Downloads a LemmaBase repository. Pass the returned `"id"` and `"source"`
+  Downloads a LemmaBase book. Pass the returned `"id"` and `"source"`
   to `load/2` to make its specs available.
 
   The transport receives the URL and headers and returns
@@ -57,9 +57,9 @@ defmodule Lemma do
   """
   @spec install(engine(), String.t(), (String.t(), [{String.t(), String.t()}] -> term())) ::
           {:ok, map()} | {:error, [map()]}
-  def install(engine, repository, transport \\ &Lemma.Transport.get/2)
-      when is_binary(repository) and is_function(transport, 2) do
-    install_step(Native.lemma_install_start(engine, repository), transport)
+  def install(engine, book, transport \\ &Lemma.Transport.get/2)
+      when is_binary(book) and is_function(transport, 2) do
+    install_step(Native.lemma_install_start(engine, book), transport)
   end
 
   defp install_step({:fetch, url, headers, install}, transport) do
@@ -69,24 +69,24 @@ defmodule Lemma do
 
   defp install_step({:finished, result}, _transport), do: Native.decode_json(result)
 
-  @doc "Lists spec versions grouped by repository."
+  @doc "Lists spec versions grouped by book."
   @spec specs(engine()) :: {:ok, [map()]} | {:error, map()}
   def specs(engine), do: Native.lemma_specs(engine) |> Native.decode_json()
 
   @doc "Returns the selected version's JSON Schema for inputs and its rule definitions."
-  @spec show(engine(), repository(), spec_name(), String.t() | nil) ::
+  @spec show(engine(), book(), spec_name(), String.t() | nil) ::
           {:ok, map()} | {:error, map()}
-  def show(engine, repository, spec, effective \\ nil),
-    do: Native.lemma_show(engine, repository, spec, effective) |> Native.decode_json()
+  def show(engine, book, spec, effective \\ nil),
+    do: Native.lemma_show(engine, book, spec, effective) |> Native.decode_json()
 
-  @doc "Returns formatted source for a repository or a selected spec version."
-  @spec source(engine(), repository(), spec_name() | nil, String.t() | nil) ::
+  @doc "Returns formatted source for a book or a selected spec version."
+  @spec source(engine(), book(), spec_name() | nil, String.t() | nil) ::
           {:ok, String.t()} | {:error, map()}
-  def source(engine, repository, spec \\ nil, effective \\ nil),
-    do: Native.lemma_source(engine, repository, spec, effective) |> Native.decode_error()
+  def source(engine, book, spec \\ nil, effective \\ nil),
+    do: Native.lemma_source(engine, book, spec, effective) |> Native.decode_error()
 
   @doc """
-  Evaluates a target such as `%{spec: "pricing", repository: "sales", effective: "2026-01-01"}`.
+  Evaluates a target such as `%{spec: "pricing", book: "sales", effective: "2026-01-01"}`.
   Only `:spec` is required in the target. Options include `:data`, `:rules`, `:explain` and `:explain_levels`.
 
   With `:explain_levels` an explanation stops after that number of levels of rules. A step with

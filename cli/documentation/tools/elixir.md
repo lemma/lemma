@@ -38,7 +38,7 @@ total = Lemma.Response.from_map(raw).results["total"]
 %{"name" => "total", "graph" => graph} = total.explanation
 ```
 
-The target requires a spec name. Add `repository: "sales"` for a named repository and `effective: "2026-03-01"` to select a version by date. Omitting `:rules` evaluates all rules. Each evaluation takes independent inputs. `now` is required: the moment of the calculation. Use `DateTime.to_iso8601(DateTime.utc_now())` for the current moment.
+The target requires a spec name. Add `book: "sales"` for a named book and `effective: "2026-03-01"` to select a version by date. Omitting `:rules` evaluates all rules. Each evaluation takes independent inputs. `now` is required: the moment of the calculation. Use `DateTime.to_iso8601(DateTime.utc_now())` for the current moment.
 
 Use integers, decimal strings, booleans and single-unit maps such as `%{"eur" => "12.50"}`. Lists accept values or maps for individual rows. Use `"items.2.price"` to address the second row's price. An omitted or `nil` field supplies no value. A float, a `nil` list item or an attempt to override a field sealed by `with` produces a request error.
 
@@ -72,11 +72,11 @@ Invalid source, selection or input returns `{:error, diagnostic}`. Loading and i
 :ok = Lemma.remove(engine, "pricing.lemma")
 ```
 
-`Lemma.specs/1` groups versions by repository and includes the embedded `lemma std` spec. `Lemma.show/4` returns the input schema, the selected version's time window and its rule definitions. `Lemma.Show.from_map/1` exposes the properties, row schemas and rules as typed structs.
+`Lemma.specs/1` groups versions by book and includes the embedded `lemma std` spec. `Lemma.show/4` returns the input schema, the selected version's time window and its rule definitions. `Lemma.Show.from_map/1` exposes the properties, row schemas and rules as typed structs.
 
 ## Install from LemmaBase
 
-Fetch a dependency and load it using its repository ID. To supply a custom transport, pass a function accepting the URL and headers to `Lemma.install/3`.
+Fetch a dependency and load it using its book ID. To supply a custom transport, pass a function accepting the URL and headers to `Lemma.install/3`.
 
 ```elixir
 {:ok, %{"id" => id, "source" => code}} = Lemma.install(engine, "@iso/countries")

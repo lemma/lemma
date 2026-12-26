@@ -8,9 +8,9 @@ use serde_json::{json, Value};
 
 const EFFECTIVE: &str = "2026-06-01";
 
-fn observed(engine: &Engine, repository: Option<&str>, name: &str) -> Value {
-    let plan = match repository {
-        Some(repository) => engine.plan((repository, name)),
+fn observed(engine: &Engine, book: Option<&str>, name: &str) -> Value {
+    let plan = match book {
+        Some(book) => engine.plan((book, name)),
         None => engine.plan(name),
     }
     .unwrap_or_else(|error| panic!("{name} plans: {error}"));
@@ -41,17 +41,17 @@ fn assert_shared_like_separate(file: &str, code: &str) {
         .specs()
         .map(|spec| {
             (
-                spec.repository.as_ref().map(|name| name.to_string()),
+                spec.book.as_ref().map(|name| name.to_string()),
                 spec.declaration.name.clone(),
             )
         })
         .collect();
     names.dedup();
     assert!(!names.is_empty(), "{file} declares specs");
-    for (repository, name) in &names {
+    for (book, name) in &names {
         assert_eq!(
-            observed(&shared, repository.as_deref(), name),
-            observed(&loaded(), repository.as_deref(), name),
+            observed(&shared, book.as_deref(), name),
+            observed(&loaded(), book.as_deref(), name),
             "{file}: {name} planned differently"
         );
     }
@@ -73,7 +73,7 @@ fn shared_spec_types_plan_like_separate_passes() {
                 path.extension()
                     .is_some_and(|extension| extension == "lemma")
             })
-            // Reads `@iso/countries`, a repository installed from a registry.
+            // Reads `@iso/countries`, a book installed from a registry.
             .filter(|path| !path.ends_with("12_registry_references.lemma"))
             .collect();
         paths.sort();

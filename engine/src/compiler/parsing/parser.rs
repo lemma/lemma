@@ -3,7 +3,7 @@ use crate::compiler::limits::ResourceLimits;
 use crate::compiler::parsing::ast::{try_parse_type_constraint_command, *};
 use crate::compiler::parsing::lexer::{
     can_be_label, can_be_spec_name_spelling, can_be_unit_name, is_boolean_keyword, is_keyword,
-    is_math_function, is_prefix_rounding, is_reserved_repository_name, is_spec_body_keyword,
+    is_math_function, is_prefix_rounding, is_reserved_book_name, is_spec_body_keyword,
     token_is_calendar_period_marker, token_kind_to_boolean_value,
     token_kind_to_conversion_type_kind, token_kind_to_primitive, Lexer, LexerCheckpoint, Token,
     TokenKind,
@@ -15,44 +15,41 @@ use std::sync::Arc;
 
 #[derive(Debug)]
 pub struct ParseResult {
-    pub repositories: IndexMap<Arc<LemmaRepository>, Vec<LemmaSpec>>,
+    pub books: IndexMap<Arc<LemmaBook>, Vec<LemmaSpec>>,
     pub expression_count: usize,
 }
 
 impl ParseResult {
-    /// Specs in parse order: repository groups follow declaration order; specs within each group follow source order.
+    /// Specs in parse order: book groups follow declaration order; specs within each group follow source order.
     #[must_use]
     pub fn flatten_specs(&self) -> Vec<&LemmaSpec> {
-        self.repositories
-            .values()
-            .flat_map(|specs| specs.iter())
-            .collect()
+        self.books.values().flat_map(|specs| specs.iter()).collect()
     }
 
     #[must_use]
     pub fn into_flattened_specs(self) -> Vec<LemmaSpec> {
-        self.repositories.into_values().flatten().collect()
+        self.books.into_values().flatten().collect()
     }
 }
 
-/// Parse a standalone repository qualifier string (trimmed). Requires EOF after
+/// Parse a standalone book qualifier string (trimmed). Requires EOF after
 /// the qualifier so callers can reject URL/path injection in install ids.
-pub fn parse_repository_qualifier_str(
+pub fn parse_book_qualifier_str(
     input: &str,
-) -> Result<crate::compiler::parsing::ast::RepositoryQualifier, Error> {
+) -> Result<crate::compiler::parsing::ast::BookQualifier, Error> {
     let limits = ResourceLimits::representation();
     let mut parser = Parser::new(
         input.trim(),
         crate::compiler::parsing::source::SourceType::Volatile,
         &limits,
     );
-    let (qualifier, _) = parser.parse_repository_qualifier()?;
+    let (qualifier, _) = parser.parse_book_qualifier()?;
     if !parser.at(&TokenKind::Eof)? {
         let tok = *parser.peek()?;
         return Err(parser.error_at_token(
             &tok,
             format!(
-                "Unexpected {} after repository qualifier '{}'",
+                "Unexpected {} after book qualifier '{}'",
                 tok.kind, qualifier.name
             ),
         ));
@@ -109,9 +106,9 @@ pub fn parse(
     }
 
     let mut parser = Parser::new(content, source_type, limits);
-    let repositories = parser.parse_file()?;
+    let books = parser.parse_file()?;
     let mut result = ParseResult {
-        repositories,
+        books,
         expression_count: parser.expression_count,
     };
     canonicalize_parse_result(&mut result);
@@ -119,20 +116,20 @@ pub fn parse(
 }
 
 fn canonicalize_parse_result(result: &mut ParseResult) {
-    let old = std::mem::take(&mut result.repositories);
-    let mut new_map: IndexMap<Arc<LemmaRepository>, Vec<LemmaSpec>> = IndexMap::new();
-    for (repo, mut specs) in old {
-        let mut canonical_repo = (*repo).clone();
-        canonicalize_repository(&mut canonical_repo);
+    let old = std::mem::take(&mut result.books);
+    let mut new_map: IndexMap<Arc<LemmaBook>, Vec<LemmaSpec>> = IndexMap::new();
+    for (book, mut specs) in old {
+        let mut canonical_book = (*book).clone();
+        canonicalize_book(&mut canonical_book);
         for spec in &mut specs {
             canonicalize_lemma_spec(spec);
         }
         new_map
-            .entry(Arc::new(canonical_repo))
+            .entry(Arc::new(canonical_book))
             .or_default()
             .extend(specs);
     }
-    result.repositories = new_map;
+    result.books = new_map;
 }
 
 /// Parser position to rewind to after a speculative parse.
@@ -306,34 +303,33 @@ impl Parser {
     // Top-level: file and spec
     // ========================================================================
 
-    fn parse_file(&mut self) -> Result<IndexMap<Arc<LemmaRepository>, Vec<LemmaSpec>>, Error> {
-        let mut map: IndexMap<Arc<LemmaRepository>, Vec<LemmaSpec>> = IndexMap::new();
-        let mut current_repo = Arc::new(LemmaRepository::new(None));
+    fn parse_file(&mut self) -> Result<IndexMap<Arc<LemmaBook>, Vec<LemmaSpec>>, Error> {
+        let mut map: IndexMap<Arc<LemmaBook>, Vec<LemmaSpec>> = IndexMap::new();
+        let mut current_book = Arc::new(LemmaBook::new(None));
 
         loop {
             if self.at(&TokenKind::Eof)? {
                 break;
             }
 
-            if self.at(&TokenKind::Repo)? {
-                let repo_token = self.expect(&TokenKind::Repo)?;
-                let start_line = repo_token.span.line;
-                let (qualifier, _) = self.parse_repository_qualifier()?;
+            if self.at(&TokenKind::Book)? {
+                let book_token = self.expect(&TokenKind::Book)?;
+                let start_line = book_token.span.line;
+                let (qualifier, _) = self.parse_book_qualifier()?;
                 crate::compiler::limits::check_name_length(
                     &qualifier.name,
-                    "repository",
-                    Some(Source::new(self.source_type(), repo_token.span)),
+                    "book",
+                    Some(Source::new(self.source_type(), book_token.span)),
                 )?;
-                current_repo = Arc::new(
-                    LemmaRepository::new(Some(qualifier.name)).with_start_line(start_line),
-                );
-                map.entry(Arc::clone(&current_repo)).or_default();
+                current_book =
+                    Arc::new(LemmaBook::new(Some(qualifier.name)).with_start_line(start_line));
+                map.entry(Arc::clone(&current_book)).or_default();
                 continue;
             }
 
             if self.at_any(&[TokenKind::Global, TokenKind::Spec])? {
                 let spec = self.parse_spec()?;
-                map.entry(Arc::clone(&current_repo)).or_default().push(spec);
+                map.entry(Arc::clone(&current_book)).or_default().push(spec);
                 continue;
             }
 
@@ -341,10 +337,10 @@ impl Parser {
             return Err(self.error_at_token_with_suggestion(
                 &token,
                 format!(
-                    "Expected a top-level `repo` or `spec` declaration, found {}",
+                    "Expected a top-level `book` or `spec` declaration, found {}",
                     token.kind
                 ),
-                "Each Lemma file is a sequence of optional `repo <name>` sections followed by `spec <name>` blocks",
+                "Each Lemma file is a sequence of optional `book <name>` sections followed by `spec <name>` blocks",
             ));
         }
 
@@ -415,7 +411,7 @@ impl Parser {
                     let uses_data = self.parse_uses_statement()?;
                     data.push(uses_data);
                 }
-                TokenKind::Global | TokenKind::Spec | TokenKind::Repo | TokenKind::Eof => break,
+                TokenKind::Global | TokenKind::Spec | TokenKind::Book | TokenKind::Eof => break,
                 TokenKind::With => {
                     let token = self.next()?;
                     return Err(self.error_at_token_with_suggestion(
@@ -461,10 +457,10 @@ impl Parser {
         let tok = self.next_logical_name()?;
         if tok.text.of(&self.source).starts_with('@') {
             return Err(Error::parsing(
-                "'@' is not allowed in spec names; it is valid for repository names (`repo @org/name`) and qualifiers (`uses @org/name`)",
+                "'@' is not allowed in spec names; it is valid for book names (`book @org/name`) and qualifiers (`uses @org/name`)",
                 self.make_source(tok.span),
                 Some(
-                    "Write `spec my_spec`, then reference registry specs as `uses alias: @org/repo spec_name` or `data x: alias.TypeName` after importing with `uses`.",
+                    "Write `spec my_spec`, then reference registry specs as `uses alias: @org/book spec_name` or `data x: alias.TypeName` after importing with `uses`.",
                 ),
             ));
         }
@@ -480,9 +476,9 @@ impl Parser {
         Ok((tok.text.of(&self.source).to_string(), tok.span))
     }
 
-    /// A spec or repository name has no `.`: `.` separates path segments (`alias.Type`,
+    /// A spec or book name has no `.`: `.` separates path segments (`alias.Type`,
     /// `policy.rate`), so a dotted name would make those paths
-    /// ambiguous. `kind` is `spec` or `repository`.
+    /// ambiguous. `kind` is `spec` or `book`.
     fn reject_dotted_name(&self, kind: &str, name: &str, span: Span) -> Result<(), Error> {
         if !name.contains('.') {
             return Ok(());
@@ -497,56 +493,56 @@ impl Parser {
         ))
     }
 
-    /// Parse a repository qualifier as one opaque [`TokenKind::LogicalName`].
-    fn parse_repository_qualifier(&mut self) -> Result<(RepositoryQualifier, Span), Error> {
+    /// Parse a book qualifier as one opaque [`TokenKind::LogicalName`].
+    fn parse_book_qualifier(&mut self) -> Result<(BookQualifier, Span), Error> {
         let tok = self.next_logical_name()?;
         if !tok.text.of(&self.source).starts_with('@')
-            && is_reserved_repository_name(tok.text.of(&self.source))
+            && is_reserved_book_name(tok.text.of(&self.source))
         {
             return Err(self.error_at_token(
                 &tok,
                 format!(
-                    "'{}' is a reserved keyword and cannot be used as a repository name",
+                    "'{}' is a reserved keyword and cannot be used as a book name",
                     tok.text.of(&self.source).to_ascii_lowercase()
                 ),
             ));
         }
-        self.reject_dotted_name("repository", tok.text.of(&self.source), tok.span)?;
+        self.reject_dotted_name("book", tok.text.of(&self.source), tok.span)?;
         Ok((
-            RepositoryQualifier {
+            BookQualifier {
                 name: tok.text.of(&self.source).to_string(),
             },
             tok.span,
         ))
     }
 
-    /// Parses `[<repository_qualifier>] <spec> [<effective>]`
+    /// Parses `[<book_qualifier>] <spec> [<effective>]`
     pub fn parse_spec_ref_target(&mut self) -> Result<SpecRef, Error> {
         let first = self.next_logical_name()?;
-        let mut repository = None;
-        let mut repository_span = None;
+        let mut book = None;
+        let mut book_span = None;
         let (spec_name, spec_name_span) = if first.text.of(&self.source).starts_with('@') {
-            self.reject_dotted_name("repository", first.text.of(&self.source), first.span)?;
-            repository = Some(RepositoryQualifier {
+            self.reject_dotted_name("book", first.text.of(&self.source), first.span)?;
+            book = Some(BookQualifier {
                 name: first.text.of(&self.source).to_string(),
             });
-            repository_span = Some(first.span);
+            book_span = Some(first.span);
             self.parse_spec_name()?
         } else if can_be_label(&self.peek()?.kind) {
-            if is_reserved_repository_name(first.text.of(&self.source)) {
+            if is_reserved_book_name(first.text.of(&self.source)) {
                 return Err(self.error_at_token(
                     &first,
                     format!(
-                        "'{}' is a reserved keyword and cannot be used as a repository name",
+                        "'{}' is a reserved keyword and cannot be used as a book name",
                         first.text.of(&self.source).to_ascii_lowercase()
                     ),
                 ));
             }
-            self.reject_dotted_name("repository", first.text.of(&self.source), first.span)?;
-            repository = Some(RepositoryQualifier {
+            self.reject_dotted_name("book", first.text.of(&self.source), first.span)?;
+            book = Some(BookQualifier {
                 name: first.text.of(&self.source).to_string(),
             });
-            repository_span = Some(first.span);
+            book_span = Some(first.span);
             self.parse_spec_name()?
         } else {
             (first.text.of(&self.source).to_string(), first.span)
@@ -555,16 +551,12 @@ impl Parser {
         let effective = self.parse_spec_ref_trailing_effective()?;
         let target_span = self.span_covering(&spec_name_span, &self.last_span);
 
-        let has_repository = repository.is_some();
+        let has_book = book.is_some();
         Ok(SpecRef {
             name: spec_name,
-            repository,
+            book,
             effective,
-            repository_span: if has_repository {
-                repository_span
-            } else {
-                None
-            },
+            book_span: if has_book { book_span } else { None },
             target_span: Some(target_span),
         })
     }
@@ -926,7 +918,7 @@ impl Parser {
     }
 
     /// Parse a single `uses` item after `uses`: `[alias ':']` then
-    /// [`Self::parse_spec_ref_target`] (optional repository qualifier, spec name, optional
+    /// [`Self::parse_spec_ref_target`] (optional book qualifier, spec name, optional
     /// effective date pin).
     fn parse_uses_item(&mut self, start_span: &Span) -> Result<LemmaData, Error> {
         let first = *self.peek()?;
@@ -1544,7 +1536,7 @@ impl Parser {
 
     /// Parse a parent type, including optional `range` / `list` suffixes.
     ///
-    /// List and type parents are bare names. Pin and `@repo` belong on `uses`.
+    /// List and type parents are bare names. Pin and `@book` belong on `uses`.
     fn parse_parent_type(&mut self) -> Result<ParentType, Error> {
         let peek = *self.peek()?;
         let base = if let Some(primitive) = token_kind_to_primitive(&peek.kind) {
@@ -1584,13 +1576,13 @@ impl Parser {
         }
     }
 
-    /// Custom or qualified type name. `@repo` and a trailing pin are parse Errors.
+    /// Custom or qualified type name. `@book` and a trailing pin are parse Errors.
     fn parse_custom_or_spec_element_parent(&mut self) -> Result<ParentType, Error> {
         let peek = *self.peek()?;
         if peek.text.of(&self.source).starts_with('@') {
             return Err(self.error_at_token_with_suggestion(
                 &peek,
-                "A repository qualifier is not valid on a type or list element",
+                "A book qualifier is not valid on a type or list element",
                 "Write `uses @carrier/tariffs rate`, then `data rates: rate list` or `rule rates: rate list`.",
             ));
         }
@@ -2834,7 +2826,7 @@ impl Parser {
             TokenKind::Comma,
             TokenKind::Eof,
             TokenKind::Spec,
-            TokenKind::Repo,
+            TokenKind::Book,
             TokenKind::Uses,
         ])? || is_spec_body_keyword(&self.peek()?.kind))
     }
@@ -2942,7 +2934,7 @@ impl Parser {
 
     fn parse_not_in_calendar_suffix(
         &mut self,
-        repository: ExprId,
+        book: ExprId,
         start_span: Span,
     ) -> Result<ExprId, Error> {
         self.expect(&TokenKind::Not)?;
@@ -2952,7 +2944,7 @@ impl Parser {
         let end = self.peek()?.span;
         let span = self.span_covering(&start_span, &end);
         self.new_expression(
-            ExpressionKind::DateCalendar(DateCalendarKind::NotIn, unit, repository),
+            ExpressionKind::DateCalendar(DateCalendarKind::NotIn, unit, book),
             self.make_source(span),
         )
     }
@@ -3027,7 +3019,7 @@ impl Parser {
 
     /// True when the next token can follow a completed suffix expression (no further operands).
     ///
-    /// Must include every token that can start the next spec-body item, a new `spec`/`repo`,
+    /// Must include every token that can start the next spec-body item, a new `spec`/`book`,
     /// or end the file. See `parse_unit_conversion_before_expression_boundaries` in `parsing/mod.rs`.
     fn at_expression_suffix_end(&mut self) -> Result<bool, Error> {
         Ok(self.at_any(&[TokenKind::And, TokenKind::Or])?
@@ -3038,7 +3030,7 @@ impl Parser {
             || self.at(&TokenKind::Arrow)?
             || self.at(&TokenKind::Comma)?
             || self.at(&TokenKind::Spec)?
-            || self.at(&TokenKind::Repo)?
+            || self.at(&TokenKind::Book)?
             || self.at(&TokenKind::Uses)?
             || is_spec_body_keyword(&self.peek()?.kind))
     }
@@ -3290,7 +3282,7 @@ impl Parser {
                 } else if self.at(&TokenKind::Not)? {
                     Ok(ExprStep::Enter(ExprTask::NotExpression))
                 } else {
-                    Ok(ExprStep::Enter(ExprTask::RepositoryWithSuffix))
+                    Ok(ExprStep::Enter(ExprTask::BookWithSuffix))
                 }
             }
             ExprTask::VetoStatus => {
@@ -3337,26 +3329,25 @@ impl Parser {
                     keyword: "not".to_string(),
                 }))
             }
-            ExprTask::RepositoryWithSuffix => {
+            ExprTask::BookWithSuffix => {
                 let start_span = self.peek()?.span;
-                frames.push(ExprCont::RepositorySuffix { start_span });
+                frames.push(ExprCont::BookSuffix { start_span });
                 Ok(ExprStep::Enter(ExprTask::Pipe))
             }
             ExprTask::Pipe => {
                 let start_span = self.peek()?.span;
                 frames.push(ExprCont::PipeFirst { start_span });
-                Ok(ExprStep::Enter(ExprTask::RepositoryExpression))
+                Ok(ExprStep::Enter(ExprTask::BookExpression))
             }
             ExprTask::ComparisonSuffix { left, start_span } => {
                 self.enter_comparison_suffix(left, start_span, frames)
             }
-            ExprTask::InSuffix {
-                repository,
-                start_span,
-            } => self.enter_in_suffix(repository, start_span, frames),
-            ExprTask::RepositoryExpression => {
+            ExprTask::InSuffix { book, start_span } => {
+                self.enter_in_suffix(book, start_span, frames)
+            }
+            ExprTask::BookExpression => {
                 let start_span = self.peek()?.span;
-                frames.push(ExprCont::RepositoryFirst { start_span });
+                frames.push(ExprCont::BookFirst { start_span });
                 Ok(ExprStep::Enter(ExprTask::Term { allow_as: true }))
             }
             ExprTask::Term { allow_as } => {
@@ -3675,11 +3666,11 @@ impl Parser {
                     self.make_source(span),
                 ))
             }
-            ExprCont::RepositorySuffix { start_span } => {
-                self.continue_repository(expr_of(value), start_span, frames)
+            ExprCont::BookSuffix { start_span } => {
+                self.continue_book(expr_of(value), start_span, frames)
             }
-            ExprCont::ContinueRepository { start_span } => {
-                self.continue_repository(expr_of(value), start_span, frames)
+            ExprCont::ContinueBook { start_span } => {
+                self.continue_book(expr_of(value), start_span, frames)
             }
             ExprCont::ComparisonRight {
                 left,
@@ -3697,7 +3688,7 @@ impl Parser {
             ExprCont::InOffset {
                 direction,
                 rel_kind,
-                repository,
+                book,
                 start_span,
             } => {
                 let offset = expr_of(value);
@@ -3708,26 +3699,23 @@ impl Parser {
                 )?;
                 let span = self.span_covering(&start_span, &offset_end_span);
                 expr_step(self.new_expression(
-                    ExpressionKind::RangeContainment(repository, range),
+                    ExpressionKind::RangeContainment(book, range),
                     self.make_source(span),
                 ))
             }
-            ExprCont::InRange {
-                repository,
-                start_span,
-            } => {
+            ExprCont::InRange { book, start_span } => {
                 let range = expr_of(value);
                 let end_span = self.expr_span(range).unwrap_or(start_span);
                 let span = self.span_covering(&start_span, &end_span);
                 expr_step(self.new_expression(
-                    ExpressionKind::RangeContainment(repository, range),
+                    ExpressionKind::RangeContainment(book, range),
                     self.make_source(span),
                 ))
             }
-            ExprCont::RepositoryFirst { start_span } => {
-                self.repository_chain(expr_of(value), Vec::new(), start_span, frames)
+            ExprCont::BookFirst { start_span } => {
+                self.book_chain(expr_of(value), Vec::new(), start_span, frames)
             }
-            ExprCont::RepositoryOperand {
+            ExprCont::BookOperand {
                 first,
                 mut steps,
                 start_span,
@@ -3756,7 +3744,7 @@ impl Parser {
                     operand,
                     source_location: self.make_source(span),
                 });
-                self.repository_chain(first, steps, start_span, frames)
+                self.book_chain(first, steps, start_span, frames)
             }
             ExprCont::TermFirst {
                 allow_as,
@@ -4278,7 +4266,7 @@ impl Parser {
         expr_step(Ok(operand))
     }
 
-    fn continue_repository(
+    fn continue_book(
         &mut self,
         mut expr: ExprId,
         start_span: Span,
@@ -4297,9 +4285,9 @@ impl Parser {
                 continue;
             }
             if kind == TokenKind::In {
-                frames.push(ExprCont::ContinueRepository { start_span });
+                frames.push(ExprCont::ContinueBook { start_span });
                 return Ok(ExprStep::Enter(ExprTask::InSuffix {
-                    repository: expr,
+                    book: expr,
                     start_span,
                 }));
             }
@@ -4393,7 +4381,7 @@ impl Parser {
 
     fn enter_in_suffix(
         &mut self,
-        repository: ExprId,
+        book: ExprId,
         start_span: Span,
         frames: &mut Vec<ExprCont>,
     ) -> Result<ExprStep, Error> {
@@ -4419,7 +4407,7 @@ impl Parser {
                 let end = self.peek()?.span;
                 let span = self.span_covering(&start_span, &end);
                 return expr_step(self.new_expression(
-                    ExpressionKind::DateCalendar(cal_kind, unit, repository),
+                    ExpressionKind::DateCalendar(cal_kind, unit, book),
                     self.make_source(span),
                 ));
             }
@@ -4436,7 +4424,7 @@ impl Parser {
                 let end = self.peek()?.span;
                 let span = self.span_covering(&start_span, &end);
                 return expr_step(self.new_expression(
-                    ExpressionKind::DateRelative(rel_kind, repository),
+                    ExpressionKind::DateRelative(rel_kind, book),
                     self.make_source(span),
                 ));
             }
@@ -4444,10 +4432,10 @@ impl Parser {
             frames.push(ExprCont::InOffset {
                 direction: direction.span,
                 rel_kind,
-                repository,
+                book,
                 start_span,
             });
-            return Ok(ExprStep::Enter(ExprTask::RepositoryExpression));
+            return Ok(ExprStep::Enter(ExprTask::BookExpression));
         }
 
         if token_is_calendar_period_marker(&self.source, &peeked) {
@@ -4456,16 +4444,13 @@ impl Parser {
             let end = self.peek()?.span;
             let span = self.span_covering(&start_span, &end);
             return expr_step(self.new_expression(
-                ExpressionKind::DateCalendar(DateCalendarKind::Current, unit, repository),
+                ExpressionKind::DateCalendar(DateCalendarKind::Current, unit, book),
                 self.make_source(span),
             ));
         }
 
-        frames.push(ExprCont::InRange {
-            repository,
-            start_span,
-        });
-        Ok(ExprStep::Enter(ExprTask::RepositoryExpression))
+        frames.push(ExprCont::InRange { book, start_span });
+        Ok(ExprStep::Enter(ExprTask::BookExpression))
     }
 
     /// A bare mathematical operand takes a signed factor and, if present, a
@@ -4530,7 +4515,7 @@ impl Parser {
                     kind: rel_kind,
                     start_span,
                 });
-                Ok(ExprStep::Enter(ExprTask::RepositoryExpression))
+                Ok(ExprStep::Enter(ExprTask::BookExpression))
             }
             TokenKind::StringLit => {
                 let tok = self.next()?;
@@ -4590,7 +4575,7 @@ impl Parser {
                 if tok.text.of(&self.source).starts_with('@') {
                     return Err(self.error_at_token_with_suggestion(
                         &tok,
-                        "A repository qualifier is not valid on a type or list element",
+                        "A book qualifier is not valid on a type or list element",
                         "Write `uses @carrier/tariffs rate`, then `data rates: rate list` or `rule rates: rate list`.",
                     ));
                 }
@@ -4767,7 +4752,7 @@ impl Parser {
         let start = self.peek()?.span;
         let op = self.parse_row_condition_operator()?;
         frames.push(ExprCont::ValuePredicateLeaf { op, start });
-        Ok(ExprStep::Enter(ExprTask::RepositoryExpression))
+        Ok(ExprStep::Enter(ExprTask::BookExpression))
     }
 
     fn predicate_instance_end(
@@ -4863,7 +4848,7 @@ impl Parser {
         Ok(ExprStep::Yield(ExprVal::Exprs(arguments)))
     }
 
-    fn repository_chain(
+    fn book_chain(
         &mut self,
         first: ExprId,
         steps: Vec<ChainStep<ArithmeticComputation>>,
@@ -4879,7 +4864,7 @@ impl Parser {
             TokenKind::Minus => ArithmeticComputation::Subtract,
             _ => unreachable!("BUG: only + and - should reach here"),
         };
-        frames.push(ExprCont::RepositoryOperand {
+        frames.push(ExprCont::BookOperand {
             first,
             steps,
             start_span,
@@ -5016,18 +5001,18 @@ enum ExprTask {
     LogicalOperand,
     VetoStatus,
     NotExpression,
-    RepositoryWithSuffix,
+    BookWithSuffix,
     ComparisonSuffix {
         left: ExprId,
         start_span: Span,
     },
     InSuffix {
-        repository: ExprId,
+        book: ExprId,
         start_span: Span,
     },
     /// Comparison operand: an arithmetic expression followed by any `->` commands.
     Pipe,
-    RepositoryExpression,
+    BookExpression,
     Term {
         allow_as: bool,
     },
@@ -5127,10 +5112,10 @@ enum ExprCont {
     Negation {
         start_span: Span,
     },
-    RepositorySuffix {
+    BookSuffix {
         start_span: Span,
     },
-    ContinueRepository {
+    ContinueBook {
         start_span: Span,
     },
     ComparisonRight {
@@ -5141,17 +5126,17 @@ enum ExprCont {
     InOffset {
         direction: Span,
         rel_kind: DateRelativeKind,
-        repository: ExprId,
+        book: ExprId,
         start_span: Span,
     },
     InRange {
-        repository: ExprId,
+        book: ExprId,
         start_span: Span,
     },
-    RepositoryFirst {
+    BookFirst {
         start_span: Span,
     },
-    RepositoryOperand {
+    BookOperand {
         first: ExprId,
         steps: Vec<ChainStep<ArithmeticComputation>>,
         start_span: Span,

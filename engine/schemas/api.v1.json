@@ -50,7 +50,7 @@
         "name": {
           "type": "string"
         },
-        "repository": {
+        "book": {
           "type": [
             "string",
             "null"
@@ -101,7 +101,7 @@
       },
       "required": [
         "name",
-        "repository",
+        "book",
         "dependency",
         "effective_from",
         "global",
@@ -261,7 +261,7 @@
             "source": {
               "$ref": "#/$defs/Span"
             },
-            "repository": {
+            "book": {
               "type": "string"
             },
             "registry_kind": {
@@ -282,7 +282,7 @@
           },
           "required": [
             "source",
-            "repository",
+            "book",
             "registry_kind",
             "kind",
             "message"
@@ -295,21 +295,21 @@
             "source": {
               "$ref": "#/$defs/Span"
             },
-            "repository": {
+            "book": {
               "type": "string"
             },
             "spec": {
               "type": "string"
             },
             "kind": {
-              "const": "missing_repository"
+              "const": "missing_book"
             },
             "message": {
               "type": "string"
             }
           },
           "required": [
-            "repository",
+            "book",
             "spec",
             "kind",
             "message"
@@ -322,7 +322,7 @@
             "request_kind": {
               "const": "spec_not_found"
             },
-            "repository": {
+            "book": {
               "type": [
                 "string",
                 "null"
@@ -340,7 +340,7 @@
           },
           "required": [
             "request_kind",
-            "repository",
+            "book",
             "spec",
             "kind",
             "message"
@@ -973,7 +973,7 @@
             "$ref": "#/$defs/Violation"
           }
         },
-        "repository": {
+        "book": {
           "type": [
             "string",
             "null"
@@ -1037,7 +1037,7 @@
         "value",
         "formatted",
         "violations",
-        "repository",
+        "book",
         "spec",
         "effective_from",
         "instance",

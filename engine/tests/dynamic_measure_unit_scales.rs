@@ -113,7 +113,7 @@ uses amounts
 fn uses_qualified_scale_target_must_be_number() {
     let mut engine = lemma_engine::Engine::new();
     let code = r#"
-repo r
+book r
 
 spec rate_src
 data rate: boolean
@@ -604,7 +604,7 @@ fn two_uses_two_dynamic_compound_settles_each_instance() {
     engine
         .load(
             r#"
-repo r
+book r
 
 spec bedragen
 uses lemma std
@@ -1203,7 +1203,7 @@ fn with_binding_in_dynamic_unit_scales() {
     engine
         .load(
             r#"
-repo fx_repo
+book fx_book
 
 spec priced
 data rate: number
@@ -1219,7 +1219,7 @@ rule total: p.amount
 "#,
         )
         .unwrap();
-    let plan = engine.plan(("fx_repo", "fx")).unwrap();
+    let plan = engine.plan(("fx_book", "fx")).unwrap();
     let missing = plan.evaluate("2026", "2026", data! {}).unwrap();
     assert_eq!(missing["total"].violations()[0].path, "p.rate");
     let response = plan
@@ -1620,7 +1620,7 @@ fn uses_qualified_scale_resolves() {
     engine
         .load(
             r#"
-repo fx_repo
+book fx_book
 
 spec rate_src
 data rate: number
@@ -1636,7 +1636,7 @@ rule total: 100 gbp
         .unwrap();
     let response = engine
         .evaluate(
-            ("fx_repo", "consumer"),
+            ("fx_book", "consumer"),
             "2026",
             "2026",
             data! {"rs.rate":Decimal::new(86,2)},
@@ -1650,7 +1650,7 @@ rule total: 100 gbp
 fn two_aliases_with_different_scales_conflict() {
     let mut engine = lemma_engine::Engine::new();
     let code = r#"
-repo r
+book r
 
 spec rates_a
 data rate: number
@@ -1680,7 +1680,7 @@ data money_b: money
 fn cycle_through_uses_binding_is_planning_error() {
     let mut engine = lemma_engine::Engine::new();
     let code = r#"
-repo r
+book r
 
 spec inner
 data money: measure
@@ -1803,7 +1803,7 @@ fn data_reference_chain_settles_unscaled_source() {
     engine
         .load(
             r#"
-repo r
+book r
 
 spec src
 data rate: number
@@ -2015,7 +2015,7 @@ rule total: 100 gbp
 fn show_lists_unbound_uses_qualified_fx_scales_statically() {
     let engine = document::load_ok(
         r#"
-repo r
+book r
 
 spec fx
 uses lemma std
@@ -2064,7 +2064,7 @@ rule total: price
 fn show_omits_with_bound_gbp_fx_but_still_settles() {
     let engine = document::load_ok(
         r#"
-repo r
+book r
 
 spec fx
 uses lemma std
@@ -2213,7 +2213,7 @@ fn explain_import_binding_in_dynamic_unit() {
     engine
         .load(
             r#"
-repo fx_repo
+book fx_book
 
 spec config
 data rate: number
@@ -2232,7 +2232,7 @@ rule converted: c.price_eur
         )
         .unwrap();
     let answer = engine
-        .evaluate(("fx_repo", "fx"), "2026", "2026", data! {})
+        .evaluate(("fx_book", "fx"), "2026", "2026", data! {})
         .unwrap();
     for name in ["total", "converted"] {
         let result = &answer[name];
@@ -2256,7 +2256,7 @@ fn uses_fx_money_with_data_and_rule_scales_loads() {
     engine
         .load(
             r#"
-repo r
+book r
 
 spec fx
 uses lemma std
@@ -2303,7 +2303,7 @@ fn parent_sum_of_child_list_that_uses_dynamic_fx_loads() {
     engine
         .load(
             r#"
-repo r
+book r
 
 spec fx
 data usd_rate: number
@@ -2351,7 +2351,7 @@ fn nested_list_and_consumer_both_use_same_dynamic_fx_spec() {
     engine
         .load(
             r#"
-repo r
+book r
 
 spec fx
 data rate: number
@@ -2398,7 +2398,7 @@ fn explain_list_rows_with_per_row_scale() {
     engine
         .load(
             r#"
-repo fx_repo
+book fx_book
 
 spec line
 data rate: number
@@ -2423,7 +2423,7 @@ rule above_ninety: lines -> where(amount > 90 gbp) -> count
         )
         .unwrap();
     let answer = engine
-        .evaluate(("fx_repo", "order"), "2026", "2026", data! {})
+        .evaluate(("fx_book", "order"), "2026", "2026", data! {})
         .unwrap();
     let total = &answer["total"];
     assert!(
@@ -2476,7 +2476,7 @@ fn dynamic_unit_literal_settles_with_uses_scale() {
     engine
         .load(
             r#"
-repo r
+book r
 
 spec priced
 data rate: number
@@ -2510,7 +2510,7 @@ fn dynamic_unit_conversion_settles_with_uses_scale() {
     engine
         .load(
             r#"
-repo r
+book r
 
 spec priced
 data rate: number
@@ -2544,7 +2544,7 @@ rule total: p.amount as gbp
 #[test]
 fn configured_row_cannot_resupply_a_sealed_rate() {
     let code = r#"
-repo r
+book r
 
 spec priced
 data rate: number
@@ -2590,7 +2590,7 @@ fn all_dynamic_value_settles_with_uses_scale() {
     engine
         .load(
             r#"
-repo r
+book r
 
 spec priced
 data rate: number
@@ -2636,7 +2636,7 @@ rule line_count: lines -> count
 #[test]
 fn all_dynamic_row_uses_its_own_rate() {
     let code = r#"
-repo r
+book r
 
 spec priced
 data rate: number
@@ -2669,7 +2669,7 @@ fn two_uses_qualified_dynamic_units_use_each_instance_scale() {
     engine
         .load(
             r#"
-repo r
+book r
 
 spec priced
 data rate: number
@@ -2708,7 +2708,7 @@ rule right: 10 b.money.gbp
 fn two_uses_bare_dynamic_unit_stays_qualify_error() {
     let mut engine = lemma_engine::Engine::new();
     let code = r#"
-repo r
+book r
 
 spec priced
 data rate: number
@@ -2738,7 +2738,7 @@ fn nested_uses_compound_dynamic_unit_settles_through_alias() {
     engine
         .load(
             r#"
-repo r
+book r
 
 spec amounts
 uses lemma std
@@ -3011,7 +3011,7 @@ fn unbound_scale_data_reference_chain_is_missing_data() {
     engine
         .load(
             r#"
-repo r
+book r
 
 spec src
 uses lemma std
@@ -3242,7 +3242,7 @@ fn unbound_scale_on_one_list_row_is_missing_data() {
     engine
         .load(
             r#"
-repo fx_repo
+book fx_book
 
 spec line
 uses lemma std
@@ -3263,7 +3263,7 @@ rule total: lines -> sum in_eur
         )
         .unwrap();
     let response = engine
-        .evaluate(("fx_repo", "order"), "2026", "2026", data! {})
+        .evaluate(("fx_book", "order"), "2026", "2026", data! {})
         .unwrap();
     assert_missing_scale(&response, "total", "lines.2.rate");
 }
@@ -3391,7 +3391,7 @@ rule total: l.out + r.out
 fn data_cannot_take_a_type_that_each_row_sizes() {
     let message = document::load_planning_err(
         r#"
-repo r
+book r
 
 spec line
 data rate: number
@@ -3421,7 +3421,7 @@ fn parent_converts_row_field_to_nested_uses_dynamic_unit() {
     engine
         .load(
             r#"
-repo r
+book r
 
 spec fx
 data rate: number
@@ -3472,7 +3472,7 @@ fn cross_row_add_wire_unit_matches_display_when_gbp_factor_dropped() {
     engine
         .load(
             r#"
-repo r
+book r
 
 spec line
 data rate: number
@@ -3527,7 +3527,7 @@ fn row_plus_local_literal_does_not_inherit_row_gbp_factor() {
     engine
         .load(
             r#"
-repo r
+book r
 
 spec line
 data rate: number

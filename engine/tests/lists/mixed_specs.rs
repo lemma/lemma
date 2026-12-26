@@ -769,12 +769,12 @@ fn caller_supplied_rows_keep_import_bindings() {
 
 #[test]
 fn caller_supplied_rows_only_accept_declared_imports_and_open_inputs() {
-    let source = "repo transport
+    let source = "book transport
 spec van
 data rate: number
 data days: number
 rule price: days * rate
-repo orders
+book orders
 spec bill
 data agreed: number
 uses hired: transport van

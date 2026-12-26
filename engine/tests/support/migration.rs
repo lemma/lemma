@@ -11,7 +11,7 @@ pub fn saved_plan(source: &str, name: &str) -> ExecutionPlan {
         &format!("{name}.lemma"),
         source,
         Selection {
-            repository: None,
+            book: None,
             name,
             instant: START_2026,
         },

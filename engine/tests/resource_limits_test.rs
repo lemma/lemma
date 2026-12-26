@@ -130,7 +130,7 @@ fn compile_with_resources(
         "source-1.lemma",
         code,
         lemma_engine::Selection {
-            repository: None,
+            book: None,
             name,
             instant: 0,
         },
@@ -265,7 +265,7 @@ rule total: a.r + b.r + c.r + d.r
 #[test]
 fn every_name_accepts_256_characters_and_rejects_257() {
     for (kind, limit_name) in [
-        ("repo", "max_repository_name_length"),
+        ("book", "max_book_name_length"),
         ("spec", "max_spec_name_length"),
         ("data", "max_data_name_length"),
         ("rule", "max_rule_name_length"),
@@ -275,7 +275,7 @@ fn every_name_accepts_256_characters_and_rejects_257() {
         let code = |length: usize| {
             let name = "a".repeat(length);
             match kind {
-                "repo" => format!("repo {name}\nspec test\ndata x: 1"),
+                "book" => format!("book {name}\nspec test\ndata x: 1"),
                 "spec" => format!("spec {name}\ndata x: 1"),
                 "data" => format!("spec test\ndata {name}: 1"),
                 "rule" => format!("spec test\nrule {name}: 1"),

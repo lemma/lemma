@@ -54,21 +54,22 @@ impl Default for ReqwestTransport {
 }
 
 pub trait HttpTransport {
-    fn get(&self, repository: &str) -> Result<String, String>;
+    fn get(&self, book: &str) -> Result<String, String>;
 }
 
 impl HttpTransport for ReqwestTransport {
-    fn get(&self, repository: &str) -> Result<String, String> {
+    fn get(&self, book: &str) -> Result<String, String> {
         block_on_registry(async {
-            let url = deps::registry_url(repository);
-            let response = self.http.get(url).send().await.map_err(|error| {
-                format!("Failed to reach LemmaBase for '{repository}': {error}")
-            })?;
+            let url = deps::registry_url(book);
+            let response = self
+                .http
+                .get(url)
+                .send()
+                .await
+                .map_err(|error| format!("Failed to reach LemmaBase for '{book}': {error}"))?;
             let status = response.status().as_u16();
             if !(200..300).contains(&status) {
-                return Err(format!(
-                    "LemmaBase returned HTTP {status} for '{repository}'"
-                ));
+                return Err(format!("LemmaBase returned HTTP {status} for '{book}'"));
             }
             response.text().await.map_err(|error| error.to_string())
         })
@@ -76,11 +77,11 @@ impl HttpTransport for ReqwestTransport {
 }
 
 fn download(id: &str, transport: &impl HttpTransport) -> Result<String, InstallError> {
-    let repo = deps::registry_id(id).map_err(InstallError::Registry)?;
-    let source = transport.get(&repo).map_err(InstallError::Registry)?;
-    deps::check_bundle(&repo, &source).map_err(|error| match error {
+    let book = deps::registry_id(id).map_err(InstallError::Registry)?;
+    let source = transport.get(&book).map_err(InstallError::Registry)?;
+    deps::check_bundle(&book, &source).map_err(|error| match error {
         BundleError::Parse(parse) => InstallError::UnparseableRegistry(parse),
-        BundleError::Repository(message) => InstallError::Registry(message),
+        BundleError::Book(message) => InstallError::Registry(message),
     })?;
     Ok(source)
 }
@@ -95,13 +96,13 @@ pub fn resolve(
         let missing: Vec<_> = engine
             .specs()
             .flat_map(|spec| &spec.declaration.data)
-            .filter_map(|data| data.value.uses_spec_ref()?.repository.as_ref())
-            .filter(|repo| {
-                repo.is_registry()
-                    && engine.specs_in(&repo.name).next().is_none()
-                    && requested.insert(repo.name.clone())
+            .filter_map(|data| data.value.uses_spec_ref()?.book.as_ref())
+            .filter(|book| {
+                book.is_registry()
+                    && engine.specs_in(&book.name).next().is_none()
+                    && requested.insert(book.name.clone())
             })
-            .map(|repo| repo.name.clone())
+            .map(|book| book.name.clone())
             .collect();
         if missing.is_empty() {
             break;
@@ -131,7 +132,7 @@ pub enum InstallOutcome {
     },
 }
 
-/// Failure installing a LemmaBase repository.
+/// Failure installing a LemmaBase book.
 pub enum InstallError {
     Registry(String),
     UnparseableRegistry(lemma_engine::ParseError),
@@ -155,11 +156,11 @@ impl std::fmt::Display for InstallError {
         match self {
             Self::Registry(error) => write!(f, "LemmaBase error: {error}"),
             Self::UnparseableRegistry(error) => {
-                write!(f, "LemmaBase returned unparseable repository: {error}")
+                write!(f, "LemmaBase returned unparseable book: {error}")
             }
             Self::Conflict { spec_names, path } => write!(
                 f,
-                "Repository containing spec(s) {} already exists in {}.\n\
+                "Book containing spec(s) {} already exists in {}.\n\
                  Content has changed on LemmaBase. Re-run with --force to overwrite.",
                 spec_names.join(", "),
                 path.display()
@@ -191,7 +192,7 @@ impl From<WorkspaceDiskError> for InstallError {
     }
 }
 
-/// Download, conflict-scan, plan-probe, and persist one LemmaBase repository.
+/// Download, conflict-scan, plan-probe, and persist one LemmaBase book.
 pub fn install_registry_dependency<T: HttpTransport>(
     workdir: &Path,
     id: &str,
@@ -202,15 +203,11 @@ pub fn install_registry_dependency<T: HttpTransport>(
     persist_registry_dependency(workdir, id, &source, force)
 }
 
-fn spec_names_from_source(repository: &str, source: &str) -> Result<HashSet<String>, InstallError> {
+fn spec_names_from_source(book: &str, source: &str) -> Result<HashSet<String>, InstallError> {
     let limits = ResourceLimits::representation();
-    let specs = parsing::parse(
-        source,
-        SourceType::Dependency(repository.to_string()),
-        &limits,
-    )
-    .map_err(InstallError::UnparseableRegistry)?
-    .into_flattened_specs();
+    let specs = parsing::parse(source, SourceType::Dependency(book.to_string()), &limits)
+        .map_err(InstallError::UnparseableRegistry)?
+        .into_flattened_specs();
     Ok(specs.into_iter().map(|spec| spec.name).collect())
 }
 
@@ -313,7 +310,7 @@ pub fn persist_dependencies(
     Ok(results)
 }
 
-/// Result of walking `lemma_deps/` against a candidate repository source.
+/// Result of walking `lemma_deps/` against a candidate book source.
 pub struct LemmaDepsScan {
     pub destination_absolute: PathBuf,
     pub destination_relative: PathBuf,
@@ -325,11 +322,11 @@ pub struct LemmaDepsScan {
 /// Unparseable or unreadable `.lemma` files are errors.
 pub fn scan_lemma_deps(
     workdir: &Path,
-    repository: &str,
+    book: &str,
     new_spec_names: &HashSet<String>,
 ) -> Result<LemmaDepsScan, InstallError> {
     let deps_dir = lemma_deps_dir(workdir);
-    let destination_relative = relative_dependency_cache_path(repository);
+    let destination_relative = relative_dependency_cache_path(book);
     let destination_absolute = deps_dir.join(&destination_relative);
     let limits = ResourceLimits::representation();
 
@@ -437,17 +434,17 @@ mod tests {
     use crate::fixture_transport::FixtureTransport;
 
     #[test]
-    fn install_validates_transitive_repositories_together() {
+    fn install_validates_transitive_books_together() {
         struct Rates;
         impl HttpTransport for Rates {
-            fn get(&self, repository: &str) -> Result<String, String> {
-                match repository {
+            fn get(&self, book: &str) -> Result<String, String> {
+                match book {
                     "@finance/prices" => Ok(
                         "spec price\nuses @finance/rates rate\nrule total: rate.multiplier * 4\n"
                             .into(),
                     ),
                     "@finance/rates" => Ok("spec rate\nrule multiplier: 3\n".into()),
-                    _ => panic!("unexpected dependency {repository}"),
+                    _ => panic!("unexpected dependency {book}"),
                 }
             }
         }
@@ -631,7 +628,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(
             dir.path().join("local.lemma"),
-            "repo @iso/countries\nspec alpha2\ndata code: text\n",
+            "book @iso/countries\nspec alpha2\ndata code: text\n",
         )
         .unwrap();
         let transport = FixtureTransport;
@@ -684,7 +681,7 @@ mod tests {
 
         fs::write(
             dir.path().join("local.lemma"),
-            "repo @iso/countries\nspec alpha2\ndata code: text\n",
+            "book @iso/countries\nspec alpha2\ndata code: text\n",
         )
         .unwrap();
 

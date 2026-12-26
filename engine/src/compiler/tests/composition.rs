@@ -276,7 +276,7 @@ rule charge: rates -> sum amount"
             &source,
             History {
                 selection: Selection {
-                    repository: None,
+                    book: None,
                     name: "annual_return",
                     instant: start,
                 },
@@ -633,7 +633,7 @@ rule rate: tariff.rate";
         ("annual_return", 1, 1),
     ] {
         let root = Selection {
-            repository: None,
+            book: None,
             name,
             instant: date(2026, start),
         };

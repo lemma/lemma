@@ -1,7 +1,7 @@
 import {
   Engine, Lemma, init, initSync,
   type Diagnostic, type EvaluationOptions, type LemmaType, type Recommendation,
-  type Repository, type RepositoryInstallResult, type Response, type Show, type SpecVersion,
+  type Book, type BookInstallResult, type Response, type Show, type SpecVersion,
 } from '../dist/lemma.js';
 
 import { LspClient } from '../dist/lsp-client.js';
@@ -31,7 +31,7 @@ export async function local(module: WebAssembly.Module, code: string, data: Eval
   try {
     engine.load({ 'orders.lemma': code });
     engine.update(null, engine.format(code), 'orders.lemma');
-    const catalog: Repository[] = engine.specs();
+    const catalog: Book[] = engine.specs();
     const version: SpecVersion = catalog[0].specs[0];
     const show: Show = engine.show(null, version.name, version.effective_from);
     const menu: LemmaType = show.properties.menu['x-lemma-type'];
@@ -41,7 +41,7 @@ export async function local(module: WebAssembly.Module, code: string, data: Eval
     const row = response.results.selected.row;
     const drink = row && response.rows?.[row.index].data.drink.result.text;
     const recommendations: Recommendation[] = engine.quality();
-    const dependency: RepositoryInstallResult = await engine.install('@iso/countries');
+    const dependency: BookInstallResult = await engine.install('@iso/countries');
     engine.load([[dependency.id, dependency.source]]);
     return { menu, consumers, drink, recommendations };
   } finally {

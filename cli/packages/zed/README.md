@@ -1,6 +1,6 @@
 # Lemma: Zed extension
 
-Language support for `.lemma` files in [Zed](https://zed.dev). The extension runs `lemma lsp` over stdio, so diagnostics, completion, go to definition, formatting (format on save), and semantic tokens all come from the Lemma language server. A small lexical tree-sitter grammar (`grammars/tree-sitter-lemma`) provides baseline highlighting, bracket matching, and the outline (specs, repos, data, rules, meta).
+Language support for `.lemma` files in [Zed](https://zed.dev). The extension runs `lemma lsp` over stdio, so diagnostics, completion, go to definition, formatting (format on save), and semantic tokens all come from the Lemma language server. A small lexical tree-sitter grammar (`grammars/tree-sitter-lemma`) provides baseline highlighting, bracket matching, and the outline (specs, books, data, rules, meta).
 
 ## Prerequisites
 

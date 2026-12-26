@@ -1,5 +1,21 @@
 [
   {
+    "type": "book_header",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "logical_name",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "data_header",
     "named": true,
     "fields": {
@@ -42,22 +58,6 @@
     "fields": {}
   },
   {
-    "type": "repo_header",
-    "named": true,
-    "fields": {
-      "name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "logical_name",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
     "type": "rule_header",
     "named": true,
     "fields": {
@@ -82,6 +82,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "book_header",
+          "named": true
+        },
         {
           "type": "commentary",
           "named": true
@@ -116,10 +120,6 @@
         },
         {
           "type": "registry_name",
-          "named": true
-        },
-        {
-          "type": "repo_header",
           "named": true
         },
         {
@@ -239,6 +239,10 @@
     "named": false
   },
   {
+    "type": "book",
+    "named": false
+  },
+  {
     "type": "commentary",
     "named": true
   },
@@ -277,10 +281,6 @@
   {
     "type": "registry_name",
     "named": true
-  },
-  {
-    "type": "repo",
-    "named": false
   },
   {
     "type": "rule",

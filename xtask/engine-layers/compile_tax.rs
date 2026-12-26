@@ -21,7 +21,7 @@ fn main() {
         "tax.lemma",
         source,
         Selection {
-            repository: None,
+            book: None,
             name: "tax",
             instant: 0,
         },

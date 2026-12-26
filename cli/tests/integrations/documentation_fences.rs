@@ -56,8 +56,8 @@ fn evaluate_fence(path: &Path, fence: &LemmaFence) -> anyhow::Result<()> {
     lemma_cli::install::resolve(&mut engine, &FixtureTransport)?;
     for spec in engine.specs().filter(|spec| spec.dependency.is_none()) {
         let name = spec.declaration.name.as_str();
-        let target: SpecName = match spec.repository.as_deref() {
-            Some(repo) => (repo, name).into(),
+        let target: SpecName = match spec.book.as_deref() {
+            Some(book) => (book, name).into(),
             None => name.into(),
         };
         let date = spec

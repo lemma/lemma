@@ -26,7 +26,7 @@ pub use error::Error as ParseError;
 pub use limits::ResourceLimits;
 use parsing::source::SourceType;
 
-/// Failure reported by a caller fetching a repository for the engine.
+/// Failure reported by a caller fetching a book for the engine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RegistryErrorKind {
@@ -41,21 +41,21 @@ pub enum RegistryErrorKind {
 pub enum Error {
     Registry {
         at: Span,
-        repository: String,
+        book: String,
         kind: RegistryErrorKind,
         message: String,
     },
-    /// A named repository is absent from the loaded declarations. A direct
+    /// A named book is absent from the loaded declarations. A direct
     /// request has no authored import to cite.
-    MissingRepository {
+    MissingBook {
         at: Option<Span>,
-        repository: String,
+        book: String,
         name: String,
         message: String,
     },
     Multiple(Vec<Error>),
     SpecNotFound {
-        repository: Option<String>,
+        book: Option<String>,
         name: String,
     },
     Input(crate::runtime::RequestError),
@@ -144,11 +144,11 @@ impl std::fmt::Display for Error {
                 Ok(())
             }
             Self::Parse(err) => err.fmt(f),
-            Self::MissingRepository {
+            Self::MissingBook {
                 at: None, message, ..
             } => f.write_str(message),
             Self::Registry { at, message, .. }
-            | Self::MissingRepository {
+            | Self::MissingBook {
                 at: Some(at),
                 message,
                 ..
@@ -157,10 +157,10 @@ impl std::fmt::Display for Error {
             | Self::DependencyGap { at, message, .. } => {
                 write!(f, "{}:{}..{}: {message}", at.file, at.start, at.end)
             }
-            Self::SpecNotFound { repository, name } => {
+            Self::SpecNotFound { book, name } => {
                 write!(f, "unknown spec {name}")?;
-                if let Some(repo) = repository {
-                    write!(f, " in {repo}")?;
+                if let Some(book) = book {
+                    write!(f, " in {book}")?;
                 }
                 Ok(())
             }
@@ -214,7 +214,7 @@ fn error(at: &Span, message: impl Into<String>) -> Error {
 /// through evaluate_at. The selector is private to the runtime.
 #[derive(Clone, Copy)]
 pub struct Selection<'a> {
-    pub repository: Option<&'a str>,
+    pub book: Option<&'a str>,
     pub name: &'a str,
     pub instant: u64,
 }
@@ -366,6 +366,6 @@ mod tests;
 /// JSON schema for public interface documents and evaluation responses.
 pub const API_V1_SCHEMA_JSON: &str = include_str!("../../schemas/api.v1.json");
 
-pub use resolve::STANDARD_REPO;
+pub use resolve::STANDARD_BOOK;
 /// Source used to plan the built-in standard library.
 pub const STANDARD_SOURCE: &str = include_str!("std.lemma");

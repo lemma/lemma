@@ -92,8 +92,8 @@ impl Schema<'_> {
 }
 fn title(spec: &Spec) -> String {
     let name = &spec.declaration.name;
-    match &spec.repository {
-        Some(repo) => format!("{repo} {name}"),
+    match &spec.book {
+        Some(book) => format!("{book} {name}"),
         None => name.clone(),
     }
 }
@@ -542,7 +542,7 @@ impl Builder<'_> {
                 properties.insert(full, property);
             }
         }
-        // A repository input that only rows or imports read has its own path.
+        // A book input that only rows or imports read has its own path.
         let shared = &plan.formats.shared_inputs;
         for (full, &(d, label)) in shared.get(&site).filter(|_| !row).into_iter().flatten() {
             if properties.contains_key(full) {

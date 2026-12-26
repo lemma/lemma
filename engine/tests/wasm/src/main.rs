@@ -28,7 +28,7 @@ rule repeated: extras -> add extras
 rule doubled: repeated -> sum bonus
 rule kept: extras -> top 4294967296 -> count",
         Selection {
-            repository: None,
+            book: None,
             name: "payroll",
             instant: 0,
         },

@@ -254,7 +254,7 @@ fn assert_explained(result: &Outcome) {
 }
 
 fn bound_result(declarations: &str, read: &str, member: &str) -> Outcome {
-    // `reader` reads the repository input `target`.
+    // `reader` reads the book input `target`.
     let specs = if read.starts_with("reader.") {
         BOUND.replace("\nspec target\n", "\nglobal spec target\n")
     } else {

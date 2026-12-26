@@ -245,7 +245,7 @@ rule overdue: 2025-01-01 in past
 }
 
 /// GET `/` returns the same JSON as [`Engine::specs`]: workspace and dependency
-/// repositories with spec version rows (name, optional effective_from/effective_to).
+/// books with spec version rows (name, optional effective_from/effective_to).
 /// Temporal show failures belong on GET `/{spec}`, not on the specs route.
 #[test]
 fn index_returns_engine_specs_api() {
@@ -292,14 +292,14 @@ rule result: y
     );
     let body: serde_json::Value = serde_json::from_str(&body_text)
         .unwrap_or_else(|e| panic!("invalid JSON: {e}; {body_text}"));
-    let repositories = body
+    let books = body
         .as_array()
         .unwrap_or_else(|| panic!("specs response must be Repository[]: {body}"));
 
-    let workspace = repositories
+    let workspace = books
         .iter()
-        .find(|r| r.get("repository").is_none_or(|v| v.is_null()))
-        .unwrap_or_else(|| panic!("workspace repository group missing: {body}"));
+        .find(|r| r.get("book").is_none_or(|v| v.is_null()))
+        .unwrap_or_else(|| panic!("workspace book group missing: {body}"));
     let spec_names: Vec<&str> = workspace["specs"]
         .as_array()
         .expect("workspace specs array")

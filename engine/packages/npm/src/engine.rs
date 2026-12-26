@@ -17,7 +17,7 @@ pub struct Engine {
 #[derive(Deserialize)]
 struct Options {
     spec: String,
-    repository: Option<String>,
+    book: Option<String>,
     effective: Option<String>,
     rules: Option<Rules>,
     explain: Option<bool>,
@@ -44,7 +44,7 @@ fn diagnostic(mut error: Value) -> JsValue {
         "related_spec",
         "source",
         "suggestion",
-        "repository",
+        "book",
         "registry_kind",
         "request_kind",
         "limit_name",
@@ -103,12 +103,12 @@ fn batch(error: JsValue) -> JsValue {
     }
 }
 
-fn repository(name: Option<&str>) -> Option<&str> {
+fn named_book(name: Option<&str>) -> Option<&str> {
     name.map(str::trim).filter(|s| !s.is_empty())
 }
 
-fn selected<'a>(repo: Option<&'a str>, spec: &'a str) -> SpecName<'a> {
-    match repository(repo) {
+fn selected<'a>(book: Option<&'a str>, spec: &'a str) -> SpecName<'a> {
+    match named_book(book) {
         Some(name) => (name, spec).into(),
         None => spec.into(),
     }
@@ -208,7 +208,7 @@ fn payload(options: &JsValue) -> Result<Value, JsValue> {
 impl Engine {
     fn plan(
         &self,
-        repo: Option<&str>,
+        book: Option<&str>,
         spec: &str,
         effective: Option<&str>,
     ) -> Result<evaluation::Target, JsValue> {
@@ -216,7 +216,7 @@ impl Engine {
             Some(date) => Effective::Literal(date),
             None => Effective::from(chrono::SubsecRound::trunc_subsecs(chrono::Utc::now(), 6)),
         };
-        evaluation::Target::new(&self.inner, selected(repo, spec), instant).map_err(engine_error)
+        evaluation::Target::new(&self.inner, selected(book, spec), instant).map_err(engine_error)
     }
 }
 
@@ -245,11 +245,7 @@ impl Engine {
     pub fn evaluate(&self, options: JsValue) -> Result<JsValue, JsValue> {
         let opts: Options =
             serde_wasm_bindgen::from_value(options.clone()).map_err(|e| request(e, None))?;
-        let plan = self.plan(
-            opts.repository.as_deref(),
-            &opts.spec,
-            opts.effective.as_deref(),
-        )?;
+        let plan = self.plan(opts.book.as_deref(), &opts.spec, opts.effective.as_deref())?;
         let explain = evaluation::Explain::new(opts.explain == Some(true), opts.explain_levels)
             .map_err(input_error)?;
         let data = evaluation::bind(&plan, payload(&options)?, &[]).map_err(input_error)?;
@@ -277,21 +273,21 @@ impl Engine {
 
     pub fn show(
         &self,
-        repo: Option<String>,
+        book: Option<String>,
         spec: &str,
         effective: Option<String>,
     ) -> Result<JsValue, JsValue> {
-        let plan = self.plan(repo.as_deref(), spec, effective.as_deref())?;
+        let plan = self.plan(book.as_deref(), spec, effective.as_deref())?;
         encode(&openapi::request_document(&plan))
     }
 
     pub fn source(
         &self,
-        repo: Option<String>,
+        book: Option<String>,
         spec: Option<String>,
         effective: Option<String>,
     ) -> Result<String, JsValue> {
-        let repo = repository(repo.as_deref());
+        let book = named_book(book.as_deref());
         if let Some(spec) = spec {
             let instant = match effective {
                 Some(at) => lemma_engine::parsing::parser::selection_date(&at)
@@ -300,27 +296,27 @@ impl Engine {
             };
             let source = self
                 .inner
-                .declaration(selected(repo, &spec), &instant)
+                .declaration(selected(book, &spec), &instant)
                 .map_err(engine_error)?;
             return Ok(formatting::format_spec_refs(&[&source.declaration]));
         }
-        let specs: Vec<_> = match repo {
+        let specs: Vec<_> = match book {
             Some(name) => self.inner.specs_in(name).map(|s| &s.declaration).collect(),
             None => self
                 .inner
                 .specs()
-                .filter(|s| s.repository.is_none())
+                .filter(|s| s.book.is_none())
                 .map(|s| &s.declaration)
                 .collect(),
         };
-        if let Some(name) = repo {
+        if let Some(name) = book {
             if specs.is_empty() {
-                return Err(request(format!("unknown repository {name}"), None));
+                return Err(request(format!("unknown book {name}"), None));
             }
         }
         let source = formatting::format_spec_refs(&specs);
-        Ok(match repo {
-            Some(name) => format!("repo {name}\n\n{source}"),
+        Ok(match book {
+            Some(name) => format!("book {name}\n\n{source}"),
             None => source,
         })
     }
@@ -331,17 +327,17 @@ impl Engine {
 
     pub fn update(
         &mut self,
-        repo: Option<String>,
+        book: Option<String>,
         code: &str,
         attribute: Option<String>,
     ) -> Result<(), JsValue> {
         let label = attribute
             .as_deref()
             .ok_or_else(|| batch(request("update requires a document label", None)))?;
-        if let Some(name) = repository(repo.as_deref()) {
+        if let Some(name) = named_book(book.as_deref()) {
             if !self.inner.specs_in(name).any(|s| s.location.file == label) {
                 return Err(batch(request(
-                    "document does not belong to this repository",
+                    "document does not belong to this book",
                     None,
                 )));
             }
@@ -378,7 +374,7 @@ async fn download(name: String) -> Result<JsValue, JsValue> {
 
     let failure = |kind: RegistryErrorKind, message: String| {
         diagnostic(json!({
-            "kind": "registry", "repository": name.trim(), "registry_kind": kind,
+            "kind": "registry", "book": name.trim(), "registry_kind": kind,
             "message": message,
         }))
     };
@@ -428,7 +424,7 @@ async fn download(name: String) -> Result<JsValue, JsValue> {
         .expect("BUG: Response.text resolves to a string");
     check_bundle(&id, &source).map_err(|error| match error {
         BundleError::Parse(parse) => engine_error(Error::Parse(Box::new(parse))),
-        BundleError::Repository(message) => failure(RegistryErrorKind::Other, message),
+        BundleError::Book(message) => failure(RegistryErrorKind::Other, message),
     })?;
     encode(&json!({"source": source, "id": id}))
 }

@@ -81,7 +81,7 @@ fn plan_requests_are_independent_and_missing_data_is_an_outcome() -> Result<(), 
 fn selection_uses_explicit_boundaries_and_load_is_atomic() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine
-        .load("repo regional\nspec tax 2026\nrule rate: 10\nspec tax 2027+02:00\nrule rate: 15")?;
+        .load("book regional\nspec tax 2026\nrule rate: 10\nspec tax 2027+02:00\nrule rate: 15")?;
     let name = ("regional", "tax");
     let plan = engine.plan(name)?;
     assert_eq!(
@@ -110,7 +110,7 @@ fn selection_uses_explicit_boundaries_and_load_is_atomic() -> Result<(), Error> 
         .and_then(|plan| plan.show("2026").map(drop))
         .is_err());
     assert!(matches!(
-        engine.load("repo regional\nspec benefit\nrule amount: 20\nspec tax 2026\nrule rate: 30"),
+        engine.load("book regional\nspec benefit\nrule amount: 20\nspec tax 2026\nrule rate: 30"),
         Err(Error::DuplicateSpec { .. })
     ));
     assert_eq!(engine.specs().count(), 2);

@@ -128,25 +128,22 @@ impl<T: chrono::TimeZone> From<chrono::DateTime<T>> for Effective<'_> {
     }
 }
 
-/// A specification name, optionally qualified by repository.
+/// A specification name, optionally qualified by book.
 pub struct SpecName<'a> {
-    repository: Option<&'a str>,
+    book: Option<&'a str>,
     name: &'a str,
 }
 
 impl<'a> From<&'a str> for SpecName<'a> {
     fn from(name: &'a str) -> Self {
-        Self {
-            repository: None,
-            name,
-        }
+        Self { book: None, name }
     }
 }
 
 impl<'a> From<(&'a str, &'a str)> for SpecName<'a> {
-    fn from((repository, name): (&'a str, &'a str)) -> Self {
+    fn from((book, name): (&'a str, &'a str)) -> Self {
         Self {
-            repository: Some(repository),
+            book: Some(book),
             name,
         }
     }
@@ -158,7 +155,7 @@ pub struct Spec {
     pub(super) variants: BTreeMap<usize, Spec>,
     /// Dependency bundle that supplied this declaration, if any.
     pub dependency: Option<String>,
-    pub repository: Option<String>,
+    pub book: Option<String>,
     pub declaration: parsing::LemmaSpec,
     pub source: Arc<str>,
     pub location: Span,
@@ -303,14 +300,14 @@ impl Engine {
         self.load_document(None, document.into(), BTreeSet::new())
     }
 
-    /// Load a dependency bundle. Its identifier supplies the repository for
-    /// unnamed sections. Explicit sections keep their declared repository.
+    /// Load a dependency bundle. Its identifier supplies the book for
+    /// unnamed sections. Explicit sections keep their declared book.
     pub fn load_in<'a>(
         &mut self,
-        repository: &str,
+        book: &str,
         document: impl Into<Document<'a>>,
     ) -> Result<(), Error> {
-        let qualifier = parsing::parse_repository_qualifier_str(repository)
+        let qualifier = parsing::parse_book_qualifier_str(book)
             .map_err(|error| Error::Parse(Box::new(error)))?;
         self.load_document(
             Some(qualifier.name.to_ascii_lowercase()),
@@ -335,10 +332,10 @@ impl Engine {
             super::parse_document(label, source, &ResourceLimits::representation(), origin)?;
         let additions = resolve::user_catalog(parsed, source, &program, dependency.as_deref())?;
         for (family, versions) in &additions {
-            if let Some(repo) = &family.0 {
+            if let Some(book) = &family.0 {
                 let first = self
                     .specs
-                    .range((Some(repo.clone()), String::new())..)
+                    .range((Some(book.clone()), String::new())..)
                     .next();
                 if let Some(((owner, _), loaded)) = first {
                     let spec = loaded.values().next().expect("BUG: empty spec family");
@@ -347,7 +344,7 @@ impl Engine {
                         let added = versions.values().next().expect("BUG: empty spec family");
                         return Err(crate::compiler::error(
                             &added.location,
-                            format!("repository {repo} already belongs to {existing}"),
+                            format!("book {book} already belongs to {existing}"),
                         ));
                     }
                 }
@@ -401,12 +398,12 @@ impl Engine {
             .flat_map(|versions| versions.values().map(Arc::as_ref))
     }
 
-    /// All versions in a named repository, including the built-in Lemma library.
-    pub fn specs_in<'a>(&'a self, repository: &'a str) -> impl Iterator<Item = &'a Spec> {
-        let repository = repository.to_ascii_lowercase();
-        let standard = (repository == resolve::STANDARD_REPO).then(|| resolve::standard().as_ref());
+    /// All versions in a named book, including the built-in Lemma library.
+    pub fn specs_in<'a>(&'a self, book: &'a str) -> impl Iterator<Item = &'a Spec> {
+        let book = book.to_ascii_lowercase();
+        let standard = (book == resolve::STANDARD_BOOK).then(|| resolve::standard().as_ref());
         self.specs()
-            .filter(move |s| s.repository.as_ref() == Some(&repository))
+            .filter(move |s| s.book.as_ref() == Some(&book))
             .chain(standard)
     }
 
@@ -418,18 +415,18 @@ impl Engine {
     ) -> Result<&Spec, Error> {
         let target = spec.into();
         let name = target.name.to_ascii_lowercase();
-        let repository = target.repository.map(str::to_ascii_lowercase);
-        if repository.as_deref() == Some(resolve::STANDARD_REPO)
+        let book = target.book.map(str::to_ascii_lowercase);
+        if book.as_deref() == Some(resolve::STANDARD_BOOK)
             && name == resolve::standard().declaration.name
         {
             return Ok(resolve::standard());
         }
         let instant = Self::selection_instant(date)?;
         self.specs
-            .get(&(repository.clone(), name.clone()))
+            .get(&(book.clone(), name.clone()))
             .and_then(|versions| versions.range(..=Some(instant)).next_back())
             .map(|(_, spec)| spec.as_ref())
-            .ok_or(Error::SpecNotFound { repository, name })
+            .ok_or(Error::SpecNotFound { book, name })
     }
 
     fn selection_instant(date: &parsing::DateTimeValue) -> Result<u64, Error> {
@@ -443,7 +440,7 @@ impl Engine {
         )
     }
 
-    /// One active declaration per repository and name at the supplied instant.
+    /// One active declaration per book and name at the supplied instant.
     pub fn active_specs(
         &self,
         date: &parsing::DateTimeValue,
@@ -459,11 +456,8 @@ impl Engine {
 
     /// Prepare all versions of a root and its reachable dependencies once.
     pub fn plan<'a>(&self, spec: impl Into<SpecName<'a>>) -> Result<Plan, Error> {
-        let SpecName { repository, name } = spec.into();
-        let family = (
-            repository.map(str::to_ascii_lowercase),
-            name.to_ascii_lowercase(),
-        );
+        let SpecName { book, name } = spec.into();
+        let family = (book.map(str::to_ascii_lowercase), name.to_ascii_lowercase());
         let at = Span {
             file: "selection".into(),
             start: 0,
@@ -482,11 +476,11 @@ impl Engine {
         {
             return Ok(plan.clone());
         }
-        let repository = family.0.as_deref();
+        let book = family.0.as_deref();
         let name = &family.1;
-        let start = resolve::first_start(&self.specs, repository, name, None)?;
+        let start = resolve::first_start(&self.specs, book, name, None)?;
         let root = Selection {
-            repository,
+            book,
             name,
             instant: start.unwrap_or(0),
         };
@@ -666,7 +660,7 @@ impl Plan {
         Ok(self.spec_at_site(public))
     }
 
-    /// Exclusive upper boundary of this declaration in its repository.
+    /// Exclusive upper boundary of this declaration in its book.
     pub fn effective_to<'date>(
         &self,
         effective_at: impl Into<crate::Effective<'date>>,
@@ -676,7 +670,7 @@ impl Plan {
         use std::ops::Bound::{Excluded, Unbounded};
         let identity = &self.execution.sources().definitions[public].identity;
         self.catalog
-            .get(&(identity.repository.clone(), identity.name.clone()))?
+            .get(&(identity.book.clone(), identity.name.clone()))?
             .range((Excluded(identity.effective_from), Unbounded))
             .next()?
             .1
@@ -707,7 +701,7 @@ impl Plan {
     }
 
     fn spec_for_identity(&self, identity: &crate::runtime::Identity) -> Option<&Spec> {
-        if identity.repository.as_deref() == Some(resolve::STANDARD_REPO) {
+        if identity.book.as_deref() == Some(resolve::STANDARD_BOOK) {
             return Some(resolve::standard());
         }
         let (owner, list) = match identity.name.strip_prefix(crate::runtime::VARIANT_PREFIX) {
@@ -719,7 +713,7 @@ impl Plan {
         };
         let spec = self
             .catalog
-            .get(&(identity.repository.clone(), owner))?
+            .get(&(identity.book.clone(), owner))?
             .get(&identity.effective_from)?;
         match list {
             Some(label) => spec.variants.get(&label),

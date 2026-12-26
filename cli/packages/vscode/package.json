@@ -46,7 +46,7 @@
       {
         "id": "controlKeyword",
         "superType": "keyword",
-        "description": "Control flow keywords (unless, then, not, and, in, type, veto, now, past, future, stray repo)"
+        "description": "Control flow keywords (unless, then, not, and, in, type, veto, now, past, future, stray book)"
       },
       {
         "id": "dataBody",
@@ -66,7 +66,7 @@
       {
         "id": "declarationKeyword",
         "superType": "keyword",
-        "description": "Declaration keywords (spec, data, with, rule, repo, uses, meta)"
+        "description": "Declaration keywords (spec, data, with, rule, book, uses, meta)"
       }
     ],
     "semanticTokenScopes": [

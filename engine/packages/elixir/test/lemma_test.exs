@@ -11,10 +11,10 @@ defmodule LemmaTest do
     unless quantity >= 50 then 15
   """
 
-  @embedded_repo "lemma"
+  @embedded_book "lemma"
 
   defp embedded_stdlib_group?(group) do
-    group["repository"] == @embedded_repo
+    group["book"] == @embedded_book
   end
 
   defp workspace_groups(groups) do
@@ -44,8 +44,7 @@ defmodule LemmaTest do
       assert {:ok, engine} = Lemma.new()
       assert is_reference(engine)
 
-      assert {:ok,
-              [%{"specs" => []}, %{"repository" => "lemma", "specs" => [%{"name" => "std"}]}]} =
+      assert {:ok, [%{"specs" => []}, %{"book" => "lemma", "specs" => [%{"name" => "std"}]}]} =
                Lemma.specs(engine)
     end
   end
@@ -387,7 +386,7 @@ defmodule LemmaTest do
       assert is_list(groups)
       assert length(workspace_groups(groups)) == 1
       group = hd(workspace_groups(groups))
-      assert group["repository"] == nil
+      assert group["book"] == nil
       assert length(group["specs"]) == 1
       spec = hd(group["specs"])
       assert spec["name"] == "pricing"
@@ -398,12 +397,12 @@ defmodule LemmaTest do
                Lemma.quality(engine)
     end
 
-    test "fresh engine lists embedded stdlib repository" do
+    test "fresh engine lists embedded stdlib book" do
       {:ok, engine} = Lemma.new()
       {:ok, groups} = Lemma.specs(engine)
       embedded = embedded_stdlib_group(groups)
       assert embedded != nil
-      assert embedded["repository"] == @embedded_repo
+      assert embedded["book"] == @embedded_book
       assert hd(embedded["specs"])["name"] == "std"
     end
 
@@ -453,17 +452,17 @@ defmodule LemmaTest do
   end
 
   describe "source/4" do
-    test "returns embedded lemma repo source" do
+    test "returns embedded lemma book source" do
       {:ok, engine} = Lemma.new()
-      assert {:ok, source} = Lemma.source(engine, @embedded_repo, nil, nil)
-      assert {:ok, "global spec std\n" <> _ = std} = Lemma.source(engine, @embedded_repo, "std")
-      assert source == "repo lemma\n\n" <> std
+      assert {:ok, source} = Lemma.source(engine, @embedded_book, nil, nil)
+      assert {:ok, "global spec std\n" <> _ = std} = Lemma.source(engine, @embedded_book, "std")
+      assert source == "book lemma\n\n" <> std
       assert "data duration: measure" in String.split(std, "\n")
       assert "  -> unit hour: 3600" in String.split(std, "\n")
       assert "  -> trait duration" in String.split(std, "\n")
     end
 
-    test "nil repository returns default repository source after load" do
+    test "nil book returns default book source after load" do
       {:ok, engine} = Lemma.new()
       :ok = Lemma.load(engine, %{"ws.lemma" => @simple_spec})
       assert {:ok, source} = Lemma.source(engine, nil, nil, nil)
@@ -480,7 +479,7 @@ defmodule LemmaTest do
     test "unknown qualifier returns error" do
       {:ok, engine} = Lemma.new()
 
-      assert {:error, %{"kind" => "request", "message" => "unknown repository workspace"}} =
+      assert {:error, %{"kind" => "request", "message" => "unknown book workspace"}} =
                Lemma.source(engine, "workspace", nil, nil)
     end
   end
@@ -1304,7 +1303,7 @@ defmodule LemmaTest do
     {:ok, engine} = Lemma.new()
     assert {:error, errors} = Lemma.install(engine, "   ")
 
-    assert [%{"kind" => "registry", "registry_kind" => "other", "repository" => ""}] = errors
+    assert [%{"kind" => "registry", "registry_kind" => "other", "book" => ""}] = errors
   end
 
   describe "install with injected transport" do
@@ -1331,7 +1330,7 @@ defmodule LemmaTest do
       assert workspace_spec_count(groups) == 0
       assert :ok = Lemma.load(engine, %{result["id"] => result["source"]})
       assert {:ok, groups} = Lemma.specs(engine)
-      assert %{"repository" => "@iso/countries", "specs" => [%{"name" => "alpha2"}]} in groups
+      assert %{"book" => "@iso/countries", "specs" => [%{"name" => "alpha2"}]} in groups
     end
 
     test "404 returns registry error" do
@@ -1345,7 +1344,7 @@ defmodule LemmaTest do
                %{
                  "kind" => "registry",
                  "registry_kind" => "not_found",
-                 "repository" => "@iso/missing",
+                 "book" => "@iso/missing",
                  "message" => "LemmaBase returned HTTP 404 for '@iso/missing'"
                }
              ]
@@ -1364,20 +1363,20 @@ defmodule LemmaTest do
                %{
                  "kind" => "registry",
                  "registry_kind" => "network_error",
-                 "repository" => "@iso/countries",
+                 "book" => "@iso/countries",
                  "message" => "connection refused"
                }
              ]
     end
 
-    test "rejects a repository that does not match the requested ID" do
+    test "rejects a book that does not match the requested ID" do
       {:ok, engine} = Lemma.new()
 
       transport =
         fixture_transport(
           "https://lemmabase.com/@iso/countries.lemma",
           200,
-          "repo @iso/languages\nspec alpha2\ndata code: text"
+          "book @iso/languages\nspec alpha2\ndata code: text"
         )
 
       assert {:error,
@@ -1386,7 +1385,7 @@ defmodule LemmaTest do
                   "kind" => "registry",
                   "registry_kind" => "other",
                   "message" =>
-                    "Registry bundle declares repo '@iso/languages' but '@iso/countries' was requested"
+                    "Registry bundle declares book '@iso/languages' but '@iso/countries' was requested"
                 }
               ]} = Lemma.install(engine, "@iso/countries", transport)
     end

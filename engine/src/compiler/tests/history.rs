@@ -27,7 +27,7 @@ fn payroll(source: &str, rule: &str) -> ExecutionPlan {
         source,
         History {
             selection: Selection {
-                repository: None,
+                book: None,
                 name: "annual_return",
                 instant: date(2026, 1),
             },
@@ -550,7 +550,7 @@ rule charge: 0 unless clock > 09:00 then 20";
             source,
             History {
                 selection: Selection {
-                    repository: None,
+                    book: None,
                     name: "annual_return",
                     instant: date(2026, 1),
                 },
@@ -834,7 +834,7 @@ rule days: staff -> sum (((joined + 1 month + 1 day) - joined) / 1 day)";
         "return.lemma",
         source,
         Selection {
-            repository: None,
+            book: None,
             name: "annual_return",
             instant: 0,
         },
@@ -954,7 +954,7 @@ rule days: current_tax.elapsed + prior.elapsed + chosen.elapsed",
         "rates.lemma",
         &source,
         Selection {
-            repository: None,
+            book: None,
             name: "annual_return",
             instant: july,
         },
@@ -1092,7 +1092,7 @@ rule payable: periods -> sum version.tax";
     let jul = date(2026, 7);
     let aug = date(2026, 8);
     let selection = Selection {
-        repository: None,
+        book: None,
         name: "annual_return",
         instant: feb,
     };
@@ -1211,7 +1211,7 @@ rule tax: 0 unless children then credit";
         source,
         History {
             selection: Selection {
-                repository: None,
+                book: None,
                 name: "annual_return",
                 instant: date(2026, 1),
             },
@@ -1540,7 +1540,7 @@ rule amount: 3 band.money.gbp as band.money.eur as number";
 }
 
 #[test]
-fn repository_input_is_shared_after_history_reload() {
+fn book_input_is_shared_after_history_reload() {
     let p = payroll(
         "global spec policy
 data rate: number
@@ -1572,7 +1572,7 @@ rule amount: 2 * policy.rate",
 }
 
 #[test]
-fn repository_default_tracks_only_demanded_exchange_changes() {
+fn book_default_tracks_only_demanded_exchange_changes() {
     let p = payroll(
         "spec exchange
 rule rate: 3

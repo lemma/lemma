@@ -478,14 +478,14 @@ data brackets: tax_bracket 2024 list
 }
 
 #[test]
-fn repo_on_data_list_is_parse_error() {
+fn book_on_data_list_is_parse_error() {
     let err = document::load_parse_err(
         r#"
 spec income_tax
 data rates: @carrier/tariffs rate list
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:3:13: A repository qualifier is not valid on a type or list element Write `uses @carrier/tariffs rate`, then `data rates: rate list` or `rule rates: rate list`.");
+    assert_eq!(&err, "source-1.lemma:3:13: A book qualifier is not valid on a type or list element Write `uses @carrier/tariffs rate`, then `data rates: rate list` or `rule rates: rate list`.");
 }
 
 #[test]
@@ -503,7 +503,7 @@ rule brackets:
 }
 
 #[test]
-fn repo_on_rule_list_is_parse_error() {
+fn book_on_rule_list_is_parse_error() {
     let err = document::load_parse_err(
         r#"
 spec income_tax
@@ -511,7 +511,7 @@ rule rates:
   @carrier/tariffs rate list
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:4:3: A repository qualifier is not valid on a type or list element Write `uses @carrier/tariffs rate`, then `data rates: rate list` or `rule rates: rate list`.");
+    assert_eq!(&err, "source-1.lemma:4:3: A book qualifier is not valid on a type or list element Write `uses @carrier/tariffs rate`, then `data rates: rate list` or `rule rates: rate list`.");
 }
 
 #[test]

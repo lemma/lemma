@@ -55,37 +55,37 @@ pub const REGISTRY_URL: &str = "https://lemmabase.com";
 pub const REGISTRY_TIMEOUT_SECONDS: u32 = 30;
 
 pub fn registry_id(id: &str) -> Result<String, String> {
-    let repo = parsing::parse_repository_qualifier_str(id).map_err(|error| error.to_string())?;
-    if !repo.is_registry() {
+    let book = parsing::parse_book_qualifier_str(id).map_err(|error| error.to_string())?;
+    if !book.is_registry() {
         return Err(format!(
             "Registry identifier must start with '@' (got '{id}')"
         ));
     }
-    Ok(repo.name)
+    Ok(book.name)
 }
 
-pub fn registry_url(repository: &str) -> String {
-    format!("{REGISTRY_URL}/{repository}.lemma")
+pub fn registry_url(book: &str) -> String {
+    format!("{REGISTRY_URL}/{book}.lemma")
 }
 
 pub enum BundleError {
     Parse(ParseError),
-    Repository(String),
+    Book(String),
 }
 
-/// Registry bundles may omit their repository or declare the requested one.
-pub fn check_bundle(repository: &str, source: &str) -> Result<(), BundleError> {
+/// Registry bundles may omit their book or declare the requested one.
+pub fn check_bundle(book: &str, source: &str) -> Result<(), BundleError> {
     let parsed = parsing::parse(
         source,
-        parsing::source::SourceType::Dependency(repository.to_string()),
+        parsing::source::SourceType::Dependency(book.to_string()),
         &ResourceLimits::representation(),
     )
     .map_err(BundleError::Parse)?;
-    for (section, _) in parsed.repositories {
+    for (section, _) in parsed.books {
         if let Some(name) = section.name.as_deref() {
-            if name != repository {
-                return Err(BundleError::Repository(format!(
-                    "Registry bundle declares repo '{name}' but '{repository}' was requested"
+            if name != book {
+                return Err(BundleError::Book(format!(
+                    "Registry bundle declares book '{name}' but '{book}' was requested"
                 )));
             }
         }

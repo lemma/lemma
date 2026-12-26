@@ -43,7 +43,7 @@ total = Lemma.Response.from_map(response).results["total"]
 
 Each evaluation receives independent inputs. `now` is required: the moment of the calculation. Use strings for decimals, integers for whole numbers, booleans for flags, single-unit maps such as `%{"eur" => "84.50"}` for amounts, and lists for repeated values or rows. A field set to `nil` is omitted. Floats and `nil` list items produce request errors.
 
-A target can include `:repository` and `:effective` to select a version. Omitting `:rules` evaluates all rules. The result map uses string keys. Each rule has display text in `"result"`, a tagged `"value"` when available, and separate lists of violations and missing inputs. A row reference's zero-based `"index"` selects an entry in the response's `"rows"` array.
+A target can include `:book` and `:effective` to select a version. Omitting `:rules` evaluates all rules. The result map uses string keys. Each rule has display text in `"result"`, a tagged `"value"` when available, and separate lists of violations and missing inputs. A row reference's zero-based `"index"` selects an entry in the response's `"rows"` array.
 
 ```elixir
 {:ok, incomplete} = Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{now: "2026-03-15"}})
@@ -70,7 +70,7 @@ Use `Lemma.EngineError.from_map/1` for typed diagnostics. Loading and installati
 :ok = Lemma.remove(engine, "pricing.lemma")
 ```
 
-Download a repository from LemmaBase with `Lemma.install/2`. Load the returned document explicitly to make it available to your specs. For a custom HTTP transport, pass a function accepting the URL and request headers to `Lemma.install/3`.
+Download a book from LemmaBase with `Lemma.install/2`. Load the returned document explicitly to make it available to your specs. For a custom HTTP transport, pass a function accepting the URL and request headers to `Lemma.install/3`.
 
 ```elixir
 {:ok, %{"id" => id, "source" => code}} = Lemma.install(engine, "@iso/countries")

@@ -49,8 +49,8 @@ pub(crate) struct Formats {
     pub children: BTreeMap<MemberId, usize>,
     /// Core's declaration tag applies only to scalar dates and times.
     pub temporal_ranges: BTreeMap<MemberId, crate::runtime::Temporal>,
-    pub repository_declarations: BTreeMap<(usize, String), String>,
-    /// Repository inputs by public definition and path, with their declaration.
+    pub book_declarations: BTreeMap<(usize, String), String>,
+    /// Book inputs by public definition and path, with their declaration.
     pub shared_inputs: BTreeMap<usize, BTreeMap<String, MemberId>>,
     pub choices: BTreeMap<MemberId, Choices>,
     pub references: super::evidence::References,
@@ -245,7 +245,7 @@ impl Formats {
                 }
             }
         }
-        for (&input, &(d, l)) in &graph.repository_rows {
+        for (&input, &(d, l)) in &graph.book_rows {
             let child = scopes[d].rows[&l];
             self.rows
                 .insert(input, scopes[child].storage.unwrap_or(child));

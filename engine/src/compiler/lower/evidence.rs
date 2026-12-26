@@ -269,9 +269,7 @@ impl References {
         }
         for (&d, extra) in &g.extra {
             for (&label, name) in extra {
-                if !name.starts_with('#')
-                    && g.repository_declarations.contains_key(&(d, name.clone()))
-                {
+                if !name.starts_with('#') && g.book_declarations.contains_key(&(d, name.clone())) {
                     refs.inputs
                         .entry(name.clone())
                         .or_default()
@@ -2497,14 +2495,14 @@ pub(crate) fn build(
     };
     let mut formats = formats;
     let shared_inputs = graph
-        .repository_declarations
+        .book_declarations
         .values()
         .copied()
         .collect::<std::collections::BTreeSet<_>>();
     if let Some(out) = formats.as_mut() {
-        for (input, &(definition, field)) in &graph.repository_declarations {
+        for (input, &(definition, field)) in &graph.book_declarations {
             if let Some(path) = member_path(&scopes, definition, field) {
-                out.repository_declarations.insert(input.clone(), path);
+                out.book_declarations.insert(input.clone(), path);
             }
             let (public, name) = input;
             out.shared_inputs
@@ -2745,7 +2743,7 @@ pub(crate) fn build(
         let mut members = Vec::new();
         let mut src = DefinitionSource {
             identity: Identity {
-                repository: s.repo.clone(),
+                book: s.book.clone(),
                 name: s.spec.name.clone(),
                 effective_from: s.effective,
             },
@@ -2865,7 +2863,7 @@ pub(crate) fn build(
         let derived = s
             .templates
             .keys()
-            .chain(&s.repository_rows)
+            .chain(&s.book_rows)
             .chain(s.variant_rows.keys())
             .chain(
                 s.mapped_children

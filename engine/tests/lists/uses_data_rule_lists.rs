@@ -1617,7 +1617,7 @@ rule total_bandwidth: radios -> sum bandwidth
 }
 
 #[test]
-fn catalog_rows_read_one_repository_input() {
+fn catalog_rows_read_one_book_input() {
     let engine = load_ok(
         r#"
 global spec policy

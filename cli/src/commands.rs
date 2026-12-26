@@ -62,7 +62,7 @@ enum Commands {
     ///   cat order.json | lemma evaluate pricing - now=2026-03-15
     #[command(name = "evaluate", alias = "run", verbatim_doc_comment)]
     Evaluate {
-        /// Enter an optional repository (such as @org/pkg), a spec name and name=value inputs. Use - to read JSON from stdin.
+        /// Enter an optional book (such as @org/pkg), a spec name and name=value inputs. Use - to read JSON from stdin.
         args: Vec<String>,
         /// Workspace directory or `.lemma` file (default: current directory)
         #[arg(long, value_name = "PATH")]
@@ -94,8 +94,8 @@ enum Commands {
     ///   lemma show '@iso/countries' alpha2
     #[command(verbatim_doc_comment)]
     Show {
-        /// Repository qualifier (e.g. `@iso/countries`)
-        repo: Option<String>,
+        /// Book qualifier (e.g. `@iso/countries`)
+        book: Option<String>,
         /// Spec name
         spec: Option<String>,
         /// Workspace directory or `.lemma` file (default: current directory)
@@ -108,7 +108,7 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Loaded spec versions grouped by repository
+    /// Loaded spec versions grouped by book
     ///
     /// Examples:
     ///   lemma specs
@@ -122,21 +122,21 @@ enum Commands {
         /// Output specs as JSON
         #[arg(long)]
         json: bool,
-        /// Every loaded repository (lemma stdlib, lemma_deps), without nested uses
+        /// Every loaded book (lemma stdlib, lemma_deps), without nested uses
         #[arg(short = 'a', long)]
         all: bool,
     },
-    /// Install repositories from LemmaBase into lemma_deps/
+    /// Install books from LemmaBase into lemma_deps/
     Install {
-        /// Repository to install (e.g. `@user/repo`)
-        repository: Option<String>,
+        /// Book to install (e.g. `@user/book`)
+        book: Option<String>,
         /// Workspace directory or `.lemma` file (default: current directory)
         #[arg(long, value_name = "PATH")]
         path: Option<PathBuf>,
         /// Install all @... references in the workspace
         #[arg(short = 'a', long)]
         all: bool,
-        /// Overwrite existing LemmaBase repositories when content has changed
+        /// Overwrite existing LemmaBase books when content has changed
         #[arg(short = 'f', long)]
         force: bool,
     },
@@ -200,7 +200,7 @@ enum Commands {
     Lsp,
 }
 
-/// Positional args for `lemma evaluate`: optional `[repo]`, optional `[spec]`, optional `-` (stdin JSON), then `name=value` data.
+/// Positional args for `lemma evaluate`: optional `[book]`, optional `[spec]`, optional `-` (stdin JSON), then `name=value` data.
 /// Workspace root is always `--path` (default `.`), never a positional path.
 struct EvaluateArgs {
     positionals: Vec<String>,
@@ -226,7 +226,7 @@ fn parse_evaluate_args(arguments: &[String]) -> Result<EvaluateArgs> {
     }
     if positionals.len() > 2 {
         anyhow::bail!(
-            "Too many positional arguments; expected [repo] [spec], [spec], or [repo] with --interactive (use `--path` for workspace path)"
+            "Too many positional arguments; expected [book] [spec], [spec], or [book] with --interactive (use `--path` for workspace path)"
         );
     }
     for pos in &positionals {
@@ -295,14 +295,14 @@ fn execute(command: &mut Command, selected: &Commands) -> Result<ExitCode> {
             })
         }
         Commands::Show {
-            repo,
+            book,
             spec,
             path,
             effective,
             json,
         } => show_command(
             workspace_dir(path.as_ref()),
-            repo.as_deref(),
+            book.as_deref(),
             spec.as_deref(),
             effective.as_deref(),
             *json,
@@ -335,22 +335,22 @@ fn execute(command: &mut Command, selected: &Commands) -> Result<ExitCode> {
             }),
         ),
         Commands::Install {
-            repository,
+            book,
             path,
             all,
             force,
         } => {
-            if repository.is_some() && *all {
-                anyhow::bail!("Cannot specify both a repository and --all");
+            if book.is_some() && *all {
+                anyhow::bail!("Cannot specify both a book and --all");
             }
-            if repository.is_none() && !*all {
+            if book.is_none() && !*all {
                 let install_cmd = command
                     .find_subcommand_mut("install")
                     .expect("BUG: Cli must define install subcommand");
                 install_cmd.print_help()?;
                 return Ok(ExitCode::FAILURE);
             }
-            install_command(workspace_dir(path.as_ref()), repository.as_deref(), *force)
+            install_command(workspace_dir(path.as_ref()), book.as_deref(), *force)
         }
         Commands::Format {
             paths,
@@ -376,16 +376,16 @@ struct EvaluateOptions<'a> {
 /// Load a CLI workspace and select a plan using the same rules as `show` and `evaluate`.
 pub fn select_plan(
     source_path: &Path,
-    repository_qualifier: Option<&str>,
+    book_qualifier: Option<&str>,
     specification_name: Option<&str>,
     effective: Option<&str>,
 ) -> Result<crate::evaluation::Target> {
     let engine = crate::workspace::compile_workspace(source_path)?;
     let names = crate::catalog::workspace_names(&engine);
-    let target: lemma_engine::SpecName = match (repository_qualifier, specification_name) {
-        (Some(repo), Some(name)) => (repo, name).into(),
+    let target: lemma_engine::SpecName = match (book_qualifier, specification_name) {
+        (Some(book), Some(name)) => (book, name).into(),
         (Some(name), None) if !names.contains(name) && engine.specs_in(name).next().is_some() => {
-            anyhow::bail!("Repository positional requires a specification name (second argument)")
+            anyhow::bail!("Book positional requires a specification name (second argument)")
         }
         (Some(name), None) | (None, Some(name)) => name.into(),
         (None, None) => match names.len() {
@@ -431,13 +431,13 @@ fn positional_plan(
     positionals: &[String],
     effective: Option<&str>,
 ) -> Result<crate::evaluation::Target> {
-    let (repo, name) = match positionals {
+    let (book, name) = match positionals {
         [] => (None, None),
         [spec] => (Some(spec.as_str()), None),
-        [repo, spec] => (Some(repo.as_str()), Some(spec.as_str())),
+        [book, spec] => (Some(book.as_str()), Some(spec.as_str())),
         _ => unreachable!("BUG: positional count checked by parser"),
     };
-    select_plan(source, repo, name, effective)
+    select_plan(source, book, name, effective)
 }
 
 fn request_payload(stdin_data: bool, data: &[String]) -> Result<serde_json::Value> {
@@ -509,17 +509,12 @@ fn read_stdin_data() -> Result<serde_json::Value> {
 /// Stdin JSON object (when `-` is given) plus `name=value` literals. A key given twice (case-insensitive): Error.
 fn show_command(
     source_path: &Path,
-    repository_qualifier: Option<&str>,
+    book_qualifier: Option<&str>,
     specification_name: Option<&str>,
     effective: Option<&str>,
     json: bool,
 ) -> Result<()> {
-    let target = select_plan(
-        source_path,
-        repository_qualifier,
-        specification_name,
-        effective,
-    )?;
+    let target = select_plan(source_path, book_qualifier, specification_name, effective)?;
     if json {
         let schema = crate::openapi::request_document(&target);
         output::print(format_args!("{}\n", serde_json::to_string_pretty(&schema)?))?;
@@ -531,7 +526,7 @@ fn show_command(
 
 fn specs_command(source_path: &Path, json: bool, all: bool) -> Result<()> {
     let engine = crate::workspace::compile_workspace(source_path)?;
-    let payload = crate::catalog::repositories(&engine, all);
+    let payload = crate::catalog::books(&engine, all);
 
     if json {
         let json_document =
@@ -596,12 +591,12 @@ fn install_command(source: &Path, spec_name: Option<&str>, force: bool) -> Resul
     let transport = install::ReqwestTransport::new();
 
     match spec_name {
-        Some(id) => install_repo(source, id, &transport, force),
+        Some(id) => install_book(source, id, &transport, force),
         None => install_workspace_deps(source, &transport, force),
     }
 }
 
-fn install_repo(
+fn install_book(
     workdir: &Path,
     raw_id: &str,
 
@@ -664,16 +659,16 @@ fn install_workspace_deps(
     }
 
     let plural = if installed_count == 1 {
-        "repository"
+        "book"
     } else {
-        "repositories"
+        "books"
     };
 
     if installed_count == 0 && skipped_count == 0 {
-        output::note(format_args!("No repositories found."));
+        output::note(format_args!("No books found."));
     } else if installed_count == 0 {
         output::note(format_args!(
-            "All repositories are up to date. Use --force to overwrite."
+            "All books are up to date. Use --force to overwrite."
         ));
     } else if skipped_count > 0 {
         output::note(format_args!(
@@ -689,7 +684,7 @@ fn install_workspace_deps(
 
 /// Load specs from a workspace directory (recursive walk) or a single `.lemma` path.
 /// `lemma_deps/` `.lemma` paths load as dependencies with identifiers derived from paths under
-/// `lemma_deps/` (e.g. `lemma_deps/@org/repo.lemma` -> `"@org/repo"`).
+/// `lemma_deps/` (e.g. `lemma_deps/@org/book.lemma` -> `"@org/book"`).
 ///
 /// Returns the loaded source batch (empty when the workspace has no `.lemma` files).
 fn parse_rule_names(comma_separated_rules: &str) -> Vec<String> {

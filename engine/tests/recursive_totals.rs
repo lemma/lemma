@@ -142,7 +142,7 @@ fn explicit_row_rate_overrides_the_named_source() {
 }
 
 #[test]
-fn direct_recursive_root_shares_its_repository_input() {
+fn direct_recursive_root_shares_its_book_input() {
     let mut engine = Engine::new();
     engine.load(SHEET).unwrap();
     let result = engine

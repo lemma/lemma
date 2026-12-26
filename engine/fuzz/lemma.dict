@@ -1,6 +1,6 @@
 # Lemma language tokens for libFuzzer. Keep entries short; one token per line.
 "spec"
-"repo"
+"book"
 "data"
 "rule"
 "uses"
@@ -100,4 +100,4 @@
 "month"
 "week"
 "meta"
-"repo"
+"book"

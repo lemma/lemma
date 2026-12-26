@@ -12,11 +12,11 @@ See [Installation](../installation.md) for install options.
 ### `lemma evaluate`: evaluate a spec
 
 ```bash
-lemma evaluate [[repo] spec] [-] [name=value ...] [--path PATH] [--rules=RULES] [options]
+lemma evaluate [[book] spec] [-] [name=value ...] [--path PATH] [--rules=RULES] [options]
 ```
 
 **Syntax:**
-- Positionals: optional repository qualifier (e.g. `@iso/countries`), then spec name (see `lemma evaluate --help`)
+- Positionals: optional book qualifier (e.g. `@iso/countries`), then spec name (see `lemma evaluate --help`)
 - `now=<datetime>`: the moment of the calculation, which `now` reads in a spec. Required, also as the `now` key of JSON data. Repeat the same moment to get the same results, for instance to explain more of them. With `-i` the current moment is used when you leave it out, and printed as `now=...` on stderr
 - `-`: read a JSON data object from stdin (`cat order.json | lemma evaluate pricing - now=2026-03-15`). Strings, booleans, single-unit maps (`{"weight": {"kilogram": "12"}}`), arrays. A list is one key holding an array that replaces every source row: strings for a value list (`{"fares": ["89 eur", "120 eur"]}`), objects keyed by row data names for an instance list (`{"staff": [{"name": "Ada", "salary": "9000 eur"}]}`). `null` omits a key; a `null` list item is an error (`list item 2 is null`). JSON numbers are rejected (`pass as string: "84"`). Combines with `name=value`; a key given in both (case-insensitive) is an error. With `-i`, bound keys are skipped in prompts. Without `-`, stdin is not read.
 - `spec --rules=rule`: evaluate one rule
@@ -53,16 +53,16 @@ lemma evaluate '@iso/countries' alpha2 now=2026-03-15
 
 Shows declared data slots with types and constraints (minimum, maximum, units, precision, options), filled values, suggestions, import path, and this spec's rule graph (`ShowRule`: type, path, branches, depends_on_rules as `input_key`). Lemma source text is available via `Engine::source` (API) only.
 
-With `--json`, the output is a [JSON Schema](https://json-schema.org/draft/2020-12) (Draft 2020-12) for the spec's evaluation data: validate a `lemma evaluate <spec> -` payload, an HTTP POST body or MCP `evaluate` data against it as is. `title` is the spec name, `description` its commentary, `properties` one entry per input (an empty `x-lemma-needed-by-rules` means that no rule needs it), `required` the inputs a rule needs that have no value, and `$defs` the row schemas of instance lists (`LemmaRow_*`). Each property states its JSON shape with standard keywords: `type`, `enum` for an inline options set, `minLength` / `maxLength`, `format` (`time` on time inputs; date inputs are `oneOf` `date` | `date-time`), `description` for help, `default` for a value the spec sets, `examples` for a `-> suggest` hint, and `items` / `maxItems` for lists. Number, ratio and range literals are plain strings without a pattern; an amount has a `pattern` with its units. The engine still validates them on `evaluate`. Lemma metadata sits under `x-lemma-*`: per property `x-lemma-type` (the type without what standard keywords state), `x-lemma-path`, `x-lemma-needed-by-rules`, `x-lemma-bounds` (its `minimum`, `maximum`, `precision` and other limits as `command`, `value` and `exclusive`; left out when versions have different limits), and `x-lemma-row-field-needed-by-rules` for the fields of list rows; per document `x-lemma-effective-from` / `-to` (the shown version only; `lemma specs` lists all versions) and `x-lemma-rules`.
+With `--json`, the output is a [JSON Schema](https://json-schema.org/draft/2020-12) (Draft 2020-12) for the inputs needed to evaluate the full spec. For partial HTTP evaluations, validate the request against the POST schema in `/openapi.json`. Only `now` is mandatory at the top level. Each result lists unresolved inputs in `open`. `title` is the spec name, `description` its commentary, `properties` one entry per input (an empty `x-lemma-needed-by-rules` means that no rule needs it), `required` the inputs a rule needs that have no value, and `$defs` the row schemas of instance lists (`LemmaRow_*`). Each property states its JSON shape with standard keywords: `type`, `enum` for an inline options set, `minLength` / `maxLength`, `format` (`time` on time inputs; date inputs are `oneOf` `date` | `date-time`), `description` for help, `default` for a value the spec sets, `examples` for a `-> suggest` hint, and `items` / `maxItems` for lists. Number, ratio and range literals are plain strings without a pattern; an amount has a `pattern` with its units. The engine still validates them on `evaluate`. Lemma metadata sits under `x-lemma-*`: per property `x-lemma-type` (the type without what standard keywords state), `x-lemma-path`, `x-lemma-needed-by-rules`, `x-lemma-bounds` (its `minimum`, `maximum`, `precision` and other limits as `command`, `value` and `exclusive`; left out when versions have different limits), and `x-lemma-row-field-needed-by-rules` for the fields of list rows; per document `x-lemma-effective-from` / `-to` (the shown version only; `lemma specs` lists all versions) and `x-lemma-rules`.
 
 `show` lists local Types (all data declarations) and Data (inputs rules need: non-empty `needed_by_rules`). Text has a `Types:` section after Meta. Slots bound by `uses -> with` (literal or reference) are sealed and omitted from Data: evaluate data for them is a request error. An instance list with source rows has a value whose `list` items, in row order, carry the `fields` each row sets; a row field bound to data (`income: income`) leaves the list without a value. `x-lemma-needed-by-rules` names `x-lemma-rules` keys that still need the slot after normalize. Parent rules that need a `$defs` row field through an instance list are under document-level `x-lemma-row-field-needed-by-rules` (keyed by `LemmaRow_*` then field); `$defs` row properties keep an empty `x-lemma-needed-by-rules` so row schemas stay identical across Show documents. `show` doesn't depend on an evaluation. The data that a concrete `evaluate` can still use is in `results.*.open`. Unbound list cells may be supplied as dotted keys (`staff.2.salary`) as well as by replacing the whole list array.
 
 ```bash
-lemma show [[repo] spec] [--path PATH] [--effective <datetime>] [--json]
+lemma show [[book] spec] [--path PATH] [--effective <datetime>] [--json]
 ```
 
 **Options:**
-- `[repo]`: optional repository qualifier (e.g. `@iso/countries`)
+- `[book]`: optional book qualifier (e.g. `@iso/countries`)
 - `[spec]`: spec name (omit when workspace has a single spec)
 - `--path <path>`: workspace directory or `.lemma` file (default: current directory)
 - `--effective <datetime>`: effective datetime for temporal specs
@@ -78,11 +78,11 @@ lemma show '@iso/countries' alpha2
 lemma show pricing --json
 ```
 
-### `lemma specs`: loaded specs by repository
+### `lemma specs`: loaded specs by book
 
-Prints local specs (the unnamed workspace and any local `repo` sections), one temporal version per line. Each version is followed by its `uses` targets, indented. Named local repositories are headers with indented rows. Dependency repositories (`lemma`, `lemma_deps`) are omitted.
+Prints local specs (the unnamed workspace and any local `book` sections), one temporal version per line. Each version is followed by its `uses` targets, indented. Named local books are headers with indented rows. Dependency books (`lemma`, `lemma_deps`) are omitted.
 
-`lemma specs --all` prints every loaded repository as a catalog: no nested uses. Same windows as `lemma show` (`2025-01-01...2026-01-01` when both bounds exist, `2026-01-01` when only the start is set, `...2027` when an undated spec has a successor, or the name alone when undated with no end). Several versions of one spec are several lines.
+`lemma specs --all` prints every loaded book as a catalog: no nested uses. Same windows as `lemma show` (`2025-01-01...2026-01-01` when both bounds exist, `2026-01-01` when only the start is set, `...2027` when an undated spec has a successor, or the name alone when undated with no end). Several versions of one spec are several lines.
 
 ```bash
 lemma specs [--path PATH] [--json] [--all]
@@ -90,8 +90,8 @@ lemma specs [--path PATH] [--json] [--all]
 
 **Options:**
 - `--path <path>`: workspace directory or `.lemma` file (default: current directory)
-- `--json`: output `Engine::specs()` JSON filtered the same way as the text view: array of `Repository` (`repository`, `specs`) where each spec is a `SpecVersion` (`name`, optional `effective_from` / `effective_to`, optional `dependencies`). `--all` includes lemma and lemma_deps.
-- `-a, --all`: every loaded repository; text omits nested uses
+- `--json`: output `Engine::specs()` JSON filtered the same way as the text view: array of `Book` (`book`, `specs`) where each spec is a `SpecVersion` (`name`, optional `effective_from` / `effective_to`, optional `dependencies`). `--all` includes lemma and lemma_deps.
+- `-a, --all`: every loaded book; text omits nested uses
 
 **Examples:**
 
@@ -102,19 +102,19 @@ lemma specs --json
 lemma specs --all
 ```
 
-### `lemma install`: install repositories from LemmaBase
+### `lemma install`: install books from LemmaBase
 
-Resolves `@...` references and downloads repositories from LemmaBase into `lemma_deps/`.
+Resolves `@...` references and downloads books from LemmaBase into `lemma_deps/`.
 
 ```bash
 lemma install [--path PATH] --all
-lemma install [--path PATH] <repository> -f
+lemma install [--path PATH] <book> -f
 ```
 
 **Options:**
 - `--path <path>`: workspace directory or `.lemma` file (default: current directory)
 - `-a, --all`: install all `@...` references in the workspace
-- `-f, --force`: overwrite existing repositories when content has changed on LemmaBase
+- `-f, --force`: overwrite existing books when content has changed on LemmaBase
 
 ### `lemma format`: format .lemma files and ```lemma fences
 
@@ -205,7 +205,7 @@ lemma mcp --http [--path PATH] [--write] [--request-timeout SECONDS] [--max-requ
 HTTP MCP has no built-in authentication or TLS. It binds to localhost by default; for non-localhost bind, put it behind a reverse proxy that terminates TLS and enforces access control.
 ## Workspace
 
-A workspace is a directory containing `.lemma` files. Commands that load specs use `--path` to select the workspace (default: current directory). Every `.lemma` file is loaded recursively from that directory, plus any repositories in `lemma_deps/`.
+A workspace is a directory containing `.lemma` files. Commands that load specs use `--path` to select the workspace (default: current directory). Every `.lemma` file is loaded recursively from that directory, plus any books in `lemma_deps/`.
 
 ```
 policies/
@@ -222,7 +222,7 @@ These are all the limits that Lemma has. There is no limit on the number of rows
 
 | What | Limit |
 |------|-------|
-| Name of a repository, spec, data, rule, unit or import | 256 characters |
+| Name of a book, spec, data, rule, unit or import | 256 characters |
 | Number literal | 32,768 bits for the numerator and for the denominator, the same as a calculated number: up to 9,864 digits ([numeric precision](../learn/precision.md#limits)) |
 | Unit exponent | 1,024, in a unit expression and in a measure derived from others |
 | Date | years 1 to 9999, timezone offset up to 23:59 |

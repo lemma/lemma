@@ -830,7 +830,7 @@ pub(crate) fn compile(
     for spec in [&wrapper, &period] {
         scopes.push(Scope::new(
             spec,
-            h.selection.repository.map(str::to_owned),
+            h.selection.book.map(str::to_owned),
             None,
             &program,
             None,
@@ -1011,7 +1011,7 @@ pub(crate) fn compile(
             let i = scopes.len();
             scopes.push(Scope::new(
                 &period,
-                h.selection.repository.map(str::to_owned),
+                h.selection.book.map(str::to_owned),
                 None,
                 &program,
                 None,

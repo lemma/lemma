@@ -17,7 +17,7 @@
 
 [
   "spec"
-  "repo"
+  "book"
   "data"
   "rule"
   "meta"
@@ -25,7 +25,7 @@
 
 (spec_list) @type
 (spec_header name: (logical_name) @type)
-(repo_header name: (logical_name) @namespace)
+(book_header name: (logical_name) @namespace)
 (data_header name: (data_path) @property)
 (rule_header name: (identifier) @function)
 (meta_header name: (identifier) @property)

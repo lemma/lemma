@@ -448,11 +448,11 @@ rule price: chosen.price unless rejected then current.price"#;
 }
 
 #[test]
-fn veto_preserves_the_provider_repository_and_the_selected_failure() {
-    for repo in ["freight", "@shipping/freight"] {
+fn veto_preserves_the_provider_book_and_the_selected_failure() {
+    for book in ["freight", "@shipping/freight"] {
         let source = format!(
             r#"spec delivery
-uses primary: {repo} carrier
+uses primary: {book} carrier
 uses backup: carrier
 rule charge: primary.price unless primary.price is veto then backup.price
 rule unavailable: charge is veto
@@ -461,7 +461,7 @@ spec carrier
 data closed: true
 rule price: 22 unless closed then veto "Depot closed"
 
-repo {repo}
+book {book}
 spec carrier
 data suspended: true
 rule price: 18 unless suspended then veto "No service""#
@@ -476,17 +476,12 @@ rule price: 18 unless suspended then veto "No service""#
         let causes: Vec<_> = trace
             .iter()
             .filter(|step| step.op == "violate")
-            .map(|step| {
-                (
-                    step.repository.as_deref(),
-                    step.violations()[0].path.clone(),
-                )
-            })
+            .map(|step| (step.book.as_deref(), step.violations()[0].path.clone()))
             .collect();
         assert_eq!(
             causes,
             [
-                (Some(repo), "primary.price".to_owned()),
+                (Some(book), "primary.price".to_owned()),
                 (None, "backup.price".to_owned())
             ]
         );
@@ -764,13 +759,10 @@ rule rejected: chosen.price is veto"#,
     let source = "spec delivery\nuses primary: @shipping/freight carrier\nrule rejected: primary.price is veto";
     let mut engine = lemma_engine::Engine::new();
     engine.load(source).unwrap();
-    let Err(lemma_engine::Error::MissingRepository {
-        repository, name, ..
-    }) = engine.plan("delivery")
-    else {
-        panic!("expected a missing provider repository")
+    let Err(lemma_engine::Error::MissingBook { book, name, .. }) = engine.plan("delivery") else {
+        panic!("expected a missing provider book")
     };
-    assert_eq!(repository, "@shipping/freight");
+    assert_eq!(book, "@shipping/freight");
     assert_eq!(name, "carrier");
 }
 
@@ -785,7 +777,7 @@ fn portable_veto_inspection_rejects_a_cyclic_operand_at_admission() {
         "delivery.lemma",
         "spec delivery\ndata distance: 0\nrule blocked: (1 / distance) is veto",
         Selection {
-            repository: None,
+            book: None,
             name: "delivery",
             instant: 0,
         },

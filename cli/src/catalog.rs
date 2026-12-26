@@ -1,4 +1,4 @@
-//! Public repository and version listings, in the engine's selection order.
+//! Public book and version listings, in the engine's selection order.
 use lemma_engine::parsing::{DateTimeValue, SpecRef};
 use lemma_engine::Engine;
 use serde::Serialize;
@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 #[derive(Serialize)]
-pub struct Repository<'a> {
+pub struct Book<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub repository: Option<&'a str>,
+    pub book: Option<&'a str>,
     pub specs: Vec<Version<'a>>,
 }
 
@@ -26,7 +26,7 @@ pub struct Version<'a> {
 #[derive(Serialize)]
 pub struct Dependency<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub repository: Option<&'a str>,
+    pub book: Option<&'a str>,
     pub name: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effective: Option<&'a DateTimeValue>,
@@ -35,14 +35,14 @@ pub struct Dependency<'a> {
 impl<'a> From<&'a SpecRef> for Dependency<'a> {
     fn from(target: &'a SpecRef) -> Self {
         Self {
-            repository: target.repository.as_ref().map(|repo| repo.name.as_str()),
+            book: target.book.as_ref().map(|book| book.name.as_str()),
             name: &target.name,
             effective: target.effective.as_ref(),
         }
     }
 }
 
-pub fn repositories(engine: &Engine, all: bool) -> Vec<Repository<'_>> {
+pub fn books(engine: &Engine, all: bool) -> Vec<Book<'_>> {
     let mut groups = BTreeMap::<Option<&str>, Vec<Version>>::new();
     groups.insert(None, Vec::new());
     let local = engine
@@ -50,7 +50,7 @@ pub fn repositories(engine: &Engine, all: bool) -> Vec<Repository<'_>> {
         .filter(|spec| all || spec.dependency.is_none());
     let standard = engine.specs_in("lemma").filter(|_| all);
     for spec in local.chain(standard) {
-        let versions = groups.entry(spec.repository.as_deref()).or_default();
+        let versions = groups.entry(spec.book.as_deref()).or_default();
         let declaration = &spec.declaration;
         if let Some(previous) = versions.last_mut() {
             if previous.name == declaration.name {
@@ -70,7 +70,7 @@ pub fn repositories(engine: &Engine, all: bool) -> Vec<Repository<'_>> {
     }
     groups
         .into_iter()
-        .map(|(repository, specs)| Repository { repository, specs })
+        .map(|(book, specs)| Book { book, specs })
         .collect()
 }
 
@@ -136,8 +136,8 @@ impl DocumentOrder {
 
 /// Keep editions chronological within each spec family. The family's first
 /// declaration determines its position in the host's document order.
-pub fn in_document_order<'a>(engine: &'a Engine, documents: &DocumentOrder) -> Vec<Repository<'a>> {
-    let mut groups = repositories(engine, true);
+pub fn in_document_order<'a>(engine: &'a Engine, documents: &DocumentOrder) -> Vec<Book<'a>> {
+    let mut groups = books(engine, true);
     let mut order = BTreeMap::new();
     for spec in engine.specs() {
         let document = documents
@@ -145,26 +145,26 @@ pub fn in_document_order<'a>(engine: &'a Engine, documents: &DocumentOrder) -> V
             .get_index_of(&spec.location.file)
             .expect("BUG: missing source document for loaded spec");
         let position = (document, spec.location.start);
-        let name = (spec.repository.as_deref(), spec.declaration.name.as_str());
+        let name = (spec.book.as_deref(), spec.declaration.name.as_str());
         let first = order.entry(name).or_insert(position);
         *first = (*first).min(position);
     }
     for group in &mut groups {
         group
             .specs
-            .sort_by_key(|spec| order.get(&(group.repository, spec.name)).copied());
+            .sort_by_key(|spec| order.get(&(group.book, spec.name)).copied());
     }
     groups
 }
 
-pub fn listing(repositories: &[Repository], all: bool) -> String {
+pub fn listing(books: &[Book], all: bool) -> String {
     let mut output = String::new();
-    for group in repositories.iter().filter(|group| !group.specs.is_empty()) {
+    for group in books.iter().filter(|group| !group.specs.is_empty()) {
         if !output.is_empty() {
             output.push('\n');
         }
-        let indent = if let Some(repo) = group.repository {
-            writeln!(output, "{repo}").unwrap();
+        let indent = if let Some(book) = group.book {
+            writeln!(output, "{book}").unwrap();
             "  "
         } else {
             ""
@@ -184,8 +184,8 @@ pub fn listing(repositories: &[Repository], all: bool) -> String {
             if !all {
                 for target in &version.dependencies {
                     write!(output, "{indent}  ").unwrap();
-                    if let Some(repo) = target.repository {
-                        write!(output, "{repo} ").unwrap();
+                    if let Some(book) = target.book {
+                        write!(output, "{book} ").unwrap();
                     }
                     output.push_str(target.name);
                     if let Some(date) = target.effective {
@@ -202,7 +202,7 @@ pub fn listing(repositories: &[Repository], all: bool) -> String {
 pub fn workspace_names(engine: &Engine) -> std::collections::BTreeSet<&str> {
     engine
         .specs()
-        .filter(|spec| spec.repository.is_none())
+        .filter(|spec| spec.book.is_none())
         .map(|spec| spec.declaration.name.as_str())
         .collect()
 }

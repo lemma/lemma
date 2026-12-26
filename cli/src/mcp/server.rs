@@ -321,7 +321,7 @@ mod imp {
                         validated_write_path(&self.workdir, path)
                     }
                 }
-                SourceType::Dependency(id) if id == lemma_engine::STANDARD_REPO => {
+                SourceType::Dependency(id) if id == lemma_engine::STANDARD_BOOK => {
                     Err(McpError::invalid_params(
                         "cannot mutate the embedded standard library".to_string(),
                     ))
@@ -496,7 +496,7 @@ mod imp {
                             },
                             "attribute": {
                                 "type": "string",
-                                "description": "Source label (path or @owner/repo), e.g. pricing.lemma"
+                                "description": "Source label (path or @owner/book), e.g. pricing.lemma"
                             }
                         },
                         "required": ["code", "attribute"]
@@ -514,11 +514,11 @@ mod imp {
                             },
                             "attribute": {
                                 "type": "string",
-                                "description": "Source label (path or @owner/repo), e.g. pricing.lemma"
+                                "description": "Source label (path or @owner/book), e.g. pricing.lemma"
                             },
-                            "repository": {
+                            "book": {
                                 "type": "string",
-                                "description": "When set, every staged spec repository name must match"
+                                "description": "When set, every staged spec book name must match"
                             }
                         },
                         "required": ["code", "attribute"]
@@ -534,9 +534,9 @@ mod imp {
                                 "type": "string",
                                 "description": "Name of the spec to remove"
                             },
-                            "repository": {
+                            "book": {
                                 "type": "string",
-                                "description": "Repository qualifier when the spec is not in the default repository"
+                                "description": "Book qualifier when the spec is not in the default book"
                             },
                             "effective": {
                                 "type": "string",
@@ -556,13 +556,13 @@ mod imp {
                 }));
                 tools.push(serde_json::json!({
                     "name": "install",
-                    "description": "Download a repository from LemmaBase (e.g. @iso/countries), persist under lemma_deps/, and load it. Pass force=true to overwrite an existing copy.",
+                    "description": "Download a book from LemmaBase (e.g. @iso/countries), persist under lemma_deps/, and load it. Pass force=true to overwrite an existing copy.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
-                            "repository": {
+                            "book": {
                                 "type": "string",
-                                "description": "LemmaBase repository id, e.g. @iso/countries"
+                                "description": "LemmaBase book id, e.g. @iso/countries"
                             },
                             "force": {
                                 "type": "boolean",
@@ -570,7 +570,7 @@ mod imp {
                                 "default": false
                             }
                         },
-                        "required": ["repository"]
+                        "required": ["book"]
                     }
                 }));
             }
@@ -693,7 +693,7 @@ mod imp {
             if let Err(error) = result {
                 return map_tool_result(Err(ToolError::diagnostics(error, &[doc])));
             }
-            if let Some(repo) = args["repository"]
+            if let Some(book) = args["book"]
                 .as_str()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
@@ -701,10 +701,10 @@ mod imp {
                 if candidate
                     .specs()
                     .filter(|s| s.location.file == label)
-                    .any(|s| s.repository.as_deref() != Some(repo))
+                    .any(|s| s.book.as_deref() != Some(book))
                 {
                     return Err(McpError::invalid_params(format!(
-                        "Source does not declare repository '{repo}'"
+                        "Source does not declare book '{book}'"
                     )));
                 }
             }
@@ -744,15 +744,15 @@ mod imp {
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| McpError::invalid_params("Missing 'spec' field".to_string()))?;
 
-            let repository = args["repository"]
+            let book = args["book"]
                 .as_str()
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
 
             let effective = tools::resolve_effective(args)
                 .map_err(|e| McpError::invalid_params(e.to_string()))?;
-            let target: lemma_engine::SpecName = match repository {
-                Some(repo) => (repo, spec).into(),
+            let target: lemma_engine::SpecName = match book {
+                Some(book) => (book, spec).into(),
                 None => spec.into(),
             };
             let selected = match self.engine.declaration(target, &effective) {
@@ -773,13 +773,13 @@ mod imp {
                 &lemma_engine::ResourceLimits::representation(),
             )
             .expect("BUG: active source must parse");
-            parsed.repositories.retain(|_, specs| {
+            parsed.books.retain(|_, specs| {
                 specs.retain(|declaration| {
                     declaration.start_line != selected.declaration.start_line
                 });
                 !specs.is_empty()
             });
-            let siblings = !parsed.repositories.is_empty();
+            let siblings = !parsed.books.is_empty();
             let remaining = lemma_engine::formatting::format_parse_result(&parsed);
             let result = if siblings {
                 candidate.replace(label, &remaining)
@@ -862,13 +862,11 @@ mod imp {
             &mut self,
             args: &serde_json::Value,
         ) -> Result<serde_json::Value, McpError> {
-            let repository = args["repository"]
+            let book = args["book"]
                 .as_str()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    McpError::invalid_params("Missing 'repository' field".to_string())
-                })?;
+                .ok_or_else(|| McpError::invalid_params("Missing 'book' field".to_string()))?;
 
             let force = match args.get("force") {
                 None => false,
@@ -879,7 +877,7 @@ mod imp {
 
             let outcome = crate::install::install_registry_dependency(
                 &self.workdir,
-                repository,
+                book,
                 force,
                 &self.transport,
             );
@@ -899,12 +897,12 @@ mod imp {
                 }
                 Err(crate::install::InstallError::Registry(error)) => {
                     return Err(McpError::internal_error(format!(
-                        "LemmaBase error for {repository}: {error}"
+                        "LemmaBase error for {book}: {error}"
                     )));
                 }
                 Err(crate::install::InstallError::UnparseableRegistry(error)) => {
                     return Err(McpError::internal_error(format!(
-                        "LemmaBase returned unparseable repository: {error}"
+                        "LemmaBase returned unparseable book: {error}"
                     )));
                 }
                 Err(
@@ -919,11 +917,11 @@ mod imp {
             self.engine = crate::workspace::compile_workspace(&self.workdir)
                 .map_err(|error| McpError::internal_error(error.to_string()))?;
             let message = if freshly_written {
-                format!("Installed {} -> {}", repository, relative_path.display())
+                format!("Installed {} -> {}", book, relative_path.display())
             } else {
                 format!(
                     "Already up to date: {} -> {}",
-                    repository,
+                    book,
                     relative_path.display()
                 )
             };
@@ -1373,7 +1371,7 @@ mod imp {
                 .handle_request(tools_call(
                     1,
                     "install",
-                    serde_json::json!({ "repository": "@iso/countries" }),
+                    serde_json::json!({ "book": "@iso/countries" }),
                 ))
                 .expect("response");
             let text = resp.result.as_ref().unwrap()["content"][0]["text"]
@@ -1407,7 +1405,7 @@ mod imp {
                     .handle_request(tools_call(
                         1,
                         "install",
-                        serde_json::json!({ "repository": "@iso/countries", "force": bad }),
+                        serde_json::json!({ "book": "@iso/countries", "force": bad }),
                     ))
                     .expect("response");
                 let err = resp.error.as_ref().expect("invalid_params");
@@ -1424,7 +1422,7 @@ mod imp {
                 .handle_request(tools_call(
                     1,
                     "install",
-                    serde_json::json!({ "repository": "@iso/countries" }),
+                    serde_json::json!({ "book": "@iso/countries" }),
                 ))
                 .expect("response");
             assert!(first.result.as_ref().unwrap()["content"][0]["text"]
@@ -1436,7 +1434,7 @@ mod imp {
                 .handle_request(tools_call(
                     2,
                     "install",
-                    serde_json::json!({ "repository": "@iso/countries" }),
+                    serde_json::json!({ "book": "@iso/countries" }),
                 ))
                 .expect("response");
             let skip = second.result.as_ref().unwrap()["content"][0]["text"]
@@ -1453,7 +1451,7 @@ mod imp {
                 .handle_request(tools_call(
                     1,
                     "install",
-                    serde_json::json!({ "repository": "@org/does-not-exist" }),
+                    serde_json::json!({ "book": "@org/does-not-exist" }),
                 ))
                 .expect("response");
             let err = resp.error.as_ref().expect("registry miss");
@@ -1477,7 +1475,7 @@ mod imp {
                 .handle_request(tools_call(
                     1,
                     "install",
-                    serde_json::json!({ "repository": "not-a-registry-id" }),
+                    serde_json::json!({ "book": "not-a-registry-id" }),
                 ))
                 .expect("response");
             let err = resp.error.as_ref().expect("registry miss");
@@ -1512,7 +1510,7 @@ mod imp {
                 .handle_request(tools_call(
                     1,
                     "install",
-                    serde_json::json!({ "repository": "@iso/countries" }),
+                    serde_json::json!({ "book": "@iso/countries" }),
                 ))
                 .expect("response");
             let err = resp.error.expect("overlapping foreign copy must conflict");

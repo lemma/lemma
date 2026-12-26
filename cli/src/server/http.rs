@@ -305,7 +305,7 @@ async fn specs(
     State(state): State<AppState>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ErrorResponse>)> {
     let engine = engine_read(&state).await;
-    Ok(Json(serde_json::json!(crate::catalog::repositories(
+    Ok(Json(serde_json::json!(crate::catalog::books(
         &engine, false
     ))))
 }

@@ -85,15 +85,15 @@ try {
     assert.equal(request.url, 'https://lemmabase.com/@iso/countries.lemma');
     return new Response(bundle);
   };
-  const installed = capture('RepositoryInstallResult', await engine.install(id));
+  const installed = capture('BookInstallResult', await engine.install(id));
   assert.deepEqual(installed, { id, source: bundle });
   engine.load([[installed.id, installed.source]]);
 } finally {
   globalThis.fetch = fetch;
 }
-const catalog = capture('Repository[]', engine.specs());
-assert.deepEqual(catalog.find(group => group.repository === id).specs, [{ name: 'alpha2' }]);
-const version = catalog.find(group => !group.repository).specs.find(item => item.name === spec);
+const catalog = capture('Book[]', engine.specs());
+assert.deepEqual(catalog.find(group => group.book === id).specs, [{ name: 'alpha2' }]);
+const version = catalog.find(group => !group.book).specs.find(item => item.name === spec);
 assert.equal(version.effective_from, '2025');
 assert.equal(version.effective_from, show['x-lemma-effective-from']);
 engine.free();

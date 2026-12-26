@@ -420,8 +420,7 @@ impl Graph {
                 let root = self.roots[&(d, l)];
                 let fallback = self.nodes[root].parts[0];
                 // The written rows of a global have one owner: the choice.
-                if self.repository_defaults.contains_key(&(d, l)) && scopes[d].rows.contains_key(&l)
-                {
+                if self.book_defaults.contains_key(&(d, l)) && scopes[d].rows.contains_key(&l) {
                     let Form::Items(ty) = &self.nodes[fallback].form else {
                         unreachable!("BUG: written rows are a list")
                     };

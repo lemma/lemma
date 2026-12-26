@@ -30,10 +30,10 @@ defmodule Lemma.Native do
   def lemma_load(_resource, _sources), do: :erlang.nif_error(:nif_not_loaded)
   def lemma_specs(_resource), do: :erlang.nif_error(:nif_not_loaded)
 
-  def lemma_show(_resource, _repository, _spec, _effective),
+  def lemma_show(_resource, _book, _spec, _effective),
     do: :erlang.nif_error(:nif_not_loaded)
 
-  def lemma_source(_resource, _repository, _spec, _effective),
+  def lemma_source(_resource, _book, _spec, _effective),
     do: :erlang.nif_error(:nif_not_loaded)
 
   def lemma_run(_resource, _target, _options), do: :erlang.nif_error(:nif_not_loaded)
@@ -64,6 +64,6 @@ defmodule Lemma.Native do
   def mcp_check(_args_json), do: :erlang.nif_error(:nif_not_loaded)
   def mcp_guide(_args_json), do: :erlang.nif_error(:nif_not_loaded)
 
-  def lemma_install_start(_engine, _repository), do: :erlang.nif_error(:nif_not_loaded)
+  def lemma_install_start(_engine, _book), do: :erlang.nif_error(:nif_not_loaded)
   def lemma_install_respond(_install, _response), do: :erlang.nif_error(:nif_not_loaded)
 end

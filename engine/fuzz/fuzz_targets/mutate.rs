@@ -404,7 +404,7 @@ fn starts_declaration(trimmed: &str) -> bool {
         || trimmed.starts_with("spec ")
         || trimmed.starts_with("uses ")
         || trimmed.starts_with("meta ")
-        || trimmed.starts_with("repo ")
+        || trimmed.starts_with("book ")
 }
 
 fn edit_type(source: &str, tokens: Option<&[Tok]>, rng: &mut Rng) -> Option<String> {
@@ -645,7 +645,7 @@ fn edit_is_veto(source: &str, tokens: Option<&[Tok]>, rng: &mut Rng) -> Option<S
                             | TokenKind::Rule
                             | TokenKind::Spec
                             | TokenKind::Uses
-                            | TokenKind::Repo
+                            | TokenKind::Book
                             | TokenKind::Meta
                     )
                 })

@@ -156,31 +156,31 @@ impl fmt::Display for EffectiveDate {
     }
 }
 
-/// A Lemma repository header. Identity carrier; never owns specs.
+/// A Lemma book header. Identity carrier; never owns specs.
 ///
 /// `name` includes the `@` prefix when present (e.g. `Some("@jack/finance")`).
-/// `None` for the default unnamed repository. Identity (used by
+/// `None` for the default unnamed book. Identity (used by
 /// `PartialEq`, `Eq`, `Hash`, and `Ord` for `BTreeMap` keying) is just `name`.
 /// `dependency`, `start_line` and `source_type` are metadata excluded from identity.
 ///
-/// `dependency` is the provenance guard: `None` for locally loaded repos,
-/// `Some(id)` for repos introduced by a dependency. All specs in a repo must
+/// `dependency` is the provenance guard: `None` for locally loaded books,
+/// `Some(id)` for books introduced by a dependency. All specs in a book must
 /// share the same `dependency` value — the engine rejects mismatches at load time.
 ///
-/// The parser fills [`LemmaRepository`] for each `repo` section before grouping specs in
+/// The parser fills [`LemmaBook`] for each `book` section before grouping specs in
 /// [`crate::compiler::parsing::ParseResult`].
 #[derive(Debug, Clone)]
-pub struct LemmaRepository {
-    /// Repository name, including `@` when present. `None` for the default unnamed repository.
+pub struct LemmaBook {
+    /// Book name, including `@` when present. `None` for the default unnamed book.
     pub name: Option<String>,
-    /// Dependency provenance: `None` for locally loaded repos, `Some(id)` for dependency repos.
+    /// Dependency provenance: `None` for locally loaded books, `Some(id)` for dependency books.
     /// Not part of identity — used as an isolation guard at load time.
     pub dependency: Option<String>,
     pub start_line: usize,
     pub source_type: Option<crate::compiler::parsing::source::SourceType>,
 }
 
-impl LemmaRepository {
+impl LemmaBook {
     #[must_use]
     pub fn new(name: Option<String>) -> Self {
         Self {
@@ -213,41 +213,41 @@ impl LemmaRepository {
     }
 }
 
-impl PartialEq for LemmaRepository {
+impl PartialEq for LemmaBook {
     fn eq(&self, other: &Self) -> bool {
         self.name == other.name
     }
 }
 
-impl Eq for LemmaRepository {}
+impl Eq for LemmaBook {}
 
-impl PartialOrd for LemmaRepository {
+impl PartialOrd for LemmaBook {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 
-impl Ord for LemmaRepository {
+impl Ord for LemmaBook {
     fn cmp(&self, other: &Self) -> Ordering {
         self.name.cmp(&other.name)
     }
 }
 
-impl Hash for LemmaRepository {
+impl Hash for LemmaBook {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.name.hash(state);
     }
 }
 
-/// Textual repository qualifier as written in source (for example `@iso/countries`).
+/// Textual book qualifier as written in source (for example `@iso/countries`).
 /// `name` stores the qualifier verbatim, including a leading `@` when present. The planner
-/// resolves a [`RepositoryQualifier`] to an `Arc<LemmaRepository>` against the active context.
+/// resolves a [`BookQualifier`] to an `Arc<LemmaBook>` against the active context.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct RepositoryQualifier {
+pub struct BookQualifier {
     pub name: String,
 }
 
-impl RepositoryQualifier {
+impl BookQualifier {
     #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
         Self {
@@ -255,14 +255,14 @@ impl RepositoryQualifier {
         }
     }
 
-    /// Whether this repository qualifier refers to a registry (e.g., starts with `@`).
+    /// Whether this book qualifier refers to a registry (e.g., starts with `@`).
     #[must_use]
     pub fn is_registry(&self) -> bool {
         self.name.starts_with('@')
     }
 }
 
-impl fmt::Display for RepositoryQualifier {
+impl fmt::Display for BookQualifier {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.name)
     }
@@ -270,7 +270,7 @@ impl fmt::Display for RepositoryQualifier {
 
 /// A Lemma spec containing data and rules.
 ///
-/// Repository identity is supplied by the containing document.
+/// Book identity is supplied by the containing document.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LemmaSpec {
     pub global: bool,
@@ -986,27 +986,27 @@ impl fmt::Display for RangeBound {
 
 /// A spec reference written in source.
 ///
-/// [`SpecRef::repository`] is `None` for same-repository references, or
-/// `Some(RepositoryQualifier)` when a repository qualifier was written before the spec name.
+/// [`SpecRef::book`] is `None` for same-book references, or
+/// `Some(BookQualifier)` when a book qualifier was written before the spec name.
 /// `effective` carries an optional explicit pin written next to the spec name.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpecRef {
-    /// Optional explicit repository qualifier. `None` means the reference resolves against
-    /// the consumer spec's own repository.
-    pub repository: Option<RepositoryQualifier>,
+    /// Optional explicit book qualifier. `None` means the reference resolves against
+    /// the consumer spec's own book.
+    pub book: Option<BookQualifier>,
     /// The spec name.
     pub name: String,
     /// Optional explicit effective datetime pin written in source.
     pub effective: Option<DateTimeValue>,
-    /// Source span of the repository qualifier (when `repository` is present).
-    pub repository_span: Option<Span>,
+    /// Source span of the book qualifier (when `book` is present).
+    pub book_span: Option<Span>,
     /// Source span of `name` and optional `effective`.
     pub target_span: Option<Span>,
 }
 
 impl std::fmt::Display for SpecRef {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if let Some(qualifier) = &self.repository {
+        if let Some(qualifier) = &self.book {
             write!(f, "{} ", qualifier)?;
         }
         write!(f, "{}", self.name)?;
@@ -1018,24 +1018,24 @@ impl std::fmt::Display for SpecRef {
 }
 
 impl SpecRef {
-    /// Same-repository reference: resolution uses the consumer's repository.
-    pub fn same_repository(name: impl Into<String>) -> Self {
+    /// Same-book reference: resolution uses the consumer's book.
+    pub fn same_book(name: impl Into<String>) -> Self {
         Self {
             name: ascii_lowercase_logical_name(name.into()),
-            repository: None,
+            book: None,
             effective: None,
-            repository_span: None,
+            book_span: None,
             target_span: None,
         }
     }
 
-    /// Cross-repository reference with an explicit repository qualifier.
-    pub fn cross_repository(name: impl Into<String>, qualifier: RepositoryQualifier) -> Self {
+    /// Cross-book reference with an explicit book qualifier.
+    pub fn cross_book(name: impl Into<String>, qualifier: BookQualifier) -> Self {
         Self {
             name: ascii_lowercase_logical_name(name.into()),
-            repository: Some(qualifier),
+            book: Some(qualifier),
             effective: None,
-            repository_span: None,
+            book_span: None,
             target_span: None,
         }
     }
@@ -1913,7 +1913,7 @@ impl std::fmt::Display for PrimitiveKind {
 /// `name` is the declared type name (the data name that introduces this type).
 /// For `data temperature: measure`, name = "temperature", primitive = Measure.
 ///
-/// [`ParentType::Custom`] is a bare type or Spec name. Pin and `@repo` live on
+/// [`ParentType::Custom`] is a bare type or Spec name. Pin and `@book` live on
 /// `uses`, not on a list or type parent (`uses tax_bracket 2024` then
 /// `data brackets: tax_bracket list`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2183,7 +2183,7 @@ pub(crate) fn canonicalize_reference(reference: &mut Reference) {
 
 pub(crate) fn canonicalize_spec_ref(spec_ref: &mut SpecRef) {
     spec_ref.name = ascii_lowercase_logical_name(std::mem::take(&mut spec_ref.name));
-    if let Some(qualifier) = spec_ref.repository.as_mut() {
+    if let Some(qualifier) = spec_ref.book.as_mut() {
         qualifier.name = ascii_lowercase_logical_name(std::mem::take(&mut qualifier.name));
     }
 }
@@ -2430,9 +2430,9 @@ pub(crate) fn canonicalize_lemma_spec(spec: &mut LemmaSpec) {
     }
 }
 
-pub(crate) fn canonicalize_repository(repository: &mut LemmaRepository) {
-    if let Some(name) = repository.name.take() {
-        repository.name = Some(ascii_lowercase_logical_name(name));
+pub(crate) fn canonicalize_book(book: &mut LemmaBook) {
+    if let Some(name) = book.name.take() {
+        book.name = Some(ascii_lowercase_logical_name(name));
     }
 }
 

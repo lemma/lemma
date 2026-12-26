@@ -509,7 +509,7 @@ rule first_rate:
 }
 
 #[test]
-fn list_follows_repository_qualified_pin() {
+fn list_follows_book_qualified_pin() {
     let engine = load_with_dependency(
         "@carrier/tariffs",
         r#"

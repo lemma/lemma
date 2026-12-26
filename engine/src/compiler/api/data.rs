@@ -494,7 +494,7 @@ impl super::Plan {
                 let path = receiver.path();
                 let declaration = self
                     .formats
-                    .repository_declarations
+                    .book_declarations
                     .get(&(
                         plan.definition_at(instant).expect("BUG: covered request"),
                         path.clone(),

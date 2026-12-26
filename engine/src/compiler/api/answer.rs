@@ -318,7 +318,7 @@ pub struct Explanation {
     violations: Rc<[Violation]>,
     shared: Rc<explain::Shared>,
     result: CoreOutcome,
-    pub repository: Option<String>,
+    pub book: Option<String>,
     pub spec: String,
     pub effective_from: Option<u64>,
     instance: usize,

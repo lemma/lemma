@@ -236,7 +236,7 @@ fn test_mcp_specs_returns_specs() {
         .and_then(|groups| {
             groups
                 .iter()
-                .find(|g| g["repository"].is_null())
+                .find(|g| g["book"].is_null())
                 .map(|g| g["specs"].as_array())
         })
         .flatten()
@@ -309,7 +309,7 @@ fn test_mcp_text_argument_returns_cli_views() {
 }
 
 #[test]
-fn test_mcp_run_with_repository_lemma_std() {
+fn test_mcp_run_with_book_lemma_std() {
     let temp_dir = tempfile::tempdir().unwrap();
 
     let responses = mcp_session(
@@ -323,7 +323,7 @@ fn test_mcp_run_with_repository_lemma_std() {
                 json!({
                     "name": "show",
                     "arguments": {
-                        "repository": "lemma",
+                        "book": "lemma",
                         "spec": "std"
                     }
                 }),
@@ -819,7 +819,7 @@ fn test_mcp_source() {
 }
 
 #[test]
-fn test_mcp_source_embedded_lemma_repository() {
+fn test_mcp_source_embedded_lemma_book() {
     let temp_dir = tempfile::tempdir().unwrap();
 
     let responses = mcp_session(
@@ -833,7 +833,7 @@ fn test_mcp_source_embedded_lemma_repository() {
                 json!({
                     "name": "source",
                     "arguments": {
-                        "repository": "lemma"
+                        "book": "lemma"
                     }
                 }),
             ),
@@ -845,7 +845,7 @@ fn test_mcp_source_embedded_lemma_repository() {
         .as_str()
         .expect("source should return text");
     assert!(
-        text.contains("repo lemma")
+        text.contains("book lemma")
             && text.contains("global spec std")
             && text.contains("trait duration"),
         "Should return formatted embedded stdlib, got: {text}"
@@ -1275,8 +1275,8 @@ fn test_mcp_specs_empty_workspace() {
     let specs: serde_json::Value = serde_json::from_str(text).expect("specs should return JSON");
     let embedded = specs
         .as_array()
-        .and_then(|groups| groups.iter().find(|g| g["repository"] == "lemma"))
-        .expect("embedded lemma repository group");
+        .and_then(|groups| groups.iter().find(|g| g["book"] == "lemma"))
+        .expect("embedded lemma book group");
     assert!(
         embedded["specs"]
             .as_array()
@@ -1351,7 +1351,7 @@ fn test_mcp_defaults_path_to_cwd() {
         .and_then(|groups| {
             groups
                 .iter()
-                .find(|g| g["repository"].is_null())
+                .find(|g| g["book"].is_null())
                 .map(|g| g["specs"].as_array())
         })
         .flatten()
@@ -2375,7 +2375,7 @@ fn test_mcp_install_blocked_without_write() {
                 "tools/call",
                 json!({
                     "name": "install",
-                    "arguments": { "repository": "@iso/countries" }
+                    "arguments": { "book": "@iso/countries" }
                 }),
             ),
         ],
@@ -3361,7 +3361,7 @@ fn test_mcp_check_resolves_registry_dependency() {
                     "name": "check",
                     "arguments": {
                         "sources": [
-                            ["@test/base", "repo @test/base\n\nspec base\n\ndata flag: boolean\n\nrule is_set: flag\n"],
+                            ["@test/base", "book @test/base\n\nspec base\n\ndata flag: boolean\n\nrule is_set: flag\n"],
                             ["ship", "spec ship\n\nuses base: @test/base base\n\nrule ok: base.is_set\n"]
                         ]
                     }
@@ -3374,7 +3374,7 @@ fn test_mcp_check_resolves_registry_dependency() {
     let result = &responses[1]["result"];
     assert!(
         result.get("isError").is_none() || result["isError"] != true,
-        "check with @owner/repo dependency must succeed, got: {result}"
+        "check with @owner/book dependency must succeed, got: {result}"
     );
 }
 

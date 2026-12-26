@@ -404,8 +404,8 @@ impl<'a> Evaluation<'a> {
         while table.len() < paths.len() {
             let (spec, path) = paths[table.len()].clone();
             let mut row = json!({"spec":spec.declaration.name,"effective":self.target.effective_at,"data":{},"rules":{}});
-            if let Some(repository) = &spec.repository {
-                row["repository"] = json!(repository);
+            if let Some(book) = &spec.book {
+                row["book"] = json!(book);
             }
             for (section, member) in spec
                 .declaration

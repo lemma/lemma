@@ -3,10 +3,10 @@
 use lemma_engine::{data, Engine, Error, InputValue, Value};
 
 #[test]
-fn global_observation_date_follows_repository_boundaries() -> Result<(), Error> {
+fn global_observation_date_follows_book_boundaries() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
-        "repo tax
+        "book tax
 global spec calendar
 data observed: date
 spec threshold
@@ -16,7 +16,7 @@ spec income_tax
 uses calendar
 uses threshold
 rule recent: threshold.recent
-repo payroll
+book payroll
 global spec calendar
 data observed: date
 spec salary
@@ -48,7 +48,7 @@ rule length: 1 kilometer as meter as number",
 }
 
 #[test]
-fn repository_rate_and_independent_salaries() -> Result<(), Error> {
+fn book_rate_and_independent_salaries() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
         "global spec policy
@@ -104,17 +104,17 @@ rule total: first_bank.euros + second_bank.euros",
 }
 
 #[test]
-fn closest_binding_wins_and_a_third_repository_is_independent() -> Result<(), Error> {
+fn closest_binding_wins_and_a_third_book_is_independent() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
-        "repo banking
+        "book banking
 global spec policy
 data rate: number
-repo savings
+book savings
 spec account
 uses banking policy
 rule interest: policy.rate
-repo tax
+book tax
 spec rebate
 uses banking policy -> with rate: 7
 rule amount: policy.rate
@@ -123,7 +123,7 @@ uses banking policy
 uses rebate
 uses savings account
 rule amount: policy.rate + rebate.amount + account.interest
-repo payroll
+book payroll
 spec salary
 uses banking policy
 uses tax income -> with policy.rate: policy.rate
@@ -270,7 +270,7 @@ rule total: staff -> sum tax",
 }
 
 #[test]
-fn repository_versions_have_distinct_keys() -> Result<(), Error> {
+fn book_versions_have_distinct_keys() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
         "global spec policy
@@ -296,7 +296,7 @@ rule total: previous.rate + current.rate",
 }
 
 #[test]
-fn repository_input_cannot_shadow_an_ordinary_path() -> Result<(), Error> {
+fn book_input_cannot_shadow_an_ordinary_path() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
         "global spec policy
@@ -309,7 +309,7 @@ uses shared: policy
 rule total: policy.rate + shared.rate",
     )?;
     assert!(
-        matches!(engine.plan("payroll"),Err(Error::Source{message,..}) if message.contains("ambiguous repository input"))
+        matches!(engine.plan("payroll"),Err(Error::Source{message,..}) if message.contains("ambiguous book input"))
     );
     Ok(())
 }
@@ -339,7 +339,7 @@ fn global_declaration_survives_formatting_and_inspection() -> Result<(), Error> 
 }
 
 #[test]
-fn repository_clock_is_explicit_and_lazy() -> Result<(), Error> {
+fn book_clock_is_explicit_and_lazy() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
         "spec invoice
@@ -372,7 +372,7 @@ rule overdue: now >= 2025-01-01",
 }
 
 #[test]
-fn a_missing_binding_does_not_fall_through_to_the_repository() -> Result<(), Error> {
+fn a_missing_binding_does_not_fall_through_to_the_book() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
         "global spec policy
@@ -479,13 +479,13 @@ fn use_site_cannot_make_an_ordinary_spec_global() {
 fn historical_pin_and_calculation_date_are_independent() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
-        "repo tax
+        "book tax
 spec income_tax
 uses lemma std
 data birth_date: date
 data observed_at: date
 rule age: birth_date...observed_at as year
-repo payroll
+book payroll
 spec salary
 uses lemma std
 uses current: tax income_tax -> with observed_at: now
@@ -508,16 +508,16 @@ rule previous_months: historical.age as month as number",
 }
 
 #[test]
-fn one_clock_across_repositories_global_imports_and_rows() -> Result<(), Error> {
+fn one_clock_across_books_global_imports_and_rows() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
-        "repo billing
+        "book billing
 global spec calendar
 rule overdue: 2024-01-02 in past
 spec line
 uses calendar
 rule late: calendar.overdue and now >= 2024-01-03
-repo payroll
+book payroll
 spec invoice
 uses line: billing line
 data lines: line list

@@ -122,7 +122,7 @@ fn portable_row_bindings_are_rechecked_before_use() {
         "folder.lemma",
         FOLDER,
         lemma_engine::Selection {
-            repository: None,
+            book: None,
             name: "folder",
             instant: 0,
         },

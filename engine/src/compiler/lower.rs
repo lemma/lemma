@@ -186,21 +186,21 @@ pub(super) struct Graph {
     row_inherited: BTreeMap<MemberId, usize>,
     row_amount_labels: BTreeMap<MemberId, usize>,
     row_overrides: BTreeMap<MemberId, (usize, usize)>,
-    repository_assignments: BTreeMap<(usize, usize, usize), (usize, usize)>,
-    repository_overrides: BTreeMap<MemberId, (usize, usize)>,
+    book_assignments: BTreeMap<(usize, usize, usize), (usize, usize)>,
+    book_overrides: BTreeMap<MemberId, (usize, usize)>,
     /// Members that are always a veto, with their declaration.
     polymorphic: BTreeMap<MemberId, Span>,
     /// A node with the type that the first reader of such a member gives it.
     veto_types: BTreeMap<MemberId, usize>,
-    repository_declarations: BTreeMap<(usize, String), MemberId>,
+    book_declarations: BTreeMap<(usize, String), MemberId>,
     /// The list of a global that each shared list input fills.
-    repository_rows: BTreeMap<MemberId, MemberId>,
+    book_rows: BTreeMap<MemberId, MemberId>,
     /// The label of a shared input in the storage of a calculated scope.
     storage_inputs: BTreeMap<MemberId, usize>,
     // List member -> (child input, immediate owner member) in source order.
     row_wiring: BTreeMap<MemberId, Vec<(usize, usize)>>,
-    repository_defaults: BTreeMap<MemberId, usize>,
-    repository_bindings: BTreeMap<(usize, usize, usize), usize>,
+    book_defaults: BTreeMap<MemberId, usize>,
+    book_bindings: BTreeMap<(usize, usize, usize), usize>,
     clock_offsets: BTreeMap<usize, usize>,
     unit_choices: BTreeMap<MemberId, branch_units::Choice>,
     /// The members that hold the rows which rules select in place.
@@ -1137,17 +1137,17 @@ impl Graph {
         }
         if target.global
             && entry != child
-            && scopes[entry].repo != scopes[application.0].repo
+            && scopes[entry].book != scopes[application.0].book
             && route
                 .iter()
-                .all(|&(i, _)| scopes[i].repo == scopes[entry].repo)
+                .all(|&(i, _)| scopes[i].book == scopes[entry].book)
         {
-            if self.repository_bindings.keys().any(|&(root, d, l)| {
+            if self.book_bindings.keys().any(|&(root, d, l)| {
                 root == entry && l == label && std::ptr::eq(scopes[d].spec, target.spec)
             }) {
                 return Err(error(at, format!("duplicate binding for {name}")));
             }
-            self.repository_bindings.insert((entry, child, label), arg);
+            self.book_bindings.insert((entry, child, label), arg);
             return Ok((child, label));
         }
         let mut site = application;
@@ -1246,7 +1246,7 @@ impl Graph {
         self.member(row, flag, format!("#bound{flag}"), root);
         self.row_assignments.insert(key, ((row, value), flag));
         if scopes[owner].global && route.len() == 1 {
-            self.repository_assignments
+            self.book_assignments
                 .insert((row, route[0].0 .1, member), (value, flag));
         } else {
             let mut active = self.push(at, Form::Name((row, flag)), vec![]);
@@ -2663,7 +2663,7 @@ impl Graph {
                 None,
                 &at,
                 |g, target, app| {
-                    g.copy_repository_rows(scopes, (d, alias), raw, item, target, &at);
+                    g.copy_book_rows(scopes, (d, alias), raw, item, target, &at);
                     let (labels, args) = g
                         .selected_arguments(scopes, (d, alias), target, &inputs, &at)?
                         .into_iter()
@@ -2879,7 +2879,7 @@ impl Graph {
                 }
                 labels.clear();
             }
-            self.copy_repository_rows(scopes, (d, alias), raw, item, target, at);
+            self.copy_book_rows(scopes, (d, alias), raw, item, target, at);
             for (label, arg) in self.selected_arguments(scopes, (d, alias), target, &inputs, at)? {
                 labels.push(label);
                 args.push(arg);
@@ -2922,9 +2922,7 @@ impl Graph {
             )
         } else {
             (
-                scopes[row]
-                    .storage
-                    .expect("BUG: repository row has storage"),
+                scopes[row].storage.expect("BUG: book row has storage"),
                 item,
             )
         };
@@ -2942,7 +2940,7 @@ impl Graph {
 
     /// Carry what a written row fills on a global to the calculated row. The
     /// selected version of the row can order its fields differently.
-    fn copy_repository_rows(
+    fn copy_book_rows(
         &mut self,
         scopes: &[Scope],
         site: MemberId,
@@ -2953,7 +2951,7 @@ impl Graph {
     ) {
         let scope = &scopes[target];
         let assignments = self
-            .repository_assignments
+            .book_assignments
             .range((raw, 0, 0)..=(raw, usize::MAX, usize::MAX))
             .filter_map(|(&(_, field, member), &ports)| {
                 let from = &scopes[raw];
@@ -2971,8 +2969,7 @@ impl Graph {
                 let read = self.push(at, Form::Projection((raw, port)), vec![instance]);
                 self.port(scope, target, site, read, at)
             });
-            self.repository_overrides
-                .insert(destination, (source, present));
+            self.book_overrides.insert(destination, (source, present));
         }
     }
 
@@ -2993,7 +2990,7 @@ impl Graph {
             .open_fields
             .as_ref()
             .expect("BUG: storage fields");
-        self.copy_repository_rows(scopes, site, raw, copy.instance, target, at);
+        self.copy_book_rows(scopes, site, raw, copy.instance, target, at);
         for field in 0..scope.spec.data.len() {
             if scope.recursive_template == Some(field) {
                 continue;
@@ -3190,7 +3187,7 @@ impl Graph {
                         }
                         let item = &self.nodes[n];
                         let open = match &item.form {
-                            // Repository inputs are shared across rows. Lists always
+                            // Book inputs are shared across rows. Lists always
                             // have a fallback, whose rows we still visit via parts.
                             Form::Given((owner, _), _) => {
                                 item.parts.is_empty() && !scopes[*owner].global
@@ -4423,7 +4420,7 @@ fn declarations(scopes: &[Scope]) -> Result<Graph, Error> {
         for (&list, &raw) in &s.mapped_children {
             graph.mapped_child_list(scopes, d, list, raw)?;
         }
-        for &list in &s.repository_rows {
+        for &list in &s.book_rows {
             graph.configured(scopes, d, list, None)?;
         }
         for (&list, &alias) in &s.templates {
@@ -4503,7 +4500,7 @@ fn declarations(scopes: &[Scope]) -> Result<Graph, Error> {
     });
     graph.check_sealed(scopes)?;
     graph.check_dictating(scopes)?;
-    graph.prepare_repository_defaults(scopes);
+    graph.prepare_book_defaults(scopes);
     graph.check_inputs(scopes)?;
     graph.value_cells(scopes);
     graph.selected_unit_sizes(scopes)?;

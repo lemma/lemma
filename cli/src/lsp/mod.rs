@@ -24,9 +24,9 @@ use lemma_engine::{
     Engine, Error, SpecName,
 };
 
-fn lookup_name<'a>(repository: Option<&'a str>, name: &'a str) -> SpecName<'a> {
-    match repository {
-        Some(repo) => (repo, name).into(),
+fn lookup_name<'a>(book: Option<&'a str>, name: &'a str) -> SpecName<'a> {
+    match book {
+        Some(book) => (book, name).into(),
         None => name.into(),
     }
 }
@@ -43,13 +43,13 @@ fn at(date: Option<&DateTimeValue>) -> DateTimeValue {
 trait Lookup {
     fn spec_declaration(
         &self,
-        repo: Option<&str>,
+        book: Option<&str>,
         name: &str,
         date: Option<&DateTimeValue>,
     ) -> Result<&LemmaSpec, Error>;
     fn selected_plan(
         &self,
-        repo: Option<&str>,
+        book: Option<&str>,
         name: &str,
         date: Option<&DateTimeValue>,
     ) -> Result<crate::evaluation::Target, Error>;
@@ -57,20 +57,20 @@ trait Lookup {
 impl Lookup for Engine {
     fn spec_declaration(
         &self,
-        repo: Option<&str>,
+        book: Option<&str>,
         name: &str,
         date: Option<&DateTimeValue>,
     ) -> Result<&LemmaSpec, Error> {
         Ok(&self
-            .declaration(lookup_name(repo, name), &at(date))?
+            .declaration(lookup_name(book, name), &at(date))?
             .declaration)
     }
     fn selected_plan(
         &self,
-        repo: Option<&str>,
+        book: Option<&str>,
         name: &str,
         date: Option<&DateTimeValue>,
     ) -> Result<crate::evaluation::Target, Error> {
-        crate::evaluation::Target::new(self, lookup_name(repo, name), &at(date).to_string())
+        crate::evaluation::Target::new(self, lookup_name(book, name), &at(date).to_string())
     }
 }

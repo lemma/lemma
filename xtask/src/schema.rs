@@ -53,7 +53,7 @@ fn api_v1_schema() -> Value {
         "Span": object(json!({"file":string(),"start":index(),"end":index()})),
         "Declaration":object(json!({"name":string(),"source":string(),"location":reference("Span")})),
         "Spec": object(json!({
-            "name":string(),"repository":nullable_string(),"dependency":nullable_string(),
+            "name":string(),"book":nullable_string(),"dependency":nullable_string(),
             "effective_from":nullable_string(),"global":{"type":"boolean"},"location":reference("Span"),
             "commentary":nullable_string(),"metadata":declarations,"data":declarations,"rules":declarations
         })),
@@ -116,7 +116,7 @@ fn answer(defs: &mut Value) {
         "pipeline":{"anyOf":[pipeline,{"type":"null"}]},"body":nullable_string(),
         "path":string(),"synthetic":{"type":"boolean"},"member":nullable_string(),"op":string(),
         "expression":string(),"value":{"anyOf":[reference("Value"),{"type":"null"}]},
-        "formatted":nullable_string(),"violations":array(reference("Violation")),"repository":nullable_string(),
+        "formatted":nullable_string(),"violations":array(reference("Violation")),"book":nullable_string(),
         "spec":string(),"effective_from":{"type":["integer","null"],"minimum":0},
         "instance":string(),"positions":array(index()),"origins":array(pair(string(),reference("Span"))),
         "reads":array(index()),"more":{"const":true}
@@ -141,9 +141,9 @@ fn errors() -> Value {
         diagnostic("multiple",json!({"errors":reference("Errors")}),&[]),
         diagnostic("parsing",json!({"source":location,"suggestion":string()}),&["source","suggestion"]),
         diagnostic("resource_limit",json!({"source":location,"suggestion":string(),"limit_name":string(),"limit_value":string(),"actual_value":string()}),&["source","suggestion"]),
-        diagnostic("registry",json!({"source":span,"repository":string(),"registry_kind":{"enum":["not_found","unauthorized","network_error","server_error","other"]}}),&[]),
-        diagnostic("missing_repository",json!({"source":span,"repository":string(),"spec":string()}),&["source"]),
-        diagnostic("request",json!({"request_kind":{"const":"spec_not_found"},"repository":nullable_string(),"spec":string()}),&[]),
+        diagnostic("registry",json!({"source":span,"book":string(),"registry_kind":{"enum":["not_found","unauthorized","network_error","server_error","other"]}}),&[]),
+        diagnostic("missing_book",json!({"source":span,"book":string(),"spec":string()}),&["source"]),
+        diagnostic("request",json!({"request_kind":{"const":"spec_not_found"},"book":nullable_string(),"spec":string()}),&[]),
         diagnostic("request",json!({"request_kind":{"const":"invalid_path"},"path":string(),"suggestion":string()}),&["suggestion"]),
         diagnostic("request",json!({"request_kind":{"enum":["invalid_value","missing_row"]},"path":string()}),&[]),
         diagnostic("request",json!({"request_kind":{"enum":["invalid_path","invalid_value","duplicate_key"]},"index":index()}),&[]),

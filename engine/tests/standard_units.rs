@@ -95,7 +95,7 @@ fn embedded_source_has_a_reserved_identity() -> Result<(), Error> {
     let mut engine = Engine::new();
     let standard = engine.plan(("lemma", "std"))?;
     assert_eq!(
-        standard.show("2026").unwrap().repository.as_deref(),
+        standard.show("2026").unwrap().book.as_deref(),
         Some("lemma")
     );
     assert!(standard
@@ -104,7 +104,7 @@ fn embedded_source_has_a_reserved_identity() -> Result<(), Error> {
         .source
         .contains("trait duration"));
     assert!(engine
-        .load("repo lemma\nspec std\ndata weight: number")
+        .load("book lemma\nspec std\ndata weight: number")
         .is_err());
     engine.load("spec trip\nrule distance: 1 kilometer")?;
     assert!(engine

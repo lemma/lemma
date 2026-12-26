@@ -2,7 +2,7 @@
 
 use lemma_engine::Engine;
 #[test]
-fn missing_repository_and_incompatible_sibling_are_both_reported() {
+fn missing_book_and_incompatible_sibling_are_both_reported() {
     let mut engine = Engine::new();
     engine
         .load((
@@ -38,9 +38,9 @@ rule sy: b.y
     assert_eq!(
         serde_json::to_value(&errors[0]).unwrap(),
         serde_json::json!({
-            "kind":"missing_repository",
+            "kind":"missing_book",
             "message":"consumer.lemma:26..54: unknown spec helper required by consumer",
-            "repository":"@org/absent",
+            "book":"@org/absent",
             "spec":"helper",
             "source":{"file":"consumer.lemma","start":26,"end":54}
         })

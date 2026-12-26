@@ -1,6 +1,6 @@
 **Standard library: `uses lemma std`**
 
-Lemma embeds SI bases, derived compounds (force, pressure, energy, power, frequency, electrical), imperial, area/volume, and information (`bit`/`byte`) in `repo lemma` / `spec units`. Import: `uses lemma std`. Reference types: `std.mass`, `std.duration`, `std.length`, `std.force`. Unit names: **singular only** (`8 hour`). Length uses American `meter`. After `uses lemma std`, duration literals (`hour`, `day`, `week`) work; `std.duration` is the type name when you declare a duration slot. No Celsius/Fahrenheit (kelvin only).
+Lemma embeds SI bases, derived compounds (force, pressure, energy, power, frequency, electrical), imperial, area/volume, and information (`bit`/`byte`) in `book lemma` / `spec units`. Import: `uses lemma std`. Reference types: `std.mass`, `std.duration`, `std.length`, `std.force`. Unit names: **singular only** (`8 hour`). Length uses American `meter`. After `uses lemma std`, duration literals (`hour`, `day`, `week`) work; `std.duration` is the type name when you declare a duration slot. No Celsius/Fahrenheit (kelvin only).
 
 ```lemma
 spec logistics

@@ -26,7 +26,7 @@ fn artifact(text: &str) -> Result<Artifact, Error> {
         "return.lemma",
         text,
         Selection {
-            repository: None,
+            book: None,
             name: "annual_return",
             instant: 0,
         },
@@ -255,7 +255,7 @@ rule current_due: current_tax.due";
             "rates.lemma",
             source,
             Selection {
-                repository: None,
+                book: None,
                 name: "annual_return",
                 instant: 63_839_664_000_000_000,
             },
@@ -269,14 +269,14 @@ rule current_due: current_tax.due";
 }
 
 #[test]
-fn qualified_import_resolves_the_selected_repository() {
-    let text="repo national\nspec tax\nrule due: 15\nrepo regional\nspec tax\nrule due: 12\nspec annual_return\nuses base_tax: national tax\nuses extra_tax: tax\nrule result: base_tax.due + extra_tax.due";
+fn qualified_import_resolves_the_selected_book() {
+    let text="book national\nspec tax\nrule due: 15\nbook regional\nspec tax\nrule due: 12\nspec annual_return\nuses base_tax: national tax\nuses extra_tax: tax\nrule result: base_tax.due + extra_tax.due";
     let plan = load(
         compile(
             "tax.lemma",
             text,
             Selection {
-                repository: Some("regional"),
+                book: Some("regional"),
                 name: "annual_return",
                 instant: 0,
             },
@@ -696,7 +696,7 @@ fn selected_version_is_inclusive_and_missing_versions_are_errors() {
             "annual.lemma",
             source,
             Selection {
-                repository: None,
+                book: None,
                 name: "annual_return",
                 instant,
             },
@@ -904,7 +904,7 @@ fn history_plan(text: &str, rule: &str) -> ExecutionPlan {
         text,
         History {
             selection: Selection {
-                repository: None,
+                book: None,
                 name: "annual_return",
                 instant: date(2026, 1),
             },
@@ -1104,7 +1104,7 @@ rule tax: schedule.charge";
 fn an_authored_consumer_sums_clipped_periods() {
     let source=format!("{TAX_YEAR}\n\nspec settlement\nrule weighted: periods -> sum (amount * ((upper(period) - lower(period)) / 1 day))\nrule days: periods -> sum ((periods.end - start) / 86400000000)");
     let selection = Selection {
-        repository: None,
+        book: None,
         name: "annual_return",
         instant: date(2026, 2),
     };
@@ -1226,7 +1226,7 @@ rule rates: prior.rate + current_tax.rate";
         "time.lemma",
         text,
         Selection {
-            repository: None,
+            book: None,
             name: "annual_return",
             instant: date(2026, 7),
         },
@@ -1395,7 +1395,7 @@ uses tariff -> effective selection.filed
 rule tax: tariff.amount";
     let h = History {
         selection: Selection {
-            repository: None,
+            book: None,
             name: "annual_return",
             instant: date(2026, 1),
         },
@@ -1639,7 +1639,7 @@ fn specialization_respects_the_hosts_expansion_limits() {
             "income.lemma",
             RETURN,
             Selection {
-                repository: None,
+                book: None,
                 name: "annual_return",
                 instant: 0,
             },
@@ -2004,7 +2004,7 @@ rule tax: tariff.rate
 spec annual_return 2027
 rule tax: 30";
     let selection = Selection {
-        repository: None,
+        book: None,
         name: "annual_return",
         instant: date(2026, 1),
     };
@@ -2138,7 +2138,7 @@ fn one_plan_computes_independent_histories_for_each_requested_rule() {
     }
     let source=format!("{TAX_YEAR}\n\nspec settlement\nrule payable: (periods -> sum amount) + (fees -> sum amount)");
     let selection = Selection {
-        repository: None,
+        book: None,
         name: "annual_return",
         instant: date(2026, 1),
     };
@@ -2981,7 +2981,7 @@ rule annual_rate: 20%
 spec settlement
 rule interest: periods -> sum (36500 * version.annual_rate * ((upper(period) - lower(period)) / 1 day) / 365)";
     let selection = Selection {
-        repository: None,
+        book: None,
         name: "loan",
         instant: date(2026, 1),
     };
@@ -3040,7 +3040,7 @@ rule tax: tariff.due";
             source,
             History {
                 selection: Selection {
-                    repository: None,
+                    book: None,
                     name: "annual_return",
                     instant: date(2026, 1),
                 },
@@ -3090,7 +3090,7 @@ rule discount: 10%
 spec settlement
 rule net: fee_total - fee_total * total";
     let selection = Selection {
-        repository: None,
+        book: None,
         name: "annual_return",
         instant: date(2026, 1),
     };
@@ -3192,7 +3192,7 @@ rule payroll: staff -> sum premium";
             source,
             History {
                 selection: Selection {
-                    repository: None,
+                    book: None,
                     name: "annual_return",
                     instant: date(2026, 1),
                 },
@@ -3727,7 +3727,7 @@ rule payroll: staff -> sum premium";
             source,
             History {
                 selection: Selection {
-                    repository: None,
+                    book: None,
                     name: "annual_return",
                     instant: date(2026, 1),
                 },
@@ -4470,7 +4470,7 @@ fn direct_plan_checks_the_source_and_preserves_explanations() {
             "return.lemma",
             text,
             Selection {
-                repository: None,
+                book: None,
                 name: "annual_return",
                 instant: 0,
             },
@@ -4540,7 +4540,7 @@ fn root_explanations_keep_the_same_ordered_reads_after_dependency_queries() {
 }
 
 #[test]
-fn repository_input_is_one_core_key() {
+fn book_input_is_one_core_key() {
     let source = "global spec settings
 data rate: number
 spec tax

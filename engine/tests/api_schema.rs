@@ -120,7 +120,7 @@ fn real_show_run_list_and_error_documents_validate_against_schema() {
             "@iso/countries",
             (
                 "countries.lemma",
-                "repo @iso/countries\n\nspec alpha2\ndata code: text\n",
+                "book @iso/countries\n\nspec alpha2\ndata code: text\n",
             ),
         )
         .unwrap();

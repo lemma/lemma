@@ -68,7 +68,7 @@ pub(super) struct Interface {
 }
 
 pub(super) fn render(
-    repositories: Value,
+    books: Value,
     interfaces: Vec<Interface>,
     explain: bool,
     effective: &DateTimeValue,
@@ -81,7 +81,7 @@ pub(super) fn render(
         std::collections::BTreeMap::new();
 
     let unique_spec_names: Vec<_> = interfaces.iter().map(|spec| &spec.name).collect();
-    paths.insert("/".to_string(), index_path_item(repositories));
+    paths.insert("/".to_string(), index_path_item(books));
 
     let mut tag_descriptions: std::collections::BTreeMap<String, String> =
         std::collections::BTreeMap::new();
@@ -173,7 +173,7 @@ fn index_path_item(example: Value) -> Value {
             "tags": ["Specs"],
             "responses": {
                 "200": {
-                    "description": "Loaded repositories and their specs",
+                    "description": "Loaded books and their specs",
                     "content": {
                         "application/json": {
                             "schema": {
@@ -181,13 +181,13 @@ fn index_path_item(example: Value) -> Value {
                                 "items": {
                                     "type": "object",
                                     "properties": {
-                                        "repository": {
+                                        "book": {
                                             "type": ["string", "null"],
-                                            "description": "Repository name. Null for the default repository."
+                                            "description": "Book name. Null for the default book."
                                         },
                                         "specs": {
                                             "type": "array",
-                                            "description": "Specs in this repository",
+                                            "description": "Specs in this book",
                                             "items": {
                                                 "type": "object",
                                                 "properties": {

@@ -229,10 +229,10 @@ fn pricing_structure() {
 
 const ALIASES: &str = r#"
 spec rate 2025-01-01
-data amount: number -> with 3
+data amount: number -> default 3
 rule net: amount * 2
 spec rate 2026-01-01
-data amount: number -> with 4
+data amount: number -> default 4
 rule net: amount * 3
 
 spec quote 2025

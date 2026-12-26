@@ -231,7 +231,7 @@ rule r: x
     ] {
         let msg = document::load_parse_err(snippet);
         let column = 13 + label.len();
-        assert_eq!(msg,format!("source-1.lemma:3:{column}: Unknown constraint command 'decimals'. Valid commands: help, suggest, with, unit, trait, minimum, maximum, above, below, lower, upper, precision, option, options, length"));
+        assert_eq!(msg,format!("source-1.lemma:3:{column}: Unknown constraint command 'decimals'. Valid commands: help, suggest, default, add, unit, trait, minimum, maximum, above, below, lower, upper, precision, option, options, length"));
     }
 }
 

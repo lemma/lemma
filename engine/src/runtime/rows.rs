@@ -198,6 +198,7 @@ struct AmountInput {
 
 #[derive(Default)]
 pub(super) struct Rows {
+    variants: bool,
     pub selection_key: Option<usize>,
     pub family: Option<usize>,
     pub inherited: RowIndex<(usize, usize), Vec<u64>>,
@@ -457,7 +458,13 @@ impl Rows {
         sources: &super::Sources,
         host: &mut impl Storage,
     ) -> Result<Self, LoadError> {
-        let mut rows = Self::default();
+        let mut rows = Self {
+            variants: sources
+                .definitions
+                .iter()
+                .any(|d| d.identity.name.starts_with(super::VARIANT_PREFIX)),
+            ..Self::default()
+        };
         for (d, def) in p.definitions.iter().enumerate() {
             let mut selections = Vec::new();
             for m in &def.members {
@@ -1335,18 +1342,75 @@ impl ExecutionPlan {
 }
 
 impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
+    /// A concrete row's selector is part of the stored key, but not its public spelling.
+    fn selected_path<'a>(&self, path: &'a [Segment]) -> std::borrow::Cow<'a, [Segment]> {
+        use crate::verified::eval::heap::Draft;
+        if !self.plan.rows.variants {
+            return std::borrow::Cow::Borrowed(path);
+        }
+        let mut result = Vec::new();
+        for (i, part) in path.iter().enumerate() {
+            result.push(part.clone());
+            if !matches!(part, Segment::Position(_))
+                || i + 1 == path.len()
+                || matches!(&path[i+1], Segment::Member(name) if name=="spec")
+            {
+                continue;
+            }
+            let Some(row) = self
+                .plan
+                .delivery_keys(&result, &self.replacements, self.instant)
+                .next()
+            else {
+                continue;
+            };
+            let Some(site) = self.plan.site_at(&row) else {
+                continue;
+            };
+            let def = &self.plan.sources.definitions[site];
+            if !def.identity.name.starts_with(super::VARIANT_PREFIX) {
+                continue;
+            }
+            let Some(label) = def.label("spec") else {
+                continue;
+            };
+            let key = row
+                .into_iter()
+                .chain([Seg::Label(label)])
+                .try_fold(0, |above, step| {
+                    self.heap.find(Draft::PathPush(above, step))
+                });
+            if let Some(ReqVal::Text(tag)) = key
+                .and_then(|k| self.request.lookup(k))
+                .and_then(|v| self.request.values.get(v))
+            {
+                if let Some(name) = def
+                    .members
+                    .values()
+                    .find(|field| field.name.chars().map(u32::from).eq(tag.iter().copied()))
+                {
+                    result.push(Segment::Application(name.name.clone()));
+                }
+            }
+        }
+        std::borrow::Cow::Owned(result)
+    }
+
     /// Key used by the dependency graphs for this request, including written rows.
     pub fn key(&self, path: &[Segment]) -> Option<Vec<Seg>> {
-        self.plan
-            .delivery_keys(path, &self.replacements, self.instant)
-            .next()
+        let path = self.selected_path(path);
+        let mut keys = self
+            .plan
+            .delivery_keys(&path, &self.replacements, self.instant);
+        keys.next()
     }
 
     /// Physical graph keys of one path across selectable versions.
     pub fn keys(&self, path: &[Segment]) -> Vec<Vec<Seg>> {
+        let path = self.selected_path(path);
         let mut keys: Vec<_> = self
             .plan
-            .delivery_keys(path, &self.replacements, self.instant)
+            .delivery_keys(&path, &self.replacements, self.instant)
             .collect();
         if !self.plan.rows.supplied.is_empty() {
             for i in 0..keys.len() {

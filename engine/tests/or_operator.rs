@@ -110,9 +110,9 @@ fn value_list_compound_predicates_use_global_or_and_and_precedence() {
         r#"
 spec value_predicates
 data fares: number list
-  -> with 3, 4, 9, 12
+  -> add 3, 4, 9, 12
 data qualifying: number list
-  -> with 3, 9, 12
+  -> add 3, 9, 12
 rule selected:
   fares -> where(> 5 or is 3) -> sum
 rule selected_then_chained:
@@ -155,7 +155,7 @@ fn value_predicate_true_disjunct_absorbs_missing_sibling_for_one_row() {
 spec value_predicate_missing
 data threshold: number
 data fares: number list
-  -> with 3
+  -> add 3
 rule selected:
   fares -> where(> threshold or is 3) -> count
 "#,
@@ -185,8 +185,8 @@ rule eligible: adult
 spec applications
 uses applicant
 data applicants: applicant list
-  -> with name: "Ready", adult: true
-  -> with name: "Blocked", adult: false
+  -> add name: "Ready", adult: true
+  -> add name: "Blocked", adult: false
 rule accepted:
   applicants -> any(eligible or adult)
 "#,
@@ -219,9 +219,9 @@ data guardian: boolean
 spec household
 uses person
 data people: person list
-  -> with name: "Ada", adult: true, guardian: false
-  -> with name: "Grace", adult: false, guardian: true
-  -> with name: "Edsger", adult: false, guardian: false
+  -> add name: "Ada", adult: true, guardian: false
+  -> add name: "Grace", adult: false, guardian: true
+  -> add name: "Edsger", adult: false, guardian: false
 rule admitted:
   people -> where(adult or guardian)
 rule admitted_count:
@@ -249,9 +249,9 @@ data amount: number
 spec predicates
 uses row
 data fares: number list
-  -> with 3, 9
+  -> add 3, 9
 data rows: row list
-  -> with amount: 3
+  -> add amount: 3
 rule bad:
   {} -> {predicate}
 "#,
@@ -276,7 +276,7 @@ fn value_list_rejects_instance_predicate_form() {
 spec predicates
 data amount: number
 data fares: number list
-  -> with 3, 9
+  -> add 3, 9
 rule bad:
   fares -> {predicate}
 "#
@@ -301,7 +301,7 @@ data salary: number
 spec payroll
 uses employee
 data staff: employee list
-  -> with salary: 1
+  -> add salary: 1
 rule bad:
   staff -> {predicate}
 "#
@@ -333,13 +333,13 @@ uses rate
 uses parcel
 data rates: rate list
   -> key weight, volume
-  -> with weight: 1, volume: 2, price: 5
+  -> add weight: 1, volume: 2, price: 5
 data parcel_weight: number
-  -> with 1
+  -> default 1
 data parcel_volume: number
-  -> with 2
+  -> default 2
 data parcels: parcel list
-  -> with amount: 3
+  -> add amount: 3
 rule kept:
   parcels -> where((rates -> find parcel_weight, parcel_volume).price > 0 or amount is 3)
 rule kept_count:

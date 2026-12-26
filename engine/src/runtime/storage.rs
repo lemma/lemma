@@ -483,9 +483,10 @@ mod tests {
 data sku: text
 data price: number
 spec order
+uses item
 data items: item list
- -> with sku: "paint", price: 4
- -> with sku: "brush"
+ -> add sku: "paint", price: 4
+ -> add sku: "brush"
 rule total: items -> sum price
 spec invoice
 uses order -> with items.2.price: 7

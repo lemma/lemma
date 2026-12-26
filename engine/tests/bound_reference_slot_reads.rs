@@ -28,7 +28,7 @@ fn order(consumer: &str) -> lemma_engine::Answer {
     document::evaluate(&format!("{TEMPLATE}\n{consumer}"), "order")
 }
 
-const LITERAL_ROW: &str = "uses item\ndata items: item list\n  -> with rate: 3, open.base: 5\n";
+const LITERAL_ROW: &str = "uses item\ndata items: item list\n  -> add rate: 3, open.base: 5\n";
 #[test]
 fn literal_bound_slot_read_first() {
     let answer = order(&format!(
@@ -63,7 +63,7 @@ fn literal_bound_slot_both_orders_in_one_spec() {
     assert_eq!(answer["shown"], 10);
 }
 const DEFERRED_ROW: &str =
-    "uses item\ndata seed: 7\nrule given: seed\ndata items: item list\n  -> with rate: 3, open.base: given\n";
+    "uses item\ndata seed: 7\nrule given: seed\ndata items: item list\n  -> add rate: 3, open.base: given\n";
 #[test]
 fn deferred_bound_slot_read_first() {
     let answer = order(&format!(
@@ -90,12 +90,12 @@ fn deferred_bound_slot_read_after_rule_of_row() {
 
 #[test]
 fn unbound_row_slot_reads_the_template_rule() {
-    let answer = document::evaluate(&format!("{TEMPLATE}\nspec order\nuses item\ndata items: item list\n  -> with rate: 3\nrule rate_then_x: (items -> first).rate + (items -> first).s.base\nrule x_only: (items -> first).s.base\n"),"order");
+    let answer = document::evaluate(&format!("{TEMPLATE}\nspec order\nuses item\ndata items: item list\n  -> add rate: 3\nrule rate_then_x: (items -> first).rate + (items -> first).s.base\nrule x_only: (items -> first).s.base\n"),"order");
     assert_eq!(answer["x_only"], 6);
     assert_eq!(answer["rate_then_x"], 9);
 }
 const ALIAS_ROW: &str =
-    "uses item\nuses a: item\n  -> with rate: 3, open.base: 5\ndata items: item list\n  -> with a\n";
+    "uses item\nuses a: item\n  -> with rate: 3, open.base: 5\ndata items: item list\n  -> add a\n";
 #[test]
 fn alias_copy_bound_slot_read_first() {
     let answer = order(&format!(
@@ -114,16 +114,16 @@ fn alias_copy_bound_slot_read_after_rule_of_row() {
 #[test]
 fn a_row_cannot_bind_the_slot_its_row_spec_binds() {
     for rows in [
-        "data items: item list\n  -> with rate: 3, s.base: 5\n",
-        "data seed: 7\ndata items: item list\n  -> with rate: 3, s.base: seed\n",
-        "uses a: item\n  -> with rate: 3, s.base: 5\ndata items: item list\n  -> with a\n",
+        "data items: item list\n  -> add rate: 3, s.base: 5\n",
+        "data seed: 7\ndata items: item list\n  -> add rate: 3, s.base: seed\n",
+        "uses a: item\n  -> with rate: 3, s.base: 5\ndata items: item list\n  -> add a\n",
     ] {
         let error = document::load_err(format!("{TEMPLATE}\nspec order\nuses item\n{rows}"));
         assert!(error.contains("duplicate binding for base"), "{error}");
     }
 }
 
-/// A slot bound to a rule of a sibling import (`-> with slot: src.computed`) whose own
+/// A slot bound to a rule of a sibling import (`-> add slot: src.computed`) whose own
 /// data is missing reports that data as missing. The missing-data walk reads the target
 /// as a member cell of the owner plan, where `uses` hops live.
 const SIBLING_RULE: &str = r#"

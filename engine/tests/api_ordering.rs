@@ -59,8 +59,8 @@ spec test
 uses xx
 data zz: xx list
   -> key z
-  -> with z: 5
-  -> with z: 7, type: "hi"
+  -> add z: 5
+  -> add z: 7, type: "hi"
 
 rule x:
   zz -> find 7

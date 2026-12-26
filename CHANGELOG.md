@@ -42,7 +42,7 @@ The [migration guide](cli/documentation/reference/migration_0_12.md) shows what 
 - **[breaking] A binding on a row the spec writes seals it.** After `uses order: cart -> with items.2.price: 7`, a second value for `order.items.2.price` is an error, also from another `with`.
 - Amounts written in a `with` or a bound such as `-> minimum 5 usd` take the unit size of the data that receives them.
 - **[breaking] Data cannot take a type through a list name when a row sizes one of its units.** Write `data fee: line.price` in place of `data fee: lines.price`.
-- A list in a rule can hold instances of different specs. `rule vehicles: list -> with transporter, courier` names them, and `unless` branches can return lists or instances of different specs or versions. A member that is read must exist in each spec, with types that meet.
+- `data vehicles: spec list -> options van, bicycle` lets callers choose a declared import per row with the `spec` field. A list in a rule can hold instances of different specs. `rule vehicles: spec list -> add transporter, courier` names them, and `unless` branches can return lists or instances of different specs or versions. A member that is read must exist in each spec, with types that meet.
 - A list in a `global spec` is supplied once, and every spec that uses the global reads those rows. Rows the global writes itself are a default that a request can replace as a whole.
 - A unit with a fixed size can be named through a list anywhere, such as `price as lines.money.eur`. A unit that each row sizes needs a row.
 - A written list of rows can name data and rules that hold a row. The fields of such a row are supplied where the row comes from, not through the position in the list.

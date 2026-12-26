@@ -433,6 +433,7 @@ data salary: number
 uses address
 rule contribution: salary + address.postcode
 spec annual_return
+uses employee
 data staff: employee list
 rule result: staff -> sum contribution";
     let compiled = artifact(source).expect("staff calculation");
@@ -553,7 +554,7 @@ rule contribution: salary * employer_rate + address.allowance
 spec annual_return
 data rate: ratio
 uses template: employee -> with employer_rate: rate
-data staff: template list -> with template, template
+data staff: template list -> add template, template
 rule result: staff -> sum contribution
 rule original: template.contribution
 rule repeated: result + result";
@@ -1490,6 +1491,7 @@ fn ranking_and_filtering_read_the_original_rows() {
 data salary: number
 data bonus: number
 spec annual_return
+uses employee
 data staff: employee list
 rule highest: (staff -> sort salary desc -> first).bonus
 rule lowest: (staff -> sort salary desc -> last).bonus
@@ -1557,7 +1559,7 @@ rule days: (as_of - 2026-01-01) / 1 day
 spec annual_return
 data filing: date
 uses template: employee{binding}
-data staff: template list -> with template, template
+data staff: template list -> add template, template
 rule result: staff -> sum days"
         );
         let p = load_saved(
@@ -1731,10 +1733,10 @@ rule result: pension.eligible";
 #[test]
 fn typed_fallbacks_obey_constraints_and_date_positions() {
     let source = "spec annual_return
-data start: date -> with 2027+02:00
-data end: date -> with 2027
-data amount: number -> minimum 10 -> with 10
-data year: number -> with 2027
+data start: date -> default 2027+02:00
+data end: date -> default 2027
+data amount: number -> minimum 10 -> default 10
+data year: number -> default 2027
 rule elapsed: (end - start) / 1 hour";
     let p = load_saved(
         &artifact(source)
@@ -1746,7 +1748,7 @@ rule elapsed: (end - start) / 1 hour";
     assert_eq!(integer(&a, label(&p, "elapsed")), 2);
     assert_eq!(integer(&a, label(&p, "year")), 2027);
     assert_eq!(integer(&a, label(&p, "amount")), 10);
-    let invalid = source.replace("with 10", "with 9");
+    let invalid = source.replace("default 10", "default 9");
     assert!(matches!(artifact(&invalid),Err(Error::Source{at,message})
         if invalid[at.start..at.end].contains("amount") && message.contains("fallback")));
     let mut below = Input::default();
@@ -1769,7 +1771,7 @@ rule elapsed: (end - start) / 1 hour";
         integer(&p.evaluate(input).expect("override"), label(&p, "amount")),
         12
     );
-    assert!(artifact("spec annual_return\ndata amount: number -> with 2 -> with 3").is_err());
+    assert!(artifact("spec annual_return\ndata amount: number -> default 2 -> default 3").is_err());
 }
 
 #[test]
@@ -1785,6 +1787,7 @@ data filed: date
 uses tariff -> effective filed
 rule contribution: tariff.tax
 spec annual_return
+uses employee
 data staff: employee list
 rule total: staff -> sum contribution";
     let p = load_saved(
@@ -2202,8 +2205,8 @@ spec annual_return
 uses tariff
 data rates: tariff list
   -> key code
-  -> with code: 10, price: 37
-  -> with code: 20, price: 52
+  -> add code: 10, price: 37
+  -> add code: 20, price: 52
 rule result: (rates -> find 20).price";
 
 #[test]
@@ -2273,7 +2276,7 @@ fn keyed_invalid_declarations_and_arguments() {
 fn scalar_list_filters_and_aggregates() {
     let src = "spec annual_return
 data payments: number list
-  -> with 10, 20, 30
+  -> add 10, 20, 30
 rule paid: payments -> where >= 20 -> sum
 rule mean: payments -> avg
 rule smallest: payments -> min
@@ -2333,8 +2336,8 @@ spec annual_return
 uses tariff
 data rates: tariff list
   -> key band, area
-  -> with band: 0...10, area: "city", price: 37
-  -> with band: 10...25, area: "city", price: 52
+  -> add band: 0...10, area: "city", price: 37
+  -> add band: 10...25, area: "city", price: 52
 rule local: (rates -> find 9, "city").price
 rule result: (rates -> find 10, "city").price"#;
     let a = artifact(src).expect("range keys");
@@ -2362,7 +2365,7 @@ fn scalar_list_options_are_checked_even_after_replacement() {
     let src = r#"spec annual_return
 data colours: text list
   -> options "blue", "red"
-  -> with "blue", "red"
+  -> add "blue", "red"
 rule result: colours -> count"#;
     let p = load_saved(
         &artifact(src)
@@ -2407,7 +2410,7 @@ data money: measure
   -> unit eur: 1
   -> unit gbp: rate
 data fee: money
-  -> with 12 eur
+  -> default 12 eur
 rule euro: fee as eur as number
 rule result: fee as gbp as number
 rule sterling: (3 as gbp) as eur as number";
@@ -2451,7 +2454,7 @@ data money: measure
   -> unit eur: 1
   -> unit gbp: rate
 data charges: money list
-  -> with 1 gbp, 2 gbp
+  -> add 1 gbp, 2 gbp
 rule amount: charges -> sum
 
 spec annual_return
@@ -2664,7 +2667,7 @@ data code: number -> minimum 10
 spec annual_return
 uses codes
 data primary: codes.code -> minimum 20
-data codes_used: codes.code list -> with 10, 11
+data codes_used: codes.code list -> add 10, 11
 rule result: codes_used -> sum";
     let p = load_saved(
         &artifact(src)
@@ -2715,7 +2718,7 @@ data band: number range
   -> lower 5
   -> upper 25
   -> minimum 10
-  -> with 10...22
+  -> default 10...22
 rule result: band as number";
     let p = load_saved(&artifact(src).expect("band").into_bytes().expect("save"));
     assert_eq!(
@@ -2761,7 +2764,7 @@ data distance: measure
   -> unit meter: 1
 data duration: measure
   -> unit second: 1
-data load: force -> with 3 kilonewton
+data load: force -> default 3 kilonewton
 rule result: load as newton as number";
     let p = load_saved(&artifact(src).expect("force").into_bytes().expect("save"));
     let a = p.evaluate(Input::default()).expect("conversion");
@@ -2854,7 +2857,7 @@ rule contribution: employer.premium
 spec annual_return
 data rate: number
 uses template: employee -> with employer.rate: rate
-data staff: template list -> with template, template
+data staff: template list -> add template, template
 rule total: staff -> sum contribution
 rule original: template.contribution";
     let p = load_saved(
@@ -2927,13 +2930,14 @@ fn configured_rows_keep_their_own_request_lists() {
 data amount: number
 
 spec employee
+uses payment
 data rate: number
 data payments: payment list
 rule charge: (payments -> sum amount) * rate
 
 spec annual_return
 uses template: employee -> with rate: 3
-data staff: template list -> with template, template
+data staff: template list -> add template, template
 rule total: staff -> sum charge";
     let p = load_saved(&artifact(source).expect("staff").into_bytes().expect("save"));
     let staff = Segment::Member("staff".into());
@@ -3179,6 +3183,7 @@ spec employee 2026-07-01
 data salary: number
 rule premium: salary * 30%
 spec annual_return
+uses employee
 data staff: employee list
 rule payroll: staff -> sum premium";
     let p = load_saved(
@@ -3249,7 +3254,7 @@ data filed: date
 uses band: tariff
   -> effective filed
   -> with deduction: 10
-data staff: band list -> with band, band
+data staff: band list -> add band, band
 rule total: staff -> sum tax";
     let p = load_saved(&artifact(source).expect("staff").into_bytes().expect("save"));
     let staff = Segment::Member("staff".into());
@@ -3353,7 +3358,7 @@ fn list_expressions_append_calculated_values_and_retain_order() {
     let source = "spec annual_return
 data payment: number
 rule unpaid: number list
-rule instalments: number list -> with 10, payment -> with 30
+rule instalments: number list -> add 10, payment -> add 30
 rule paid: instalments -> sum
 rule first_payment: instalments -> first
 rule last_payment: instalments -> last
@@ -3386,10 +3391,10 @@ rule outstanding: unpaid -> count";
 #[test]
 fn ratio_bands_and_numeric_range_lists_round_trip() {
     let source = "spec annual_return
-data band: ratio range -> with 10%...20%
+data band: ratio range -> default 10%...20%
 rule qualifies: 15% in band
 rule excluded: 20% in band
-rule bands: number range list -> with 1...4, 4...9
+rule bands: number range list -> add 1...4, 4...9
 rule ceiling: upper(bands -> last)";
     let p = load_saved(&artifact(source).expect("bands").into_bytes().expect("save"));
     let a = p.evaluate(Input::default()).expect("discount");
@@ -3459,7 +3464,7 @@ data distance: measure
   -> unit meter: 1
 data duration: measure
   -> unit second: 1
-data work: energy -> with 3 kilojoule
+data work: energy -> default 3 kilojoule
 rule result: work as joule as number";
     let p = load_saved(
         &artifact(source)
@@ -3507,9 +3512,11 @@ fn filing_date_selects_an_entire_schedule_with_request_rows() {
     let source = "spec employee
 data salary: number
 spec schedule 2023
+uses employee
 data staff: employee list
 rule tax: (staff -> sum salary) * 20%
 spec schedule 2025
+uses employee
 data staff: employee list
 rule tax: (staff -> sum salary) * 30%
 spec annual_return
@@ -3592,7 +3599,7 @@ rule tax: price * 30%
 spec annual_return
 data filed: date
 uses band: tariff -> effective filed
-data rates: band list -> key code -> with band, band
+data rates: band list -> key code -> add band, band
 rule result: (rates -> find 20).tax";
     let p = load_saved(
         &artifact(source)
@@ -3653,11 +3660,11 @@ rule net: amount - levy
 spec employee
 data rate: number
 uses wage: payment -> with levy: 2
-data payments: wage list -> with wage
+data payments: wage list -> add wage
 rule charge: (payments -> sum net) * rate
 spec annual_return
 uses template: employee -> with rate: 3
-data staff: template list -> with template, template
+data staff: template list -> add template, template
 rule total: staff -> sum charge";
     let p = load_saved(
         &artifact(source)
@@ -3711,6 +3718,7 @@ data eligible: boolean
 uses allowance
 rule premium: 0 unless eligible then allowance.amount
 spec annual_return
+uses employee
 data staff: employee list
 rule payroll: staff -> sum premium";
     let p = load_saved(
@@ -3836,8 +3844,8 @@ rule local: 2026-02-01T22:15+02:00 as time";
 #[test]
 fn office_hours_preserve_time_types_in_ranges_and_lists() {
     let source = "spec annual_return
-data hours: time range -> with 08:00...17:00
-data appointments: time list -> with 08:30, 12:45
+data hours: time range -> default 08:00...17:00
+data appointments: time list -> add 08:30, 12:45
 rule start: lower(hours)
 rule finish: upper(hours)
 rule available: (appointments -> last) in hours
@@ -4000,7 +4008,7 @@ fn written_catalog_rows_are_sealed_and_keyed() {
 fn appended_rows_keep_the_list_key_and_validate_read_descendants() {
     let src = TARIFFS.replace(
         "rule result: (rates -> find 20).price",
-        "rule extra: rates -> with code: 30, price: 64
+        "rule extra: rates -> add code: 30, price: 64
 rule large: extra -> where price > 40
 rule result: (large -> find 30).price",
     );
@@ -4030,10 +4038,12 @@ fn list_binding_passes_the_source_list_to_the_consumer() {
     let src = "spec payment
 data amount: number
 spec ledger
+uses payment
 data lines: payment list
 rule total: lines -> sum amount
 spec annual_return
-data payments: payment list -> with amount: 40 -> with amount: 60
+uses payment
+data payments: payment list -> add amount: 40 -> add amount: 60
 uses report: ledger -> with lines: payments
 rule result: report.total";
     let p = load_saved(
@@ -4053,6 +4063,7 @@ data amount: number
 data rate: number
 rule tax: amount * rate
 spec ledger
+uses payment
 data lines: payment list
 rule total: lines -> sum tax
 spec annual_return
@@ -4089,9 +4100,10 @@ data amount: number
 data rate: number
 rule tax: amount * rate
 spec annual_return
+uses payment
 uses local: payment -> with rate: 2
 uses overseas: payment -> with rate: 3
-data lines: payment list -> with local, overseas, local
+data lines: payment list -> add local, overseas, local
 rule result: lines -> sum tax";
     let p = load_saved(
         &artifact(src)
@@ -4119,6 +4131,7 @@ data price: number
 data parts: component list
 rule subtotal: parts -> sum parts.price
 spec inventory
+uses component
 data pieces: component list
 rule amount: pieces -> sum pieces.price
 spec annual_return
@@ -4196,7 +4209,8 @@ spec payment 2025
 data amount: number
 rule tax: amount * 3
 spec ledger 2023
-data lines: payment list -> with amount: 40
+uses payment
+data lines: payment list -> add amount: 40
 rule total: lines -> sum tax
 spec annual_return
 data filed: date
@@ -4225,9 +4239,11 @@ fn copied_rows_retain_their_own_nested_row_replacements() {
     let source = "spec expense
 data cost: number
 spec employee
-data expenses: expense list -> with cost: 20
+uses expense
+data expenses: expense list -> add cost: 20
 rule total: expenses -> sum cost
 spec department
+uses employee
 data staff: employee list
 rule budget: staff -> sum total
 spec annual_return
@@ -4368,8 +4384,8 @@ spec annual_return
 uses tariff
 data rates: tariff list
   -> key code
-  -> with code: 10 eur, price: 37
-  -> with code: 2000 cent, price: 52
+  -> add code: 10 eur, price: 37
+  -> add code: 2000 cent, price: 52
 rule result: rates -> count";
     artifact(source).expect("distinct amounts");
     assert!(
@@ -4409,7 +4425,7 @@ fn long_unless_chains_keep_priority_and_only_demand_visited_guards() {
     use std::fmt::Write;
     for (level, expected) in [(0, None), (1, Some(16)), (2, Some(33))] {
         let mut source = format!(
-            "spec annual_return\ndata exempt: boolean\ndata level: number -> with {level}\nrule result: 0\n  unless exempt then 100\n"
+            "spec annual_return\ndata exempt: boolean\ndata level: number -> default {level}\nrule result: 0\n  unless exempt then 100\n"
         );
         for i in 2..=33 {
             let threshold = match i {
@@ -4578,7 +4594,7 @@ rule result: local_tax.due + federal_tax.due";
 fn saved_list_cells_preserve_the_other_defaults() {
     let bytes = artifact(
         "spec annual_return
-data fares: number list -> with 10, 20, 30
+data fares: number list -> add 10, 20, 30
 rule total: fares -> sum",
     )
     .unwrap()
@@ -4689,7 +4705,7 @@ spec annual_return
 uses employee
 data base: number
 rule staff: employee list
-  -> with salary: base
+  -> add salary: base
 rule due: staff -> sum salary";
     check_shared_evidence(artifact(source).unwrap());
 }
@@ -4703,7 +4719,7 @@ rule contribution: salary * rate
 spec annual_return
 data levy: ratio
 uses template: employee -> with rate: levy
-data staff: template list -> with template, template
+data staff: template list -> add template, template
 rule due: staff -> sum contribution";
     let compiled = artifact(source).unwrap();
     let mut ids = std::collections::BTreeSet::new();
@@ -4714,4 +4730,52 @@ rule due: staff -> sum contribution";
         .flat_map(|node| &node.parts)
         .all(|id| ids.insert(*id)));
     load_saved(&compiled.into_bytes().unwrap());
+}
+
+#[test]
+fn saved_spec_list_selects_rows_in_the_runtime() {
+    let Some(plan) = read_plan() else {
+        let bytes = artifact(
+            "spec van
+data days: number
+rule cost: days * 95
+spec bicycle
+data hours: number
+rule cost: hours * 5
+spec annual_return
+uses van
+uses courier: bicycle
+data vehicles: spec list -> options van, courier
+rule total: vehicles -> sum cost",
+        )
+        .unwrap()
+        .into_bytes()
+        .unwrap();
+        check_in_child(
+            "compiler::tests::saved_spec_list_selects_rows_in_the_runtime",
+            &bytes,
+        );
+        return;
+    };
+    let total = label(&plan, "total");
+    let mut input = Input::default();
+    input.set(&plan, "vehicles", ReqVal::Rows(2)).unwrap();
+    for (i, tag) in [(1, "van"), (2, "courier")] {
+        input
+            .set(
+                &plan,
+                &format!("vehicles.{i}.spec"),
+                ReqVal::Text(tag.chars().map(u32::from).collect()),
+            )
+            .unwrap();
+    }
+    input
+        .set(&plan, "vehicles.1.van.days", ReqVal::Num(from_i64(5)))
+        .unwrap();
+    let mut pending = plan.evaluate(input).unwrap();
+    let path = crate::runtime::segments("vehicles.2.hours").unwrap();
+    let key = pending.key(&path).unwrap();
+    assert_eq!(plan.caller_path(&key).unwrap(), path);
+    assert!(pending.query(total).unwrap().unwrap().0.spells(&key));
+    println!("checked loaded artifact");
 }

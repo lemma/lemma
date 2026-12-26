@@ -1045,7 +1045,7 @@ spec pricing
 data money: measure
   -> unit eur: 1
   -> unit inr: 0.0092
-  -> with 100 inr
+  -> default 100 inr
 rule out: money
 "#,
         "pricing",
@@ -1065,7 +1065,7 @@ spec pricing
 data money: measure
   -> unit eur: 1
   -> unit inr: 0.0092
-  -> with 100 inr
+  -> default 100 inr
 rule out: money
 "#,
         "pricing",
@@ -1173,7 +1173,7 @@ data rate: number
 data money: measure
   -> unit eur: 1
   -> unit gbp: rate
-data fee: money -> with 1 eur
+data fee: money -> default 1 eur
 rule doubled: fee * 2
 rule converted: fee as eur
 spec invoice

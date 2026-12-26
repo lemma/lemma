@@ -131,6 +131,10 @@
           "named": true
         },
         {
+          "type": "spec_list",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -156,6 +160,11 @@
         ]
       }
     }
+  },
+  {
+    "type": "spec_list",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "%",
@@ -248,6 +257,10 @@
   {
     "type": "identifier",
     "named": true
+  },
+  {
+    "type": "list",
+    "named": false
   },
   {
     "type": "logical_name",

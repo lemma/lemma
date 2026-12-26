@@ -155,6 +155,7 @@ impl<'a> From<(&'a str, &'a str)> for SpecName<'a> {
 /// One declaration, with its source document and declaration range.
 #[derive(Clone)]
 pub struct Spec {
+    pub(super) variants: BTreeMap<usize, Spec>,
     /// Dependency bundle that supplied this declaration, if any.
     pub dependency: Option<String>,
     pub repository: Option<String>,
@@ -503,13 +504,10 @@ impl Engine {
         let mut wrapper = parsing::LemmaSpec::new("#family".into());
         let mut resolution = resolve::Resolution::new(&self.specs);
         let scopes = if family {
-            resolve::family(
-                &mut resolution,
-                at,
-                root,
-                &ResourceLimits::representation(),
-                &mut wrapper,
-            )?
+            let resources = ResourceLimits::representation();
+            let scopes = resolve::family(&mut resolution, at, root, &resources, &mut wrapper)?;
+            super::compare_versions(&self.specs, at, root, &resources, &scopes)?;
+            scopes
         } else {
             resolve::resolve_catalog(
                 &mut resolution,
@@ -712,10 +710,21 @@ impl Plan {
         if identity.repository.as_deref() == Some(resolve::STANDARD_REPO) {
             return Some(resolve::standard());
         }
-        self.catalog
-            .get(&(identity.repository.clone(), identity.name.clone()))?
-            .get(&identity.effective_from)
-            .map(AsRef::as_ref)
+        let (owner, list) = match identity.name.strip_prefix(crate::runtime::VARIANT_PREFIX) {
+            Some(name) => {
+                let (label, owner) = name.split_once('.')?;
+                (owner.to_owned(), Some(label.parse::<usize>().ok()?))
+            }
+            None => (identity.name.clone(), None),
+        };
+        let spec = self
+            .catalog
+            .get(&(identity.repository.clone(), owner))?
+            .get(&identity.effective_from)?;
+        match list {
+            Some(label) => spec.variants.get(&label),
+            None => Some(spec.as_ref()),
+        }
     }
 
     /// The resolved scalar or range type of a root member.
@@ -930,9 +939,10 @@ uses tariff
 data price: number
 rule amount: price * tariff.rate
 spec shop
+uses item
 uses original: item 2025-01-01
-rule current_items: item list -> with price: 5
-rule original_items: original list -> with price: 5
+rule current_items: item list -> add price: 5
+rule original_items: original list -> add price: 5
 rule total: current_items -> sum amount
 rule previous: original_items -> sum amount";
         let mut engine = Engine::new();

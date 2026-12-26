@@ -72,7 +72,7 @@ pub(crate) enum CommandView<'a, N: SyntaxNode<'a>> {
         argument: Option<N>,
     },
     Top(N),
-    With(Vec<(Option<N::Atom>, N)>),
+    Add(Vec<(Option<N::Atom>, N)>),
     Key(Vec<N::Atom>),
     /// `round`, or `round 0.05 eur` / `floor 1 kilogram` with a step.
     Step(&'static str, Option<N>),
@@ -265,7 +265,7 @@ fn command_ends_with_bare_argument<'a, N: SyntaxNode<'a>>(command: &CommandView<
         CommandView::Predicate(_, form) => is_bare_predicate(form),
         CommandView::Top(n) => is_bare_argument(*n),
         CommandView::Step(_, step) => step.is_some_and(is_bare_argument),
-        CommandView::With(_) => true,
+        CommandView::Add(_) => true,
         CommandView::First
         | CommandView::Last
         | CommandView::Count
@@ -1110,8 +1110,8 @@ fn command_pieces<'a, N: SyntaxNode<'a>>(
                 command_argument(&mut out, *step, alternate);
             }
         }
-        CommandView::With(rows) => {
-            out.push(Piece::Text(if alternate { "with(" } else { "with " }));
+        CommandView::Add(rows) => {
+            out.push(Piece::Text(if alternate { "add(" } else { "add " }));
             for (i, (label, value)) in rows.iter().enumerate() {
                 if i > 0 {
                     out.push(Piece::Text(", "));

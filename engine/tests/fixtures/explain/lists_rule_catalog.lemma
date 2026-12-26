@@ -10,15 +10,15 @@ spec catalog
 uses row
 
 data chosen: row.name
-  -> with "Cy"
+  -> default "Cy"
 
 rule items:
   row list
   -> key name
-  -> with name: "Ada", score: 10, note: "first"
-  -> with name: "Bo",  score: 20, note: "second"
-  -> with name: "Cy",  score: 30, note: "third"
-  -> with name: "Di",  score: 40, note: "fourth"
+  -> add name: "Ada", score: 10, note: "first"
+  -> add name: "Bo",  score: 20, note: "second"
+  -> add name: "Cy",  score: 30, note: "third"
+  -> add name: "Di",  score: 40, note: "fourth"
 
 rule chosen_score:
   (items -> find chosen).score

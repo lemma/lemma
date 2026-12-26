@@ -17,6 +17,7 @@ pub fn verify(bytes: &[u8]) {
     ));
     let plan = ExecutionPlan::from_bytes(bytes, bytes.len()).expect("admit payroll");
     check_rows(&plan);
+    check_spec_list(&plan);
     let pay = plan
         .key(&[Segment::Member("pay".into())])
         .expect("pay rule");
@@ -276,5 +277,53 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn run_smoke() {
         ARTIFACT.with_borrow(|bytes| super::verify(bytes));
+    }
+}
+
+fn check_spec_list(plan: &ExecutionPlan) {
+    let label = plan.label("total_extra").unwrap();
+    for hours in [None, Some(4), None] {
+        let mut input = Input::default();
+        input.set(plan, "benefits", ReqVal::Rows(2)).unwrap();
+        for (index, tag) in [(1, "adjustment"), (2, "allowance")] {
+            input
+                .set(
+                    plan,
+                    &format!("benefits.{index}.spec"),
+                    ReqVal::Text(tag.chars().map(u32::from).collect()),
+                )
+                .unwrap();
+        }
+        input
+            .set(
+                plan,
+                "benefits.1.adjustment.bonus",
+                ReqVal::Num(from_i64(95)),
+            )
+            .unwrap();
+        if let Some(hours) = hours {
+            input
+                .set(
+                    plan,
+                    "benefits.2.allowance.hours",
+                    ReqVal::Num(from_i64(hours)),
+                )
+                .unwrap();
+        }
+        let mut answer = plan.evaluate(input).unwrap();
+        let key = answer
+            .key(&lemma_engine::runtime::segments("benefits.2.hours").unwrap())
+            .unwrap();
+        let (open, known) = answer.query(label).unwrap().unwrap();
+        assert_eq!(open.spells(&key), hours.is_none());
+        assert_eq!(known.spells(&key), hours.is_some());
+        match (hours, answer.outcome(label)) {
+            (Some(_), Some(Outcome::Val(id))) => assert_eq!(
+                small_integer(&num_of(answer.heap(), id).unwrap()),
+                Some(115)
+            ),
+            (None, Some(Outcome::Violation(_))) => (),
+            _ => panic!("expected a total exactly when hours are supplied"),
+        }
     }
 }

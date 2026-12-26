@@ -1358,56 +1358,118 @@
       "additionalProperties": false
     },
     "ShowRow": {
-      "type": "object",
-      "properties": {
-        "title": {
-          "type": "string"
-        },
-        "description": {
-          "type": "string"
-        },
-        "type": {
-          "const": "object"
-        },
-        "additionalProperties": {
-          "const": true
-        },
-        "properties": {
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/ShowProperty"
-          }
-        },
-        "required": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "propertyNames": {
+      "oneOf": [
+        {
           "type": "object",
           "properties": {
-            "enum": {
+            "title": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "type": {
+              "const": "object"
+            },
+            "additionalProperties": {
+              "const": true
+            },
+            "properties": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/ShowProperty"
+              }
+            },
+            "required": {
               "type": "array",
               "items": {
                 "type": "string"
               }
+            },
+            "propertyNames": {
+              "type": "object",
+              "properties": {
+                "enum": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "enum"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
-            "enum"
+            "title",
+            "type",
+            "additionalProperties",
+            "properties",
+            "required"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "oneOf": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "object"
+                  },
+                  "properties": {
+                    "type": "object",
+                    "properties": {
+                      "spec": {
+                        "type": "object",
+                        "properties": {
+                          "const": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "const"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "spec"
+                    ],
+                    "additionalProperties": {
+                      "$ref": "#/$defs/ShowProperty"
+                    }
+                  },
+                  "required": {
+                    "const": [
+                      "spec"
+                    ]
+                  },
+                  "additionalProperties": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "type",
+                  "properties",
+                  "required",
+                  "additionalProperties"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "oneOf"
           ],
           "additionalProperties": false
         }
-      },
-      "required": [
-        "title",
-        "type",
-        "additionalProperties",
-        "properties",
-        "required"
-      ],
-      "additionalProperties": false
+      ]
     },
     "Scalar": {
       "oneOf": [
@@ -1891,7 +1953,7 @@
             "command": {
               "enum": [
                 "key",
-                "with",
+                "add",
                 "first",
                 "last",
                 "find",

@@ -60,7 +60,7 @@ fn nested_catalog_source(rows: usize, consumers: usize) -> String {
     )
     .unwrap();
     for i in 0..rows {
-        writeln!(code, "  -> with zone: {i}, price: {i}").unwrap();
+        writeln!(code, "  -> add zone: {i}, price: {i}").unwrap();
     }
     for c in 0..consumers {
         writeln!(

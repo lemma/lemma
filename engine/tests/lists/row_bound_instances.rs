@@ -171,9 +171,9 @@ rule pack_unit_cost: pack_price / units_per_pack
 spec part
 data kind: text
 data price: number
-  -> with 0
+  -> default 0
 data fixed_cost: number
-  -> with 0
+  -> default 0
 rule contribution: price
 rule fixed: fixed_cost
 
@@ -230,9 +230,9 @@ rule pack_unit_cost: pack_price / units_per_pack
 spec part
 data kind: text
 data price: number
-  -> with 0
+  -> default 0
 data fixed_cost: number
-  -> with 0
+  -> default 0
 rule contribution: price
 rule fixed: fixed_cost
 
@@ -325,7 +325,7 @@ fn assert_missing_caller_rule(code: &str) {
 }
 
 /// A reached sum must report the caller's missing reference. `label_price` is named
-/// by `-> with`, and `total` reaches `box.primary`.
+/// by `-> add`, and `total` reaches `box.primary`.
 const BARE_SUM_SHOW_EDGE: &str = r#"
 spec part
 data price: number

@@ -20,7 +20,7 @@ data money: measure
   -> unit eur: 1.00
 
 data fares: money list
-  -> with 89 eur, 120 eur, 64 eur
+  -> add 89 eur, 120 eur, 64 eur
 
 rule total:
   fares -> sum
@@ -67,7 +67,7 @@ spec freight
 uses freight_rate
 data rates: freight_rate list
   -> key band, volume_band
-  -> with band: 0 kilogram...5 kilogram, volume_band: 0 liter...2 liter, price: 6.95 eur
+  -> add band: 0 kilogram...5 kilogram, volume_band: 0 liter...2 liter, price: 6.95 eur
 
 data parcel_weight: freight_rate.weight
 data parcel_volume: freight_rate.volume
@@ -105,7 +105,7 @@ spec fares_card
 data money: measure
   -> unit eur: 1.00
 data fares: money list
-  -> with 89 eur,
+  -> add 89 eur,
 "#,
     );
     assert_eq!(&err, "source-1.lemma:7:1: Trailing or empty comma in list Remove the extra comma, or add the missing value");
@@ -119,10 +119,10 @@ spec fares_card
 data money: measure
   -> unit eur: 1.00
 data fares: money list
-  -> with 89 eur,, 120 eur
+  -> add 89 eur,, 120 eur
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:6:18: Trailing or empty comma in list Remove the extra comma, or add the missing value");
+    assert_eq!(&err, "source-1.lemma:6:17: Trailing or empty comma in list Remove the extra comma, or add the missing value");
 }
 
 #[test]
@@ -146,7 +146,7 @@ data money: measure
   -> unit eur: 1.00
 
 data fares: money list
-  -> with 89 eur,
+  -> add 89 eur,
        120 eur,
        64 eur
 
@@ -166,10 +166,10 @@ fn comma_digit_separator_is_parse_error() {
         r#"
 spec payroll
 data salary: number
-  -> with 1,000
+  -> default 1,000
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:4:12: `,` is a list separator, not a digit separator. Write `1_000` instead of `1,000` Use `1_000`");
+    assert_eq!(&err, "source-1.lemma:4:15: `,` is a list separator, not a digit separator. Write `1_000` instead of `1,000` Use `1_000`");
 }
 
 #[test]
@@ -178,7 +178,7 @@ fn underscore_digit_separator_still_works() {
         r#"
 spec payroll
 data salary: number
-  -> with 1_000
+  -> default 1_000
 
 rule paid:
   salary
@@ -198,12 +198,12 @@ rule paid:
 }
 
 #[test]
-fn with_comma_minus_is_two_rows() {
+fn add_comma_minus_is_two_rows() {
     let engine = document::load_ok(
         r#"
 spec deltas
 data steps: number list
-  -> with 10, -2
+  -> add 10, -2
 
 rule total:
   steps -> sum
@@ -218,15 +218,15 @@ rule total:
 }
 
 #[test]
-fn with_space_minus_is_parse_error() {
+fn add_space_minus_is_parse_error() {
     let err = document::load_parse_err(
         r#"
 spec deltas
 data steps: number list
-  -> with 10 -2
+  -> add 10 -2
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:4:14: Expected a comma between items Separate items with commas, for example `-> options \"a\", \"b\"`");
+    assert_eq!(&err, "source-1.lemma:4:13: Expected a comma between items Separate items with commas, for example `-> options \"a\", \"b\"`");
 }
 
 fn fares_rule(body: &str) -> String {
@@ -236,9 +236,9 @@ spec fares_card
 data money: measure
   -> unit eur: 1.00
 data fares: money list
-  -> with 89 eur, 120 eur, 64 eur
+  -> add 89 eur, 120 eur, 64 eur
 data take: number
-  -> with 2
+  -> default 2
 rule x:
   {body}
 "#
@@ -329,8 +329,8 @@ fn comma_after_call_parenthesis_is_parse_error() {
 
 #[test]
 fn appended_row_is_one_operand() {
-    let err = document::load_parse_err(&fares_rule("fares -> with 64 eur + 1 eur"));
-    assert_eq!(&err, "source-1.lemma:10:24: `with` without parentheses takes one operand, found '+' after it; write `with(...)` around the whole argument, or `(... -> with ...)` to use the result");
+    let err = document::load_parse_err(&fares_rule("fares -> add 64 eur + 1 eur"));
+    assert_eq!(&err, "source-1.lemma:10:23: `add` without parentheses takes one operand, found '+' after it; write `add(...)` around the whole argument, or `(... -> add ...)` to use the result");
 }
 
 #[test]
@@ -344,7 +344,7 @@ data sku: text
 spec order
 uses line
 data lines: line list
-  -> with qty: 3, sku: "latte"
+  -> add qty: 3, sku: "latte"
 
 rule first_qty:
   (lines -> first).qty
@@ -373,7 +373,7 @@ data qty: number
 spec order
 uses line
 data lines: line list
-  -> with qty: 3, item.price: 2 eur
+  -> add qty: 3, item.price: 2 eur
 
 rule first_price:
   (lines -> first).item.price
@@ -396,10 +396,10 @@ data sku: text
 spec order
 uses line
 data lines: line list
-  -> with qty: 3 sku: "latte"
+  -> add qty: 3 sku: "latte"
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:9:18: Expected a comma between field pairs Separate field pairs with commas");
+    assert_eq!(&err, "source-1.lemma:9:17: Expected a comma between field pairs Separate field pairs with commas");
 }
 
 #[test]
@@ -417,10 +417,10 @@ data qty: number
 spec order
 uses line
 data lines: line list
-  -> with qty: 3 item.price: 2 eur
+  -> add qty: 3 item.price: 2 eur
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:13:18: Expected a comma between field pairs Separate field pairs with commas");
+    assert_eq!(&err, "source-1.lemma:13:17: Expected a comma between field pairs Separate field pairs with commas");
 }
 
 #[test]
@@ -435,8 +435,8 @@ data salary: measure
 spec payroll
 uses employee
 data staff: employee list
-  -> with name: "Ada", salary: 9000 eur
-  -> with name: "Grace", salary: 9500 eur
+  -> add name: "Ada", salary: 9000 eur
+  -> add name: "Grace", salary: 9500 eur
 
 rule second_highest:
   (staff -> sort salary desc -> find 2).salary
@@ -456,7 +456,7 @@ fn list_follows_pinned_spec_reference() {
             r#"
 spec tax_bracket 2024-01-01
 data rate: ratio
-  -> with 36%
+  -> default 36%
 "#,
         ),
         (
@@ -465,7 +465,7 @@ data rate: ratio
 spec income_tax
 uses tax_bracket 2024
 data brackets: tax_bracket list
-  -> with rate: 36%
+  -> add rate: 36%
 
 rule first_rate:
   (brackets -> first).rate
@@ -486,7 +486,7 @@ fn list_element_is_the_uses_alias() {
             r#"
 spec tax_bracket 2024-01-01
 data rate: ratio
-  -> with 36%
+  -> default 36%
 "#,
         ),
         (
@@ -495,7 +495,7 @@ data rate: ratio
 spec income_tax
 uses tb: tax_bracket 2024
 data brackets: tb list
-  -> with rate: 36%
+  -> add rate: 36%
 
 rule first_rate:
   (brackets -> first).rate
@@ -522,7 +522,7 @@ data price: measure
 spec parcel
 uses @carrier/tariffs rate 2025-06-01
 data rates: rate list
-  -> with price: 4.95 eur
+  -> add price: 4.95 eur
 
 rule first_price:
   (rates -> first).price
@@ -601,4 +601,39 @@ data duration: measure
 "#,
     );
     assert_eq!(&err, "source-1.lemma:4:11: 'min' is a reserved keyword and cannot be used as a unit name Choose a different name that is not a reserved keyword");
+}
+
+#[test]
+fn with_only_binds_imports() {
+    for declaration in [
+        "data price: number -> with 12",
+        "data fares: number list -> with 12",
+        "data fleet: van list -> with price: 12",
+        "rule fleet: van list -> with price: 12",
+        "rule fleet: spec list -> with van",
+    ] {
+        let source = format!("spec van\ndata price: number\nspec shop\nuses van\n{declaration}");
+        let error = document::load_parse_err(&source);
+        assert!(
+            error.ends_with("`-> with` is only valid on `uses`"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn add_and_default_are_commands_only_after_an_arrow() {
+    let engine = load_ok(
+        "spec shop\ndata default: number -> default 5\nrule add: default + 1\nrule total: number list -> ADD add, default -> sum",
+    );
+    assert_eq!(
+        value(&evaluate(&engine, "shop", Data::new()), "total"),
+        "11"
+    );
+}
+
+#[test]
+fn scalar_inputs_cannot_append_rows() {
+    let error = document::load_err("spec shop\ndata price: number -> add 12\nrule total: price");
+    assert!(error.ends_with("`-> add` requires a list"), "{error}");
 }

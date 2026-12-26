@@ -73,11 +73,11 @@ fn ratio_bare_with_rejected_at_load() {
         document::load_err(
             r#"
 spec s
-data r: ratio -> with 0.5
+data r: ratio -> default 0.5
 rule out: r
 "#
         ),
-        "source-1.lemma:8..33: fallback type mismatch: expected a ratio"
+        "source-1.lemma:8..36: fallback type mismatch: expected a ratio"
     );
 }
 

@@ -1,15 +1,15 @@
-//! Scalar `-> with` replaces `-> fill`. `fill` and deprecated standalone `with` are errors.
+//! Typed scalar defaults and sealed import bindings.
 
 use crate::document;
 
 use crate::lists::*;
 
 #[test]
-fn with_number_evaluates() {
+fn default_number_evaluates() {
     let engine = document::load_ok(
         r#"
 spec test
-data n: number -> with 42
+data n: number -> default 42
 rule r: n
 "#,
     );
@@ -22,12 +22,12 @@ rule r: n
 }
 
 #[test]
-fn with_measure_evaluates() {
+fn default_measure_evaluates() {
     let engine = load_ok(
         r#"
 spec test
 uses lemma std
-data age: std.calendar -> with 25 year
+data age: std.calendar -> default 25 year
 rule r: age as year
 "#,
     );
@@ -38,12 +38,12 @@ rule r: age as year
 }
 
 #[test]
-fn with_overridden_by_caller() {
+fn default_overridden_by_caller() {
     let engine = load_ok(
         r#"
 spec test
 uses lemma std
-data age: std.calendar -> with 25 year
+data age: std.calendar -> default 25 year
 rule r: age as year
 "#,
     );
@@ -61,11 +61,11 @@ rule r: age as year
 }
 
 #[test]
-fn with_boolean() {
+fn default_boolean() {
     let engine = crate::document::load_ok(
         r#"
 spec test
-data active: boolean -> with true
+data active: boolean -> default true
 rule r: active
 "#,
     );
@@ -79,14 +79,14 @@ rule r: active
 }
 
 #[test]
-fn with_text_with_options() {
+fn default_text_with_options() {
     let engine = crate::document::load_ok(
         r#"
 spec test
 data status: text
   -> option "a"
   -> option "b"
-  -> with "a"
+  -> default "a"
 rule r: status
 "#,
     );
@@ -96,45 +96,45 @@ rule r: status
 }
 
 #[test]
-fn with_violating_minimum_is_planning_error() {
+fn default_violating_minimum_is_planning_error() {
     let joined = document::load_err(
         r#"
 spec test
-data n: number -> minimum 10 -> with 5
+data n: number -> minimum 10 -> default 5
 rule r: n
 "#,
     );
     assert_eq!(
         &joined.to_lowercase(),
-        "source-1.lemma:11..49: literal fallback violates a declared requirement"
+        "source-1.lemma:11..52: literal fallback violates a declared requirement"
     );
 }
 
 #[test]
-fn with_twice_on_scalar_is_planning_error() {
+fn default_twice_on_scalar_is_planning_error() {
     let joined = document::load_err(
         r#"
 spec test
 data n: number
-  -> with 1
-  -> with 2
+  -> default 1
+  -> default 2
 "#,
     );
-    assert_eq!(&joined, "source-1.lemma:40..49: duplicate fallback");
+    assert_eq!(&joined, "source-1.lemma:43..55: duplicate fallback");
 }
 
 #[test]
-fn with_several_values_on_scalar_is_planning_error() {
+fn default_several_values_on_scalar_is_planning_error() {
     let joined = document::load_err(
         r#"
 spec test
 data rate: ratio
-  -> with 5%, 6%
+  -> default 5%, 6%
 "#,
     );
     assert_eq!(
         &joined,
-        "source-1.lemma:30..44: a fallback requires one literal"
+        "source-1.lemma:30..47: a fallback requires one literal"
     );
 }
 
@@ -146,7 +146,7 @@ spec test
 data n: number -> fill 42
 "#,
     );
-    assert_eq!(&joined, "source-1.lemma:3:19: Unknown constraint command 'fill'. Valid commands: help, suggest, with, unit, trait, minimum, maximum, above, below, lower, upper, precision, option, options, length");
+    assert_eq!(&joined, "source-1.lemma:3:19: Unknown constraint command 'fill'. Valid commands: help, suggest, default, add, unit, trait, minimum, maximum, above, below, lower, upper, precision, option, options, length");
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn suggestion_does_not_change_fallback() {
     let engine = load_ok(
         r#"
 spec test
-data n: number -> with 1 -> suggest 2
+data n: number -> default 1 -> suggest 2
 rule r: n
 "#,
     );
@@ -308,13 +308,13 @@ fn spaced_comma_between_numbers_is_not_a_digit_separator() {
         r#"
 spec test
 data n: number
-  -> with 1, 000
+  -> default 1, 000
 "#,
     );
 
     assert_eq!(
         &joined,
-        "source-1.lemma:28..42: a fallback requires one literal"
+        "source-1.lemma:28..45: a fallback requires one literal"
     );
 }
 
@@ -323,7 +323,7 @@ fn show_exposes_value_not_suggestion() {
     let engine = load_ok(
         r#"
 spec test
-data n: number -> with 42
+data n: number -> default 42
 rule r: n
 "#,
     );
@@ -336,17 +336,17 @@ rule r: n
             .map(str::trim)
             .filter(|line| line.starts_with("->"))
             .collect::<Vec<_>>(),
-        ["-> with 42"]
+        ["-> default 42"]
     );
     assert_eq!(plan.evaluate("2026", "2026", Data::new()).unwrap()["r"], 42);
 }
 
 #[test]
-fn with_ratio() {
+fn default_ratio() {
     let engine = load_ok(
         r#"
 spec test
-data rate: ratio -> with 15%
+data rate: ratio -> default 15%
 rule r: rate
 "#,
     );

@@ -950,9 +950,51 @@ impl Data {
             input.supply_at(at, value);
             let parts = list.is_some().then(parts);
             holders.pop();
-            let Some((name, InputValue::Rows(supplied))) = self.entries.pop() else {
+            let Some((name, InputValue::Rows(mut supplied))) = self.entries.pop() else {
                 continue;
             };
+            if let Some(storage) =
+                target.and_then(|(site, label)| plan.spec_at_site(site).variants.get(&label))
+            {
+                for (i, record) in supplied.iter_mut().enumerate() {
+                    let failure = || Error::InvalidValue {
+                        path: format!("{}.{}.spec", rows.name(row, &name), i + 1),
+                        message: format!(
+                            "expected one of the declared imports: {}",
+                            storage
+                                .declaration
+                                .data
+                                .iter()
+                                .skip(1)
+                                .map(|d| d.reference.name.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                    };
+                    let Some(InputValue::Text(tag)) = record
+                        .entries
+                        .iter()
+                        .find(|(k, _)| k == "spec")
+                        .map(|(_, v)| v)
+                    else {
+                        return Err(failure());
+                    };
+                    let alias = &storage
+                        .declaration
+                        .data
+                        .iter()
+                        .skip(1)
+                        .find(|import| import.reference.name == *tag)
+                        .ok_or_else(failure)?
+                        .reference
+                        .name;
+                    for (field, _) in &mut record.entries {
+                        if field != "spec" {
+                            *field = format!("{alias}.{field}").into();
+                        }
+                    }
+                }
+            }
             let before = self.entries.len() - holders.len();
             if let (Some(definition), Some(parts)) = (list, parts) {
                 let list = rows.lists.len();
@@ -1069,9 +1111,10 @@ data cost: money",
 data cost: number
 rule total: cost + (components -> sum components.total)
 ";
-        let written = "uses drill: tool -> with price: 2
-data tools: tool list -> with drill, drill
-data rates: number list -> with 1, 2
+        let written = "uses tool
+uses drill: tool -> with price: 2
+data tools: tool list -> add drill, drill
+data rates: number list -> add 1, 2
 ";
         for source in [
             format!("spec part\ndata made: date\n{body}rule made_on: made"),
@@ -1111,10 +1154,11 @@ data money: measure
 spec tool
 data price: number
 spec part
+uses tool
 uses cash
 uses drill: tool
-data tools: tool list -> with drill, drill
-data rates: number list -> with 1, 2
+data tools: tool list -> add drill, drill
+data rates: number list -> add 1, 2
 data cost: cash.money
 data components: part list
 rule total: cost + (components -> sum components.total)

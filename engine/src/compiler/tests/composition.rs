@@ -10,12 +10,12 @@ rule net: amount - levy
 spec employee
 data rate: number
 uses wage: payment -> with levy: rate
-data payments: wage list -> key code -> with wage, wage
+data payments: wage list -> key code -> add wage, wage
 rule charge: (payments -> find 20).net
 spec annual_return
 data deduction: number
 uses template: employee -> with rate: deduction
-data staff: template list -> with template, template
+data staff: template list -> add template, template
 rule original: template.charge
 rule total: staff -> sum charge";
     let p = load_saved(
@@ -114,12 +114,12 @@ spec employee
 data rate: number
 data filed: date
 uses wage: payment -> effective filed -> with levy: rate
-data payments: wage list -> key code -> with wage
+data payments: wage list -> key code -> add wage
 rule charge: (payments -> find 20).net
 rule regular: wage.net
 spec annual_return
 uses template: employee -> with rate: 3
-data staff: template list -> with template, template
+data staff: template list -> add template, template
 rule total: staff -> sum charge
 rule original: staff -> sum regular";
     let p = load_saved(
@@ -195,7 +195,7 @@ rule amount: income
 spec annual_return
 data filed: date
 uses wage: payment -> effective filed
-data payments: wage list -> key code -> with wage
+data payments: wage list -> key code -> add wage
 rule charge: (payments -> find 20).amount";
     let p = load_saved(
         &artifact(source)
@@ -249,7 +249,7 @@ data code: number
 data amount: number
 spec annual_return
 uses wage: payment -> with code: 20
-data payments: wage list -> key code -> with wage
+data payments: wage list -> key code -> add wage
 rule charge: (payments -> find 20).amount";
     assert!(matches!(artifact(source),Err(Error::Source{at,message})
         if source[at.start..at.end].contains("code: 20") && message.contains("cannot bind a key field")));
@@ -264,9 +264,9 @@ rule amount: 10
 spec tariff 2026-07-01
 rule amount: 20
 spec annual_return
-data filed: date -> with 2026-02-01
+data filed: date -> default 2026-02-01
 uses band: tariff {pin}
-data rates: band list -> with band, band
+data rates: band list -> add band, band
 rule charge: rates -> sum amount"
         );
         let start = date(2026, 1);
@@ -305,11 +305,11 @@ data rate: number
 data hours: number
 rule deduction: rate * hours
 uses wage: payment -> with levy: deduction
-data payments: wage list -> with wage
+data payments: wage list -> add wage
 rule charge: payments -> sum net
 spec annual_return
 uses template: employee -> with rate: 3
-data staff: template list -> with template, template
+data staff: template list -> add template, template
 rule total: staff -> sum charge
 rule original: template.charge";
     let p = load_saved(
@@ -350,23 +350,23 @@ rule original: template.charge";
 }
 
 const SELECTED_PAYROLL: &str = "spec contract
-data hours: number -> with 8
+data hours: number -> default 8
 data rate: number
 rule wage: rate * hours
 spec employee 2023
 data code: number
 uses agreement: contract
-data bonus: number -> with 5
+data bonus: number -> default 5
 rule net: agreement.wage + bonus
 spec employee 2025
 uses agreement: contract
-data bonus: number -> with 5
+data bonus: number -> default 5
 data code: number
 rule net: agreement.wage + 2 * bonus
 spec annual_return
 data filed: date
 uses template: employee -> effective filed -> with agreement.rate: 10
-data staff: template list -> key code -> with template, template
+data staff: template list -> key code -> add template, template
 rule original: template.net
 rule total: staff -> sum net
 rule first_charge: (staff -> find 10).net";
@@ -429,8 +429,8 @@ fn selectable_templates_keep_nested_fields_and_defaults_independent() {
 #[test]
 fn selectable_templates_keep_the_default_of_each_version() {
     let source = SELECTED_PAYROLL.replacen(
-        "data bonus: number -> with 5",
-        "data bonus: number -> with 7",
+        "data bonus: number -> default 5",
+        "data bonus: number -> default 7",
         1,
     );
     let p = load_saved(
@@ -475,7 +475,7 @@ fn selectable_templates_keep_the_default_of_each_version() {
 
 #[test]
 fn selectable_rows_report_the_missing_leaf_below_the_individual_contract() {
-    let source = SELECTED_PAYROLL.replace(" -> with 8", "");
+    let source = SELECTED_PAYROLL.replace(" -> default 8", "");
     let p = load_saved(
         &artifact(&source)
             .expect("contract payroll")
@@ -533,13 +533,13 @@ fn computed_child_binding_checks_the_local_constraint() {
 data levy: number -> minimum 10
 spec employee
 data rate: number
-data hours: number -> with 2
+data hours: number -> default 2
 rule deduction: rate * hours
 uses wage: payment -> with levy: deduction
 rule charge: wage.levy
 spec annual_return
 uses template: employee -> with rate: 3
-data staff: template list -> with template
+data staff: template list -> add template
 rule total: staff -> sum charge";
     let p = load_saved(
         &artifact(source)
@@ -590,8 +590,8 @@ rule premium: code * region
 spec annual_return
 data filed: date
 uses band: tariff -> effective filed
-data local: band list -> key code -> with code: 10, region: 2
-data national: band list -> key region -> with code: 20, region: 3
+data local: band list -> key code -> add code: 10, region: 2
+data national: band list -> key region -> add code: 20, region: 3
 rule total: (local -> find 10).premium + (national -> find 3).premium";
     let p = load_saved(
         &artifact(source)
@@ -650,7 +650,7 @@ fn selectable_nested_constraint_uses_the_selected_version_and_row_path() {
         "spec employee 2023",
         "spec contract 2025
 data rate: number
-data hours: number -> minimum 6 -> with 8
+data hours: number -> minimum 6 -> default 8
 rule wage: rate * hours
 spec employee 2023",
     );
@@ -725,7 +725,7 @@ rule charge: wage.net
 spec annual_return
 data year_end: date
 uses template: employee -> with filed: year_end
-data staff: template list -> with template, template
+data staff: template list -> add template, template
 rule total: staff -> sum charge";
     let p = load_saved(&artifact(source).expect("staff").into_bytes().expect("save"));
     let staff = Segment::Member("staff".into());
@@ -765,10 +765,12 @@ fn nested_sums_read_their_enclosing_employee() {
     let source = "spec payment
 data amount: number
 spec employee
+uses payment
 data rate: number
-data payments: payment list -> with amount: 10 -> with amount: 20
+data payments: payment list -> add amount: 10 -> add amount: 20
 spec annual_return
-data staff: employee list -> with rate: 2 -> with rate: 3
+uses employee
+data staff: employee list -> add rate: 2 -> add rate: 3
 rule total: staff -> sum (payments -> sum (amount * staff.rate))
 rule amounts: staff -> sum (payments -> sum amount)";
     let p = load_saved(
@@ -786,9 +788,10 @@ rule amounts: staff -> sum (payments -> sum amount)";
 fn nested_value_filters_compare_each_payment_with_its_own_employees_threshold() {
     let source = "spec employee
 data threshold: number
-data payments: number list -> with 10, 20, 30
+data payments: number list -> add 10, 20, 30
 spec annual_return
-data staff: employee list -> with threshold: 20 -> with threshold: 30
+uses employee
+data staff: employee list -> add threshold: 20 -> add threshold: 30
 rule total: staff -> sum (payments -> where >= threshold -> sum)
 rule approved: staff -> where (payments -> any > threshold) -> count";
     let p = load_saved(
@@ -807,10 +810,12 @@ fn nested_shadowed_fields_need_their_list_qualifier() {
     let source = "spec payment
 data amount: number
 spec employee
+uses payment
 data amount: number
-data payments: payment list -> with amount: 10 -> with amount: 20
+data payments: payment list -> add amount: 10 -> add amount: 20
 spec annual_return
-data staff: employee list -> with amount: 2 -> with amount: 3
+uses employee
+data staff: employee list -> add amount: 2 -> add amount: 3
 rule total: staff -> sum (payments -> sum (payments.amount * staff.amount))";
     let p = load_saved(
         &artifact(source)
@@ -839,10 +844,12 @@ fn nested_keyed_lookup_uses_the_outer_code() {
 data code: number
 data amount: number
 spec employee
+uses payment
 data selected: number
-data payments: payment list -> key code -> with code: 10, amount: 100 -> with code: 20, amount: 200
+data payments: payment list -> key code -> add code: 10, amount: 100 -> add code: 20, amount: 200
 spec annual_return
-data staff: employee list -> with selected: 10 -> with selected: 20
+uses employee
+data staff: employee list -> add selected: 10 -> add selected: 20
 rule total: staff -> sum ((payments -> find selected).amount)";
     let p = load_saved(
         &artifact(source)
@@ -859,13 +866,16 @@ fn nested_aggregations_read_two_enclosing_rows() {
     let source = "spec purchase
 data price: number
 spec delivery
+uses purchase
 data quantity: number
-data purchases: purchase list -> with price: 4 -> with price: 6
+data purchases: purchase list -> add price: 4 -> add price: 6
 spec contract
+uses delivery
 data rate: number
-data deliveries: delivery list -> with quantity: 2 -> with quantity: 5
+data deliveries: delivery list -> add quantity: 2 -> add quantity: 5
 spec annual_return
-data agreements: contract list -> with rate: 3 -> with rate: 4
+uses contract
+data agreements: contract list -> add rate: 3 -> add rate: 4
 rule total: agreements -> sum (deliveries -> sum (purchases -> sum (price * quantity * rate)))";
     let p = load_saved(
         &artifact(source)
@@ -917,9 +927,11 @@ fn nested_sums_only_demand_the_rate_of_an_employee_with_payments() {
     let source = "spec payment
 data amount: number
 spec employee
+uses payment
 data rate: number
-data payments: payment list -> with amount: 20
+data payments: payment list -> add amount: 20
 spec annual_return
+uses employee
 data staff: employee list
 rule total: staff -> sum (staff.payments -> sum (amount * rate))";
     let p = load_saved(
@@ -982,13 +994,13 @@ rule total: staff -> sum (staff.payments -> sum (amount * rate))";
 #[test]
 fn selectable_rows_distinguish_written_request_and_missing_values_from_defaults() {
     let source = "spec tariff 2023
-data charge: number -> with 40
+data charge: number -> default 40
 spec tariff 2025
 data charge: number
 spec annual_return
 data filed: date
 uses band: tariff -> effective filed
-data rates: band list -> with charge: 10 -> with band
+data rates: band list -> add charge: 10 -> add band
 rule total: rates -> sum charge";
     let p = load_saved(
         &artifact(source)
@@ -1047,7 +1059,7 @@ rule net: wage - agreement.premium
 spec annual_return
 data filed: date
 uses template: employee -> effective filed
-data staff: template list -> with template
+data staff: template list -> add template
 rule total: staff -> sum net";
     let p = load_saved(
         &artifact(source)
@@ -1106,7 +1118,7 @@ fn selectable_nested_defaults_are_checked_by_the_selected_contract() {
     let source = SELECTED_PAYROLL.replace(
         "spec employee 2023",
         "spec contract 2025
-data hours: number -> minimum 6 -> with 4
+data hours: number -> minimum 6 -> default 4
 data rate: number
 rule wage: rate * hours
 spec employee 2023",
@@ -1116,7 +1128,7 @@ spec employee 2023",
     };
     assert!(message.contains("literal fallback violates"));
     assert!(source[at.start..at.end].contains("hours: number -> minimum 6"));
-    let source = source.replace("minimum 6 -> with 4", "minimum 6 -> with 6");
+    let source = source.replace("minimum 6 -> default 4", "minimum 6 -> default 6");
     let p = load_saved(
         &artifact(&source)
             .expect("contract defaults")
@@ -1180,19 +1192,19 @@ data exchange: number
 data money: measure
   -> unit eur: 1
   -> unit usd: exchange
-data price: money -> with 10 usd
+data price: money -> default 10 usd
 rule cost: price as eur as number
 spec tariff 2025
 data exchange: number
 data money: measure
   -> unit eur: 1
   -> unit usd: exchange
-data price: money -> with 20 usd
+data price: money -> default 20 usd
 rule cost: price as eur as number
 spec annual_return
 data filed: date
 uses band: tariff -> effective filed
-data rates: band list -> with band, band
+data rates: band list -> add band, band
 rule total: rates -> sum cost";
     let p = load_saved(
         &artifact(source)
@@ -1228,7 +1240,7 @@ rule total: rates -> sum cost";
 fn self_list_rejects_written_rows_at_the_member() {
     let source = "spec annual_return
 data cost: number
-data components: annual_return list -> with cost: 50";
+data components: annual_return list -> add cost: 50";
     let Err(Error::Source { at, message }) = artifact(source) else {
         panic!("written rows would reproduce the same list")
     };
@@ -1499,7 +1511,7 @@ rule total: cost + (components -> sum components.total)
 spec annual_return
 data fee: number
 uses entry: component -> with cost: fee
-data invoices: entry list -> with entry
+data invoices: entry list -> add entry
 rule total: invoices -> sum invoices.total";
     let p = load_saved(
         &artifact(source)
@@ -1597,15 +1609,15 @@ rule cost: total + 1";
 #[test]
 fn selectable_nested_value_lists_distinguish_omission_empty_and_supplied_per_row() {
     let source = "spec tariff 2023
-data fees: number list -> with 3, 5
+data fees: number list -> add 3, 5
 rule charge: fees -> sum
 spec tariff 2025
-data fees: number list -> with 20, 10
+data fees: number list -> add 20, 10
 rule charge: fees -> sum
 spec annual_return
 data filed: date
 uses band: tariff -> effective filed
-data rates: band list -> with band, band, band
+data rates: band list -> add band, band, band
 rule total: rates -> sum charge";
     let p = load_saved(
         &artifact(source)
@@ -1656,15 +1668,17 @@ fn selectable_nested_request_rows_preserve_each_childs_demand_path() {
     let source = "spec payment
 data amount: number
 spec tariff 2023
+uses payment
 data payments: payment list
 rule charge: payments -> sum amount
 spec tariff 2025
+uses payment
 data payments: payment list
 rule charge: (payments -> sum amount) * 2
 spec annual_return
 data filed: date
 uses band: tariff -> effective filed
-data rates: band list -> with band, band
+data rates: band list -> add band, band
 rule total: rates -> sum charge";
     let p = load_saved(
         &artifact(source)
@@ -1726,17 +1740,18 @@ rule total: rates -> sum charge";
 fn selectable_nested_keyed_children_report_the_selected_versions_constraint() {
     let source = "spec payment 2023
 data code: number
-data amount: number -> with 12
+data amount: number -> default 12
 spec payment 2025
-data amount: number -> minimum 10 -> with 15
+data amount: number -> minimum 10 -> default 15
 data code: number
 spec tariff 2023
+uses payment
 data payments: payment list -> key code
 rule charge: (payments -> find 7).amount
 spec annual_return
 data filed: date
 uses band: tariff -> effective filed
-data rates: band list -> with band
+data rates: band list -> add band
 rule total: rates -> sum charge";
     let p = load_saved(
         &artifact(source)
@@ -1814,13 +1829,14 @@ rule total: rates -> sum charge";
 #[test]
 fn selectable_nested_written_rows_keep_open_amounts_and_preserve_explicit_codes() {
     let source = "spec payment 2023
-data code: number -> with 3
+data code: number -> default 3
 data amount: number
 spec payment 2025
-data code: number -> with 5
+data code: number -> default 5
 data amount: number
 spec contract
-data payments: payment list -> key code -> with code: 7
+uses payment
+data payments: payment list -> key code -> add code: 7
 rule charge: (payments -> find 7).amount
 spec tariff 2023
 uses contract
@@ -1828,7 +1844,7 @@ rule charge: contract.charge
 spec annual_return
 data filed: date
 uses band: tariff -> effective filed
-data rates: band list -> with band, band
+data rates: band list -> add band, band
 rule total: rates -> sum charge";
     let p = load_saved(
         &artifact(source)
@@ -1889,18 +1905,18 @@ rule net: amount - levy
 spec tariff 2023
 data rate: number
 uses wage: payment -> with levy: rate
-data payments: wage list -> with wage
+data payments: wage list -> add wage
 rule charge: payments -> sum net
 spec tariff 2025
 data rate: number
 rule doubled: rate * 2
 uses wage: payment -> with levy: doubled
-data payments: wage list -> with wage
+data payments: wage list -> add wage
 rule charge: payments -> sum net
 spec annual_return
 data filed: date
 uses band: tariff -> effective filed
-data rates: band list -> with band, band
+data rates: band list -> add band, band
 rule total: rates -> sum charge";
     let p = load_saved(
         &artifact(source)
@@ -1977,10 +1993,12 @@ fn selectable_nested_child_fallbacks_must_agree_on_open_row_positions() {
 data amount: number
 data code: number
 spec tariff 2023
-data payments: payment list -> with code: 5
+uses payment
+data payments: payment list -> add code: 5
 rule charge: payments -> sum amount
 spec tariff 2025
-data payments: payment list -> with code: 5 -> with code: 10
+uses payment
+data payments: payment list -> add code: 5 -> add code: 10
 rule charge: payments -> sum amount
 spec annual_return
 data filed: date
@@ -2004,6 +2022,7 @@ spec tariff 2024
 uses payments: payment
 rule charge: payments.amount
 spec tariff 2025
+uses payment
 data payments: payment list
 rule charge: payments -> sum amount
 spec annual_return

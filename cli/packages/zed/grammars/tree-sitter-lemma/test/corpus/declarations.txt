@@ -125,3 +125,47 @@ Rule Total:
   (identifier)
   (operator)
   (number))
+
+==================
+spec list in a rule
+==================
+
+spec listings
+rule fleet: spec list -> add van, bus
+
+---
+
+(source_file
+  (spec_header
+    (logical_name))
+  (rule_header
+    (identifier))
+  (punctuation)
+  (spec_list)
+  (operator)
+  (identifier)
+  (identifier)
+  (punctuation)
+  (identifier))
+
+==================
+spec list in data with local options
+==================
+
+spec fleet
+data vehicles: spec list -> options van, bicycle
+
+---
+
+(source_file
+  (spec_header
+    (logical_name))
+  (data_header
+    (data_path))
+  (punctuation)
+  (spec_list)
+  (operator)
+  (identifier)
+  (identifier)
+  (punctuation)
+  (identifier))

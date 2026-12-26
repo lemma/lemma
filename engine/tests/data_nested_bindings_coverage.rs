@@ -431,7 +431,7 @@ fn binding_replaces_a_default_the_used_spec_declares() {
     let code = r#"
 spec stap
 data bedrag: number
-  -> with 0
+  -> default 0
 
 spec template
 uses a: stap

@@ -1,6 +1,6 @@
 #![cfg(feature = "compiler")]
 
-//! `-> fill` is an unknown data command. Committed values use `-> with`.
+//! `-> fill` is an unknown data command. Committed values use `-> default`.
 
 use lemma_engine::Engine;
 

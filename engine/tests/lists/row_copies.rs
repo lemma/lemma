@@ -14,7 +14,7 @@ rule double: salary * 2
 spec b
 uses employee
 uses ada: employee -> with name: "Ada"
-data staff: employee list -> with ada
+data staff: employee list -> add ada
 rule pay: staff -> sum salary
 rule ada_pay: ada.salary
 "#;
@@ -84,7 +84,7 @@ spec c
 uses employee
 uses kim: employee -> with name: "Kim"
 data items: employee list
-rule more_items: items -> with kim
+rule more_items: items -> add kim
 rule total: more_items -> sum salary
 "#;
 #[test]
@@ -156,7 +156,7 @@ spec template
 uses stap
 uses a: stap
 data stappen: stap list
-  -> with a
+  -> add a
 rule totaal: stappen -> sum stappen.kosten
 
 spec probe
@@ -215,7 +215,7 @@ rule via_lijst: t.houder.totaal
 }
 
 const NO_DEFAULT: &str = "";
-const DEFAULT_ZERO: &str = "\n  -> with 0";
+const DEFAULT_ZERO: &str = "\n  -> default 0";
 const NO_BINDING: &str = "";
 const BINDS_FIVE: &str = "\n  -> with a.bedrag: 5";
 
@@ -358,7 +358,7 @@ data salary: number
 spec b
 uses employee
 uses ada: employee -> with name: "Ada"
-data staff: employee list -> with ada
+data staff: employee list -> add ada
 rule pay: staff -> sum salary
 "#;
 
@@ -416,7 +416,7 @@ rule s: kinds -> sum kinds.q
 spec template
 uses node
 uses m: node
-data more: node list -> with m
+data more: node list -> add m
 rule by_name: m.s
 rule by_list: more -> sum more.s
 
@@ -459,7 +459,7 @@ spec own
 uses bewerking
 uses productie: bewerking
 data bewerkingen: bewerking list
-  -> with productie
+  -> add productie
 rule via_uses: bewerkingen -> sum bewerkingen.via_uses
 
 spec dictating
@@ -567,7 +567,7 @@ spec probe
 uses node
 uses m: node
 data more: node list
-  -> with m
+  -> add m
 rule via_naam: m.s
 rule via_lijst: more -> sum more.s
 "#,
@@ -584,7 +584,7 @@ fn keyed_list(more: &str, binding: &str) -> String {
         r#"
 spec artikel
 data code: text
-  -> with "A"
+  -> default "A"
 data prijs: number
 
 spec winkel
@@ -595,7 +595,7 @@ uses b: artikel
   -> with code: "B", prijs: 7
 data artikelen: artikel list
   -> key code
-  -> with a{more}
+  -> add a{more}
 rule prijs_b: (artikelen -> find "B").prijs
 
 spec probe
@@ -703,7 +703,7 @@ rule via_lijst: t.totaal
     )
 }
 
-const ONE_WRITTEN_ROW: &str = "\n  -> with naam: \"zagen\"";
+const ONE_WRITTEN_ROW: &str = "\n  -> add naam: \"zagen\"";
 const BINDS_STAP: &str = "\n  -> with stap.bedrag: 5";
 
 #[test]

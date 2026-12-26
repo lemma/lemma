@@ -191,7 +191,7 @@ fn imported_unit_stays_in_scope_beside_same_named_local_type() {
 #[test]
 fn qualified_imported_type_beside_same_named_local_type_binds_its_units() {
     let engine = load_ok(format!(
-        "{PRICING_AND_SHOP}data fee: pricing.money\n  -> with 5 eur\nrule out: fee\n"
+        "{PRICING_AND_SHOP}data fee: pricing.money\n  -> default 5 eur\nrule out: fee\n"
     ));
     assert_eq!(
         engine.evaluate("shop", "2026", "2026", data! {}).unwrap()["out"]
@@ -205,11 +205,11 @@ fn qualified_imported_type_beside_same_named_local_type_binds_its_units() {
 #[test]
 fn same_named_local_and_imported_types_are_distinct_families() {
     let joined = document::load_err(format!(
-        "{PRICING_AND_SHOP}data a: pricing.money\n  -> with 5 eur\ndata b: money\n  -> with 3 usd\nrule s: a + b\n"
+        "{PRICING_AND_SHOP}data a: pricing.money\n  -> default 5 eur\ndata b: money\n  -> default 3 usd\nrule s: a + b\n"
     ));
     assert_eq!(
         joined,
-        "source-1.lemma:215..220: Cannot add unrelated measure types: a and b."
+        "source-1.lemma:221..226: Cannot add unrelated measure types: a and b."
     );
 }
 

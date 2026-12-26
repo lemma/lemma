@@ -294,7 +294,7 @@ fn rule_made_rows_over_a_slot_bound_to_a_member_rule_name_its_data() {
             "(rows -> first).double",
         ] {
             let code = format!(
-                "{declaration}\ndata n: number\nrule x:\n    n + 1\n\nspec inner\ndata x: number\nrule double:\n    x * 2\n\nspec middle\nuses inner\ndata x: number\nrule rows:\n    inner list\n    -> with x: x\nrule out:\n    {read}\n\nspec outer\nuses source\nuses middle\n    -> with x: source.x\nrule total:\n    middle.out\n"
+                "{declaration}\ndata n: number\nrule x:\n    n + 1\n\nspec inner\ndata x: number\nrule double:\n    x * 2\n\nspec middle\nuses inner\ndata x: number\nrule rows:\n    inner list\n    -> add x: x\nrule out:\n    {read}\n\nspec outer\nuses source\nuses middle\n    -> with x: source.x\nrule total:\n    middle.out\n"
             );
             let answer = document::load_ok(code)
                 .evaluate("outer", "2026", "2026", data! {})
@@ -314,15 +314,15 @@ fn rule_made_rows_over_a_slot_bound_to_a_member_rule_name_its_data() {
 fn rows_as_result_with_a_nested_slot_bound_by_the_evaluated_spec() {
     let specs = "spec inner\ndata x: number\nrule double:\n    x * 2\n\nspec line\nuses inner\ndata amount: number\nrule total:\n    inner.double\n\nspec sheet\nuses line\ndata title: number\nrule total:\n    line.total\n\nspec book\nuses sheet\ndata pages: number\ndata sheets: sheet list\nrule total:\n    sheets -> sum sheets.total\n";
     for (rows, target) in [
-        ("uses line\ndata rows: line list\n    -> with amount: 3, inner.x: TARGET", "n"),
-        ("uses line\ndata rows: line list\n    -> with amount: 3, inner.x: TARGET", "m"),
-        ("uses sheet\ndata rows: sheet list\n    -> with title: 3, line.inner.x: TARGET", "m"),
+        ("uses line\ndata rows: line list\n    -> add amount: 3, inner.x: TARGET", "n"),
+        ("uses line\ndata rows: line list\n    -> add amount: 3, inner.x: TARGET", "m"),
+        ("uses sheet\ndata rows: sheet list\n    -> add title: 3, line.inner.x: TARGET", "m"),
         (
-            "uses book\nuses s: sheet\n    -> with title: 3\n    -> with line.inner.x: TARGET\nuses b: book\n    -> with pages: 1\n    -> with sheets: s\ndata rows: book list\n    -> with b",
+            "uses book\nuses s: sheet\n    -> with title: 3\n    -> with line.inner.x: TARGET\nuses b: book\n    -> with pages: 1\n    -> with sheets: s\ndata rows: book list\n    -> add b",
             "m",
         ),
         (
-            "uses book\nuses s: sheet\n    -> with title: 3\n    -> with line.inner.x: TARGET\nuses b: book\n    -> with pages: 1\n    -> with sheets: s\ndata rows: book list\n    -> with b",
+            "uses book\nuses s: sheet\n    -> with title: 3\n    -> with line.inner.x: TARGET\nuses b: book\n    -> with pages: 1\n    -> with sheets: s\ndata rows: book list\n    -> add b",
             "n",
         ),
     ] {

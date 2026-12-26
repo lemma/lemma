@@ -370,8 +370,8 @@ data m: measure
   -> suggest 1 kilogram
 data items: item list
   -> key name
-  -> with name: "a", qty: 1
-  -> with name: "b", qty: 2
+  -> add name: "a", qty: 1
+  -> add name: "b", qty: 2
 rule test_expr: {expr}
 "#
     );

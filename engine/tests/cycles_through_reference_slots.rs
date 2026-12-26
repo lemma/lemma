@@ -55,7 +55,7 @@ uses k: base
 spec outer
 uses inner
 data lines: inner list
-  -> with y: r
+  -> add y: r
 rule r: (lines -> first).k.z
 "#;
     if let Err(message) = load_errors(code) {

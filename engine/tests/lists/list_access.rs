@@ -11,7 +11,7 @@ spec fares_card
 data money: measure
   -> unit eur: 1.00
 data fares: money list
-  -> with 89 eur, 120 eur, 64 eur
+  -> add 89 eur, 120 eur, 64 eur
 rule cheapest:
   fares -> last
 rule dearest:
@@ -59,8 +59,8 @@ spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2.50 eur
-  -> with drink: "latte", price: 3.50 eur
+  -> add drink: "espresso", price: 2.50 eur
+  -> add drink: "latte", price: 3.50 eur
 data ordered: menu_item.drink
 rule selected_drink:
   menu -> find ordered
@@ -96,7 +96,7 @@ spec parcel
 uses rate
 data rates: rate list
   -> key band
-  -> with band: 0 kilogram...2 kilogram, price: 4.95 eur
+  -> add band: 0 kilogram...2 kilogram, price: 4.95 eur
 data parcel_weight: rate.weight
 rule shipping:
   (rates -> find parcel_weight).price
@@ -133,7 +133,7 @@ uses featured: menu_item
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2.50 eur
+  -> add drink: "espresso", price: 2.50 eur
 data ordered: text
 data special: boolean
 rule selected:
@@ -170,7 +170,7 @@ uses featured: employee
   -> with name: "Ada"
 uses menu_item
 data menu: menu_item list
-  -> with drink: "espresso"
+  -> add drink: "espresso"
 data special: boolean
 rule selected:
   menu -> find 1
@@ -198,21 +198,21 @@ spec parcel
 uses rate
 data standard_rates: rate list
   -> key band
-  -> with band: "light", price: 1
+  -> add band: "light", price: 1
 uses rate
 data express_rates: rate list
-  -> with band: "light", price: 2
+  -> add band: "light", price: 2
 data express: boolean
 rule rates:
   standard_rates
   unless express then express_rates
 "#;
     let err = document::load_planning_err(code);
-    assert_eq!(err,"source-1.lemma:147..156: duplicate member rate. Rename the import to 'uses rate_spec: rate'.");
+    assert_eq!(err,"source-1.lemma:146..155: duplicate member rate. Rename the import to 'uses rate_spec: rate'.");
     let single = code.replace("uses rate\ndata express_rates", "data express_rates");
     assert_eq!(
         document::load_planning_err(&single),
-        "source-1.lemma:284..297: branch result differs from the rule type"
+        "source-1.lemma:282..295: branch result differs from the rule type"
     );
 }
 
@@ -230,8 +230,8 @@ rule bonus:
 spec payroll
 uses employee
 data staff: employee list
-  -> with name: "Ada", salary: 9000 eur
-  -> with name: "Neg", salary: -1 eur
+  -> add name: "Ada", salary: 9000 eur
+  -> add name: "Neg", salary: -1 eur
 rule names:
   staff -> count
 rule first_bonus:

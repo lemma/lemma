@@ -153,6 +153,7 @@ data filed: date
 uses line -> effective filed
 rule rate: line.rate
 spec basket 2025
+uses line
 data lines: line list
 rule total: lines -> sum rate
 spec unrelated 2025-07-01
@@ -192,7 +193,7 @@ rule quantity: 1",
     }
 
     #[test]
-    fn implicit_row_template_uses_the_request_instant() {
+    fn imported_row_template_uses_the_request_instant() {
         let mut engine = Engine::new();
         engine
             .load(
@@ -205,7 +206,8 @@ uses tariff
 data quantity: number
 rule fee: quantity * tariff.rate
 spec basket 2025
-data lines: line list -> with quantity: 3
+uses line
+data lines: line list -> add quantity: 3
 rule total: lines -> sum fee",
             )
             .unwrap();
@@ -229,7 +231,7 @@ data quantity: number
 rule fee: quantity * 20
 spec invoice 2025
 uses tariff 2025-01-01
-rule rows: tariff list -> with quantity: 3
+rule rows: tariff list -> add quantity: 3
 rule total: rows -> sum fee",
             )
             .expect("tariff catalog");

@@ -7,13 +7,13 @@ nav_order: 65
 
 A list is an ordered sequence of rows. A row is either a value (`money list`) or an instance of a Spec (`employee list`). A Spec describes the columns: each Data is a column, and each Rule is a computed column that is evaluated per row.
 
-Lists have no literal syntax. You build them line by line with `-> with`, like everything else in Lemma.
+Lists have no literal syntax. You build them line by line with `-> add`.
 
 For syntax details see [Lists](../reference/readme.md#lists) in the reference.
 
 ## Value lists
 
-`V list` is a type, written the same way as `V range`. Each `-> with` adds rows, separated by commas.
+`V list` is a type, written the same way as `V range`. Each `-> add` adds rows, separated by commas.
 
 ```lemma
 spec fares
@@ -22,7 +22,7 @@ data money: measure
   -> unit eur: 1.00
 
 data fares: money list
-  -> with 89 eur, 120 eur, 64 eur
+  -> add 89 eur, 120 eur, 64 eur
 
 rule cheapest_fare:
   fares -> min
@@ -37,14 +37,14 @@ rule fare_count:
   fares -> count
 ```
 
-- `data fares: money list -> with ...` is an overridable default. Evaluation data replaces the whole list, or patches individual cells with dotted keys (see [Evaluation data](#evaluation-data)).
+- `data fares: money list -> add ...` is an overridable default. Evaluation data replaces the whole list, or patches individual cells with dotted keys (see [Evaluation data](#evaluation-data)).
 - `data fares: money list` without rows is an empty list.
 - On a value list, a condition (`where`, `any`, `all`) starts with the comparison operator. The row value is the left operand: `fares -> where >= 100 eur`. Compound `and` / `or` needs call form: `fares -> where(> 5 or is 3)`. Bare `where > 5 or is 3` is a parse error. Chained `where` still means conjunction.
 - Value lists are numbered. `-> key` is only for instance lists.
 
 ## Instance lists
 
-Caller-owned instance lists are `data`: `data staff: employee list`. Import the row Spec with `uses`; its data and rules become local to this Spec. Each `-> with` line adds one row as comma-separated `field: value` pairs.
+Caller-owned instance lists are `data`: `data staff: employee list`. Import the row Spec with `uses`; its data and rules become local to this Spec. Each `-> add` line adds one row as comma-separated `field: value` pairs.
 
 ```lemma
 spec employee
@@ -62,8 +62,8 @@ spec payroll
 uses employee
 
 data staff: employee list
-  -> with name: "Ada",   salary: 9_000 eur
-  -> with name: "Grace", salary: 9_500 eur
+  -> add name: "Ada",   salary: 9_000 eur
+  -> add name: "Grace", salary: 9_500 eur
 
 rule total_bonus:
   staff -> sum bonus
@@ -75,7 +75,7 @@ rule top_bonus:
   top_earner.bonus
 ```
 
-- Write `uses employee` for one named instance, or `data staff: employee list` for a caller-owned list. A sealed catalog is a list-valued rule. Instance-list conditions are ordinary boolean expressions: `staff -> where(bonus > 500 eur or salary < 3_000 eur)`.
+- Declare `uses employee` to bring the row Spec into scope. Then write `data staff: employee list` for a caller-owned list. With `uses worker: employee`, write `data staff: worker list`. A sealed catalog is a list-valued rule. Instance-list conditions are ordinary boolean expressions: `staff -> where(bonus > 500 eur or salary < 3_000 eur)`.
 - `bonus` runs once per row. Each row reads only its own Data.
 - In a command argument, both the row's names (`bonus`, `salary`) and the enclosing Spec's names are in scope. A name that exists in both places must be qualified with the list name, as in `staff.salary`. A path that starts with a list name and has more than one valid reading, such as `parts.share` inside `parts.parts -> sum ...`, is a planning error; write the list in full (`parts.parts.share`).
 - `top_earner` is a single row. Read its members with a dot, as you would on a `uses` instance.
@@ -129,7 +129,7 @@ uses row
 
 rule rows:
   row list
-  -> with n: 5
+  -> add n: 5
 
 
 spec consumer
@@ -157,7 +157,7 @@ Here `catalog.rows` is a list-valued rule. The consumer's `rows` slot is sealed 
 
 ## Keys and `find`
 
-Every list is keyed. With `-> key` (at most once, before the first `-> with`), rows are identified by those fields. Without it, rows are numbered `1` to `n` in row order.
+Every list is keyed. With `-> key` (at most once, before the first `-> add`), rows are identified by those fields. Without it, rows are numbered `1` to `n` in row order.
 
 ```lemma
 spec menu_item
@@ -175,8 +175,8 @@ uses menu_item
 
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2.50 eur
-  -> with drink: "latte",    price: 3.50 eur
+  -> add drink: "espresso", price: 2.50 eur
+  -> add drink: "latte",    price: 3.50 eur
 
 data ordered:  menu_item.drink
 data quantity: number
@@ -214,15 +214,15 @@ uses rate
 
 data standard_rates: rate list
   -> key band
-  -> with band: 0 kilogram...2 kilogram,   price: 4.95 eur
-  -> with band: 2 kilogram...10 kilogram,  price: 6.95 eur
-  -> with band: 10 kilogram...23 kilogram, price: 13.95 eur
+  -> add band: 0 kilogram...2 kilogram,   price: 4.95 eur
+  -> add band: 2 kilogram...10 kilogram,  price: 6.95 eur
+  -> add band: 10 kilogram...23 kilogram, price: 13.95 eur
 
 data express_rates: rate list
   -> key band
-  -> with band: 0 kilogram...2 kilogram,   price: 9.95 eur
-  -> with band: 2 kilogram...10 kilogram,  price: 12.95 eur
-  -> with band: 10 kilogram...23 kilogram, price: 19.95 eur
+  -> add band: 0 kilogram...2 kilogram,   price: 9.95 eur
+  -> add band: 2 kilogram...10 kilogram,  price: 12.95 eur
+  -> add band: 10 kilogram...23 kilogram, price: 19.95 eur
 
 data parcel_weight: rate.weight
 data express:       boolean
@@ -253,7 +253,7 @@ List commands are written after `->` in Rules. A command takes its argument bare
 | `sort ... asc` / `sort ... desc` | rows in that order (stable) | empty list |
 | `top n` | first `n` rows | empty list |
 | `first`, `last`, `find` | one row | veto |
-| `with` | rows appended | |
+| `add` | rows appended | |
 
 If any row vetoes inside `sum`, `avg`, `product`, `min`, `max`, `any`, `all`, `where` or `sort`, the command vetoes with the first such row's reason. `count` never vetoes because of a row.
 
@@ -288,7 +288,7 @@ rule vat_total:
 - A missing value is asked of the Spec that holds the list, once (`vat_rate`), not per row.
 - With several `uses` of one Spec, the bindings of the alias the list names apply: `uses low: order_line -> with ...` and `data lines: low list`.
 - It holds at every level: a row dictates to the rows of its own lists.
-- A `-> key` field cannot be dictated. A row a Rule writes (`lines -> with price: 5`, `order_line list -> with price: 5`) takes the bindings too; setting such a field on it is a planning error.
+- A `-> key` field cannot be dictated. A row a Rule writes (`lines -> add price: 5`, `order_line list -> add price: 5`) takes the bindings too; setting such a field on it is a planning error.
 - Rows of a list a list reference gives (`uses order -> with lines: other.lines`) are copies of the rows they are given: each holds what its row holds, and takes the bindings. A field both write is a planning error.
 - A Rule that reads the rows cannot feed what the rows are given: that is a circular dependency.
 
@@ -381,11 +381,11 @@ A row field bound to enclosing data (`income: income`) has no value before a run
 
 ## Named instances in a list
 
-`-> with ada` fills a row from the instance `ada`. A value bound or supplied on `ada` is the row's value too, and a value the row needs that nothing gives is asked as `ada.salary`. Evaluation data for the row's own key (`staff.1.salary`) replaces a value supplied for `ada`, or a default, for that row only; a value written on `ada` is copied as written and cannot be supplied again. A row put in from an instance that writes a field the list's `uses` also writes is a planning error.
+`-> add ada` fills a row from the instance `ada`. A value bound or supplied on `ada` is the row's value too, and a value the row needs that nothing gives is asked as `ada.salary`. Evaluation data for the row's own key (`staff.1.salary`) replaces a value supplied for `ada`, or a default, for that row only; a value written on `ada` is copied as written and cannot be supplied again. A row put in from an instance that writes a field the list's `uses` also writes is a planning error.
 
 ## Rows of different Specs
 
-A list in a Rule can hold instances of different Specs. Write `list` and name the instances:
+A list in a Rule can hold instances of different Specs. Write `spec list` and name the instances:
 
 ```lemma
 spec van
@@ -415,8 +415,8 @@ uses courier: bicycle
   -> with electric: true
 
 rule vehicles:
-  list
-    -> with transporter, courier
+  spec list
+    -> add transporter, courier
 
 rule total_cost:
   vehicles -> sum cost
@@ -426,17 +426,38 @@ rule cheapest:
 
 rule cheapest_cost:
   cheapest.cost
+
+
+spec dispatch
+
+uses van
+
+uses courier: bicycle
+
+data vehicles: spec list
+  -> options van, courier
+
+rule total_cost:
+  vehicles -> sum cost
 ```
 
 `total_cost` is 115: 95 for the van and 20 for the electric bicycle. Each row uses the `cost` of its own Spec, and `cheapest` is the row `courier`.
 
 - A member that you read must exist in every Spec that the rows can have, with types that meet. `vehicles -> sum payload` is a planning error, because `bicycle` has no `payload`. Members that you do not read may differ.
-- `van list -> with transporter, courier` gives the same rows. The type says which Spec a row of values fills, as in `van list -> with payload: 900`. `list` has no such Spec, so it takes named instances only.
+- In a Rule, `spec list` takes named instances. To write field values, import the row Spec with `uses van` and write `van list -> add payload: 900`. A `van list` constructor accepts only vans.
 - `unless` branches may return lists of different Specs, and two versions of one Spec work the same way.
 - `-> key` needs rows of one Spec.
 - In the results, `spec` in the `row` reference and in `rows` is the Spec of that row.
 
-A data list (`data vans: van list`) takes rows of its own Spec from the evaluation data.
+In `dispatch`, the caller chooses each row from the local imports. Writing `-> option van` and `-> option courier` on separate lines means the same thing. Each row supplies its import name in `spec` and the inputs for that import:
+
+```json
+{"vehicles": [{"spec": "van", "payload": 900}, {"spec": "courier", "electric": true}]}
+```
+
+The two rows cost 115 together. Each row has its own inputs. The import determines which version applies and which fields a `with` binding has already filled.
+
+For `data vans: van list`, the declaration selects the Spec for every row. The caller supplies the row fields without a Spec name.
 
 ## Filling one row
 

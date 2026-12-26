@@ -59,13 +59,13 @@ enum HeaderState {
     Data,
     /// After `data name:` when the body starts as a type (`employee list`, `money range`).
     TypeAnn,
-    /// Constraint arguments, literal data values, and `-> with` field values.
+    /// Constraint arguments, literal data values, and `-> add` field values.
     DataBody,
     /// After `->` inside a data declaration — recognize the command word.
     DataBodyAfterArrow,
     /// After `-> key`: comma-separated field paths.
     KeyFields,
-    /// After `-> with ada, grace`: each name is a reference.
+    /// After `-> add ada, grace`: each name is a reference.
     WithNames,
     /// After `rule`: consume the single rule-name token then `RuleColon`.
     Rule,
@@ -73,14 +73,14 @@ enum HeaderState {
     RuleColon,
 }
 
-/// Shape of the current `-> with` / `-> key` row. `Data` and `DataBody` stay the
+/// Shape of the current `-> add` / `-> key` row. `Data` and `DataBody` stay the
 /// path and value states; this flag says when a comma starts another field.
 #[derive(Clone, Copy, PartialEq)]
 enum RowMode {
     None,
     /// Just saw `with`. The next tokens choose field pairs, values, or names.
     WithUndecided,
-    /// `-> with path: value, path: value`.
+    /// `-> add path: value, path: value`.
     WithFields,
 }
 
@@ -228,7 +228,7 @@ fn rest_is_path_then_colon(lexer: &mut Lexer) -> bool {
     found
 }
 
-/// True when the next tokens are `label (. label)* :` (another `-> with` field pair).
+/// True when the next tokens are `label (. label)* :` (another `-> add` field pair).
 fn next_is_path_then_colon(lexer: &mut Lexer) -> bool {
     let saved = lexer.checkpoint();
     let found = match lexer.next_token() {
@@ -278,7 +278,7 @@ fn uses_alias_ahead(lexer: &mut Lexer) -> bool {
 /// declarationKeyword followed by names (spec/data/rule) or body tokens (uses/meta).
 /// After `data name:`, a type annotation (`employee list`, `money range`, `menu.drink`)
 /// is reference and keyword until the first `->`. `-> key` paths are properties.
-/// `-> with` is field pairs, a value row, or named instances. Field-pair identifiers
+/// `-> add` is field pairs, a value row, or named instances. Field-pair identifiers
 /// after the colon are `reference` (uses-instance names); literals stay `dataBody`.
 /// Constraint arguments (`-> unit`, `-> option`) stay `dataBody`. Rule bodies use
 /// reference, value, operator, keyword, and control buckets.
@@ -321,6 +321,9 @@ pub fn tokenize(text: &str) -> Vec<SemanticToken> {
             TokenKind::Global if matches!(lexer.peek(), Ok(next) if next.kind == TokenKind::Spec) => {
                 Some((IDX_DECLARATION, 0))
             }
+            TokenKind::Spec if matches!(lexer.peek(), Ok(next) if next.kind == TokenKind::List) => {
+                Some((IDX_KEYWORD, 0))
+            }
             TokenKind::Spec => {
                 state = HeaderState::Spec;
                 row_mode = RowMode::None;
@@ -337,7 +340,11 @@ pub fn tokenize(text: &str) -> Vec<SemanticToken> {
                 expect_opaque_name = false;
                 Some((IDX_DECLARATION, 0))
             }
-            TokenKind::With => {
+            TokenKind::With | TokenKind::Identifier
+                if tok.kind == TokenKind::With
+                    || (prev_token_kind == Some(TokenKind::Arrow)
+                        && tok.text.of(text).eq_ignore_ascii_case("add")) =>
+            {
                 state = HeaderState::Data;
                 row_mode = RowMode::WithUndecided;
                 type_started = false;
@@ -744,6 +751,12 @@ mod tests {
     }
 
     #[test]
+    fn spec_list_is_a_type_in_a_rule() {
+        let types = token_types("rule fleet: spec list -> add van, bus");
+        assert_eq!(&types[3..5], &[IDX_KEYWORD, IDX_KEYWORD]);
+    }
+
+    #[test]
     fn spec_keyword_and_name_same_colour() {
         // spec → DECLARATION, weather_clothing → CLASS
         assert_eq!(
@@ -810,7 +823,7 @@ mod tests {
     fn uses_block_with_binding_path_colon_punctuation() {
         // -> OPERATOR, with → DECLARATION, name → PROPERTY, : PUNCTUATION
         assert_eq!(
-            token_types("  -> with name:"),
+            token_types("  -> add name:"),
             vec![IDX_OPERATOR, IDX_DECLARATION, IDX_PROPERTY, IDX_PUNCTUATION]
         );
     }
@@ -1337,12 +1350,12 @@ mod tests {
     fn multiline_with_row_colors_every_field() {
         let text = "\
 data rijen: schaal list
-  -> with
+  -> add
     bijlage: \"VI\",
     schaal: \"G\",
     jaren: 16,
     bedrag: 9.76 eur
-  -> with bijlage: \"VI\", schaal: \"H\"";
+  -> add bijlage: \"VI\", schaal: \"H\"";
         assert_eq!(
             token_types(text),
             vec![
@@ -1386,7 +1399,7 @@ data rijen: schaal list
     fn dotted_with_field_pairs() {
         assert_eq!(
             token_types(
-                "data rows: item list\n  -> with item.price: 2.50 eur, item.name: \"latte\""
+                "data rows: item list\n  -> add item.price: 2.50 eur, item.name: \"latte\""
             ),
             vec![
                 IDX_DECLARATION,
@@ -1413,7 +1426,7 @@ data rijen: schaal list
     #[test]
     fn value_list_with_row_stays_data_body() {
         assert_eq!(
-            token_types("data fares: money list\n  -> with 89 eur, 120 eur"),
+            token_types("data fares: money list\n  -> add 89 eur, 120 eur"),
             vec![
                 IDX_DECLARATION,
                 IDX_PROPERTY,
@@ -1430,14 +1443,14 @@ data rijen: schaal list
             ]
         );
         assert_eq!(
-            token_types("data qty: number -> with 50"),
+            token_types("data qty: number -> default 50"),
             vec![
                 IDX_DECLARATION,
                 IDX_PROPERTY,
                 IDX_PUNCTUATION,
                 IDX_KEYWORD,
                 IDX_OPERATOR,
-                IDX_DECLARATION,
+                IDX_KEYWORD,
                 IDX_DATA_BODY,
             ]
         );
@@ -1446,7 +1459,7 @@ data rijen: schaal list
     #[test]
     fn named_instance_with_row_is_reference() {
         assert_eq!(
-            token_types("data staff: employee list\n  -> with ada, grace"),
+            token_types("data staff: employee list\n  -> add ada, grace"),
             vec![
                 IDX_DECLARATION,
                 IDX_PROPERTY,
@@ -1480,7 +1493,7 @@ data rijen: schaal list
     #[test]
     fn sealed_catalog_with_row_colors_fields() {
         assert_eq!(
-            token_types("rule catalog: employee list\n  -> with name: \"Ada\", salary: 9000 eur"),
+            token_types("rule catalog: employee list\n  -> add name: \"Ada\", salary: 9000 eur"),
             vec![
                 IDX_DECLARATION,
                 IDX_FUNCTION,
@@ -1522,7 +1535,7 @@ data rijen: schaal list
     #[test]
     fn with_field_multi_ref_value_list_is_reference() {
         assert_eq!(
-            token_types("data x: y list\n  -> with components: rim, hub, spoke"),
+            token_types("data x: y list\n  -> add components: rim, hub, spoke"),
             vec![
                 IDX_DECLARATION,
                 IDX_PROPERTY,
@@ -1545,7 +1558,7 @@ data rijen: schaal list
     #[test]
     fn with_mixed_field_pair_and_ref_value_list() {
         assert_eq!(
-            token_types("data x: y list\n  -> with quantity: 1, components: left, right"),
+            token_types("data x: y list\n  -> add quantity: 1, components: left, right"),
             vec![
                 IDX_DECLARATION,
                 IDX_PROPERTY,

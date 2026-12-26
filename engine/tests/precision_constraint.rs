@@ -128,7 +128,7 @@ rule r: x -> sum
 
 #[test]
 fn a_fallback_is_rounded_too() {
-    let code = "spec s\ndata x: number -> precision 0.5 -> with 2.3\nrule r: x\n";
+    let code = "spec s\ndata x: number -> precision 0.5 -> default 2.3\nrule r: x\n";
     assert_eq!(shown(code, data! {}), "2.5");
 }
 

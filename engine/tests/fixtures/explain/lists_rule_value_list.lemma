@@ -5,7 +5,7 @@ data money: measure
 
 rule fares:
   money list
-  -> with 89 eur, 120 eur
+  -> add 89 eur, 120 eur
 
 rule total:
   fares -> sum

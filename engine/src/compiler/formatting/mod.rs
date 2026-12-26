@@ -8,14 +8,14 @@ pub(crate) mod expression;
 
 use crate::compiler::parsing::ast::{
     AsLemmaSource, Constraint, ContinuationShape, DataValue, Expression, ExpressionKind, LemmaData,
-    LemmaRule, LemmaSpec, ListCommand, ListWithRows, TypeConstraintCommand,
+    LemmaRule, LemmaSpec, ListAddRows, ListCommand, TypeConstraintCommand,
 };
 use crate::compiler::parsing::{parse, ParseResult};
 use crate::compiler::{error::Error, ResourceLimits};
 use expression::{display_wrapped, Syntax};
 
 /// Soft line length limit for prose (`unless`, expression soft-breaks, comma-value lists).
-/// Aligned instance-row tables may exceed this so each `-> with` stays on one padded line.
+/// Aligned instance-row tables may exceed this so each `-> add` stays on one padded line.
 /// 56 has been chosen to fit on an average mobile screen with an 11pt font.
 pub const MAX_COLS: usize = 56;
 
@@ -422,7 +422,7 @@ fn aligned_column_widths(field_rows: &[Vec<(String, String)>]) -> Vec<usize> {
         .collect()
 }
 
-/// One `-> with` / `-> option` Fields line. When `column_widths` is non-empty, pad to those
+/// One `-> add` / `-> option` Fields line. When `column_widths` is non-empty, pad to those
 /// widths and never verticalize. When empty, keep one line if it fits `max_cols`, else one
 /// field per line.
 fn format_fields_row_line(
@@ -508,7 +508,7 @@ fn format_uses_list_commands(
     for row in &list.rows {
         out.push('\n');
         out.push_str(&format_instance_row_line(
-            "with",
+            "add",
             row,
             &command_prefix,
             &vertical_indent,
@@ -727,8 +727,8 @@ fn format_rule(rule: &LemmaRule, max_cols: usize) -> String {
 // =============================================================================
 
 /// The expression within `max_cols` columns, wrapped at operators ([`display_wrapped`]).
-/// A sealed-catalog spine (`base`, optional `-> key`, then aligned `-> with` field rows)
-/// prints as a multi-line padded table instead. The commands on a `list` without a type each
+/// A sealed-catalog spine (`base`, optional `-> key`, then aligned `-> add` field rows)
+/// prints as a multi-line padded table instead. The commands on a `spec list` each
 /// have a line of their own.
 fn format_expr_wrapped(expr: &Expression, column: usize, max_cols: usize, indent: &str) -> String {
     format_list_catalog_table(expr, indent).unwrap_or_else(|| {
@@ -741,7 +741,7 @@ fn format_expr_wrapped(expr: &Expression, column: usize, max_cols: usize, indent
     })
 }
 
-/// `base -> key? -> with field: … -> with …` when every `-> with` shares field order:
+/// `base -> key? -> add field: … -> add …` when every `-> add` shares field order:
 /// one padded row per line. First line is the base (caller supplies indent for that line);
 /// continuation `->` lines use `indent`.
 fn format_list_catalog_table(expr: &Expression, indent: &str) -> Option<String> {
@@ -756,23 +756,23 @@ fn format_list_catalog_table(expr: &Expression, indent: &str) -> Option<String> 
     }
     commands.reverse();
 
-    let mut with_start = 0;
+    let mut add_start = 0;
     let key_fields = match commands.first() {
         Some(ListCommand::Key { fields }) => {
-            with_start = 1;
+            add_start = 1;
             Some(fields)
         }
         _ => None,
     };
-    let with_commands = &commands[with_start..];
-    if with_commands.is_empty() {
+    let add_commands = &commands[add_start..];
+    if add_commands.is_empty() {
         return None;
     }
 
-    let mut field_rows: Vec<Vec<(String, String)>> = Vec::with_capacity(with_commands.len());
-    for command in with_commands {
-        let ListCommand::With {
-            rows: ListWithRows::FieldPairs(pairs),
+    let mut field_rows: Vec<Vec<(String, String)>> = Vec::with_capacity(add_commands.len());
+    for command in add_commands {
+        let ListCommand::Add {
+            rows: ListAddRows::FieldPairs(pairs),
         } = command
         else {
             return None;
@@ -803,7 +803,7 @@ fn format_list_catalog_table(expr: &Expression, indent: &str) -> Option<String> 
     for fields in &field_rows {
         out.push('\n');
         out.push_str(&format_fields_row_line(
-            "with",
+            "add",
             fields,
             &command_prefix,
             &vertical_indent,

@@ -49,11 +49,11 @@ data amount: number
 
 spec ledger
 uses order
-data amounts: number list -> with 1, 2, 3
-data orders: order list -> with amount: 3
+data amounts: number list -> add 1, 2, 3
+data orders: order list -> add amount: 3
 rule high: amounts -> where >= 2
 rule largest: orders -> sort orders.amount desc -> top 1
-rule extended: orders -> with amount: 9"#,
+rule extended: orders -> add amount: 9"#,
         "ledger",
     );
     assert_eq!(
@@ -223,4 +223,59 @@ rule adjustment: 25 rates.share.basis_points"#,
             "unit":"rates.share.basis_points", "ratio":{"rates.share.basis_points":"25"}
         })
     );
+}
+
+#[test]
+fn versioned_rule_types_follow_the_effective_declaration() {
+    let mut source = String::from("spec catalog\nuses lemma std\nrule weight: 2 kilogram\n");
+    for (version, multiplier, reference) in [
+        ("", 2, "quantity"),
+        (" 2098", 3, "order_date"),
+        (" 2099", 4, "available"),
+    ] {
+        source.push_str(&format!(
+            r#"
+spec price{version}
+uses lemma std
+uses item: catalog
+data quantity: number
+data order_date: date
+data amounts: number list
+rule amount: quantity * {multiplier}
+rule shipment: item.weight * quantity
+rule discount: 12.5%
+rule available: quantity > 0
+rule placed: order_date
+rule positive: amounts -> where > 0
+rule rejected: veto "order closed"
+rule reference: {reference}
+"#
+        ));
+    }
+    let mut engine = Engine::new();
+    engine.load(&source).unwrap();
+    let plan = engine.plan("price").unwrap();
+    let baseline = plan.input_schema("2097").unwrap();
+    for (year, kind) in [("2099", "boolean"), ("2097", "number"), ("2098", "date")] {
+        let schema = plan.input_schema(year).unwrap();
+        let rules = &schema["x-lemma-rules"];
+        assert_eq!(rules["reference"]["type"]["kind"], kind, "{year}");
+        for (name, expected) in [
+            ("amount", "number"),
+            ("shipment", "measure"),
+            ("discount", "ratio"),
+            ("available", "boolean"),
+            ("placed", "date"),
+            ("positive", "list"),
+            ("rejected", "violation"),
+        ] {
+            let ty = &rules[name]["type"];
+            assert_eq!(ty["kind"], expected, "{year} {name}");
+            assert_eq!(
+                ty, &baseline["x-lemma-rules"][name]["type"],
+                "{year} {name}"
+            );
+        }
+        assert_eq!(rules["positive"]["type"]["element"]["kind"], "number");
+    }
 }

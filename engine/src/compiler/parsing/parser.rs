@@ -684,24 +684,27 @@ impl Parser {
         Ok(LemmaData::new(reference, value, source))
     }
 
-    fn with_rhs_starts_as_literal(kind: &TokenKind) -> bool {
+    fn binding_rhs_starts_as_literal(kind: &TokenKind) -> bool {
         matches!(
             kind,
             TokenKind::StringLit | TokenKind::NumberLit | TokenKind::Minus | TokenKind::Plus
         ) || is_boolean_keyword(kind)
     }
 
-    fn parse_with_rhs(&mut self) -> Result<WithRhs, Error> {
+    fn parse_binding_rhs(&mut self, command: &str) -> Result<WithRhs, Error> {
         let peek_kind = self.peek()?.kind;
 
-        if Self::with_rhs_starts_as_literal(&peek_kind) {
+        if Self::binding_rhs_starts_as_literal(&peek_kind) {
             let value = self.parse_literal_value()?;
             return Ok(WithRhs::Literal(value));
         }
 
         if can_be_label(&peek_kind) {
             let target = self.parse_reference()?;
-            if self.at(&TokenKind::Arrow)? && self.lexer.peek_second()?.kind != TokenKind::With {
+            if command == "with"
+                && self.at(&TokenKind::Arrow)?
+                && self.lexer.peek_second()?.kind != TokenKind::With
+            {
                 let tok = *self.peek()?;
                 return Err(self.error_at_token_with_suggestion(
                     &tok,
@@ -716,7 +719,7 @@ impl Parser {
         Err(self.error_at_token(
             &tok,
             format!(
-                "Expected a reference or literal after `-> with ...:`, found {}",
+                "Expected a reference or literal after `-> {command} ...:`, found {}",
                 tok.kind
             ),
         ))
@@ -783,6 +786,18 @@ impl Parser {
     fn parse_data_value(&mut self, data_name: &str) -> Result<DataValue, Error> {
         if self.at(&TokenKind::Spec)? {
             let token = self.next()?;
+            if self.at(&TokenKind::List)? {
+                self.next()?;
+                let (constraints, list) = self.parse_list_suffix(data_name)?;
+                return Ok(DataValue::Definition {
+                    base: Some(ParentType::List {
+                        inner: Box::new(ParentType::custom("spec")),
+                    }),
+                    constraints,
+                    value: None,
+                    list,
+                });
+            }
             return Err(self.error_at_token_with_suggestion(
                 &token,
                 "Cannot import a spec with `data`; use `uses`",
@@ -830,22 +845,23 @@ impl Parser {
         })
     }
 
-    /// True when the next arrows are instance-list `-> key` or `-> with` field/named-instance rows.
+    /// True when the next arrows are instance-list `-> key` or `-> add` field/named-instance rows.
     fn data_instance_list_body_ahead(&mut self) -> Result<bool, Error> {
         if !self.at(&TokenKind::Arrow)? {
             return Ok(false);
         }
-        match self.lexer.peek_second()?.kind {
+        let command = self.lexer.peek_second()?;
+        match command.kind {
             TokenKind::Key => Ok(true),
-            TokenKind::With => {
+            TokenKind::Identifier if command.text.of(&self.source).eq_ignore_ascii_case("add") => {
                 let checkpoint = self.checkpoint();
                 self.next()?; // ->
-                self.next()?; // with
+                self.next()?; // add
                 let instance = if self.at_uses_field_pair()? {
                     true
                 } else {
                     let kind = self.peek()?.kind;
-                    can_be_label(&kind) && !Self::with_rhs_starts_as_literal(&kind)
+                    can_be_label(&kind) && !Self::binding_rhs_starts_as_literal(&kind)
                 };
                 self.restore(checkpoint);
                 Ok(instance)
@@ -1031,8 +1047,8 @@ impl Parser {
 
     /// Constraints and instance-list rows under `data name: T list`.
     ///
-    /// `-> key` and instance `-> with` stay on the list body. `-> options`, `-> help`,
-    /// and a value-list `-> with` stay constraints. A list can carry both.
+    /// `-> key` and instance `-> add` stay on the list body. `-> options`, `-> help`,
+    /// and a value-list `-> add` stay constraints. A list can carry both.
     fn parse_list_suffix(
         &mut self,
         alias: &str,
@@ -1063,7 +1079,12 @@ impl Parser {
                     ),
                 ));
             } else {
-                commands.push(self.parse_one_constraint(false)?);
+                let start = *self.peek()?;
+                let command = self.parse_one_constraint(false)?;
+                if command.command == TypeConstraintCommand::Default {
+                    return Err(self.error_at_token(&start, "Use `-> add` to supply list rows"));
+                }
+                commands.push(command);
             }
         }
         let constraints = if commands.is_empty() {
@@ -1075,7 +1096,7 @@ impl Parser {
         Ok((constraints, list))
     }
 
-    /// `-> key`, `-> with` rows under `data name: Spec list`.
+    /// `-> key`, `-> add` rows under `data rates: rate list`.
     fn parse_instance_list_command(
         &mut self,
         alias: &str,
@@ -1094,7 +1115,7 @@ impl Parser {
                 if !list.rows.is_empty() {
                     return Err(self.error_at_token(
                         &name_tok,
-                        format!("`-> key` on `{alias}` must come before the first `-> with`"),
+                        format!("`-> key` on `{alias}` must come before the first `-> add`"),
                     ));
                 }
                 let mut fields = vec![self.parse_reference()?];
@@ -1108,7 +1129,7 @@ impl Parser {
                     source_location: self.make_source(span),
                 });
             }
-            TokenKind::With => {
+            TokenKind::Identifier if name_tok.text.of(&self.source).eq_ignore_ascii_case("add") => {
                 let row = if self.at_uses_field_pair()? {
                     let bindings = self.parse_row_field_pairs(alias, &name_tok)?;
                     let span = self.span_covering(&arrow.span, &self.last_span);
@@ -1127,18 +1148,18 @@ impl Parser {
                 list.rows.push(row);
             }
             other => {
-                unreachable!("BUG: instance-list command ahead was not key or with, got {other:?}")
+                unreachable!("BUG: instance-list command ahead was not key or add, got {other:?}")
             }
         }
         Ok(())
     }
 
-    /// `-> with ada, grace` under `data name: Spec list`: references to instances (literals are
+    /// `-> add ada, grace` under `data rates: rate list`: references to instances (literals are
     /// rejected at planning with the row spec's name).
     fn parse_instance_list_values(&mut self) -> Result<Vec<WithRhs>, Error> {
         let mut values = Vec::new();
         loop {
-            values.push(self.parse_with_rhs()?);
+            values.push(self.parse_binding_rhs("add")?);
             if !self.at(&TokenKind::Comma)? {
                 break;
             }
@@ -1156,8 +1177,8 @@ impl Parser {
             let tok = *self.peek()?;
             return Err(self.error_at_token_with_suggestion(
                 &tok,
-                "A `-> with` line holds either references or field pairs, not both".to_string(),
-                "Put the field pairs on their own `-> with` line",
+                "A `-> add` line holds either references or field pairs, not both".to_string(),
+                "Put the field pairs on their own `-> add` line",
             ));
         }
         Ok(values)
@@ -1166,10 +1187,10 @@ impl Parser {
     fn parse_row_field_pairs(
         &mut self,
         alias: &str,
-        with_token: &Token,
+        command_token: &Token,
     ) -> Result<Vec<RowBinding>, Error> {
         let mut bindings = Vec::new();
-        let mut binding_start_span = with_token.span;
+        let mut binding_start_span = command_token.span;
         loop {
             let path = self.parse_reference()?;
             for segment in path.segments.iter().chain(std::iter::once(&path.name)) {
@@ -1185,16 +1206,19 @@ impl Parser {
                 .is_some_and(|segment| segment == alias)
             {
                 return Err(self.error_at_token_with_suggestion(
-                    with_token,
+                    command_token,
                     format!("Row path must be relative, not prefixed with `{alias}`."),
                     format!(
-                        "Use `-> with {}: …` without the `{alias}.` prefix.",
+                        "Use `-> add {}: …` without the `{alias}.` prefix.",
                         path.name
                     ),
                 ));
             }
-            let (rhs, _) =
-                self.parse_assignment_after_key(|parser| parser.parse_with_rhs(), "with", false)?;
+            let (rhs, _) = self.parse_assignment_after_key(
+                |parser| parser.parse_binding_rhs("add"),
+                "add",
+                false,
+            )?;
             let binding_span = self.span_covering(&binding_start_span, &self.last_span);
             bindings.push(RowBinding {
                 path,
@@ -1268,8 +1292,11 @@ impl Parser {
                 ));
             }
 
-            let (first_rhs, _) =
-                self.parse_assignment_after_key(|parser| parser.parse_with_rhs(), "with", false)?;
+            let (first_rhs, _) = self.parse_assignment_after_key(
+                |parser| parser.parse_binding_rhs("with"),
+                "with",
+                false,
+            )?;
             let mut next_field_pair = false;
             let rhs = match first_rhs {
                 WithRhs::Literal(value) => UsesBindingRhs::Literal(value),
@@ -1290,7 +1317,7 @@ impl Parser {
                             break;
                         }
                         let rhs_token = *self.peek()?;
-                        match self.parse_with_rhs()? {
+                        match self.parse_binding_rhs("with")? {
                             WithRhs::Reference { target } => targets.push(target),
                             WithRhs::Literal(_) => {
                                 return Err(self.error_at_token_with_suggestion(
@@ -1564,7 +1591,7 @@ impl Parser {
             return Err(self.error_at_token_with_suggestion(
                 &peek,
                 "A repository qualifier is not valid on a type or list element",
-                "Write `uses @repo Spec [pin]`, then `data name: Spec list` or `rule name: Spec list`.",
+                "Write `uses @carrier/tariffs rate`, then `data rates: rate list` or `rule rates: rate list`.",
             ));
         }
         let (name, span) = self.parse_spec_name()?;
@@ -1593,7 +1620,7 @@ impl Parser {
                 return Err(self.error_at_token_with_suggestion(
                     &year,
                     "An effective pin is not valid on a type or list element",
-                    "Write `uses Spec <pin>`, then `data name: Spec list` or `rule name: Spec list`.",
+                    "Write `uses rate 2026`, then `data rates: rate list` or `rule rates: rate list`.",
                 ));
             }
         }
@@ -1631,6 +1658,9 @@ impl Parser {
         date: bool,
     ) -> Result<(TypeConstraintCommand, Vec<CommandArg>, bool), Error> {
         let name_tok = self.next()?;
+        if name_tok.kind == TokenKind::With {
+            return Err(self.error_at_token(&name_tok, "`-> with` is only valid on `uses`"));
+        }
         if matches!(name_tok.kind, TokenKind::Key) {
             return Err(self.error_at_token(
                 &name_tok,
@@ -1661,10 +1691,7 @@ impl Parser {
             ));
         }
         if !can_be_label(&name_tok.kind)
-            && !matches!(
-                name_tok.kind,
-                TokenKind::Lower | TokenKind::Upper | TokenKind::With
-            )
+            && !matches!(name_tok.kind, TokenKind::Lower | TokenKind::Upper)
         {
             return Err(self.error_at_token(
                 &name_tok,
@@ -1675,7 +1702,7 @@ impl Parser {
             self.error_at_token(
                 &name_tok,
                 format!(
-                    "Unknown constraint command '{}'. Valid commands: help, suggest, with, unit, trait, minimum, maximum, above, below, lower, upper, precision, option, options, length",
+                    "Unknown constraint command '{}'. Valid commands: help, suggest, default, add, unit, trait, minimum, maximum, above, below, lower, upper, precision, option, options, length",
                     name_tok.text.of(&self.source)
                 ),
             )
@@ -1685,7 +1712,7 @@ impl Parser {
             && !(cmd == TypeConstraintCommand::Options && can_be_label(&self.peek()?.kind))
             && matches!(
                 cmd,
-                TypeConstraintCommand::With
+                TypeConstraintCommand::Default
                     | TypeConstraintCommand::Minimum
                     | TypeConstraintCommand::Maximum
                     | TypeConstraintCommand::Above
@@ -2680,7 +2707,7 @@ impl Parser {
             return Err(self.error_at_token_with_suggestion(
                 &tok,
                 "An effective pin is not valid on a type or list element",
-                "Write `uses Spec <pin>`, then `data name: Spec list` or `rule name: Spec list`.",
+                "Write `uses rate 2026`, then `data rates: rate list` or `rule rates: rate list`.",
             ));
         }
         if !self.at_list_type_suffix()? {
@@ -3548,23 +3575,23 @@ impl Parser {
                     argument: None,
                 })))
             }
-            ExprTask::ListWithCommand => {
+            ExprTask::ListAddCommand => {
                 if !self.at(&TokenKind::LParen)? {
-                    return Ok(ExprStep::Enter(ExprTask::ListWithRows));
+                    return Ok(ExprStep::Enter(ExprTask::ListAddRows));
                 }
                 self.next()?;
                 let saved = self.save_flags();
                 self.call_argument_depth += 1;
-                frames.push(ExprCont::ListWithEnd);
+                frames.push(ExprCont::ListAddEnd);
                 frames.push(ExprCont::Restore(saved));
-                Ok(ExprStep::Enter(ExprTask::ListWithRows))
+                Ok(ExprStep::Enter(ExprTask::ListAddRows))
             }
-            ExprTask::ListWithRows => {
+            ExprTask::ListAddRows => {
                 if self.at_path_then_colon()? {
                     return self.enter_pair_field(Vec::new(), frames);
                 }
                 frames.push(ExprCont::ValueItem { values: Vec::new() });
-                Ok(ExprStep::Enter(ExprTask::BareArgument { command: "with" }))
+                Ok(ExprStep::Enter(ExprTask::BareArgument { command: "add" }))
             }
         }
     }
@@ -4109,10 +4136,10 @@ impl Parser {
                     argument: Some(argument),
                 })))
             }
-            ExprCont::ListWithEnd => {
+            ExprCont::ListAddEnd => {
                 let rows = rows_of(value);
                 self.expect(&TokenKind::RParen)?;
-                self.reject_comma_after_call("with")?;
+                self.reject_comma_after_call("add")?;
                 Ok(ExprStep::Yield(ExprVal::Rows(rows)))
             }
             ExprCont::PairValue { path, mut pairs } => {
@@ -4520,9 +4547,18 @@ impl Parser {
                 ))
             }
             TokenKind::NumberLit => expr_step(self.parse_number_expression()),
+            TokenKind::Spec => {
+                self.next()?;
+                let list = self.expect(&TokenKind::List)?;
+                let span = self.span_covering(&start_span, &list.span);
+                expr_step(self.new_expression(ExpressionKind::List, self.make_source(span)))
+            }
             TokenKind::List => {
-                let tok = self.next()?;
-                expr_step(self.new_expression(ExpressionKind::List, self.make_source(tok.span)))
+                let token = self.next()?;
+                Err(self.error_at_token(
+                    &token,
+                    "Write `spec list` for named instances or give the list an element type",
+                ))
             }
             k if can_be_label(k) => {
                 let reference = self.parse_expression_reference()?;
@@ -4555,7 +4591,7 @@ impl Parser {
                     return Err(self.error_at_token_with_suggestion(
                         &tok,
                         "A repository qualifier is not valid on a type or list element",
-                        "Write `uses @repo Spec [pin]`, then `data name: Spec list` or `rule name: Spec list`.",
+                        "Write `uses @carrier/tariffs rate`, then `data rates: rate list` or `rule rates: rate list`.",
                     ));
                 }
                 let tok = self.next()?;
@@ -4576,6 +4612,7 @@ impl Parser {
         frames: &mut Vec<ExprCont>,
     ) -> Result<ExprStep, Error> {
         match name.kind {
+            TokenKind::With => Err(self.error_at_token(&name, "`-> with` is only valid on `uses`")),
             TokenKind::Find => {
                 frames.push(ExprCont::Command(CommandBuild::Find));
                 Ok(ExprStep::Enter(ExprTask::FindKeys))
@@ -4643,9 +4680,9 @@ impl Parser {
                     command: "top",
                 }))
             }
-            TokenKind::With => {
-                frames.push(ExprCont::Command(CommandBuild::With));
-                Ok(ExprStep::Enter(ExprTask::ListWithCommand))
+            TokenKind::Identifier if name.text.of(&self.source).eq_ignore_ascii_case("add") => {
+                frames.push(ExprCont::Command(CommandBuild::Add));
+                Ok(ExprStep::Enter(ExprTask::ListAddCommand))
             }
             TokenKind::Key => {
                 let mut fields = vec![self.parse_reference()?];
@@ -4754,7 +4791,7 @@ impl Parser {
         let path = self.parse_reference()?;
         self.expect(&TokenKind::Colon)?;
         frames.push(ExprCont::PairValue { path, pairs });
-        Ok(ExprStep::Enter(ExprTask::BareArgument { command: "with" }))
+        Ok(ExprStep::Enter(ExprTask::BareArgument { command: "add" }))
     }
 
     fn pair_value_next(
@@ -4763,7 +4800,7 @@ impl Parser {
         frames: &mut Vec<ExprCont>,
     ) -> Result<ExprStep, Error> {
         if !self.at(&TokenKind::Comma)? {
-            return Ok(ExprStep::Yield(ExprVal::Rows(ListWithRows::FieldPairs(
+            return Ok(ExprStep::Yield(ExprVal::Rows(ListAddRows::FieldPairs(
                 pairs,
             ))));
         }
@@ -4785,7 +4822,7 @@ impl Parser {
         frames: &mut Vec<ExprCont>,
     ) -> Result<ExprStep, Error> {
         if !self.at(&TokenKind::Comma)? {
-            return Ok(ExprStep::Yield(ExprVal::Rows(ListWithRows::Values(values))));
+            return Ok(ExprStep::Yield(ExprVal::Rows(ListAddRows::Values(values))));
         }
         self.next()?;
         if self.at_expression_suffix_end()? || self.at(&TokenKind::Comma)? {
@@ -4797,7 +4834,7 @@ impl Parser {
             ));
         }
         frames.push(ExprCont::ValueItem { values });
-        Ok(ExprStep::Enter(ExprTask::BareArgument { command: "with" }))
+        Ok(ExprStep::Enter(ExprTask::BareArgument { command: "add" }))
     }
 
     fn find_key_next(
@@ -5046,8 +5083,8 @@ enum ExprTask {
         command: &'static str,
     },
     SortCommand,
-    ListWithCommand,
-    ListWithRows,
+    ListAddCommand,
+    ListAddRows,
 }
 
 /// Command whose argument values are collected before the `ListCommand` is built.
@@ -5063,7 +5100,7 @@ enum CommandBuild {
     All,
     Where,
     Top,
-    With,
+    Add,
 }
 
 /// Continuation: what to do with the value a nested nonterminal yields.
@@ -5256,7 +5293,7 @@ enum ExprCont {
     SortArgument {
         check_bare: bool,
     },
-    ListWithEnd,
+    ListAddEnd,
     PairValue {
         path: Reference,
         pairs: Vec<(Reference, ExprId)>,
@@ -5273,7 +5310,7 @@ enum ExprVal {
     Exprs(Vec<ExprId>),
     Command(ListCommand),
     Predicate(ListPredicate),
-    Rows(ListWithRows),
+    Rows(ListAddRows),
 }
 
 enum ExprStep {
@@ -5309,7 +5346,7 @@ fn predicate_of(value: ExprVal) -> ListPredicate {
     }
 }
 
-fn rows_of(value: ExprVal) -> ListWithRows {
+fn rows_of(value: ExprVal) -> ListAddRows {
     match value {
         ExprVal::Rows(rows) => rows,
         _ => panic!("BUG: expression machine expected list rows"),
@@ -5357,7 +5394,7 @@ fn build_command(builder: CommandBuild, value: ExprVal) -> ListCommand {
             form: predicate_of(value),
         },
         CommandBuild::Top => ListCommand::Top { n: expr_of(value) },
-        CommandBuild::With => ListCommand::With {
+        CommandBuild::Add => ListCommand::Add {
             rows: rows_of(value),
         },
     }

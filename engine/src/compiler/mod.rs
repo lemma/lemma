@@ -258,8 +258,29 @@ fn admitted(
         resources,
         &mut wrapper,
     )?;
+    compare_versions(&catalog, &program, root, resources, &scopes)?;
     let graph = lower::lower(&scopes)?;
     lower::emit(graph, scopes, program, resources, None)
+}
+
+/// A spec that is planned for each period of its imports still reads members with one
+/// type and one set of limits in all of them.
+fn compare_versions(
+    catalog: &resolve::Catalog,
+    at: &crate::runtime::Span,
+    root: Selection<'_>,
+    resources: &ResourceLimits,
+    scopes: &[resolve::Scope],
+) -> Result<(), Error> {
+    let Some(compared) = resolve::compared_versions(catalog, root, scopes) else {
+        return Ok(());
+    };
+    let mut wrapper = parsing::LemmaSpec::new("#family".into());
+    let mut resolution = resolve::Resolution::new(&compared);
+    let scopes = resolve::family(&mut resolution, at, root, resources, &mut wrapper)?;
+    let graph = lower::lower(&scopes)?;
+    lower::emit(graph, scopes, at.clone(), resources, None)?;
+    Ok(())
 }
 
 /// Compile a chronological list of numeric contributions over [selection.instant, end).

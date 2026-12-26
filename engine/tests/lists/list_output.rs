@@ -28,8 +28,8 @@ spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso"
-  -> with drink: "latte"
+  -> add drink: "espresso"
+  -> add drink: "latte"
 rule cheapest:
   menu -> min price
 "#,
@@ -51,8 +51,8 @@ spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2.50 eur
-  -> with drink: "latte", price: 3.50 eur
+  -> add drink: "espresso", price: 2.50 eur
+  -> add drink: "latte", price: 3.50 eur
 rule cheapest:
   menu -> min price
 "#,
@@ -103,8 +103,8 @@ data salary: measure
 spec payroll
 uses employee
 data staff: employee list
-  -> with name: "Ada", salary: 9000 eur
-  -> with name: "Grace", salary: 9500 eur
+  -> add name: "Ada", salary: 9000 eur
+  -> add name: "Grace", salary: 9500 eur
 rule top_earner:
   staff -> sort salary desc -> first
 "#,
@@ -143,8 +143,8 @@ rule bonus:
 spec payroll
 uses employee
 data staff: employee list
-  -> with salary: 9000 eur
-  -> with salary: 9500 eur
+  -> add salary: 9000 eur
+  -> add salary: 9500 eur
 rule high_bonus:
   staff -> where salary > 9200 eur -> sum bonus
 "#,
@@ -186,7 +186,7 @@ spec fares_card
 data money: measure
   -> unit eur: 1.00
 data fares: money list
-  -> with 89 eur, 120 eur
+  -> add 89 eur, 120 eur
 rule high:
   fares -> where >= 100 eur
 "#,
@@ -211,9 +211,9 @@ spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2.50 eur
+  -> add drink: "espresso", price: 2.50 eur
 data ordered: text
-  -> with "espresso"
+  -> default "espresso"
 rule selected_drink:
   menu -> find ordered
 "#,
@@ -237,9 +237,9 @@ data qty: number
 spec order
 uses line
 data lines: line list
-  -> with qty: 1
-  -> with qty: 0
-  -> with qty: 3
+  -> add qty: 1
+  -> add qty: 0
+  -> add qty: 3
 rule positive:
   lines -> where qty > 0
 "#,
@@ -312,7 +312,7 @@ data money: measure
   -> unit eur: 1.00
   -> unit cent: 100
 data fares: money list
-  -> with 89 eur, 12000 cent
+  -> add 89 eur, 12000 cent
 rule all_fares:
   fares
 "#,
@@ -334,7 +334,7 @@ spec fares_card
 data money: measure
   -> unit eur: 1.00
 data fares: money list
-  -> with 89 eur, 120 eur
+  -> add 89 eur, 120 eur
 rule total:
   fares -> sum
 "#,
@@ -364,7 +364,11 @@ fn written_rows(engine: &Engine, spec: &str) -> Vec<String> {
     let plan = engine.plan(spec).unwrap();
     lemma_engine::formatting::format_spec_refs(&[&plan.show("2026").unwrap().declaration])
         .lines()
-        .filter_map(|line| line.trim().strip_prefix("-> with ").map(str::to_owned))
+        .filter_map(|line| {
+            ["-> add ", "-> with ", "-> default "]
+                .iter()
+                .find_map(|prefix| line.trim().strip_prefix(prefix).map(str::to_owned))
+        })
         .collect()
 }
 
@@ -382,8 +386,8 @@ spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2.50 eur
-  -> with drink: "latte"
+  -> add drink: "espresso", price: 2.50 eur
+  -> add drink: "latte"
 rule cheapest:
   menu -> min price
 "#,
@@ -413,7 +417,7 @@ rule total: quantity * article.price
 spec order
 uses line
 data lines: line list
-  -> with quantity: 2, article.price: 5
+  -> add quantity: 2, article.price: 5
 rule all_totals: lines -> sum total
 "#,
     );
@@ -436,8 +440,8 @@ spec tax
 data income: number
 uses bracket
 data brackets: bracket list
-  -> with threshold: 0, rate: 0.36, income: income
-  -> with threshold: 38000, rate: 0.5, income: income
+  -> add threshold: 0, rate: 0.36, income: income
+  -> add threshold: 38000, rate: 0.5, income: income
 rule applicable: brackets -> where applies -> count
 "#,
     );
@@ -465,7 +469,7 @@ uses grace: employee
   -> with name: "Grace", salary: 9500 eur
 uses employee
 data staff: employee list
-  -> with ada, grace
+  -> add ada, grace
 rule total: staff -> sum salary
 "#,
     );
@@ -560,7 +564,7 @@ fn show_has_no_fill() {
         r#"
 spec sample
 data n: number
-  -> with 42
+  -> default 42
 rule r: n
 "#,
     );
@@ -596,8 +600,8 @@ uses lu: lemma std
 uses units
 uses step: processing
 data processing: step list
-  -> with weight: weight, price: processing_price, type: "finish_a", enabled: finish_a
-  -> with weight: weight, price: processing_price, type: "finish_b", enabled: finish_b
+  -> add weight: weight, price: processing_price, type: "finish_a", enabled: finish_a
+  -> add weight: weight, price: processing_price, type: "finish_b", enabled: finish_b
 data weight: lu.mass
 data price: units.price_per_weight
 data processing_price: units.price_per_weight
@@ -678,8 +682,8 @@ rule aandeel:
 spec bag
 uses line
 data regels: line list
-  -> with amount: 1
-  -> with amount: 3
+  -> add amount: 1
+  -> add amount: 3
 rule total:
   regels -> sum aandeel
 
@@ -730,8 +734,8 @@ rule cost: price
 spec bag
 uses item
 data items: item list
-  -> with enabled: false, price: 1 eur
-  -> with enabled: false, price: 2 eur
+  -> add enabled: false, price: 1 eur
+  -> add enabled: false, price: 2 eur
 rule total: items -> where enabled -> sum cost
 "#,
     );
@@ -759,9 +763,9 @@ rule pay: salary
 spec payroll
 uses employee
 data staff: employee list
-  -> with active: true, salary: 1000 eur
-  -> with active: true, salary: 2000 eur
-  -> with active: false, salary: 3000 eur
+  -> add active: true, salary: 1000 eur
+  -> add active: true, salary: 2000 eur
+  -> add active: false, salary: 3000 eur
 rule total:
   staff -> where active -> where salary > 1500 eur -> sum pay
 "#,
@@ -788,7 +792,7 @@ spec fares_card
 data money: measure
   -> unit eur: 1.00
 data fares: money list
-  -> with 89 eur, 120 eur
+  -> add 89 eur, 120 eur
 rule high: fares -> where > 100 eur -> count
 "#,
     );
@@ -815,9 +819,9 @@ data salary: measure
 spec payroll
 uses employee
 data staff: employee list
-  -> with salary: 1000 eur
+  -> add salary: 1000 eur
 rule total:
-  staff -> with salary: 2000 eur -> sum salary
+  staff -> add salary: 2000 eur -> sum salary
 "#,
     );
     let answer = engine
@@ -846,8 +850,8 @@ data salary: measure
 spec payroll
 uses employee
 data staff: employee list
-  -> with salary: 1000 eur
-  -> with salary: 2000 eur
+  -> add salary: 1000 eur
+  -> add salary: 2000 eur
 rule total: staff -> sum salary
 "#,
     );
@@ -873,9 +877,9 @@ spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2.50 eur
+  -> add drink: "espresso", price: 2.50 eur
 rule extended:
-  menu -> with drink: "mocha", price: 4 eur
+  menu -> add drink: "mocha", price: 4 eur
 "#,
     );
     let response = evaluate(&engine, "coffee_order", Data::new());
@@ -902,9 +906,9 @@ rule pick: i1
 spec order
 uses line
 data lines: line list
-  -> with amount: 1
+  -> add amount: 1
 rule more:
-  lines -> with amount: 2
+  lines -> add amount: 2
 rule final:
   more -> last
 rule picked_target:
@@ -951,9 +955,9 @@ spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2.50 eur
+  -> add drink: "espresso", price: 2.50 eur
 rule extended:
-  menu -> with drink: "mocha", price: 4 eur
+  menu -> add drink: "mocha", price: 4 eur
 "#,
     );
     let response = evaluate(&engine, "coffee_order", Data::new());

@@ -64,7 +64,7 @@ pub const LADDER: [Rung; 4] = [
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CatalogPlacement {
-    /// Rows embedded as `-> with`.
+    /// Rows embedded as `-> add`.
     Embedded,
     /// Empty keyed lists; rows in [`LogisticsFixture::catalog_json`].
     External,
@@ -431,7 +431,7 @@ fn emit_fuel_spec(
         for row in rows {
             writeln!(
                 out,
-                "  -> with band: {}...{}, pct: {}%",
+                "  -> add band: {}...{}, pct: {}%",
                 row.band_lo, row.band_hi, row.pct
             )
             .expect("BUG: writing to String never fails");
@@ -501,7 +501,7 @@ fn emit_zones_spec(
             for row in &zone_tables[service_index] {
                 writeln!(
                     out,
-                    "  -> with dest_zip3: \"{}\", zone: {}",
+                    "  -> add dest_zip3: \"{}\", zone: {}",
                     row.dest_zip3, row.zone
                 )
                 .expect("BUG: writing to String never fails");
@@ -583,7 +583,7 @@ fn emit_rates_spec(
         for row in cells {
             writeln!(
                 out,
-                "  -> with zone: {}, band: {}...{}, price: {}",
+                "  -> add zone: {}, band: {}...{}, price: {}",
                 row.zone, row.band_lo, row.band_hi, row.price
             )
             .expect("BUG: writing to String never fails");

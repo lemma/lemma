@@ -87,13 +87,13 @@ Primitives: `boolean`, `number`, `text`, `measure`, `ratio`, `date`, `time`, and
 
 | Type | `->` commands |
 |------|----------------|
-| `boolean` | `help`, `with`, `suggest` |
-| `number` | `precision`, `minimum`, `maximum`, `help`, `with`, `suggest` |
-| `measure` | `unit`, `precision`, `minimum`, `maximum`, `help`, `with`, `suggest` (see **Measure**, **Units**) |
-| `ratio` | `unit`, `precision`, `minimum`, `maximum`, `help`, `with`, `suggest` |
-| `text` | `option`, `options`, `length`, `help`, `with`, `suggest` |
-| `date`, `time` | `minimum`, `maximum`, `help`, `with`, `suggest` |
-| `number range`, `date range`, `time range`, `ratio range` | `lower`, `upper`, `minimum`, `maximum`, `help`, `with`, `suggest` |
+| `boolean` | `help`, `default`, `suggest` |
+| `number` | `precision`, `minimum`, `maximum`, `help`, `default`, `suggest` |
+| `measure` | `unit`, `precision`, `minimum`, `maximum`, `help`, `default`, `suggest` (see **Measure**, **Units**) |
+| `ratio` | `unit`, `precision`, `minimum`, `maximum`, `help`, `default`, `suggest` |
+| `text` | `option`, `options`, `length`, `help`, `default`, `suggest` |
+| `date`, `time` | `minimum`, `maximum`, `help`, `default`, `suggest` |
+| `number range`, `date range`, `time range`, `ratio range` | `lower`, `upper`, `minimum`, `maximum`, `help`, `default`, `suggest` |
 | `measure range` | above |
 
 On range types, `lower` / `upper` bound endpoints; `minimum` / `maximum` bound **span width**, not endpoints.
@@ -102,7 +102,7 @@ On range types, `lower` / `upper` bound endpoints; `minimum` / `maximum` bound *
 
 - Chain `->` rows on `data` only (rules have no constraints; see **Syntax**).
 - `-> help` = spoken question (CS ask string).
-- `-> with` = commit a value on a typed slot (callers may override); cannot combine with `suggest` on the same declaration.
+- `-> default` = commit a value on a typed slot (callers may override); cannot combine with `suggest` on the same declaration.
 - `-> suggest` = UI hint; does not fill or commit.
 - Prefer `-> option` for closed text sets.
 - Bounded domain on constraints (`-> minimum 0`), not veto (see **Veto**).
@@ -111,7 +111,7 @@ On range types, `lower` / `upper` bound endpoints; `minimum` / `maximum` bound *
 
 **Lists**
 
-A list is ordered rows of one type. `data fares: money list` holds values; `data staff: employee list` holds instances of Spec `employee` (import the row Spec with `uses employee`), whose `data` are the columns and whose rules are computed per row. No list literals: each `-> with` adds rows, comma-separated. A list without rows is empty, never missing data. Evaluation data may replace a whole list with one JSON array (strings for values, objects keyed by row data names for instances) or supply fields no row writes with dotted keys (`staff.2.salary`, or `fares.2` for a row of a value list). Do not name data, rules, specs, aliases, or units after list keywords (see **Syntax**).
+A list holds ordered values of one type or ordered Spec instances. `data fares: money list` holds values; `data staff: employee list` holds instances of Spec `employee` (import the row Spec with `uses employee`), whose `data` are the columns and whose rules are computed per row. No list literals: each `-> add` adds rows, comma-separated. A list without rows is empty, never missing data. Evaluation data may replace a whole list with one JSON array (strings for values, objects keyed by row data names for instances) or supply fields no row writes with dotted keys (`staff.2.salary`, or `fares.2` for a row of a value list). Do not name data, rules, specs, aliases, or units after list keywords (see **Syntax**).
 
 Use a data list when rows are uniform and combined (summed, searched, filtered, counted, or their number varies). Use named `uses` instances when each has its own role (`buyer`, `seller`); `uses -> with` seals those slots. Use a list-valued rule for a sealed catalog.
 
@@ -131,8 +131,8 @@ uses menu_item
 
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2.50 eur
-  -> with drink: "latte",    price: 3.50 eur
+  -> add drink: "espresso", price: 2.50 eur
+  -> add drink: "latte",    price: 3.50 eur
 
 data ordered:  menu_item.drink
 data quantity: number
@@ -146,8 +146,9 @@ rule total:
 
 - `-> key drink` identifies rows by field; without it rows are numbered `1` to `n`. Duplicate source keys are planning errors; a row key must be an allowed option when the field has options; `find` with no row vetoes.
 - Type position uses the `uses` Spec alias (`menu_item.drink`), not the list name.
-- A row reads only its own data. A value every row needs from the enclosing spec is bound once, under the `uses` the list names: `uses line -> with vat_rate: vat_rate` binds `vat_rate` in every row of `data lines: line list`, which then cannot set it. A value that differs per row is set in the row (`-> with band: 0 eur...38000 eur, rate: 36%`).
+- A row reads only its own data. A value every row needs from the enclosing spec is bound once, under the `uses` the list names: `uses line -> with vat_rate: vat_rate` binds `vat_rate` in every row of `data lines: line list`, which then cannot set it. A value that differs per row is set in the row (`-> add band: 0 eur...38000 eur, rate: 36%`).
 - Inside `spec part` with `data components: part list`, `uses part -> with x: y` binds `x` in its own rows, at every level.
 - A spec may hold a list of its own rows (`data components: part list` inside `spec part`); rows come from evaluation data only.
-- A rule list may hold instances of different specs: `rule vehicles: list -> with transporter, courier` names `uses` instances. A member that is read (`vehicles -> sum cost`) must exist in every spec that the rows can have, with types that meet. `list` without a type takes named instances only; field pairs need a spec (`van list -> with payload: 900`). `-> key` needs rows of one spec.
+- `data vehicles: spec list -> options van, bicycle` accepts rows such as `{"spec":"van","payload":900}`. Each option names a local `uses` import. Repeating `-> option` once per import means the same thing.
+- A rule list may hold instances of different specs: `rule vehicles: spec list -> add transporter, courier` names `uses` instances. A member that is read (`vehicles -> sum cost`) must exist in every spec that the rows can have, with types that meet. In a rule, `spec list` takes named instances only. Field pairs need a spec (`van list -> add payload: 900`). `-> key` needs rows of one spec.
 - List commands (`find`, `sum`, `where`, ...) are rule expressions, never `data` commands (see **Rules**).

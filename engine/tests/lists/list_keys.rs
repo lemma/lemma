@@ -15,13 +15,13 @@ spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2.50 eur
-  -> with drink: "espresso", price: 3.00 eur
+  -> add drink: "espresso", price: 2.50 eur
+  -> add drink: "espresso", price: 3.00 eur
 "#,
     );
     assert_eq!(
         &err,
-        "source-1.lemma:194..236: duplicate or overlapping literal key"
+        "source-1.lemma:193..234: duplicate or overlapping literal key"
     );
 }
 
@@ -90,9 +90,9 @@ spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2
-  -> with drink: "latte", price: 4
-  -> with drink: "mocha", price: 5
+  -> add drink: "espresso", price: 2
+  -> add drink: "latte", price: 4
+  -> add drink: "mocha", price: 5
 rule found: (menu -> where price > 3 -> find "mocha").price
 "#,
     );
@@ -119,8 +119,8 @@ data price: number
 spec coffee_order
 uses menu_item
 data menu: menu_item list
-  -> with drink: "espresso", price: 2
-  -> with drink: "espresso", price: 3
+  -> add drink: "espresso", price: 2
+  -> add drink: "espresso", price: 3
 rule keyed_count: menu -> key drink -> count
 "#,
     );
@@ -188,7 +188,7 @@ rule key_code: code
 spec shop
 uses item
 data items: item list
-  -> with code: "a"
+  -> add code: "a"
 rule found: items -> key key_code -> find "a"
 "#,
     );
@@ -217,7 +217,7 @@ data items: item list
 rule appended:
   items
   -> key {key}
-  -> with name: "Ada", score: 10
+  -> add name: "Ada", score: 10
 "#
     )
 }
@@ -227,7 +227,7 @@ fn append_under_key_that_is_no_member_is_a_planning_error() {
     let message = document::load_planning_err(&append_under_bad_key("absent"));
     assert_eq!(
         &message,
-        "source-1.lemma:152..223: unknown key field absent"
+        "source-1.lemma:152..222: unknown key field absent"
     );
 }
 
@@ -245,7 +245,7 @@ fn append_under_instance_key_leaves_tag_open() {
     let message = document::load_planning_err(&append_under_bad_key("tag"));
     assert_eq!(
         &message,
-        "source-1.lemma:169..220: appended row 1 leaves label open"
+        "source-1.lemma:169..219: appended row 1 leaves label open"
     );
 }
 
@@ -263,12 +263,12 @@ uses menu_item
 uses house: roaster
 data menu: menu_item list
   -> key drink
-rule extended: menu -> with drink: house, price: 2 -> count
+rule extended: menu -> add drink: house, price: 2 -> count
 "#,
     );
     assert_eq!(
         &message,
-        "source-1.lemma:210..215: binding type mismatch: expected text"
+        "source-1.lemma:209..214: binding type mismatch: expected text"
     );
 }
 
@@ -282,13 +282,13 @@ spec coffee_order
 uses menu_item
 data base_price: 3
 data menu: menu_item list
-  -> with drink: "espresso", price: 2
-  -> with drink: base_price, price: 4
+  -> add drink: "espresso", price: 2
+  -> add drink: base_price, price: 4
 "#,
     );
     assert_eq!(
         &message,
-        "source-1.lemma:172..194: binding type mismatch: expected text"
+        "source-1.lemma:171..192: binding type mismatch: expected text"
     );
 }
 
@@ -302,8 +302,8 @@ data price: number
 spec coffee_order
 uses menu_item
 data menu: menu_item list
-  -> with drink: "espresso", price: 2
-  -> with drink: "latte", price: 4
+  -> add drink: "espresso", price: 2
+  -> add drink: "latte", price: 4
 rule latte: (menu -> key drink -> find "latte").price
 "#,
     );
@@ -331,8 +331,8 @@ spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with price: 2
-  -> with drink: "latte", price: 4
+  -> add price: 2
+  -> add drink: "latte", price: 4
 rule mocha: (menu -> find "mocha").price
 rule espresso: (menu -> find "espresso").price
 "#,
@@ -401,15 +401,15 @@ fn default_key_value_counts_as_duplicate() {
         r#"
 spec menu_item
 data drink: text
-  -> with "espresso"
+  -> default "espresso"
 data price: measure
   -> unit eur: 1.00
 spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with price: 2.50 eur
-  -> with drink: "espresso", price: 3.00 eur
+  -> add price: 2.50 eur
+  -> add drink: "espresso", price: 3.00 eur
 "#,
     );
     assert_requirement(
@@ -432,7 +432,7 @@ spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2.50 eur
+  -> add drink: "espresso", price: 2.50 eur
 data ordered: menu_item.drink
 rule selected:
   (menu -> find ordered).price
@@ -493,8 +493,8 @@ spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2.50 eur
-  -> with drink: "latte", price: 3.50 eur
+  -> add drink: "espresso", price: 2.50 eur
+  -> add drink: "latte", price: 3.50 eur
 data ordered: menu_item.drink
 rule selected:
   (menu -> find ordered).price
@@ -566,7 +566,7 @@ spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2.50 eur
+  -> add drink: "espresso", price: 2.50 eur
 data ordered: menu_item.drink
 rule selected:
   (menu -> find ordered).price
@@ -596,8 +596,8 @@ spec parcel
 uses rate
 data rates: rate list
   -> key band
-  -> with band: 0 kilogram...2 kilogram, price: 4.95 eur
-  -> with band: 2 kilogram...10 kilogram, price: 6.95 eur
+  -> add band: 0 kilogram...2 kilogram, price: 4.95 eur
+  -> add band: 2 kilogram...10 kilogram, price: 6.95 eur
 data parcel_weight: rate.weight
 rule shipping:
   (rates -> find parcel_weight).price
@@ -634,8 +634,8 @@ spec parcel
 uses rate
 data rates: rate list
   -> key band
-  -> with band: 0 kilogram...2 kilogram, price: 4.95 eur
-  -> with band: 2 kilogram...10 kilogram, price: 6.95 eur
+  -> add band: 0 kilogram...2 kilogram, price: 4.95 eur
+  -> add band: 2 kilogram...10 kilogram, price: 6.95 eur
 data parcel_weight: rate.weight
 rule shipping:
   (rates -> find parcel_weight).price
@@ -672,13 +672,13 @@ spec parcel
 uses rate
 data rates: rate list
   -> key band
-  -> with band: 0 kilogram...3 kilogram, price: 4.95 eur
-  -> with band: 2 kilogram...10 kilogram, price: 6.95 eur
+  -> add band: 0 kilogram...3 kilogram, price: 4.95 eur
+  -> add band: 2 kilogram...10 kilogram, price: 6.95 eur
 "#,
     );
     assert_eq!(
         &err,
-        "source-1.lemma:256..311: duplicate or overlapping literal key"
+        "source-1.lemma:255..309: duplicate or overlapping literal key"
     );
 }
 
@@ -697,7 +697,7 @@ spec parcel
 uses rate
 data rates: rate list
   -> key band
-  -> with band: 0 kilogram...2 kilogram, price: 4.95 eur
+  -> add band: 0 kilogram...2 kilogram, price: 4.95 eur
 data parcel_weight: rate.weight
 rule shipping:
   (rates -> find parcel_weight).price
@@ -731,7 +731,7 @@ spec freight
 uses freight_rate
 data rates: freight_rate list
   -> key band, volume_band
-  -> with band: 0 kilogram...5 kilogram, volume_band: 0 liter...2 liter, price: 6.95 eur
+  -> add band: 0 kilogram...5 kilogram, volume_band: 0 liter...2 liter, price: 6.95 eur
 data parcel_weight: freight_rate.weight
 rule shipping:
   (rates -> find parcel_weight).price
@@ -739,7 +739,7 @@ rule shipping:
     );
     assert_eq!(
         &err,
-        "source-1.lemma:437..466: find requires one argument per declared key field"
+        "source-1.lemma:436..465: find requires one argument per declared key field"
     );
 }
 
@@ -760,7 +760,7 @@ spec freight
 uses freight_rate
 data rates: freight_rate list
   -> key band, volume_band
-  -> with band: 0 kilogram...5 kilogram, volume_band: 0 liter...2 liter, price: 6.95 eur
+  -> add band: 0 kilogram...5 kilogram, volume_band: 0 liter...2 liter, price: 6.95 eur
 data parcel_weight: freight_rate.weight
 data label: text
 rule shipping:
@@ -769,7 +769,7 @@ rule shipping:
     );
     assert_eq!(
         &err,
-        "source-1.lemma:484..489: find argument differs from key type"
+        "source-1.lemma:483..488: find argument differs from key type"
     );
 }
 
@@ -790,8 +790,8 @@ spec freight
 uses freight_rate
 data rates: freight_rate list
   -> key band, volume_band
-  -> with band: 0 kilogram...5 kilogram, volume_band: 0 liter...2 liter, price: 6.95 eur
-  -> with band: 0 kilogram...5 kilogram, volume_band: 2 liter...20 liter, price: 9.95 eur
+  -> add band: 0 kilogram...5 kilogram, volume_band: 0 liter...2 liter, price: 6.95 eur
+  -> add band: 0 kilogram...5 kilogram, volume_band: 2 liter...20 liter, price: 9.95 eur
 data parcel_weight: freight_rate.weight
 data parcel_volume: freight_rate.volume
 rule shipping:
@@ -837,9 +837,9 @@ spec freight
 uses cell
 data rates: cell list
   -> key band, volume
-  -> with band: "light", volume: "small", price: 6.95 eur
-  -> with band: "light", volume: "large", price: 9.95 eur
-  -> with band: "heavy", volume: "small", price: 14.95 eur
+  -> add band: "light", volume: "small", price: 6.95 eur
+  -> add band: "light", volume: "large", price: 9.95 eur
+  -> add band: "heavy", volume: "small", price: 14.95 eur
 data band: cell.band
 data volume: cell.volume
 rule selected:
@@ -881,7 +881,7 @@ fn numbered_find_zero_violates() {
         r#"
 spec fares_card
 data fares: number list
-  -> with 1, 2
+  -> add 1, 2
 rule picked:
   fares -> find 0
 "#,
@@ -899,7 +899,7 @@ fn numbered_find_negative_violates() {
         r#"
 spec fares_card
 data fares: number list
-  -> with 1, 2
+  -> add 1, 2
 rule picked:
   fares -> find(-1)
 "#,
@@ -917,7 +917,7 @@ fn numbered_find_fractional_violates() {
         r#"
 spec fares_card
 data fares: number list
-  -> with 1, 2
+  -> add 1, 2
 rule picked:
   fares -> find 1.5
 "#,
@@ -935,7 +935,7 @@ fn numbered_find_out_of_range_vetoes() {
         r#"
 spec fares_card
 data fares: number list
-  -> with 1, 2
+  -> add 1, 2
 rule third:
   fares -> find 3
 "#,
@@ -1008,8 +1008,8 @@ spec coffee_order 2024-01-01
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso"
-  -> with drink: "latte"
+  -> add drink: "espresso"
+  -> add drink: "latte"
 "#,
         ),
     ]);
@@ -1033,7 +1033,7 @@ spec catalog
 uses row
 data items: row list
   -> key name
-  -> with name: "Ada", score: 10
+  -> add name: "Ada", score: 10
 rule n:
   items -> count
 "#,
@@ -1061,13 +1061,13 @@ data score: number
 spec catalog
 uses row
 data items: row list
-  -> with name: "Ada", score: 10
+  -> add name: "Ada", score: 10
   -> key name
 "#,
     );
     assert_eq!(
         &err,
-        "source-1.lemma:9:6: `-> key` on `items` must come before the first `-> with`"
+        "source-1.lemma:9:6: `-> key` on `items` must come before the first `-> add`"
     );
 }
 
@@ -1083,7 +1083,7 @@ uses row
 data items: row list
   -> key name
   -> key tag
-  -> with name: "Ada", tag: "a"
+  -> add name: "Ada", tag: "a"
 "#,
     );
     assert_eq!(
@@ -1105,10 +1105,10 @@ rule items:
   row list
   -> key name
   -> key tag
-  -> with name: "Ada", tag: "a"
+  -> add name: "Ada", tag: "a"
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:63..144: a list has one key");
+    assert_eq!(&err, "source-1.lemma:63..143: a list has one key");
 }
 
 #[test]
@@ -1122,7 +1122,7 @@ spec catalog
 uses row
 rule items:
   row list
-  -> with name: "Ada", score: 10
+  -> add name: "Ada", score: 10
   -> key name
 "#,
     );
@@ -1142,8 +1142,8 @@ data score: number
 spec catalog
 uses row
 data items: row list
-  -> with name: "Ada", score: 10
-  -> with name: "Grace", score: 20
+  -> add name: "Ada", score: 10
+  -> add name: "Grace", score: 20
 rule keyed:
   items -> where score > 5 -> key name
 "#,
@@ -1161,10 +1161,11 @@ spec row
 data name: text
 data score: number
 spec catalog
+uses row
 rule items:
   row list
   -> key name
-  -> with name: "Ada", score: 10
+  -> add name: "Ada", score: 10
 "#,
     );
     assert_eq!(
@@ -1196,7 +1197,7 @@ spec coffee_order
 uses menu_item 2024
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 1
+  -> add drink: "espresso", price: 1
 rule n:
   menu -> count
 "#,
@@ -1227,11 +1228,11 @@ data qty: number
 spec order
 uses item
 data wanted: item.name
-  -> with "a"
+  -> default "a"
 data items: item list
   -> key name
-  -> with name: "a", qty: 1
-  -> with name: "b", qty: 2
+  -> add name: "a", qty: 1
+  -> add name: "b", qty: 2
 rule listed: items -> find wanted
 "#,
     );
@@ -1266,9 +1267,9 @@ spec courier
 uses rate
 data rates: rate list
   -> key weight, service, width, height
-  -> with weight: 0 kilogram...5 kilogram, service: "air", width: 0...40, height: 0...20, code: "letter"
-  -> with weight: 0 kilogram...5 kilogram, service: "air", width: 0...40, height: 20...60, code: "box"
-  -> with weight: 0 kilogram...5 kilogram, service: "rail", width: 0...40, height: 0...60, code: "standard"
+  -> add weight: 0 kilogram...5 kilogram, service: "air", width: 0...40, height: 0...20, code: "letter"
+  -> add weight: 0 kilogram...5 kilogram, service: "air", width: 0...40, height: 20...60, code: "box"
+  -> add weight: 0 kilogram...5 kilogram, service: "rail", width: 0...40, height: 0...60, code: "standard"
 data parcel_weight: rate.mass
 data parcel_height: number
 rule selected: (rates -> find parcel_weight, "air", 10, parcel_height).code
@@ -1381,8 +1382,8 @@ rule inner_height: height
 spec packing
 uses carton
 data cartons: carton list
-  -> with width: 0...40, height: 0...20, code: "flat"
-  -> with width: 5...30, height: 20...40, code: "tall"
+  -> add width: 0...40, height: 0...20, code: "flat"
+  -> add width: 5...30, height: 20...40, code: "tall"
 rule sizes: cartons -> key inner_height, inner_width
 rule selected: (sizes -> find 20, 10).code
 "#;
@@ -1408,7 +1409,7 @@ rule key_code: code
 spec shop
 uses item
 data items: item list
-  -> with code: "a"
+  -> add code: "a"
 rule found: (items -> key key_code -> find "a").code
 "#,
     );
@@ -1423,7 +1424,7 @@ fn keyed_list_filled_from_outside(winkel: &str, probe: &str) -> String {
         r#"
 spec artikel
 data code: text
-  -> with "A"
+  -> default "A"
 data prijs: number
 
 spec winkel
@@ -1526,7 +1527,7 @@ rule prijs_c: (keuze -> find "C").prijs"#,
 #[test]
 fn find_on_a_keyed_list_of_a_uses_that_declares_its_rows() {
     let source = keyed_list_filled_from_outside(
-        "  -> with code: \"C\", prijs: 5\n  -> with prijs: 1",
+        "  -> add code: \"C\", prijs: 5\n  -> add prijs: 1",
         r#"uses w: winkel
 rule prijs_c: (w.artikelen -> find "C").prijs"#,
     );
@@ -1539,7 +1540,7 @@ fn find_on_a_keyed_list_of_a_uses_bound_to_a_list_of_this_spec() {
         "",
         r#"data bron: artikel list
   -> key code
-  -> with x, y
+  -> add x, y
 uses w: winkel
   -> with artikelen: bron
 rule prijs_c: (w.artikelen -> find "C").prijs"#,
@@ -1555,7 +1556,7 @@ fn find_on_a_keyed_list_of_a_list_row() {
 uses w: winkel
   -> with artikelen: x, y
 data winkels: winkel list
-  -> with w
+  -> add w
 rule prijs_c: ((winkels -> first).artikelen -> find "C").prijs"#,
     );
     assert_eq!(found(&source), "5");
@@ -1567,7 +1568,7 @@ fn find_on_a_choice_between_a_list_of_this_spec_and_of_a_uses() {
         "",
         r#"data eigen: artikel list
   -> key code
-  -> with y
+  -> add y
 uses w: winkel
   -> with artikelen: x
 data eerst: true
@@ -1584,7 +1585,7 @@ fn append_to_a_keyed_list_of_a_uses_then_find() {
         "",
         r#"uses w: winkel
   -> with artikelen: x
-rule alle: w.artikelen -> with y
+rule alle: w.artikelen -> add y
 rule prijs_c: (alle -> find "C").prijs"#,
     );
     assert_eq!(found(&source), "5");
@@ -1596,8 +1597,8 @@ fn append_to_a_keyed_list_of_this_spec_then_find() {
         "",
         r#"data eigen: artikel list
   -> key code
-  -> with x
-rule alle: eigen -> with y
+  -> add x
+rule alle: eigen -> add y
 rule prijs_c: (alle -> find "C").prijs"#,
     );
     assert_eq!(found(&source), "5");
@@ -1608,7 +1609,7 @@ fn find_on_a_rule_of_a_uses_that_appends_to_its_keyed_list() {
     let source = keyed_list_filled_from_outside(
         r#"uses z: artikel
   -> with code: "Z", prijs: 9
-rule alle: artikelen -> with z
+rule alle: artikelen -> add z
 rule prijs_z: (alle -> find "Z").prijs"#,
         r#"uses w: winkel
   -> with artikelen: x
@@ -1645,7 +1646,7 @@ data rates: rate list
   -> key zone, band, limit",
     );
     for row in rows {
-        source.push_str("\n  -> with ");
+        source.push_str("\n  -> add ");
         source.push_str(row);
     }
     source

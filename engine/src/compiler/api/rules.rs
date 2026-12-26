@@ -2,7 +2,7 @@
 use super::schema::Schema;
 use crate::compiler::lower::display::Format;
 use crate::compiler::parsing::{
-    ConversionTarget, ExprId, Expression, ExpressionKind as Kind, ListCommand, ListWithRows,
+    ConversionTarget, ExprId, Expression, ExpressionKind as Kind, ListAddRows, ListCommand,
     ParsedValue, Reference,
 };
 use serde_json::{json, Value};
@@ -107,8 +107,8 @@ fn command(list: Value, command: &ListCommand, mut take: impl FnMut(ExprId) -> V
         node["direction"] = if *descending { "desc" } else { "asc" }.into();
     }
     match command {
-        ListCommand::With {
-            rows: ListWithRows::FieldPairs(fields),
+        ListCommand::Add {
+            rows: ListAddRows::FieldPairs(fields),
         } => {
             for (field, id) in fields {
                 let mut pair = json!({"type":"row_field_value","field":field.to_string()});

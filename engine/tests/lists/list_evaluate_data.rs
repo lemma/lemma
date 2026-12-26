@@ -11,7 +11,7 @@ data salary: measure
 spec payroll
 uses employee
 data staff: employee list
-  -> with name: "Ada", salary: 9000 eur
+  -> add name: "Ada", salary: 9000 eur
 rule n:
   staff -> count
 rule first_name:
@@ -53,8 +53,8 @@ data salary: measure
 spec payroll
 uses employee
 data staff: employee list
-  -> with name: "Ada"
-  -> with name: "Grace"
+  -> add name: "Ada"
+  -> add name: "Grace"
 rule first_salary:
   (staff -> first).salary
 rule second_salary:
@@ -676,7 +676,7 @@ fn all_nested_rows_are_evaluated() {
         r#"
 spec part
 data own_cost: number
-  -> with 1
+  -> default 1
 data components: part list
 rule unit_cost:
   own_cost + (components -> sum components.unit_cost)
@@ -699,7 +699,7 @@ fn nested_rows_under_mixed_case_keys_are_evaluated() {
         r#"
 spec part
 data own_cost: number
-  -> with 1
+  -> default 1
 data components: part list
 rule unit_cost:
   own_cost + (components -> sum components.unit_cost)
@@ -789,7 +789,7 @@ fn both_branches_of_supplied_rows_are_evaluated() {
         r#"
 spec part
 data own_cost: number
-  -> with 1
+  -> default 1
 data components: part list
 rule unit_cost:
   own_cost + (components -> sum components.unit_cost)
@@ -1139,7 +1139,7 @@ fn row_value_converted_outside_a_list_with_a_zero_row_rate_shows_another_unit() 
 #[test]
 fn appended_row_value_converted_by_its_row_rate() {
     let response = evaluate_row_data_rate(
-        "(lines -> with price: 4 eur, eur_per_usd: 2 -> last).price as lines.money.usd",
+        "(lines -> add price: 4 eur, eur_per_usd: 2 -> last).price as lines.money.usd",
         Vec::new(),
     );
     assert_eq!(value(&response, "out"), "2 usd");
@@ -1148,7 +1148,7 @@ fn appended_row_value_converted_by_its_row_rate() {
 #[test]
 fn appended_row_converted_without_its_rate_is_a_planning_error() {
     let error = load_planning_err(&order_with_row_data_rate(
-        "(lines -> with price: 4 eur -> last).price as lines.money.usd",
+        "(lines -> add price: 4 eur -> last).price as lines.money.usd",
     ));
     assert!(
         error.ends_with("out row 1 leaves eur_per_usd open"),
@@ -1159,7 +1159,7 @@ fn appended_row_converted_without_its_rate_is_a_planning_error() {
 #[test]
 fn appended_row_value_explains() {
     let engine = load_ok(order_with_row_data_rate(
-        "(lines -> with price: 4 eur, eur_per_usd: 2 -> last).price",
+        "(lines -> add price: 4 eur, eur_per_usd: 2 -> last).price",
     ));
     let response = evaluate(
         &engine,
@@ -1176,7 +1176,7 @@ fn appended_row_value_explains() {
 #[test]
 fn appended_row_value_converted_explains() {
     let engine = load_ok(order_with_row_data_rate(
-        "(lines -> with price: 4 eur, eur_per_usd: 2 -> last).price as lines.money.usd",
+        "(lines -> add price: 4 eur, eur_per_usd: 2 -> last).price as lines.money.usd",
     ));
     let response = evaluate(
         &engine,
@@ -1249,8 +1249,8 @@ uses money_spec
 uses holder
   -> with posten: mine
 data mine: money_spec.money list
-  -> with fee
-  -> with 1 eur
+  -> add fee
+  -> add 1 eur
 rule fee:
   14.75 eur
 rule total:

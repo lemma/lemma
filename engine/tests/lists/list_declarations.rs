@@ -11,7 +11,7 @@ spec fares_card
 data money: measure
   -> unit eur: 1.00
 data fares: money list
-  -> with 89 eur, 120 eur, 64 eur
+  -> add 89 eur, 120 eur, 64 eur
 rule total:
   fares -> sum
 "#,
@@ -32,7 +32,7 @@ data velocity: measure
   -> unit mps: meter/second
   -> unit kmh: kilometer/hour
 data speeds: velocity list
-  -> with 10 mps, 72 kmh
+  -> add 10 mps, 72 kmh
 rule fastest:
   (speeds -> max) as mps
 "#,
@@ -53,7 +53,7 @@ data money: measure
   -> unit cent: 0.01
 data fares: money list
 data peak_fares: fares
-  -> with 89 eur, 1200 cent
+  -> add 89 eur, 1200 cent
 rule total:
   (peak_fares -> sum) as eur
 "#,
@@ -70,7 +70,7 @@ fn rule_value_list_with_rows() {
         r#"
 spec codes
 rule codes:
-  text list -> with "A1", "B2"
+  text list -> add "A1", "B2"
 rule first_code:
   codes -> first
 "#,
@@ -88,7 +88,7 @@ spec bands
 data money: measure
   -> unit eur: 1.00
 rule bands:
-  money range list -> with 1 eur...2 eur, 3 eur...5 eur
+  money range list -> add 1 eur...2 eur, 3 eur...5 eur
 rule n:
   bands -> count
 rule last_band:
@@ -115,7 +115,7 @@ data code: text
   -> option "X"
   -> option "Y"
 rule codes:
-  pricing.code list -> with "A", "B"
+  pricing.code list -> add "A", "B"
 rule first_code:
   codes -> first
 "#,
@@ -137,7 +137,7 @@ uses other
 data code: text
   -> option "local"
 rule codes:
-  other.code list -> with "local"
+  other.code list -> add "local"
 "#,
     );
     assert_eq!(&message, "source-1.lemma:102..117: unknown type code");
@@ -154,7 +154,7 @@ data money: measure
 spec shop
 uses pricing
 rule fares:
-  pricing.money list -> with 5 eur, 7 eur
+  pricing.money list -> add 5 eur, 7 eur
 rule total:
   fares -> sum
 "#,
@@ -171,10 +171,10 @@ fn rule_list_unknown_element_is_planning_error() {
         r#"
 spec shop
 rule fares:
-  money list -> with 5 eur
+  money list -> add 5 eur
 "#,
     );
-    assert_eq!(&message, "source-1.lemma:11..49: unknown spec money");
+    assert_eq!(&message, "source-1.lemma:11..48: Unknown list element money. Declare uses money or use its local import name.");
 }
 
 #[test]
@@ -187,7 +187,7 @@ data name: text
 spec payroll
 uses employee
 rule staff:
-  employee list -> with name: "Ada"
+  employee list -> add name: "Ada"
 rule first_name:
   (staff -> first).name
 "#,
@@ -224,7 +224,7 @@ spec employee
 data name: text
 spec payroll
 uses staff: employee list
-  -> with name: "Ada"
+  -> add name: "Ada"
 rule n:
   staff -> count
 "#,
@@ -242,7 +242,7 @@ spec payroll
 uses employee
 rule staff:
   employee list
-    -> with name: "Ada"
+    -> add name: "Ada"
 rule n:
   staff -> count
 "#,
@@ -300,8 +300,8 @@ spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2.50 eur
-  -> with drink: "latte", price: 3.50 eur
+  -> add drink: "espresso", price: 2.50 eur
+  -> add drink: "latte", price: 3.50 eur
 data ordered: menu.drink
 rule chosen:
   ordered
@@ -327,7 +327,7 @@ uses menu_item
 rule menu:
   menu_item list
     -> key drink
-    -> with drink: "espresso", price: 2.50 eur
+    -> add drink: "espresso", price: 2.50 eur
 data ordered: menu.drink
 rule chosen:
   ordered
@@ -335,7 +335,7 @@ rule chosen:
     );
     assert_eq!(
         &err,
-        "source-1.lemma:232..256: 'menu' is not a `uses` import alias"
+        "source-1.lemma:231..255: 'menu' is not a `uses` import alias"
     );
 }
 
@@ -365,7 +365,7 @@ fn rule_value_list_is_not_overridable() {
         r#"
 spec codes
 rule codes:
-  text list -> with "A1", "B2"
+  text list -> add "A1", "B2"
 rule first_code:
   codes -> first
 "#,
@@ -396,7 +396,7 @@ spec coffee_order
 uses menu_item
 rule menu:
   menu_item list
-    -> with drink: "espresso"
+    -> add drink: "espresso"
 rule first_drink:
   (menu -> first).drink
 "#,
@@ -415,10 +415,10 @@ data name: text
 spec payroll
 uses employee
 data staff: employee list
-  -> with Ada
+  -> add Ada
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:86..97: expected a named use at ada");
+    assert_eq!(&err, "source-1.lemma:86..96: expected a named use at ada");
 }
 
 #[test]
@@ -474,7 +474,7 @@ spec income_tax
 data brackets: tax_bracket 2024 list
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:5:28: An effective pin is not valid on a type or list element Write `uses Spec <pin>`, then `data name: Spec list` or `rule name: Spec list`.");
+    assert_eq!(&err, "source-1.lemma:5:28: An effective pin is not valid on a type or list element Write `uses rate 2026`, then `data rates: rate list` or `rule rates: rate list`.");
 }
 
 #[test]
@@ -485,7 +485,7 @@ spec income_tax
 data rates: @carrier/tariffs rate list
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:3:13: A repository qualifier is not valid on a type or list element Write `uses @repo Spec [pin]`, then `data name: Spec list` or `rule name: Spec list`.");
+    assert_eq!(&err, "source-1.lemma:3:13: A repository qualifier is not valid on a type or list element Write `uses @carrier/tariffs rate`, then `data rates: rate list` or `rule rates: rate list`.");
 }
 
 #[test]
@@ -499,7 +499,7 @@ rule brackets:
   tax_bracket 2024 list
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:6:15: An effective pin is not valid on a type or list element Write `uses Spec <pin>`, then `data name: Spec list` or `rule name: Spec list`.");
+    assert_eq!(&err, "source-1.lemma:6:15: An effective pin is not valid on a type or list element Write `uses rate 2026`, then `data rates: rate list` or `rule rates: rate list`.");
 }
 
 #[test]
@@ -511,7 +511,7 @@ rule rates:
   @carrier/tariffs rate list
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:4:3: A repository qualifier is not valid on a type or list element Write `uses @repo Spec [pin]`, then `data name: Spec list` or `rule name: Spec list`.");
+    assert_eq!(&err, "source-1.lemma:4:3: A repository qualifier is not valid on a type or list element Write `uses @carrier/tariffs rate`, then `data rates: rate list` or `rule rates: rate list`.");
 }
 
 #[test]

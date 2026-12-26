@@ -1,4 +1,4 @@
-//! List `-> with` rows: inline, dotted paths, named instances, append, key collision.
+//! List `-> add` rows: inline, dotted paths, named instances, append, key collision.
 
 use crate::document;
 
@@ -14,7 +14,7 @@ data price: measure
 spec coffee_order
 uses menu_item
 data menu: menu_item list
-  -> with drink: "espresso", price: 2.50 eur
+  -> add drink: "espresso", price: 2.50 eur
 rule first_drink:
   (menu -> first).drink
 "#,
@@ -25,7 +25,7 @@ rule first_drink:
 }
 
 #[test]
-fn list_row_with_overrides_literal_fill() {
+fn added_row_overrides_literal_fill() {
     let engine = document::load_ok(
         r#"
 spec xx
@@ -33,8 +33,8 @@ data z: 5
 spec test
 uses xx
 data zz: xx list
-  -> with z: 22
-  -> with z: 24
+  -> add z: 22
+  -> add z: 24
 rule x:
   zz -> sum z
 "#,
@@ -48,17 +48,17 @@ rule x:
 }
 
 #[test]
-fn list_row_with_overrides_typed_with_fill() {
+fn added_row_overrides_typed_default() {
     let engine = document::load_ok(
         r#"
 spec xx
 data z: number
-  -> with 5
+  -> default 5
 spec test
 uses xx
 data zz: xx list
-  -> with z: 22
-  -> with z: 24
+  -> add z: 22
+  -> add z: 24
 rule x:
   zz -> sum z
 "#,
@@ -72,7 +72,7 @@ rule x:
 }
 
 #[test]
-fn list_row_with_binds_open_number() {
+fn added_row_binds_open_number() {
     let engine = document::load_ok(
         r#"
 spec xx
@@ -80,8 +80,8 @@ data z: number
 spec test
 uses xx
 data zz: xx list
-  -> with z: 22
-  -> with z: 24
+  -> add z: 22
+  -> add z: 24
 rule x:
   zz -> sum z
 "#,
@@ -113,7 +113,7 @@ data price: measure
 spec coffee_order
 uses menu_item
 data menu: menu_item list
-  -> with
+  -> add
        drink: "latte",
        price: 3.50 eur
 rule first_price:
@@ -142,7 +142,7 @@ data qty: number
 spec order
 uses line
 data lines: line list
-  -> with item.price: 3 eur, qty: 2
+  -> add item.price: 3 eur, qty: 2
 rule unit_price:
   (lines -> first).item.price
 "#,
@@ -162,12 +162,12 @@ data name: text
 spec payroll
 uses employee
 data staff: employee list
-  -> with bonus: 1
+  -> add bonus: 1
 "#,
     );
     assert_eq!(
         &err,
-        "source-1.lemma:89..102: expected an open row field bonus"
+        "source-1.lemma:89..101: expected an open row field bonus"
     );
 }
 
@@ -186,9 +186,9 @@ rule amount:
 spec order
 uses line
 data lines: line list
-  -> with item.price: 3 eur, qty: 2
-  -> with qty: 1, item.price: 5 eur
-  -> with item.price: 7 eur, qty: 3
+  -> add item.price: 3 eur, qty: 2
+  -> add qty: 1, item.price: 5 eur
+  -> add item.price: 7 eur, qty: 3
 rule total:
   lines -> sum amount
 "#,
@@ -209,8 +209,8 @@ data salary: number
 spec payroll
 uses employee
 data staff: employee list
-  -> with salary: 1
-  -> with salary: -5
+  -> add salary: 1
+  -> add salary: -5
 uses ada: employee
   -> with salary: -7
 "#,
@@ -234,10 +234,10 @@ data salary: number
 spec payroll
 uses employee
 data staff: employee list
-  -> with name: "Ada", salary: 1
-  -> with name: "Bo", salry: 2
-  -> with name: "Cy", salary: 3
-  -> with name: "Di", salry: 4
+  -> add name: "Ada", salary: 1
+  -> add name: "Bo", salry: 2
+  -> add name: "Cy", salary: 3
+  -> add name: "Di", salry: 4
 "#;
     let mut engine = Engine::new();
     engine.load(code).unwrap();
@@ -264,10 +264,10 @@ data name: text
 spec payroll
 uses employee
 data staff: employee list
-  -> with name: "Ada", name: "Grace"
+  -> add name: "Ada", name: "Grace"
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:107..120: duplicate row assignment");
+    assert_eq!(&err, "source-1.lemma:106..119: duplicate row assignment");
 }
 
 #[test]
@@ -302,7 +302,7 @@ uses grace: employee
   -> with name: "Grace", salary: 9500 eur
 uses employee
 data staff: employee list
-  -> with ada, grace
+  -> add ada, grace
 rule total:
   staff -> sum salary
 rule ada_pay:
@@ -327,7 +327,7 @@ uses ada: employee
   -> with name: "Ada"
 uses employee
 data staff: employee list
-  -> with ada
+  -> add ada
 rule paid:
   (staff -> first).salary
 "#,
@@ -347,16 +347,16 @@ rule paid:
 }
 
 #[test]
-fn rule_head_with_starts_empty() {
+fn rule_head_add_starts_empty() {
     let engine = load_ok(
         r#"
 spec fares_card
 data money: measure
   -> unit eur: 1.00
 data fares: money list
-  -> with 89 eur
+  -> add 89 eur
 rule extra:
-  money list -> with 64 eur
+  money list -> add 64 eur
 rule extra_total:
   extra -> sum
 "#,
@@ -368,16 +368,16 @@ rule extra_total:
 }
 
 #[test]
-fn expression_with_appends_to_current_including_evaluate_data() {
+fn expression_add_appends_to_current_including_evaluate_data() {
     let engine = load_ok(
         r#"
 spec fares_card
 data money: measure
   -> unit eur: 1.00
 data fares: money list
-  -> with 89 eur
+  -> add 89 eur
 rule extended:
-  fares -> with 64 eur
+  fares -> add 64 eur
 rule total:
   extended -> sum
 "#,
@@ -394,7 +394,7 @@ rule total:
 }
 
 #[test]
-fn expression_with_appends_inline_instance_row() {
+fn expression_add_appends_inline_instance_row() {
     let engine = document::load_ok(
         r#"
 spec menu_item
@@ -404,9 +404,9 @@ data price: measure
 spec coffee_order
 uses menu_item
 data menu: menu_item list
-  -> with drink: "espresso", price: 2.50 eur
+  -> add drink: "espresso", price: 2.50 eur
 rule extended:
-  menu -> with drink: "mocha", price: 4.00 eur
+  menu -> add drink: "mocha", price: 4.00 eur
 rule n:
   extended -> count
 "#,
@@ -432,8 +432,8 @@ spec fares_card
 data money: measure
   -> unit eur: 1.00
 data fares: money list
-  -> with 89 eur
-data extra: fares -> with 64 eur
+  -> add 89 eur
+data extra: fares -> add 64 eur
 rule extra_total:
   extra -> sum
 "#,
@@ -457,9 +457,9 @@ spec fares_card
 data money: measure
   -> unit eur: 1.00
 data fares: money list
-  -> with 89 eur, 120 eur
+  -> add 89 eur, 120 eur
 rule extended:
-  fares -> with 64 eur
+  fares -> add 64 eur
 rule third:
   extended -> find 3
 "#,
@@ -482,9 +482,9 @@ spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2.50 eur
+  -> add drink: "espresso", price: 2.50 eur
 rule extended:
-  menu -> with drink: "espresso", price: 3.00 eur
+  menu -> add drink: "espresso", price: 3.00 eur
 "#,
     );
     assert_requirement(
@@ -507,7 +507,7 @@ uses menu_item
 data menu: menu_item list
   -> key drink
 rule extended:
-  menu -> with drink: "espresso", price: 3.00 eur
+  menu -> add drink: "espresso", price: 3.00 eur
 rule n:
   extended -> count
 "#,
@@ -544,12 +544,12 @@ spec shop
 uses item
 data base: number
 data items: item list
-  -> with price: 10
-  -> with price: 20
-  -> with price: 30, extra: surcharge
-  -> with price: 40, extra: surcharge
-  -> with price: 50, extra: discount
-  -> with extra: 1
+  -> add price: 10
+  -> add price: 20
+  -> add price: 30, extra: surcharge
+  -> add price: 40, extra: surcharge
+  -> add price: 50, extra: discount
+  -> add extra: 1
 rule surcharge: base * 2
 rule discount: base * -1
 rule totals: items -> sum items.total

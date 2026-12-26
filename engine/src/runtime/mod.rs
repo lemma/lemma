@@ -39,6 +39,9 @@ use crate::verified::ir::{annotations::Annotations, program::Program};
 use crate::verified::plan::{try_missing_list_fallback, try_plan};
 pub use input::{Input, RequestError};
 
+/// A row definition whose applications select the allowed imports of a spec list.
+pub(crate) const VARIANT_PREFIX: &str = "#variants.";
+
 /// A compiled program with source mappings. Use [`Artifact::load`] to admit it.
 pub struct Artifact {
     pub program: Program,

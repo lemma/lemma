@@ -11,32 +11,32 @@ data fee: number
 spec trip
 uses stop
 data halts: stop list
-  -> with fee: 1
+  -> add fee: 1
 data rate: number
 data money: measure
   -> unit eur: 1
   -> unit gbp: rate
 data name: text
 data stops: text list
-  -> with "Utrecht", "Gouda"
+  -> add "Utrecht", "Gouda"
 data prices: money list
-  -> with 1 eur, 2 gbp
+  -> add 1 eur, 2 gbp
 
 spec fares_probe
 uses trip
 uses return_trip: trip
 uses sealed_trip: trip
   -> with stops: stops
-data stops: text list -> with "Delft"
-data fares: number list -> with 10, 20, 30
+data stops: text list -> add "Delft"
+data fares: number list -> add 10, 20, 30
 data small: number
   -> maximum 100
 data capped: small list
-  -> with 1, 2
+  -> add 1, 2
 data unfilled: number list
 data legs: trip list
-  -> with name: "first"
-  -> with sealed_trip
+  -> add name: "first"
+  -> add sealed_trip
 rule total:
   fares -> sum
 rule count_fares:

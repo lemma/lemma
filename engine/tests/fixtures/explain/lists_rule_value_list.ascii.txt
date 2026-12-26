@@ -1,4 +1,4 @@
 total: 209 eur
 └─ fares -> sum
    └─ fares: list (2)
-      └─ money list -> with 89 eur, 120 eur
+      └─ money list -> add 89 eur, 120 eur

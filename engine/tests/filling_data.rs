@@ -55,7 +55,7 @@ uses stap{stap}
 uses a: stap{a}
 
 data stappen: stap list
-  -> with a
+  -> add a
 
 rule via_a:
   a.kosten
@@ -156,7 +156,7 @@ data aantal: measure
   -> minimum 0 stuk
 
 data hoeveelheid: aantal
-  -> with 2 doos
+  -> default 2 doos
 
 rule stuks:
   hoeveelheid as stuk as number
@@ -183,7 +183,10 @@ rule doel_stuks:
     assert_eq!(read(&response, "doel_stuks"), "300");
     let response = run(&engine, "proef", &[("a.hoeveelheid", "3 stuk")]);
     assert_eq!(read(&response, "doel_stuks"), "3");
-    let checked = load(&code.replace("-> with 2 doos", "-> minimum 1 stuk\n  -> with 2 doos"));
+    let checked = load(&code.replace(
+        "-> default 2 doos",
+        "-> minimum 1 stuk\n  -> default 2 doos",
+    ));
     let response = run(&checked, "proef", &[]);
     assert_eq!(read(&response, "doel_stuks"), "200");
     for (body, expected) in [
@@ -338,7 +341,7 @@ uses haven: stap
   -> with tarief: 4
 
 data lijst: stap list
-  -> with haven
+  -> add haven
 
 uses h: houder
   -> with gewicht: 2
@@ -376,10 +379,10 @@ uses line
   -> with vat: 3
 
 data lines: line list
-  -> with price: 10
+  -> add price: 10
 
 rule more:
-  lines -> with {row}
+  lines -> add {row}
 
 rule total:
   more -> sum more.gross
@@ -421,7 +424,7 @@ spec catalog
 uses line
 
 rule rows:
-  line list -> with price: 10, vat: 2
+  line list -> add price: 10, vat: 2
 
 
 spec order
@@ -480,7 +483,7 @@ uses haven: stap
   -> with gewicht: 1
 
 data lijst: stap list
-  -> with haven
+  -> add haven
 
 uses h: houder
   -> with gewicht: 2
@@ -529,6 +532,7 @@ fn a_named_row_passed_to_an_import_inherits_the_source_input() {
         "spec employee
 data salary: number
 spec payroll
+uses employee
 data staff: employee list
 rule total: staff -> sum salary
 spec employer
@@ -563,7 +567,7 @@ uses line
   -> with exchange: 2
 uses original: line
 data items: line list
-  -> with original
+  -> add original
 rule total: items -> sum cost
 rule source: original.cost
 "#;

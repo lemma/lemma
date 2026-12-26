@@ -18,6 +18,7 @@ const spec = 'coffee_order';
 engine.load({ 'orders.lemma': `spec menu_item
 data drink: text
 spec coffee_order 2025
+uses menu_item
 data menu: menu_item list
   -> key drink
 rule selected: menu -> last` });

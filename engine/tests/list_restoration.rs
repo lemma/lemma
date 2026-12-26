@@ -9,7 +9,7 @@ fn plan(source: &str) -> Plan {
 fn value_list_cells() {
     let p = plan(
         "spec main
-data fares: number list -> with 10, 20, 30
+data fares: number list -> add 10, 20, 30
 rule total: fares -> sum",
     );
     assert!(matches!(
@@ -46,12 +46,12 @@ data rate: number
 data money: measure
  -> unit eur: 1
  -> unit gbp: rate
-data prices: money list -> with 1 eur, 2 gbp
+data prices: money list -> add 1 eur, 2 gbp
 data name: text
-data stops: text list -> with "Utrecht", "Gouda"
+data stops: text list -> add "Utrecht", "Gouda"
 spec main
 uses trip
-data legs: trip list -> with name: "first"
+data legs: trip list -> add name: "first"
 rule origin: (legs -> first).stops -> first
 rule total: trip.prices -> sum"#,
     );
@@ -73,7 +73,7 @@ rule total: trip.prices -> sum"#,
     );
 }
 const CART: &str = r#"spec fee
-data extra: number -> with 0
+data extra: number -> default 0
 spec line
 uses fee
 data name: text
@@ -82,8 +82,8 @@ rule cost: price + fee.extra
 spec cart
 uses line
 data items: line list
- -> with name: "cut"
- -> with name: "drill"
+ -> add name: "cut"
+ -> add name: "drill"
 rule total: items -> sum cost
 spec main
 uses c: cart -> with items.2.price: 7
@@ -135,7 +135,7 @@ data bonus: number
 rule scaled: score * bonus
 spec main
 uses item -> with bonus: 2
-rule built: item list -> with score: 5
+rule built: item list -> add score: 5
 rule later: built -> avg scaled",
     );
     assert_eq!(p.evaluate("2026", "2026", data! {}).unwrap()["later"], 10);
@@ -146,15 +146,17 @@ fn nested_binding() {
 data name: text
 data q: number
 spec branch
+uses leaf
 data leaves: leaf list
- -> with name: "saw", q: 1
- -> with name: "drill"
+ -> add name: "saw", q: 1
+ -> add name: "drill"
 data name: text
 rule total: leaves -> sum q
 spec tree
+uses branch
 data branches: branch list
- -> with name: "first"
- -> with name: "second"
+ -> add name: "first"
+ -> add name: "second"
 rule total: branches -> sum total
 spec main
 uses t: tree -> with branches.1.leaves.2.q: 4
@@ -185,13 +187,14 @@ rule result: t.total"#;
 #[test]
 fn numbered_key_and_conflicts() {
     let src = r#"spec article
-data code: text -> with "A"
+data code: text -> default "A"
 data price: number
 spec store
+uses article
 data products: article list
  -> key code
- -> with price: 5
- -> with code: "B", price: 7
+ -> add price: 5
+ -> add code: "B", price: 7
 spec main
 uses shop: store -> with products.1.code: "C"
 rule price: (shop.products -> find "C").price"#;
@@ -257,7 +260,7 @@ fn cell_changes_still_check_list_constraints() {
     let p = plan(
         "spec main
 data fare: number -> minimum 0
-data fares: fare list -> with 1, 2
+data fares: fare list -> add 1, 2
 rule total: fares -> sum",
     );
     assert!(
@@ -270,14 +273,15 @@ rule total: fares -> sum",
 #[test]
 fn nested_import_requires_only_the_fields_used_by_a_built_row() {
     let src = "spec charges
-data fee: number -> with 3
+data fee: number -> default 3
 data discount: number
 spec line
 uses charges
 data quantity: number
 rule cost: quantity * charges.fee
 spec main
-rule items: line list -> with quantity: 2
+uses line
+rule items: line list -> add quantity: 2
 rule total: items -> sum cost";
     assert_eq!(
         plan(src).evaluate("2026", "2026", data! {}).unwrap()["total"],
@@ -293,7 +297,7 @@ rule total: items -> sum cost";
 
 #[test]
 fn named_row_inherits_nested_inputs() {
-    for default in ["", " -> with 1"] {
+    for default in ["", " -> default 1"] {
         let p = plan(&format!(
             "spec tariff
 data fee: number{default}
@@ -303,7 +307,7 @@ rule total: tariff.fee
 spec main
 uses trip
 uses outward: trip
-data legs: trip list -> with outward
+data legs: trip list -> add outward
 rule cost: legs -> sum total
 rule original: outward.total"
         ));
@@ -344,7 +348,7 @@ rule s: kinds -> sum kinds.q
 spec main
 uses node
 uses m: node
-data more: node list -> with m
+data more: node list -> add m
 rule direct: m.s
 rule copied: more -> sum more.s",
     );
@@ -367,7 +371,7 @@ rule copied: more -> sum more.s",
 
 #[test]
 fn named_row_inherits_value_list() {
-    for default in ["", r#" -> with "Utrecht""#] {
+    for default in ["", r#" -> add "Utrecht""#] {
         let p = plan(&format!(
             "spec trip
 data stops: text list{default}
@@ -375,7 +379,7 @@ rule n: stops -> count
 spec main
 uses trip
 uses outward: trip
-data legs: trip list -> with outward
+data legs: trip list -> add outward
 rule size: legs -> count
 rule stops: legs -> sum n"
         ));
@@ -410,32 +414,32 @@ data fee: number
 spec trip
 uses stop
 data halts: stop list
-  -> with fee: 1
+  -> add fee: 1
 data rate: number
 data money: measure
   -> unit eur: 1
   -> unit gbp: rate
 data name: text
 data stops: text list
-  -> with "Utrecht", "Gouda"
+  -> add "Utrecht", "Gouda"
 data prices: money list
-  -> with 1 eur, 2 gbp
+  -> add 1 eur, 2 gbp
 
 spec fares_probe
 uses trip
 uses return_trip: trip
 uses sealed_trip: trip
   -> with stops: stops
-data stops: text list -> with "Delft"
-data fares: number list -> with 10, 20, 30
+data stops: text list -> add "Delft"
+data fares: number list -> add 10, 20, 30
 data small: number
   -> maximum 100
 data capped: small list
-  -> with 1, 2
+  -> add 1, 2
 data unfilled: number list
 data legs: trip list
-  -> with name: "first"
-  -> with sealed_trip
+  -> add name: "first"
+  -> add sealed_trip
 rule total:
   fares -> sum
 rule count_fares:
@@ -476,13 +480,13 @@ fn named_row_sources_keep_distinct_lists() {
 data price: number
 spec trip
 uses fee
-data fares: fee list -> with price: 1
+data fares: fee list -> add price: 1
 rule total: fares -> sum price
 spec main
 uses trip
 uses left: trip
 uses right: trip
-data legs: trip list -> with left, right
+data legs: trip list -> add left, right
 rule cost: legs -> sum total",
     );
     let fares = |v: i64| InputValue::Rows(vec![data! {"price":v}]);
@@ -537,7 +541,7 @@ rule total: (fares -> find "day").price
 spec main
 uses trip
 uses outward: trip
-data legs: trip list -> with outward
+data legs: trip list -> add outward
 rule cost: legs -> sum total"#,
     );
     let fares = InputValue::Rows(vec![data! {"code":"day","price":8}]);
@@ -559,7 +563,7 @@ rule total: tariff.fee
 spec main
 uses trip
 uses outward: trip
-data legs: trip list -> with outward
+data legs: trip list -> add outward
 rule cost: legs -> sum total",
     );
     assert_eq!(p.evaluate("2026", "2026", data! {}).unwrap()["cost"], 7);
@@ -584,7 +588,7 @@ rule total: tariff.cost
 spec main
 uses trip
 uses outward: trip
-data legs: trip list -> with outward
+data legs: trip list -> add outward
 rule cost: legs -> sum total
 rule original: outward.total",
     );
@@ -603,7 +607,7 @@ rule original: outward.total",
 fn nested_list_falls_back_in_the_import_that_declares_it() {
     let p = plan(
         "spec tariff
-data fees: number list -> with 1
+data fees: number list -> add 1
 rule total: fees -> sum
 spec trip
 uses tariff
@@ -611,7 +615,7 @@ rule total: tariff.total
 spec main
 uses trip
 uses outward: trip
-data legs: trip list -> with outward
+data legs: trip list -> add outward
 rule cost: legs -> sum total",
     );
     let fees = || InputValue::List(vec![9.into()]);
@@ -701,8 +705,8 @@ uses b1: bin
   -> with items: i1
 uses bin
 data bins: bin list
-  -> with b1
-rule extended: bins -> with b1
+  -> add b1
+rule extended: bins -> add b1
 rule first_code: ((bins -> first).items -> first).code
 rule last_code: ((extended -> last).items -> first).code"#,
     );
@@ -729,7 +733,7 @@ rule s: kinds -> sum kinds.q
 spec template
 uses node
 uses m: node
-data more: node list -> with m
+data more: node list -> add m
 rule by_name: m.s
 rule by_list: more -> sum more.s
 
@@ -761,7 +765,7 @@ rule cost: tariff.fee * tariff.rate
 spec main
 uses trip -> with tariff.rate: 3
 uses outward: trip
-data legs: trip list -> with outward
+data legs: trip list -> add outward
 rule total: legs -> sum cost",
     );
     let missing = plan.evaluate("2026", "2026", data! {}).unwrap();

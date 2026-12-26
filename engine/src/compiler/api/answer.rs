@@ -389,10 +389,8 @@ impl Outcome {
         let instance = cells::instance_of_value(heap, id)?;
         let d = cells::instance_definition(heap, instance);
         let path = cells::path_segments(heap, cells::instance_path(heap, instance));
-        let mut parts = self
-            .0
-            .formats
-            .execution
+        let execution = &self.0.formats.execution;
+        let mut parts = execution
             .caller_path(&path)
             .expect("BUG: admitted instance has a caller path");
         for part in &mut parts {

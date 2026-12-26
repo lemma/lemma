@@ -26,7 +26,7 @@ uses parcel
 data total: line.money
 data lines: line list
 data parcels: parcel list
-data caps: line.money list -> with 5 eur
+data caps: line.money list -> add 5 eur
 {rule}
 "#
     )
@@ -146,11 +146,11 @@ fn literal_outside_the_rows_is_a_planning_error() {
                 "1 lines.money.usd",
             ),
             (
-                "rule out:\n  caps -> with 1 lines.money.usd -> sum",
+                "rule out:\n  caps -> add 1 lines.money.usd -> sum",
                 "1 lines.money.usd",
             ),
             (
-                "rule out:\n  lines -> with price: 5 lines.money.usd, eur_per_usd: 2 -> count",
+                "rule out:\n  lines -> add price: 5 lines.money.usd, eur_per_usd: 2 -> count",
                 "5 lines.money.usd",
             ),
             (
@@ -244,7 +244,7 @@ fn data_typed_by_the_rows_is_a_planning_error() {
 #[test]
 fn a_rule_list_typed_by_the_rows_holds_the_units_it_writes() {
     assert_results(&[(
-        "rule fees: lines.price list\n  -> with 3 line.money.usd\nrule out:\n  fees -> sum",
+        "rule fees: lines.price list\n  -> add 3 line.money.usd\nrule out:\n  fees -> sum",
         "9 eur",
     )]);
 }
@@ -517,8 +517,8 @@ rule out: fee",
     assert_eq!(
         rejected(&spec("", "rule out: 5 lines.money.cent")),
         (
-            "5 lines.money.cent".into(),
-            "unit `cent` of `lines` needs an instance here: add `uses line` and name the unit through it".into()
+            "data lines: line list".into(),
+            "Unknown list element line. Declare uses line or use its local import name.".into()
         )
     );
 }

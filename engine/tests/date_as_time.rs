@@ -163,10 +163,10 @@ fn list_items_and_ordered_range_endpoints_keep_their_own_offsets() {
             r#"
 spec visit
 data stamps: date list
-  -> with 2025-01-01T00:15:00+02:00
-  -> with 2025-01-01T23:45:00-05:00
+  -> add 2025-01-01T00:15:00+02:00
+  -> add 2025-01-01T23:45:00-05:00
 data window: date range
-  -> with 2025-01-01T23:45:00-05:00...2025-01-01T00:15:00+02:00
+  -> default 2025-01-01T23:45:00-05:00...2025-01-01T00:15:00+02:00
 rule arrival: (stamps -> first) as time
 rule departure: (stamps -> last) as time
 rule opening: (lower window) as time

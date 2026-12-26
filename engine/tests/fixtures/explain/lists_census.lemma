@@ -17,9 +17,9 @@ uses person
 
 data people: person list
   -> key name
-  -> with name: "Ada",    age: 40, has_ward: no
-  -> with name: "Grace",  age: 17, has_ward: yes
-  -> with name: "Edsger", age: 10, has_ward: no
+  -> add name: "Ada",    age: 40, has_ward: no
+  -> add name: "Grace",  age: 17, has_ward: yes
+  -> add name: "Edsger", age: 10, has_ward: no
 
 rule selected:
   people -> where(adult or guardian) -> count

@@ -21,7 +21,7 @@ uses b1: bin
   -> with items: i1
 uses bin
 data bins: bin list
-  -> with b1
+  -> add b1
 "#;
     let limits = lemma_engine::ResourceLimits {
         max_spec_dependency_depth: 1,
@@ -68,7 +68,7 @@ uses b1: bin
 uses bin
 data bins: bin list
 rule extended:
-  bins -> with b1
+  bins -> add b1
 "#;
     let limits = lemma_engine::ResourceLimits {
         max_spec_dependency_depth: 1,
@@ -379,13 +379,13 @@ fn source_rows_on_self_list_are_planning_error() {
         r#"
 spec part
 data components: part list
-  -> with quantity: 1
+  -> add quantity: 1
 data quantity: number
 "#,
     );
     assert_eq!(
         &err,
-        "source-1.lemma:11..59: self-list components cannot have written rows"
+        "source-1.lemma:11..58: self-list components cannot have written rows"
     );
 }
 
@@ -642,7 +642,7 @@ rule unit_cost:
 
 #[test]
 fn factored_self_list_data_ref_multiply_evaluates() {
-    // `-> with amount: unit_cost` is a data→rule reference; line_total seeds through that path.
+    // `-> add amount: unit_cost` is a data→rule reference; line_total seeds through that path.
     let engine = load_ok(
         r#"
 spec holder
@@ -1045,7 +1045,7 @@ data qty: number
 spec order
 uses line
 data lines: line list
-  -> with qty: 1, item.price: 2 eur
+  -> add qty: 1, item.price: 2 eur
 rule first_item:
   (lines -> first).item
 rule first_price:
@@ -1104,7 +1104,7 @@ data quantity: number
 spec order
 uses line
 data lines: line list
-  -> with quantity: 1
+  -> add quantity: 1
 rule first_holder:
   (lines -> first).wrapper.holder
 rule first_amount:
@@ -1141,7 +1141,7 @@ rule item_price:
 spec order
 uses line
 data lines: line list
-  -> with base_price: 2 eur
+  -> add base_price: 2 eur
 rule first_item:
   (lines -> first).item
 rule first_price:
@@ -1164,13 +1164,13 @@ data qty: number
 spec order
 uses line
 data lines: line list
-  -> with qty: 1, item.price: 2 eur
+  -> add qty: 1, item.price: 2 eur
 rule item_total:
   lines -> sum lines.item
 "#;
     assert_eq!(
         document::load_planning_err(code),
-        "source-1.lemma:208..231: incompatible row expression"
+        "source-1.lemma:207..230: incompatible row expression"
     );
 }
 
@@ -1218,12 +1218,12 @@ uses item: product_info
 spec order
 uses line
 data lines: line list
-  -> with item: "not-an-instance"
+  -> add item: "not-an-instance"
 "#,
     );
     assert_eq!(
         &err,
-        "source-1.lemma:119..147: expected an open row field item"
+        "source-1.lemma:119..146: expected an open row field item"
     );
 }
 
@@ -1352,9 +1352,9 @@ uses ada: employee
   -> with name: "Ada"
 uses employee
 data staff: employee list
-  -> with name: "Grace"
+  -> add name: "Grace"
 rule extended:
-  staff -> with ada
+  staff -> add ada
 rule n:
   extended -> count
 rule last_name:
@@ -1390,7 +1390,7 @@ uses o: order
   -> with lines: extras
 uses line
 data extras: line list
-  -> with qty: 1
+  -> add qty: 1
 rule out: o.total
 "#,
     );

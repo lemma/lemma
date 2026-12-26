@@ -883,8 +883,8 @@ rule amount: base * 3
 
 spec holder
 data dates: date list
-  -> with 2020-01-01
-  -> with 2023-01-01
+  -> add 2020-01-01
+  -> add 2023-01-01
 rule allowed: dates
 data when: date
   -> options allowed

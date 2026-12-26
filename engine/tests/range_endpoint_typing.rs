@@ -52,7 +52,7 @@ fn measure_range_with_both_units_same_ok() {
 spec s
 {hours}
 data band: hours range
-  -> with 8 hour...12 hour
+  -> default 8 hour...12 hour
 rule out: band
 "#,
         hours = hours_type_block()
@@ -80,7 +80,7 @@ fn measure_range_with_mixed_compatible_units_ok() {
 spec s
 {hours}
 data band: mass range
-  -> with 500 kilogram...1 tonne
+  -> default 500 kilogram...1 tonne
 rule out: band
 "#,
         hours = hours_type_block()
@@ -94,7 +94,7 @@ fn measure_range_with_unit_left_bare_right_is_err() {
 spec s
 {hours}
 data band: hours range
-  -> with 8 hour...12
+  -> default 8 hour...12
 rule out: band
 "#,
         hours = hours_type_block()
@@ -122,7 +122,7 @@ fn measure_range_with_bare_left_unit_right_is_err() {
 spec s
 {hours}
 data band: hours range
-  -> with 12...8 hour
+  -> default 12...8 hour
 rule out: band
 "#,
         hours = hours_type_block()
@@ -150,7 +150,7 @@ fn measure_range_with_both_bare_is_err() {
 spec s
 {hours}
 data band: hours range
-  -> with 8...12
+  -> default 8...12
 rule out: band
 "#,
         hours = hours_type_block()
@@ -178,7 +178,7 @@ fn measure_range_with_cross_family_units_is_err() {
 spec s
 {hours}
 data band: hours range
-  -> with 8 hour...12 eur
+  -> default 8 hour...12 eur
 rule out: band
 "#,
         hours = hours_type_block()
@@ -200,7 +200,7 @@ fn measure_range_with_date_endpoint_is_err() {
 spec s
 {hours}
 data band: hours range
-  -> with 2024-01-01...12 hour
+  -> default 2024-01-01...12 hour
 rule out: band
 "#,
         hours = hours_type_block()
@@ -218,7 +218,7 @@ fn measure_range_with_time_endpoint_is_err() {
 spec s
 {hours}
 data band: hours range
-  -> with 09:00...12 hour
+  -> default 09:00...12 hour
 rule out: band
 "#,
         hours = hours_type_block()
@@ -279,7 +279,7 @@ data band: hours range
 spec roster
 uses shift
 data shifts: shift list
-  -> with band: 8 hour...12
+  -> add band: 8 hour...12
 "#,
         hours = hours_type_block()
     ));
@@ -295,7 +295,7 @@ data band: hours range
 spec roster
 uses shift
 data shifts: shift list
-  -> with band: 8 hour...12 hour
+  -> add band: 8 hour...12 hour
 rule n: shifts -> count
 "#,
         hours = hours_type_block()
@@ -310,7 +310,7 @@ fn ratio_range_with_both_percent_ok() {
         r#"
 spec s
 data band: ratio range
-  -> with 10%...50%
+  -> default 10%...50%
 rule out: band
 "#,
     );
@@ -334,7 +334,7 @@ fn ratio_range_with_both_bare_is_err() {
         r#"
 spec s
 data band: ratio range
-  -> with 0.1...0.5
+  -> default 0.1...0.5
 rule out: band
 "#,
     );
@@ -358,7 +358,7 @@ fn ratio_range_with_percent_then_bare_is_err() {
         r#"
 spec s
 data band: ratio range
-  -> with 10%...12
+  -> default 10%...12
 rule out: band
 "#,
     );
@@ -370,7 +370,7 @@ fn ratio_range_with_bare_then_percent_is_err() {
         r#"
 spec s
 data band: ratio range
-  -> with 0.05...10%
+  -> default 0.05...10%
 rule out: band
 "#,
     );
@@ -395,7 +395,7 @@ fn ratio_range_with_measure_endpoint_is_err() {
 spec s
 {hours}
 data band: ratio range
-  -> with 10%...5 hour
+  -> default 10%...5 hour
 rule out: band
 "#,
         hours = hours_type_block()
@@ -452,7 +452,7 @@ fn number_range_with_both_bare_ok() {
         r#"
 spec s
 data band: number range
-  -> with 10...100
+  -> default 10...100
 rule out: band
 "#,
     );
@@ -477,7 +477,7 @@ fn number_range_with_unit_on_right_is_err() {
 spec s
 {hours}
 data band: number range
-  -> with 10...100 hour
+  -> default 10...100 hour
 rule out: band
 "#,
         hours = hours_type_block()
@@ -492,7 +492,7 @@ fn number_range_with_unit_on_left_is_err() {
 spec s
 {hours}
 data band: number range
-  -> with 10 hour...100
+  -> default 10 hour...100
 rule out: band
 "#,
         hours = hours_type_block()
@@ -506,7 +506,7 @@ fn number_range_with_date_endpoint_is_err() {
         r#"
 spec s
 data band: number range
-  -> with 2024-01-01...100
+  -> default 2024-01-01...100
 rule out: band
 "#,
     );
@@ -519,7 +519,7 @@ fn number_range_with_time_endpoint_is_err() {
         r#"
 spec s
 data band: number range
-  -> with 09:00...100
+  -> default 09:00...100
 rule out: band
 "#,
     );
@@ -553,7 +553,7 @@ fn date_range_with_both_dates_ok() {
         r#"
 spec s
 data band: date range
-  -> with 2024-01-01...2024-12-31
+  -> default 2024-01-01...2024-12-31
 rule out: band
 "#,
     );
@@ -577,7 +577,7 @@ fn date_range_with_number_endpoint_is_err() {
         r#"
 spec s
 data band: date range
-  -> with 2024-01-01...100
+  -> default 2024-01-01...100
 rule out: band
 "#,
     );
@@ -590,7 +590,7 @@ fn date_range_with_time_endpoint_is_err() {
         r#"
 spec s
 data band: date range
-  -> with 2024-01-01...17:00
+  -> default 2024-01-01...17:00
 rule out: band
 "#,
     );
@@ -604,7 +604,7 @@ fn date_range_with_measure_endpoint_is_err() {
 spec s
 {hours}
 data band: date range
-  -> with 2024-01-01...8 hour
+  -> default 2024-01-01...8 hour
 rule out: band
 "#,
         hours = hours_type_block()
@@ -620,7 +620,7 @@ fn time_range_with_both_times_ok() {
         r#"
 spec s
 data band: time range
-  -> with 09:00...17:00
+  -> default 09:00...17:00
 rule out: band
 "#,
     );
@@ -644,7 +644,7 @@ fn time_range_with_number_endpoint_is_err() {
         r#"
 spec s
 data band: time range
-  -> with 09:00...100
+  -> default 09:00...100
 rule out: band
 "#,
     );
@@ -657,7 +657,7 @@ fn time_range_with_date_endpoint_is_err() {
         r#"
 spec s
 data band: time range
-  -> with 09:00...2024-01-01
+  -> default 09:00...2024-01-01
 rule out: band
 "#,
     );
@@ -671,7 +671,7 @@ fn time_range_with_measure_endpoint_is_err() {
 spec s
 {hours}
 data band: time range
-  -> with 09:00...8 hour
+  -> default 09:00...8 hour
 rule out: band
 "#,
         hours = hours_type_block()
@@ -688,7 +688,7 @@ fn measure_range_literal_on_number_range_data_is_err() {
 spec s
 {hours}
 data band: number range
-  -> with 8 hour...12 hour
+  -> default 8 hour...12 hour
 rule out: band
 "#,
         hours = hours_type_block()
@@ -706,7 +706,7 @@ fn measure_range_literal_on_ratio_range_data_is_err() {
 spec s
 {hours}
 data band: ratio range
-  -> with 8 hour...12 hour
+  -> default 8 hour...12 hour
 rule out: band
 "#,
         hours = hours_type_block()
@@ -724,7 +724,7 @@ fn ratio_range_literal_on_measure_range_data_is_err() {
 spec s
 {hours}
 data band: hours range
-  -> with 10%...50%
+  -> default 10%...50%
 rule out: band
 "#,
         hours = hours_type_block()
@@ -749,7 +749,7 @@ spec roster
 data qty: number
 uses shift
 data shifts: shift list
-  -> with duration: qty
+  -> add duration: qty
 "#,
         hours = hours_type_block()
     ));
@@ -778,7 +778,7 @@ uses units
 data pay: units.money
 uses shift
 data shifts: shift list
-  -> with duration: pay
+  -> add duration: pay
 "#,
     );
     assert!(
@@ -806,7 +806,7 @@ uses units
 data worked: units.hours
 uses shift
 data shifts: shift list
-  -> with duration: worked
+  -> add duration: worked
 rule n: shifts -> count
 "#,
     );
@@ -824,7 +824,7 @@ spec roster
 data qty: number
 uses shift
 data shifts: shift list
-  -> with band: qty
+  -> add band: qty
 "#,
         hours = hours_type_block()
     ));
@@ -853,7 +853,7 @@ uses units
 data pay_band: units.money range
 uses shift
 data shifts: shift list
-  -> with band: pay_band
+  -> add band: pay_band
 "#,
     );
     assert!(
@@ -879,10 +879,10 @@ data band: units.hours range
 spec roster
 uses units
 data window: units.hours range
-  -> with 8 hour...12 hour
+  -> default 8 hour...12 hour
 uses shift
 data shifts: shift list
-  -> with band: window
+  -> add band: window
 rule n: shifts -> count
 "#,
     );
@@ -899,7 +899,7 @@ spec order
 data label: text
 uses item
 data items: item list
-  -> with qty: label
+  -> add qty: label
 "#,
     );
     assert!(
@@ -919,7 +919,7 @@ spec order
 data qty: number
 uses item
 data items: item list
-  -> with label: qty
+  -> add label: qty
 "#,
     );
     assert!(

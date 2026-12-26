@@ -13,8 +13,8 @@ spec test
 uses xx
 data zz: xx list
   -> key z
-  -> with z: 5, name: "b"
-  -> with z: 7, name: "a"
+  -> add z: 5, name: "b"
+  -> add z: 7, name: "a"
 rule x:
   zz -> avg z
 "#;
@@ -37,7 +37,7 @@ fn renamed_key_and_row_fields_replan_without_panic() {
     let renamed = BASE
         .replace("data z: number", "data score: number")
         .replace("-> key z", "-> key score")
-        .replace("-> with z:", "-> with score:")
+        .replace("-> add z:", "-> add score:")
         .replace("zz -> avg z", "zz -> avg score");
     engine
         .replace("order.lemma", &renamed)
@@ -58,7 +58,7 @@ fn key_only_change_replans_without_panic() {
 #[test]
 fn row_value_edit_replans() {
     let mut engine = loaded_base();
-    let edited = BASE.replace("-> with z: 7, name: \"a\"", "-> with z: 9, name: \"a\"");
+    let edited = BASE.replace("-> add z: 7, name: \"a\"", "-> add z: 9, name: \"a\"");
     engine
         .replace("order.lemma", &edited)
         .expect("row edit must replan");
@@ -81,8 +81,8 @@ fn renamed_element_field_still_used_by_rows_is_planning_error() {
 fn duplicate_key_introduced_is_planning_error() {
     let mut engine = loaded_base();
     let duplicated = BASE.replace(
-        "  -> with z: 7, name: \"a\"",
-        "  -> with z: 7, name: \"a\"\n  -> with z: 5, name: \"c\"",
+        "  -> add z: 7, name: \"a\"",
+        "  -> add z: 7, name: \"a\"\n  -> add z: 5, name: \"c\"",
     );
     let result = engine.replace("order.lemma", &duplicated);
     assert!(
@@ -132,8 +132,8 @@ spec test 2025-01-01
 uses xx
 data zz: xx list
   -> key z
-  -> with z: 5
-  -> with z: 7
+  -> add z: 5
+  -> add z: 7
 rule x:
   zz -> count
 "#;

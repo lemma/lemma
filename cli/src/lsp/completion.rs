@@ -18,9 +18,12 @@ use tower_lsp_server::ls_types::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArrowKind {
     Data,
+    ValueList,
+    Uses,
     RuleExpr,
-    /// `->` on `data name: Spec list`: `key` and `with` only.
+    /// `->` on `data rates: rate list`: `key` and `add` only.
     InstanceList,
+    SpecList,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,7 +46,7 @@ pub enum CompletionContext {
     TypeMember {
         alias: String,
     },
-    /// Field-name hole in `-> key` or `-> with` on an instance list.
+    /// Field-name hole in `-> key` or `-> add` on an instance list.
     InstanceListField {
         element: String,
     },
@@ -117,6 +120,15 @@ fn classify_full(text: &str, position: Position, parse: Option<&ParseResult>) ->
     };
     if let Some(spot) = list_cursor(text, offset) {
         context = match spot {
+            ListCursor::UsesCommand => CompletionContext::ArrowCommand {
+                kind: ArrowKind::Uses,
+            },
+            ListCursor::ValueCommand => CompletionContext::ArrowCommand {
+                kind: ArrowKind::ValueList,
+            },
+            ListCursor::SpecCommand => CompletionContext::ArrowCommand {
+                kind: ArrowKind::SpecList,
+            },
             ListCursor::InstanceCommand => CompletionContext::ArrowCommand {
                 kind: ArrowKind::InstanceList,
             },
@@ -175,6 +187,14 @@ fn collect(
                 ],
                 Group::Type,
             );
+            push_item(
+                &mut items,
+                "spec list".to_string(),
+                CompletionItemKind::KEYWORD,
+                Group::Type,
+                None,
+                None,
+            );
             if let Some((_, spec)) = parse.and_then(|p| {
                 classified
                     .spec
@@ -209,9 +229,16 @@ fn collect(
             }
         }
         CompletionContext::ArrowCommand { kind } => match kind {
-            ArrowKind::Data => {
+            ArrowKind::Uses => push_keywords(&mut items, &["with", "effective"], Group::Command),
+            ArrowKind::Data | ArrowKind::ValueList => {
                 for command in TypeConstraintCommand::ALL {
-                    if command.is_data_constraint() {
+                    if command.is_data_constraint()
+                        && !matches!(
+                            (kind, command),
+                            (ArrowKind::Data, TypeConstraintCommand::Add)
+                                | (ArrowKind::ValueList, TypeConstraintCommand::Default)
+                        )
+                    {
                         push_item(
                             &mut items,
                             command.to_string(),
@@ -228,14 +255,17 @@ fn collect(
                     &mut items,
                     &[
                         "find", "first", "last", "sum", "avg", "product", "count", "min", "max",
-                        "any", "all", "where", "sort", "top", "with", "key", "round", "floor",
+                        "any", "all", "where", "sort", "top", "add", "key", "round", "floor",
                         "ceil",
                     ],
                     Group::Command,
                 );
             }
+            ArrowKind::SpecList => {
+                push_keywords(&mut items, &["option", "options", "help"], Group::Command)
+            }
             ArrowKind::InstanceList => {
-                push_keywords(&mut items, &["key", "with"], Group::Command);
+                push_keywords(&mut items, &["key", "add"], Group::Command);
             }
         },
         CompletionContext::Expression => {
@@ -464,7 +494,10 @@ struct Lexed {
 }
 
 enum ListCursor {
+    UsesCommand,
+    ValueCommand,
     InstanceCommand,
+    SpecCommand,
     Field { element: String },
     TypeDot { alias: String },
 }
@@ -474,10 +507,10 @@ enum BodyMode {
     Command,
     KeyStart,
     KeyName,
-    WithHole,
-    WithPath,
-    WithValue,
-    WithNames,
+    AddHole,
+    AddPath,
+    AddValue,
+    AddNames,
 }
 
 /// Where the cursor sits in a `data` list, from the token prefix. Works when the
@@ -490,7 +523,8 @@ fn list_cursor(text: &str, offset: usize) -> Option<ListCursor> {
     let mut i = 0;
     while i < tokens.len() {
         match tokens[i].kind {
-            TokenKind::Spec => {
+            TokenKind::Spec if !matches!(tokens.get(i + 1), Some(t) if t.kind == TokenKind::List) =>
+            {
                 uses_aliases.clear();
                 result = None;
                 if let Some(name) = label_at(&tokens, i + 1) {
@@ -503,6 +537,11 @@ fn list_cursor(text: &str, offset: usize) -> Option<ListCursor> {
             TokenKind::Uses => {
                 result = None;
                 i = consume_uses(&tokens, i, &mut uses_aliases);
+                if tokens[i..].iter().all(|t| !is_decl(&t.kind))
+                    && tokens.last().is_some_and(|t| t.kind == TokenKind::Arrow)
+                {
+                    result = Some(ListCursor::UsesCommand);
+                }
             }
             TokenKind::Rule | TokenKind::Meta | TokenKind::Repo => {
                 result = None;
@@ -647,6 +686,16 @@ fn consume_data(
         return j;
     }
     j += 1;
+    if matches!(tokens.get(j..j+2), Some([a,b]) if a.kind==TokenKind::Spec && b.kind==TokenKind::List)
+    {
+        j += 2;
+        while j < tokens.len() && !is_decl(&tokens[j].kind) {
+            j += 1;
+        }
+        *result = (j == tokens.len() && tokens[j - 1].kind == TokenKind::Arrow)
+            .then_some(ListCursor::SpecCommand);
+        return j;
+    }
     let type_start = j;
     while j < tokens.len() && !is_decl(&tokens[j].kind) && tokens[j].kind != TokenKind::Arrow {
         j += 1;
@@ -663,7 +712,12 @@ fn consume_data(
         while j < tokens.len() && !is_decl(&tokens[j].kind) {
             j += 1;
         }
-        *result = None;
+        *result = (j == tokens.len()
+            && tokens.last().is_some_and(|t| t.kind == TokenKind::Arrow)
+            && type_tokens
+                .last()
+                .is_some_and(|t| t.kind == TokenKind::List))
+        .then_some(ListCursor::ValueCommand);
         return j;
     }
     let mut mode = BodyMode::Top;
@@ -678,8 +732,10 @@ fn consume_data(
             BodyMode::Command => {
                 mode = if kind == TokenKind::Key {
                     BodyMode::KeyStart
-                } else if kind == TokenKind::With {
-                    BodyMode::WithHole
+                } else if kind == TokenKind::Identifier
+                    && tokens[j].text.eq_ignore_ascii_case("add")
+                {
+                    BodyMode::AddHole
                 } else {
                     BodyMode::Top
                 };
@@ -697,31 +753,31 @@ fn consume_data(
                 }
                 j += 1;
             }
-            BodyMode::WithHole => {
+            BodyMode::AddHole => {
                 if can_be_label(&kind) {
                     mode = if opens_field_path(tokens, j) {
-                        BodyMode::WithPath
+                        BodyMode::AddPath
                     } else {
-                        BodyMode::WithNames
+                        BodyMode::AddNames
                     };
                 } else if is_value_token(&kind) {
-                    mode = BodyMode::WithValue;
+                    mode = BodyMode::AddValue;
                 }
                 j += 1;
             }
-            BodyMode::WithPath => {
+            BodyMode::AddPath => {
                 if kind == TokenKind::Colon {
-                    mode = BodyMode::WithValue;
+                    mode = BodyMode::AddValue;
                 }
                 j += 1;
             }
-            BodyMode::WithValue => {
+            BodyMode::AddValue => {
                 if kind == TokenKind::Comma {
-                    mode = BodyMode::WithHole;
+                    mode = BodyMode::AddHole;
                 }
                 j += 1;
             }
-            BodyMode::WithNames => {
+            BodyMode::AddNames => {
                 j += 1;
             }
             BodyMode::Top => j += 1,
@@ -729,7 +785,7 @@ fn consume_data(
     }
     *result = match mode {
         BodyMode::Command => element.map(|_| ListCursor::InstanceCommand),
-        BodyMode::KeyStart | BodyMode::WithHole | BodyMode::WithPath => {
+        BodyMode::KeyStart | BodyMode::AddHole | BodyMode::AddPath => {
             element.map(|element| ListCursor::Field { element })
         }
         _ => None,
@@ -951,7 +1007,9 @@ fn collect_parent_type_names(ty: &ParentType, names: &mut Vec<String>) {
 fn push_keywords(items: &mut BTreeMap<String, RankedItem>, labels: &[&str], group: Group) {
     for label in labels {
         debug_assert!(
-            COMPLETION_KEYWORD_LABELS.contains(label) || *label == "range",
+            COMPLETION_KEYWORD_LABELS.contains(label)
+                || *label == "range"
+                || lemma_engine::parsing::try_parse_type_constraint_command(label).is_some(),
             "completion label {label} missing from lexer catalog (range is a postfix type word)"
         );
         push_item(
@@ -1408,6 +1466,7 @@ mod tests {
         assert!(labels.contains(&"number".to_string()));
         assert!(labels.contains(&"measure".to_string()));
         assert!(labels.contains(&"list".to_string()));
+        assert!(labels.contains(&"spec list".to_string()));
     }
 
     #[test]
@@ -1419,6 +1478,8 @@ mod tests {
             }
         ));
         let labels = labels_at("spec pricing\ndata qty: number\n  -> |", "|");
+        assert!(labels.contains(&"default".to_string()));
+        assert!(!labels.contains(&"add".to_string()));
         assert!(labels.contains(&"minimum".to_string()));
         assert!(labels.contains(&"above".to_string()));
         assert!(labels.contains(&"below".to_string()));
@@ -1521,7 +1582,7 @@ mod tests {
             );
         }
         let listed = TypeConstraintCommand::ALL.len();
-        assert_eq!(listed, 15, "expected every TypeConstraintCommand variant");
+        assert_eq!(listed, 16, "expected every TypeConstraintCommand variant");
     }
 
     #[test]
@@ -1575,7 +1636,23 @@ rule out: units_src.|mass
     }
 
     #[test]
-    fn instance_list_arrow_offers_key_and_with_only() {
+    fn import_arrow_offers_bindings_only_on_uses() {
+        let labels = labels_at("spec shop\nuses van\n  -> |", "|");
+        assert!(labels.iter().any(|label| label == "with"));
+        assert!(!labels
+            .iter()
+            .any(|label| label == "add" || label == "default"));
+    }
+
+    #[test]
+    fn spec_list_arrow_offers_import_options() {
+        let mut labels = labels_at("spec fleet\nuses van\ndata vehicles: spec list -> |", "|");
+        labels.sort();
+        assert_eq!(labels, ["help", "option", "options"]);
+    }
+
+    #[test]
+    fn instance_list_arrow_offers_key_and_add_only() {
         let src = "spec payroll\nuses employee\ndata staff: employee list\n  -> |";
         assert_eq!(
             context_at(src, "|"),
@@ -1585,7 +1662,7 @@ rule out: units_src.|mass
         );
         let labels = labels_at(src, "|");
         assert!(labels.contains(&"key".to_string()), "{labels:?}");
-        assert!(labels.contains(&"with".to_string()), "{labels:?}");
+        assert!(labels.contains(&"add".to_string()), "{labels:?}");
         assert!(!labels.contains(&"minimum".to_string()), "{labels:?}");
         assert!(!labels.contains(&"where".to_string()), "{labels:?}");
 
@@ -1605,14 +1682,15 @@ rule out: units_src.|mass
             matches!(
                 context_at(src, "|"),
                 CompletionContext::ArrowCommand {
-                    kind: ArrowKind::Data
+                    kind: ArrowKind::ValueList
                 }
             ),
             "got {:?}",
             context_at(src, "|")
         );
         let labels = labels_at(src, "|");
-        assert!(labels.contains(&"with".to_string()), "{labels:?}");
+        assert!(!labels.contains(&"default".to_string()));
+        assert!(labels.contains(&"add".to_string()), "{labels:?}");
         assert!(labels.contains(&"minimum".to_string()), "{labels:?}");
         assert!(!labels.contains(&"key".to_string()), "{labels:?}");
     }
@@ -1628,7 +1706,7 @@ rule bonus: salary
 spec payroll
 uses employee
 data staff: employee list
-  -> with
+  -> add
     name: \"Ada\",
     |salary: 1
 ";
@@ -1647,7 +1725,7 @@ data staff: employee list
 spec payroll
 uses employee
 data staff: employee list
-  -> with
+  -> add
     |
 ";
         assert_eq!(

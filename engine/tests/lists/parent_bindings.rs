@@ -160,8 +160,8 @@ uses line
   -> with vat_rate: vat_rate
 data vat_rate: number
 data lines: line list
-  -> with price: 10
-  -> with price: 20
+  -> add price: 10
+  -> add price: 20
 rule total: lines -> sum lines.gross
 "#,
     );
@@ -190,13 +190,13 @@ spec order
 uses line
   -> with vat_rate: 3
 data lines: line list
-  -> with price: 10, vat_rate: 4
+  -> add price: 10, vat_rate: 4
 rule total: lines -> sum lines.gross
 "#
     ));
     assert_eq!(
         error,
-        "source-1.lemma:189..200: expected an open row field vat_rate"
+        "source-1.lemma:188..199: expected an open row field vat_rate"
     );
 }
 
@@ -1032,7 +1032,7 @@ spec order
 uses line
   -> with vat_rate: 3
 data lines: line list
-  -> with price: 10
+  -> add price: 10
 rule total: lines -> sum lines.gross
 "#,
     );
@@ -1054,8 +1054,8 @@ uses line
 uses special: line
   -> with price: 10
 data lines: line list
-  -> with special
-  -> with price: 1
+  -> add special
+  -> add price: 1
 rule total: lines -> sum lines.gross
 "#,
     );
@@ -1073,12 +1073,12 @@ uses line
 uses special: line
   -> with vat_rate: 7, price: 10
 data lines: line list
-  -> with special
+  -> add special
 "
     ));
     assert_eq!(
         error,
-        "source-1.lemma:221..236: a value is filled once: vat_rate is already bound by the list template"
+        "source-1.lemma:221..235: a value is filled once: vat_rate is already bound by the list template"
     );
 }
 
@@ -1574,7 +1574,7 @@ spec shop{nested}
 uses part
   -> with rate: 3
 data every: part list
-  -> with leaf, high
+  -> add leaf, high
 rule total: every -> sum every.total
 "#
         ));
@@ -1680,7 +1680,7 @@ spec declared{rows}
 uses order
   -> with vat_rate: 3
 data orders: order list
-  -> with one, two
+  -> add one, two
 rule total: orders -> sum orders.total
 "#
     ));
@@ -1705,7 +1705,7 @@ uses order
 data orders: order list
 rule second: ((orders -> first).lines -> find 2).price
 rule highest: ((orders -> first).lines -> top 1 -> last).price
-rule added: ((orders -> first).lines -> with price: 5, vat_rate: 2 -> last).gross
+rule added: ((orders -> first).lines -> add price: 5, vat_rate: 2 -> last).gross
 "#
     ));
     let response = evaluate(
@@ -1721,7 +1721,7 @@ rule added: ((orders -> first).lines -> with price: 5, vat_rate: 2 -> last).gros
 spec ledger
 uses order
 data orders: order list
-rule added: ((orders -> first).lines -> with price: 5 -> last).gross
+rule added: ((orders -> first).lines -> add price: 5 -> last).gross
 "#
     ));
     assert_contains(&error, "added row 1 leaves vat_rate open");

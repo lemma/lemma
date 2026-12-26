@@ -35,12 +35,12 @@ fn order_spec(body: &str) -> String {
 spec order
 uses line
 data items: line list
-  -> with qty: 2, cost: 3
-  -> with qty: 1, cost: 4
+  -> add qty: 2, cost: 3
+  -> add qty: 1, cost: 4
 data n: 1
 data flag: false
 data fares: number list
-  -> with 89, 120, 64
+  -> add 89, 120, 64
 rule out:
   {body}
 "#
@@ -54,7 +54,7 @@ spec order
 uses freight_rate
 data rates: freight_rate list
   -> key band, volume_band
-  -> with band: 0 kilogram...5 kilogram, volume_band: 0 liter...2 liter, price: 6.95 eur
+  -> add band: 0 kilogram...5 kilogram, volume_band: 0 liter...2 liter, price: 6.95 eur
 data parcel_weight: freight_rate.weight
 data parcel_volume: freight_rate.volume
 rule out:
@@ -268,7 +268,7 @@ data cost: number
 spec order
 uses line
 data items: line list
-  -> with qty: 2, cost: 3
+  -> add qty: 2, cost: 3
 data surcharge: 1
 rule total: items -> sum (qty * items.cost + surcharge)
 

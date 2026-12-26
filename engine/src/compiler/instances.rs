@@ -2,7 +2,7 @@
 //! of its own: each row has one, and a member is read by name in each of them.
 
 use super::parsing::arena::{ExprId, ExprTable};
-use super::parsing::{ExpressionKind, ListCommand, ListWithRows, ParentType, Reference};
+use super::parsing::{ExpressionKind, ListAddRows, ListCommand, ParentType, Reference};
 use super::resolve::Scope;
 use super::{Error, Span};
 use std::collections::BTreeMap;
@@ -160,7 +160,9 @@ pub(super) fn member(
                     rows,
                 };
                 // The template of a list can have the label of the list itself.
-                if let Some(&row) = scope.rows.get(label) {
+                if let Some(rows) = scope.variant_rows.get(label) {
+                    Some(list(rows.clone()))
+                } else if let Some(&row) = scope.rows.get(label) {
                     Some(list(vec![row]))
                 } else if let Some(versions) = scope.alternatives.get(label) {
                     Some(instance(versions.iter().map(|&(_, v)| v).collect()))
@@ -226,13 +228,13 @@ impl Expressions<'_, '_> {
             match self.table.kind(id) {
                 ExpressionKind::Member { base, .. } => stack.push(*base),
                 ExpressionKind::ListCommand { list, command } => match command {
-                    ListCommand::With {
-                        rows: ListWithRows::Values(values),
+                    ListCommand::Add {
+                        rows: ListAddRows::Values(values),
                     } => {
                         stack.push(*list);
                         stack.extend(values);
                     }
-                    ListCommand::With { .. }
+                    ListCommand::Add { .. }
                     | ListCommand::First
                     | ListCommand::Last
                     | ListCommand::Find { .. }
@@ -299,8 +301,8 @@ impl Expressions<'_, '_> {
                         found.keyed = true;
                         keyed = true;
                     }
-                    ListCommand::With {
-                        rows: ListWithRows::Values(values),
+                    ListCommand::Add {
+                        rows: ListAddRows::Values(values),
                     } => {
                         for value in values {
                             if let ExpressionKind::Reference(path) = self.table.kind(*value) {
@@ -318,7 +320,7 @@ impl Expressions<'_, '_> {
                             }
                         }
                     }
-                    ListCommand::With { .. }
+                    ListCommand::Add { .. }
                     | ListCommand::Where { .. }
                     | ListCommand::Sort { .. }
                     | ListCommand::Top { .. } => (),

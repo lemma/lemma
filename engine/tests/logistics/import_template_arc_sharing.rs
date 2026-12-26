@@ -15,13 +15,13 @@ rule doubled: n * 2
 spec left
 uses body
 data items: body list
-  -> with n: 1
+  -> add n: 1
 rule out: items -> sum doubled
 
 spec right
 uses body
 data items: body list
-  -> with n: 2
+  -> add n: 2
 rule out: items -> sum doubled
 
 spec root
@@ -90,7 +90,7 @@ rule doubled: n * 2
 
 spec consumer
 uses knoop
-rule rows: knoop list -> with n: 4 -> with n: 5
+rule rows: knoop list -> add n: 4 -> add n: 5
 rule out: rows -> sum doubled
 "#,
         )

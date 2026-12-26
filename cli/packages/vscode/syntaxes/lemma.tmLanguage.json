@@ -43,7 +43,7 @@
           "name": "storage.type.lemma"
         },
         {
-          "match": "(?i)\\b(help|suggest|with|unit|trait|minimum|maximum|above|below|lower|upper|precision|option|options|length)\\b",
+          "match": "(?i)\\b(help|suggest|default|add|unit|trait|minimum|maximum|above|below|lower|upper|precision|option|options|length)\\b",
           "name": "keyword.operator.constraint.lemma"
         },
         {
@@ -141,6 +141,10 @@
           }
         },
         {
+          "match": "(?i)\\bspec\\s+list\\b",
+          "name": "storage.type.lemma"
+        },
+        {
           "comment": "spec name with optional effective date suffix: year, date, or full ISO datetime with fractional seconds and timezone",
           "match": "(?i)\\b(spec)\\s+([a-zA-Z_][a-zA-Z0-9_-]*(?:/[a-zA-Z_][a-zA-Z0-9_-]*)*(?:\\.[a-zA-Z0-9_]+)?(?:\\s+\\d{4}(?:-\\d{2}-\\d{2}(?:T\\d{2}:\\d{2}(?::\\d{2}(?:[.,]\\d+)?)?(?:Z|[+-]\\d{2}:\\d{2})?)?)?)?)",
           "captures": {
@@ -164,7 +168,7 @@
           }
         },
         {
-          "match": "(?i)\\b(with)\\s+([a-zA-Z_][a-zA-Z0-9_]*(?:\\.[a-zA-Z_][a-zA-Z0-9_]*)*)\\s*:",
+          "match": "(?i)\\b(with|add)\\s+([a-zA-Z_][a-zA-Z0-9_]*(?:\\.[a-zA-Z_][a-zA-Z0-9_]*)*)\\s*:",
           "captures": {
             "1": {
               "name": "keyword.declaration.lemma"

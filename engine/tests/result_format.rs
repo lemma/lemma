@@ -145,13 +145,13 @@ fn display_uses_the_effective_unit_table() -> Result<(), Error> {
 data money: measure
   -> unit eur: 1
   -> unit gbp: 2
-data billed: money -> with 12 eur
+data billed: money -> default 12 eur
 spec pricing 2025
-data rate: number -> with 3
+data rate: number -> default 3
 data money: measure
   -> unit eur: 1
   -> unit gbp: rate
-data billed: money -> with 12 eur
+data billed: money -> default 12 eur
 spec invoice
 data filed: date
 uses shop: pricing -> effective filed
@@ -205,8 +205,8 @@ rule shown: item.shown
 spec rows
 uses item
 data items: item list
-  -> with fee: 10 usd
-  -> with fee: 10 eur
+  -> add fee: 10 usd
+  -> add fee: 10 eur
 rule early: (items -> first).shown
 rule late: (items -> last).shown",
     )?;

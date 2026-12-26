@@ -87,7 +87,7 @@ rule offered: rates
 data tier: number -> options offered -> option 8
 spec annual_return
 uses shop: pricing
-rule offered: number list -> with 11
+rule offered: number list -> add 11
 data chosen: shop.tier
 rule result: chosen";
     let p = load(artifact(source).expect("imported options"));
@@ -125,7 +125,7 @@ rule result: chosen";
 fn option_rule_violations_only_matter_without_a_match() {
     let src = "spec annual_return
 data extra: number
-rule offered: number list -> with extra, 5
+rule offered: number list -> add extra, 5
 data tier: number -> options offered
 rule result: tier";
     let p = load(artifact(src).expect("optional offer"));
@@ -151,8 +151,8 @@ rule result: tier";
 #[test]
 fn option_rules_apply_to_date_inputs_alongside_literal_date_options() {
     let src = "spec annual_return
-rule offered: date list -> with 2025-01-01
-data filed: date -> options offered -> option 2026-01-01 -> with 2025-01-01
+rule offered: date list -> add 2025-01-01
+data filed: date -> options offered -> option 2026-01-01 -> default 2025-01-01
 rule result: filed";
     let p = load(artifact(src).expect("filing dates"));
     let a = p.evaluate(Input::default()).expect("filing date");
@@ -180,7 +180,7 @@ fn scalar_constraint_validation_rejects_bad_types_and_option_sources() {
         "spec annual_return\ndata discount: ratio -> precision 0.01".into(),
         "spec annual_return\ndata length: number -> length 3".into(),
         "spec annual_return\ndata rate: number -> precision 0".into(),
-        "spec annual_return\ndata band: number range -> options 1...4 -> with 1...5".into(),
+        "spec annual_return\ndata band: number range -> options 1...4 -> default 1...5".into(),
     ] {
         assert!(
             matches!(artifact(&invalid), Err(Error::Source { .. })),
@@ -192,7 +192,7 @@ fn scalar_constraint_validation_rejects_bad_types_and_option_sources() {
 #[test]
 fn a_small_precision_step_stays_exact() {
     let source = "spec annual_return
-data margin: number -> precision 0.000000000000000000000000000000000000001 -> with 2.5
+data margin: number -> precision 0.000000000000000000000000000000000000001 -> default 2.5
 rule result: margin * 2";
     let p = load(artifact(source).expect("exact precision step"));
     let a = p.evaluate(Input::default()).expect("margin");
@@ -271,7 +271,7 @@ rule result: billed as shop.money.eur as number";
 #[test]
 fn declared_ratio_units_scale_literals_only() {
     let source = "spec annual_return
-data fee: ratio -> unit basis_point: 10000 -> minimum 20 basis_point -> with 50 basis_point
+data fee: ratio -> unit basis_point: 10000 -> minimum 20 basis_point -> default 50 basis_point
 rule points: (fee as basis_point as number) * 10000
 rule percent: (25% as percent as number) * 100
 rule converted: (0.25 as basis_point as number) * 10000
@@ -297,7 +297,7 @@ data fee: ratio -> unit point: 10000 -> minimum 10 point
 spec annual_return
 uses shop: pricing
 data discount: ratio -> unit point: 100
-data commission: shop.fee -> with 1%
+data commission: shop.fee -> default 1%
 rule amount: (commission as shop.fee.point as number) * 10000
 rule surcharge: (50 shop.point as number) * 10000
 rule discount_amount: (50 discount.point as number) * 100";
@@ -389,8 +389,8 @@ fn selected_parent_options_may_use_a_rule_absent_from_other_versions() {
     let source = "spec pricing
 data units: number -> options 1, 2
 spec pricing 2025
-data tier: number -> with 3
-rule offered: number list -> with tier, 4
+data tier: number -> default 3
+rule offered: number list -> add tier, 4
 data units: number -> options offered
 spec annual_return
 data filed: date
@@ -441,13 +441,13 @@ fn selected_parent_amounts_read_only_the_active_versions_local_units() {
 data money: measure -> unit eur: 1
 data fee: money -> minimum 5 eur
 spec pricing 2025
-data rate: number -> with 2
+data rate: number -> default 2
 data currency: measure -> unit eur: 1 -> unit gbp: rate
 data fee: currency -> minimum 5 gbp
 spec annual_return
 data filed: date
 uses shop: pricing -> effective filed
-data price: shop.fee -> with 8 shop.eur
+data price: shop.fee -> default 8 shop.eur
 rule total: price as shop.eur as number";
     let p = load(artifact(source).expect("local bounds"));
     for year in [2024, 2026] {
@@ -516,14 +516,14 @@ fn strict_bounds_check_samples_and_empty_intersections() {
         "number -> above 4 -> maximum 4",
         "number -> minimum 4 -> below 4",
         "number -> above 4 -> below 4",
-        "number -> above 4 -> with 4",
+        "number -> above 4 -> default 4",
         "number -> below 4 -> option 4",
         "number -> below 4 -> suggest 4",
-        "date -> above 2025-01-01 -> with 2025-01-01",
+        "date -> above 2025-01-01 -> default 2025-01-01",
         "number range -> below 0",
         "number range -> lower 1 -> upper 5 -> above 4",
         "number range -> above 4 -> maximum 4",
-        "number range -> below 4 -> with 1...5",
+        "number range -> below 4 -> default 1...5",
     ] {
         let source =
             format!("spec annual_return\ndata payment: {declaration}\nrule result: payment");

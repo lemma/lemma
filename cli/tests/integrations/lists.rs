@@ -22,7 +22,7 @@ data salary: measure
 spec payroll
 uses employee
 data staff: employee list
-  -> with name: "Ada", salary: 9000 eur
+  -> add name: "Ada", salary: 9000 eur
 
 rule n:
   staff -> count
@@ -44,7 +44,7 @@ spec fares_card
 data money: measure
   -> unit eur: 1.00
 data fares: money list
-  -> with 89 eur
+  -> add 89 eur
 rule total:
   fares -> sum
 data express: boolean
@@ -535,9 +535,9 @@ data name: text
 rule badge: name
 spec payroll
 uses employee
-rule staff: employee list -> with name: "Ada"
+rule staff: employee list -> add name: "Ada"
 rule lead: staff -> first
-rule extended: staff -> with name: "Grace"
+rule extended: staff -> add name: "Grace"
 "#,
     );
     let output = cargo_bin_cmd!("lemma")
@@ -578,12 +578,12 @@ data code: text
 rule new_badge: code
 spec team
 uses line
-data members: line list -> with code: "Ada"
+data members: line list -> add code: "Ada"
 data title: text
 rule lead: members -> first
 spec roster
 uses team
-rule teams: team list -> with title: "Sales"
+rule teams: team list -> add title: "Sales"
 rule first_team: teams -> first
 "#,
     );
@@ -633,7 +633,7 @@ rule cost: 12 unless electric then 20
 spec fleet
 uses transporter: van -> with payload: 900
 uses courier: bicycle
-rule vehicles: list -> with transporter, courier
+rule vehicles: spec list -> add transporter, courier
 rule cheapest: vehicles -> sort cost -> first
 "#,
     );
@@ -673,7 +673,7 @@ rule cheapest: vehicles -> sort cost -> first
         .success();
     let shown = String::from_utf8_lossy(&shown.get_output().stdout).into_owned();
     assert!(
-        shown.contains("rule vehicles: list -> with transporter, courier\n"),
+        shown.contains("rule vehicles: spec list -> add transporter, courier\n"),
         "{shown}"
     );
 
@@ -691,4 +691,38 @@ rule cheapest: vehicles -> sort cost -> first
         shown["x-lemma-rules"]["vehicles"]["type"],
         json!({"kind": "list", "element": {"kind": "instance"}})
     );
+}
+
+#[test]
+fn mixed_request_rows_resolve_fields_before_or_after_the_tag() {
+    let temp = TempDir::new().unwrap();
+    write_spec(
+        temp.path(),
+        "fleet.lemma",
+        "spec van
+data days: number
+rule cost: days * 95
+spec bicycle
+data electric: boolean
+rule cost: 12 unless electric then 20
+spec fleet
+uses van
+uses courier: bicycle
+data vehicles: spec list -> options van, courier
+rule total: vehicles -> sum cost
+rule cheapest: vehicles -> sort cost -> first",
+    );
+    let output = cargo_bin_cmd!("lemma")
+        .args(["evaluate", "fleet", "now=2026-03-15", "--json", "--path"])
+        .arg(temp.path())
+        .arg("-")
+        .write_stdin(
+            r#"{"vehicles":[{"days":"5","spec":"van"},{"spec":"courier","electric":true}]}"#,
+        )
+        .assert()
+        .success();
+    let body: serde_json::Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
+    assert_eq!(body["results"]["total"]["number"], "495", "{body}");
+    assert_eq!(body["results"]["cheapest"]["row"]["instance"], "vehicles.2");
+    assert_eq!(body["rows"][0]["rules"]["cost"]["result"]["number"], "20");
 }

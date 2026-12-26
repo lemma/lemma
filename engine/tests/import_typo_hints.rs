@@ -79,6 +79,7 @@ spec employee
 data salary: number
 
 spec team
+uses employee
 data staff: employee list
 "#,
     );

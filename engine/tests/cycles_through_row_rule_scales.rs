@@ -66,7 +66,7 @@ fn cycle_through_scale_dependency_on_row_rule_is_planning_error() {
 spec order
 uses inner
 data items: inner list
-  -> with rate: r
+  -> add rate: r
 rule r: 2
   unless (items -> first).t > 100 eur then 3
 "
@@ -88,7 +88,7 @@ rule t_eur: i.t as eur
 spec order
 uses line
 data lines: line list
-  -> with base: 3
+  -> add base: 3
 rule first_t: (lines -> first).t_eur
 "
     );
@@ -104,7 +104,7 @@ spec order
 uses inner
 data base: 3
 data items: inner list
-  -> with rate: r
+  -> add rate: r
 rule r: base * 2
 rule first_t: (items -> first).t as eur
 rule total: items -> sum items.t

@@ -720,17 +720,21 @@ A list is an ordered sequence of rows. Its rows are values of one type, or spec 
 | Form | Rows | Overridable |
 |------|------|-------------|
 | `data x: V list` | values of data type `V` (`money list`, `date range list`) | yes (whole list and/or dotted rows) |
-| `data x: spec list` | instances of `spec` | yes (whole list; dotted keys only for fields a row does not write) |
-| `rule x: V list -> with ...` | fixed values | no |
-| `rule x: list -> with ada, order` | the named instances, of any Spec | no |
+| `data vehicles: van list` | instances of the imported `van` | yes (whole list; dotted keys only for fields a row does not write) |
+| `data vehicles: spec list -> options van, bicycle` | caller selects one declared import per row | yes |
+| `rule x: V list -> add ...` | fixed values | no |
+| `rule x: spec list -> add ada, order` | the named instances, of any Spec | no |
 | `rule x: <list expression>` | computed / sealed catalog | no |
 
-- Import one Spec with `uses`, own a list with `data x: spec list`, or seal a catalog as a list-valued rule.
+- An instance list names the local import in both data and rules. With `uses myrepo van`, write `data vehicles: van list`. With `uses vehicle: myrepo van`, write `vehicle list`. A recursive list can name its enclosing Spec directly.
+- A row supplied to an imported list must match the selected repository, Spec and effective start. An unpinned import follows its parent. Each row has its own inputs and bindings.
 - Pin and `@repo` stay on `uses`: `uses tax_bracket 2024` then `data brackets: tax_bracket list`; `uses @carrier/tariffs rate 2025-06-01` then `data rates: rate list`.
 - A list without rows is empty. A list is never missing data.
 - In a type position, a **`uses` Spec alias** or a **`data` instance list** names row fields: `data ordered: menu_item.drink` and `data ordered: menu.drink`. A list-valued rule is not a type path. A type with a unit that row data sizes is named through the `uses` alias in `data` (see [Qualifying units](#qualifying-units)). In an expression, a dot on a list alias is allowed only inside a command argument, where it names the current row.
 
-### Rows: `-> with`
+### Rows: `-> add`
+
+Use `-> add` to append rows to a list. Only a `uses` declaration accepts `-> with`. A typed scalar accepts `-> default` for a value the caller can override. Both `add` and `default` remain available as names outside command position.
 
 ```lemma
 spec rows
@@ -739,23 +743,24 @@ data money: measure
   -> unit eur: 1.00
 
 data fares: money list
-  -> with 89 eur, 120 eur
-  -> with 64 eur
+  -> add 89 eur, 120 eur
+  -> add 64 eur
 ```
 
-- On a value list, `-> with` takes comma-separated values: literals, or names of data and rules.
-- On an instance list, `-> with field: value, field: value` adds one inline row. Fields are paths relative to the row Spec (`product.price`). A row may also continue over several lines after each comma.
-- `-> with ada, grace` adds named instances, declared with `uses`, as rows. Open fields inherit inputs from the named instance. A row override such as `staff.1.salary` takes precedence over `ada.salary`. Bindings on the list template apply to every row. Writing the same field on both the template and the source is a planning error. One `-> with` cannot mix field pairs and references.
-- In a Rule, a named instance may have another Spec than the other rows, and `unless` branches may return lists of different Specs. Each row keeps its own Spec. A member that is read (`vehicles -> sum cost`) must exist in every Spec that the rows can have, with types that meet; otherwise planning fails and names the member and the Spec. Members are matched by name. A name that only some of the Specs have is not a row member when the enclosing Spec defines that name: it then means the enclosing value.
-- `list` without a type holds the named instances of its `-> with` lines and is an error without them. Field pairs need the Spec that they fill: `van list -> with payload: 900`.
-- `-> with` only appends; it never replaces a row. In a Rule, `fares -> with 64 eur` appends to the current value of `fares`.
+- On a value list, `-> add` takes comma-separated values: literals, or names of data and rules.
+- On an instance list, `-> add field: value, field: value` adds one inline row. Fields are paths relative to the row Spec (`product.price`). A row may also continue over several lines after each comma.
+- `-> add ada, grace` adds named instances, declared with `uses`, as rows. Open fields inherit inputs from the named instance. A row override such as `staff.1.salary` takes precedence over `ada.salary`. Bindings on the list template apply to every row. Writing the same field on both the template and the source is a planning error. One `-> add` cannot mix field pairs and references.
+- In a Rule, `spec list` can combine named instances of different Specs, and `unless` branches may return lists of different Specs. Each row keeps its own Spec. A member that is read (`vehicles -> sum cost`) must exist in every Spec that the rows can have, with types that meet; otherwise planning fails and names the member and the Spec. Members are matched by name. A name that only some of the Specs have is not a row member when the enclosing Spec defines that name: it then means the enclosing value.
+- In Data, `spec list` requires one or more local import names. Write `-> options van, bicycle` or repeat `-> option van` and `-> option bicycle`. Each supplied row names its import in `spec`, as in `{"spec":"van","payload":900}`. The import keeps its version selection and bindings. Only the selected import receives that row's inputs.
+- In a Rule, `spec list` holds the named instances of its `-> add` lines and is an error without them. A typed constructor such as `van list -> add payload: 900` accepts field pairs and instances of that selected Spec only.
+- `-> add` only appends; it never replaces a row. In a Rule, `fares -> add 64 eur` appends to the current value of `fares`.
 - A binding such as `uses order: cart -> with items.2.price: 7` sets the price on the second row written in the cart Spec. Requests may still supply open fields such as `order.items.1.price`. Replacing the list or overwriting the bound price is an error.
 - A Rule that constructs a row can omit fields its consumers never read. If a reader needs a field without a binding or default, planning fails.
 - A Spec may declare a list of its own rows (`data components: part list` inside `spec part`). Such a self-list has no source rows. Single-instance self-reference stays an error.
 
 ### Keys
 
-- `-> key field, field` (instance lists of one Spec only; at most once, before the first `-> with`) identifies rows by those fields of the row Spec. Dotted key fields are an error.
+- `-> key field, field` (instance lists of one Spec only; at most once, before the first `-> add`) identifies rows by those fields of the row Spec. Dotted key fields are an error.
 - Without `-> key`, rows are numbered `1` to `n` in row order. Value lists are always numbered.
 - In source rows, a duplicate key, or overlapping ranges on a range key, is a planning error. When a key field has options, each row key must be one of those options; options need not all have a row.
 - In evaluation-data rows, a duplicate key, an invalid option or overlapping ranges vetoes the whole list.
@@ -777,7 +782,7 @@ List commands are postfix `->` expressions in Rules and `unless` results. On a `
 | `top n` | `n` | `n` | same list type, first `n` rows |
 | `find` | row number | one value per key field | row |
 | `first`, `last` | no argument | no argument | row |
-| `with` | values | field pairs | same list type |
+| `add` | values | field pairs | same list type |
 
 - A value-list condition is a comparison with the row value as left operand: `fares -> where >= 100 eur`, `fares -> where in 100 eur...200 eur`, `codes -> any is "A1"`. Compound `and` / `or` needs call form: `fares -> where(> 5 or is 3)`, `fares -> where((> 5 and < 10) or is 3)`. Bare `where > 5 or is 3` is a parse error. Chained `where` commands still mean conjunction. An instance-list predicate is an ordinary boolean row expression: `people -> where(adult or guardian)`. Commas are not disjunction.
 - In an instance-list argument, the row's Data and Rules and the enclosing Spec's names are in scope. A name defined on both sides must be qualified with the list name (`components.quantity`). A path that starts with a list name and has more than one valid reading, such as `parts.share` inside `parts.parts -> sum ...`, is a planning error; write the list in full (`parts.parts.share`).
@@ -822,7 +827,7 @@ data salary:     75_000
 
 ### Open inputs
 
-Declare a type without a value to leave the slot open for evaluation. Add constraints on the same declaration. Use `-> with` to set a committed value on a typed slot (same evaluation behavior as a literal; callers may override). Use `-> suggest` for a **suggestion** (UIs may offer it; Enter to accept); suggestions do not commit — the engine still requires the value unless `-> with` or a literal is present. `-> with` and `-> suggest` cannot appear on the same declaration.
+Declare a type without a value to leave the slot open for evaluation. Add constraints on the same declaration. Use `-> default` to set a committed value on a typed slot (same evaluation behavior as a literal; callers may override). Use `-> suggest` for a **suggestion** (UIs may offer it; Enter to accept); suggestions do not commit — the engine still requires the value unless `-> default` or a literal is present. `-> default` and `-> suggest` cannot appear on the same declaration.
 
 ```lemma
 spec loan_application
@@ -831,7 +836,7 @@ data birth_date: date
 data rating: number
   -> minimum 0
   -> maximum 100
-  -> with 50
+  -> default 50
 
 data status: text
   -> option "active"
@@ -843,9 +848,9 @@ data amount: measure
   -> unit usd: 0.91
 ```
 
-A literal on the right-hand side fills the slot. A type alone leaves it open. `-> with <value>` fills a typed slot. `-> suggest` is only a suggestion for callers or UIs; it does not fill and so the engine still requires the value to be provided.
+A literal on the right-hand side fills the slot. A type alone leaves it open. `-> default <value>` fills a typed slot. `-> suggest` is only a suggestion for callers or UIs; it does not fill and so the engine still requires the value to be provided.
 
-Constraints such as `-> minimum`, `-> maximum`, `-> option`, `-> unit`, `-> precision`, `-> with`, `-> suggest`, and `-> help` depend on the primitive: see [Data commands](#data-commands). At evaluation, an open input with no supplied value yields a missing-data veto when the rule needs it; a bad value (wrong type, failed constraint, disallowed option) vetoes that data. Duplicate names that canonicalize to the same identifier (for example `Age` and `age`) are a request error.
+Constraints such as `-> minimum`, `-> maximum`, `-> option`, `-> unit`, `-> precision`, `-> default`, `-> suggest`, and `-> help` depend on the primitive: see [Data commands](#data-commands). At evaluation, an open input with no supplied value yields a missing-data veto when the rule needs it; a bad value (wrong type, failed constraint, disallowed option) vetoes that data. Duplicate names that canonicalize to the same identifier (for example `Age` and `age`) are a request error.
 
 ### Named types
 
@@ -934,7 +939,7 @@ rule amount:
   price
 ```
 
-`option` and `options` constrain any type, including each element of a list. `-> option` adds one literal of that type. `-> options` adds literals of that type, or names exactly one rule whose result is a list of that type. A later `-> option` or `-> options` adds to the set. A list of spec instances takes no `-> option` or `-> options`; that is a planning error. A quoted string is text. A bare name that is both a legal value and a rule is a planning error. A value outside the set vetoes. No `options` leaves the value unconstrained by a set. On a list, `minimum`, `maximum`, `above`, `below`, `precision`, and `length` belong on the element type. Text keeps those static displays on the type as `options`, and `show` also publishes them as `enum`. A rule result's `open_options` is the closed list of values for this run. An open input with no entry is not constrained. An empty array means nothing is valid.
+`option` and `options` constrain any type, including each element of a list. `-> option` adds one literal of that type. `-> options` adds literals of that type, or names exactly one rule whose result is a list of that type. A later `-> option` or `-> options` adds to the set. For `data vehicles: spec list`, options name the permitted local imports. A fixed row type such as `van list` already selects one import and rejects both commands. A quoted string is text. A bare name that is both a legal value and a rule is a planning error. A value outside the set vetoes. No `options` leaves the value unconstrained by a set. On a list, `minimum`, `maximum`, `above`, `below`, `precision`, and `length` belong on the element type. Text keeps those static displays on the type as `options`, and `show` also publishes them as `enum`. A rule result's `open_options` is the closed list of values for this run. An open input with no entry is not constrained. An empty array means nothing is valid.
 
 **For** `number`**:**
 
@@ -1107,7 +1112,7 @@ data rate: measure
   -> unit eur_per_hour: eur/hour
 
 data wage_band: rate range
-  -> with 10 eur_per_hour...100 eur_per_hour
+  -> default 10 eur_per_hour...100 eur_per_hour
 
 data wage: 60 eur_per_hour
 

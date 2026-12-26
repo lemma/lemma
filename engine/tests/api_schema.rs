@@ -28,12 +28,12 @@ spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2.50 eur
-  -> with drink: "latte", price: 350 cent
+  -> add drink: "espresso", price: 2.50 eur
+  -> add drink: "latte", price: 350 cent
 data ordered: menu_item.drink
-  -> with "latte"
+  -> default "latte"
 data fares: menu_item.price list
-  -> with 89 eur, 120 eur
+  -> add 89 eur, 120 eur
 rule selected:
   menu -> find ordered
 rule selected_price:
@@ -49,7 +49,7 @@ rule mid_fares:
 rule fare_total:
   fares -> sum
 rule extended:
-  menu -> with drink: "mocha", price: 4 eur
+  menu -> add drink: "mocha", price: 4 eur
 rule any_cheap:
   menu -> any price < 3 eur
 

@@ -14,6 +14,10 @@
       "members": [
         {
           "type": "SYMBOL",
+          "name": "spec_list"
+        },
+        {
+          "type": "SYMBOL",
           "name": "spec_header"
         },
         {
@@ -67,6 +71,39 @@
         {
           "type": "SYMBOL",
           "name": "punctuation"
+        }
+      ]
+    },
+    "spec_list": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "TOKEN",
+            "content": {
+              "type": "PREC",
+              "value": 1,
+              "content": {
+                "type": "PATTERN",
+                "value": "[sS][pP][eE][cC]"
+              }
+            }
+          },
+          "named": false,
+          "value": "spec"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "TOKEN",
+            "content": {
+              "type": "PATTERN",
+              "value": "[lL][iI][sS][tT]"
+            }
+          },
+          "named": false,
+          "value": "list"
         }
       ]
     },

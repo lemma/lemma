@@ -123,7 +123,7 @@ uses m: mid
   -> with y: r
 uses line
 data lines: line list
-  -> with v: m.y
+  -> add v: m.y
 "#;
     match load_and_evaluate(code, "order") {
         Err(joined) => {

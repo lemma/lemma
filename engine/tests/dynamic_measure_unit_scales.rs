@@ -1842,7 +1842,7 @@ data money: measure
     -> unit eur: 1
     -> unit gbp: rate
 data items: money list
-    -> with 50 gbp, 50 gbp
+    -> add 50 gbp, 50 gbp
 rule total: items -> sum
 "#,
         )
@@ -2321,7 +2321,7 @@ rule line_total: amount
 spec order
 uses line
 data lines: line list
-  -> with amount: 10 eur
+  -> add amount: 10 eur
 rule total: lines -> sum line_total
 "#,
         )
@@ -2369,7 +2369,7 @@ uses fx
     -> with rate: 0.92
 uses piece
 data items: piece list
-    -> with amount: 10 eur
+    -> add amount: 10 eur
 rule read: (items -> first).amount
 rule local: 10 fx.usd
 "#,
@@ -2411,8 +2411,8 @@ rule in_eur: amount
 spec order
 uses line
 data lines: line list
-    -> with rate: 0.86, amount: 100 gbp
-    -> with rate: 0.5, amount: 100 gbp
+    -> add rate: 0.86, amount: 100 gbp
+    -> add rate: 0.5, amount: 100 gbp
 rule total: lines -> sum in_eur
 rule first_line: (lines -> first).in_eur
 rule first_amount: (lines -> first).amount
@@ -2558,7 +2558,7 @@ spec fx
 uses p: priced
     -> with amount: 5 gbp, rate: 0.86
 data lines: p list
-    -> with amount: 5 gbp, rate: 0.86
+    -> add amount: 5 gbp, rate: 0.86
 rule total: p.amount
 rule twice: p.doubled
 rule big: p.amount > p.doubled
@@ -2605,7 +2605,7 @@ uses p: priced
     -> with amount: 5 gbp, rate: 0.86
 uses line: priced
 data lines: line list
-    -> with amount: 5 gbp, rate: 0.86
+    -> add amount: 5 gbp, rate: 0.86
 rule total: p.amount
 rule twice: p.doubled
 rule big: p.amount > p.doubled
@@ -2647,8 +2647,9 @@ data amount: money
 rule doubled: amount * 2
 
 spec fx
+uses priced
 data lines: priced list
-    -> with amount: 5 gbp, rate: 0.86
+    -> add amount: 5 gbp, rate: 0.86
 rule first_amount: (lines -> first).amount
 rule line_count: lines -> count
 "#;
@@ -3255,8 +3256,8 @@ rule in_eur: amount
 spec order
 uses line
 data lines: line list
-  -> with rate: 0.86, amount: 100 gbp
-  -> with amount: 100 gbp
+  -> add rate: 0.86, amount: 100 gbp
+  -> add amount: 100 gbp
 rule total: lines -> sum in_eur
 "#,
         )
@@ -3401,7 +3402,7 @@ data money: measure
 spec order
 uses line
 data lines: line list
-    -> with rate: 0.5, money: 10 eur
+    -> add rate: 0.5, money: 10 eur
 data y: lines.money
 "#,
     );
@@ -3436,7 +3437,7 @@ data amount: fx.money
 spec order
 uses line
 data lines: line list
-    -> with amount: 10 eur
+    -> add amount: 10 eur
 rule in_usd: (lines -> first).amount as lines.fx.usd
 "#,
         )
@@ -3483,8 +3484,8 @@ data amount: money
 spec order
 uses line
 data lines: line list
-    -> with rate: 0.86, amount: 100 gbp
-    -> with rate: 0.5, amount: 100 gbp
+    -> add rate: 0.86, amount: 100 gbp
+    -> add rate: 0.5, amount: 100 gbp
 rule combined: (lines -> first).amount + (lines -> last).amount
 "#,
         )
@@ -3538,7 +3539,7 @@ data amount: money
 spec order
 uses line
 data lines: line list
-    -> with rate: 0.86, amount: 100 gbp
+    -> add rate: 0.86, amount: 100 gbp
 rule mixed: (lines -> first).amount + 10 eur
 "#,
         )
@@ -4219,7 +4220,7 @@ spec probe
 uses bewerking
 uses a: bewerking
 data stappen: bewerking list
-  -> with a
+  -> add a
 rule uitkomst: stappen -> sum stappen.in_gram
 "#;
     let missing = sized_step_missing(source, data! {"stappen.1.lading": "2 stuk"});
@@ -4270,6 +4271,7 @@ uses b: taker
 rule kilograms: b.kilograms
 
 spec probe
+uses wrap
 uses a: sizes
   -> with size: 500
 "#;
@@ -4281,9 +4283,9 @@ fn a_bound_literal_takes_the_size_of_the_receiving_field() {
         "uses w: taker\n  -> with mass: 2 a.weight.pallet\nrule r: w.kilograms",
         "uses w: wrap\n  -> with b.mass: 2 pallet\nrule r: w.kilograms",
         "uses w: wrap\n  -> with b.mass: 2 a.weight.pallet\nrule r: w.kilograms",
-        "data rows: wrap list\n  -> with b.mass: 2 pallet\nrule r: rows -> sum kilograms",
-        "uses w: wrap\ndata rows: w list\n  -> with b.mass: 2 pallet\nrule r: rows -> sum kilograms",
-        "uses w: taker\ndata rows: w list\n  -> with mass: 2 pallet\nrule r: rows -> sum kilograms",
+        "data rows: wrap list\n  -> add b.mass: 2 pallet\nrule r: rows -> sum kilograms",
+        "uses w: wrap\ndata rows: w list\n  -> add b.mass: 2 pallet\nrule r: rows -> sum kilograms",
+        "uses w: taker\ndata rows: w list\n  -> add mass: 2 pallet\nrule r: rows -> sum kilograms",
     ] {
         let engine = document::load_ok(format!("{PALLETS}{tail}\n"));
         let response = run(&engine, "probe", data! {});
@@ -4294,7 +4296,7 @@ fn a_bound_literal_takes_the_size_of_the_receiving_field() {
 #[test]
 fn a_row_cannot_refill_a_path_its_uses_fills() {
     let message = document::load_err(format!(
-        "{PALLETS}uses w: wrap\n  -> with b.mass: 2 pallet\ndata rows: w list\n  -> with b.mass: 1 kilogram\nrule r: rows -> sum kilograms\n"
+        "{PALLETS}uses w: wrap\n  -> with b.mass: 2 pallet\ndata rows: w list\n  -> add b.mass: 1 kilogram\nrule r: rows -> sum kilograms\n"
     ));
     assert!(
         message.contains("a value is filled once: b.mass is bound by the list template"),

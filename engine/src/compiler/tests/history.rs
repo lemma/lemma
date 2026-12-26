@@ -12,6 +12,7 @@ rule premium: 0 unless eligible then allowance.amount
 rule qualifies: active or premium > 0
 rule exempt: active and premium > 0
 spec annual_return
+uses employee
 data staff: employee list
 rule payroll: staff -> where active -> sum premium
 rule opening: (staff -> first).premium
@@ -157,10 +158,11 @@ spec employee
 data active: boolean
 data premium: number
 spec annual_return
+uses employee
 uses allowance
 data staff: employee list
-  -> with active: false, premium: allowance.amount
-  -> with active: true, premium: 30
+  -> add active: false, premium: allowance.amount
+  -> add active: true, premium: 30
 rule payroll: staff -> where active -> sum premium
 rule opening: (staff -> first).premium";
     let configured = source
@@ -274,7 +276,7 @@ rule amount: 20
 spec annual_return
 uses filing
 uses band: tariff -> effective filing.filed
-data rates: band list -> with band
+data rates: band list -> add band
 rule size: rates -> count
 rule charge: rates -> sum amount";
     let p = payroll(source, "size");
@@ -300,7 +302,7 @@ rule amount: 20
 spec annual_return
 uses allowance
 rule premium: allowance.amount
-data charges: number list -> with 10 -> with premium
+data charges: number list -> add 10 -> add premium
 rule payroll: charges -> sum
 rule opening: charges -> first
 rule closing: charges -> last
@@ -375,7 +377,7 @@ uses exchange
 data money: measure
   -> unit eur: 1
   -> unit gbp: exchange.rate
-data payment: money -> with 10 gbp
+data payment: money -> default 10 gbp
 rule payable: payment as eur as number";
     let p = payroll(source, "payable");
     let mut a = p.evaluate(Input::default()).expect("default amount");
@@ -421,7 +423,7 @@ rule amount: 20
 spec annual_return
 uses allowance
 data charges: number list
-rule instalments: charges -> with allowance.amount
+rule instalments: charges -> add allowance.amount
 rule opening: instalments -> first
 rule closing: instalments -> last
 rule combined: instalments -> sum";
@@ -460,7 +462,7 @@ spec allowance 2026-07-01
 rule amount: 20
 spec employer
 uses allowance
-data charges: number list -> with allowance.amount
+data charges: number list -> add allowance.amount
 spec annual_return
 uses local: employer
 uses remote: employer
@@ -507,8 +509,8 @@ uses allowance
 data eligible: boolean
 data family: boolean
 rule premium: 0 unless eligible then allowance.amount
-data allowances: number list -> with 5 -> with premium
-data rebates: number list -> with allowance.amount
+data allowances: number list -> add 5 -> add premium
+data rebates: number list -> add allowance.amount
 rule charges: rebates unless family then allowances
 rule opening: charges -> first";
     let p = payroll(source, "opening");
@@ -665,8 +667,9 @@ data active: boolean
 uses allowance
 rule positive: false unless active then allowance.sum_due > 0
 spec annual_return
+uses employee
 uses exemption
-data staff: employee list -> with active: true
+data staff: employee list -> add active: true
 rule payroll: 0 unless staff -> any positive then 1";
     let p = payroll(source, "payroll");
     let mut a = p.evaluate(Input::default()).expect("partial return");
@@ -697,10 +700,11 @@ rule amount: 20
 spec employee
 data active: boolean
 uses allowance
-data charges: number list -> with allowance.amount
+data charges: number list -> add allowance.amount
 rule payable: charges -> sum
 spec annual_return
-data staff: employee list -> with active: true -> with active: false
+uses employee
+data staff: employee list -> add active: true -> add active: false
 rule payroll: (staff -> first).payable";
     let p = payroll(source, "payroll");
     for replacement in [true, false] {
@@ -738,12 +742,14 @@ rule rate: 20
 spec payment
 data amount: number
 spec employee
+uses payment
 data eligible: boolean
 uses allowance
-data payments: payment list -> with amount: 2
+data payments: payment list -> add amount: 2
 rule rate: 1 unless eligible then allowance.rate
 spec annual_return
-data staff: employee list -> with eligible: false -> with eligible: true
+uses employee
+data staff: employee list -> add eligible: false -> add eligible: true
 rule payroll: staff -> sum (payments -> sum (amount * staff.rate))";
     let p = payroll(source, "payroll");
     for empty in [true, false] {
@@ -819,6 +825,7 @@ fn calendar_calls_keep_row_arguments_in_the_callers_scope() {
 data joined: date
 data ended: date
 spec annual_return
+uses employee
 data staff: employee list
 rule recent: staff -> where(joined in past calendar month) -> count
 rule service: staff -> sum ((joined...ended) as month as number)
@@ -885,10 +892,12 @@ rule amount: 20
 spec payment
 data issued: date
 spec employee
+uses payment
 data joined: date
-data payments: payment list -> with issued: 2026-02-28
+data payments: payment list -> add issued: 2026-02-28
 uses allowance
 spec annual_return
+uses employee
 data staff: employee list
 rule payroll: staff -> sum (payments -> where(issued >= staff.joined + 1 month) -> sum staff.allowance.amount)";
     let p = payroll(source, "payroll");
@@ -1019,7 +1028,7 @@ rule payable: worked + contract.days
 spec annual_return
 data filing: date
 uses template: employee -> with as_of: filing
-data staff: template list -> with template, template
+data staff: template list -> add template, template
 rule worked: staff -> sum staff.worked
 rule payroll: staff -> sum payable";
     let p = load_saved(
@@ -1572,7 +1581,7 @@ rule rate: 4
 global spec pricing
 uses exchange
 data money: measure -> unit eur: 1 -> unit gbp: exchange.rate
-data fee: money -> with 1 gbp
+data fee: money -> default 1 gbp
 rule euros: fee as eur as number
 spec annual_return
 uses pricing

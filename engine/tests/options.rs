@@ -159,7 +159,7 @@ rule picked:
 spec menu
 data drink: text
   -> options "espresso", "latte"
-  -> with "latte"
+  -> default "latte"
 rule picked:
   drink
 "#,
@@ -169,7 +169,7 @@ rule picked:
 spec menu
 data drink: text
   -> options "espresso", "latte"
-  -> with "mocha"
+  -> default "mocha"
 rule picked:
   drink
 "#,
@@ -199,7 +199,7 @@ fn quoted_text_option_is_not_a_rule_of_the_same_name() {
     let code = r#"
 spec menu
 data names: text list
-  -> with "ada"
+  -> add "ada"
 rule offered:
   names
 data drink: text
@@ -242,7 +242,7 @@ fn number_with_outside_options_is_planning_error() {
 spec scale
 data tier: number
   -> options 1, 2
-  -> with 3
+  -> default 3
 rule picked:
   tier
 "#,
@@ -319,7 +319,7 @@ data tier: number
   -> options 5, 10
   -> minimum 5
   -> maximum 10
-  -> with 5
+  -> default 5
 rule picked:
   tier
 "#,
@@ -331,7 +331,7 @@ data tier: number
   -> options 5, 10
   -> minimum 5
   -> maximum 10
-  -> with 7
+  -> default 7
 rule picked:
   tier
 "#,
@@ -387,7 +387,7 @@ data tier: number
   -> minimum 0
 data tight: tier
   -> minimum 10
-  -> with 5
+  -> default 5
 rule picked:
   tight
 "#,
@@ -455,7 +455,7 @@ data price: money
   -> options 10 eur, 20 eur
   -> minimum 0 eur
   -> maximum 50 eur
-  -> with 10 eur
+  -> default 10 eur
 rule picked:
   price
 "#,
@@ -467,7 +467,7 @@ data money: measure
   -> unit eur: 1
 data price: money
   -> options 10 eur, 20 eur
-  -> with 5 eur
+  -> default 5 eur
 rule picked:
   price
 "#,
@@ -528,7 +528,7 @@ data rate: ratio
   -> options 10%, 20%
   -> minimum 0%
   -> maximum 100%
-  -> with 10%
+  -> default 10%
 rule picked:
   rate
 "#,
@@ -538,7 +538,7 @@ rule picked:
 spec rates
 data rate: ratio
   -> options 10%, 20%
-  -> with 15%
+  -> default 15%
 rule picked:
   rate
 "#,
@@ -582,7 +582,7 @@ data day: date
   -> options 2024-01-01, 2024-06-01
   -> minimum 2024-01-01
   -> maximum 2024-12-31
-  -> with 2024-01-01
+  -> default 2024-01-01
 rule picked:
   day
 "#,
@@ -592,7 +592,7 @@ rule picked:
 spec calendar
 data day: date
   -> options 2024-01-01, 2024-06-01
-  -> with 2024-03-01
+  -> default 2024-03-01
 rule picked:
   day
 "#,
@@ -639,7 +639,7 @@ rule picked:
 spec flags
 data open: boolean
   -> options true
-  -> with true
+  -> default true
 rule picked:
   open
 "#,
@@ -649,7 +649,7 @@ rule picked:
 spec flags
 data open: boolean
   -> options true
-  -> with false
+  -> default false
 rule picked:
   open
 "#,
@@ -743,7 +743,7 @@ rule picked:
 spec contest
 uses person
 data menu: person list
-  -> with name: "Ben", score: 54
+  -> add name: "Ben", score: 54
 rule offered:
   menu
 data people: person list
@@ -776,7 +776,7 @@ uses other
 uses drink
 uses foreign: other
 data aliens: other list
-  -> with x: 1
+  -> add x: 1
 rule offered:
   aliens
 data rows: drink list
@@ -847,7 +847,7 @@ fn number_list_options_check_each_row() {
 spec scale
 data order: number list
   -> options 1, 2
-  -> with 1
+  -> add 1
 rule picked:
   order -> sum
 "#,
@@ -857,7 +857,7 @@ rule picked:
 spec scale
 data order: number list
   -> options 1, 2
-  -> with 1, 2
+  -> add 1, 2
 rule picked:
   order -> sum
 "#,
@@ -867,7 +867,7 @@ rule picked:
 spec scale
 data order: number list
   -> options 1, 2
-  -> with 3
+  -> add 3
 rule picked:
   order -> sum
 "#,
@@ -881,7 +881,7 @@ rule picked:
 spec scale
 data order: number list
   -> options 1, 2
-  -> with 1, 3
+  -> add 1, 3
 rule picked:
   order -> sum
 "#,
@@ -902,7 +902,7 @@ data tier: number
   -> minimum 0
   -> maximum 10
 data order: tier list
-  -> with 1
+  -> add 1
 rule picked:
   order -> sum
 "#,
@@ -915,7 +915,7 @@ data tier: number
   -> minimum 0
   -> maximum 10
 data order: tier list
-  -> with 3
+  -> add 3
 rule picked:
   order -> sum
 "#,
@@ -951,7 +951,7 @@ data tier: number
   -> minimum 5
   -> maximum 10
 data order: tier list
-  -> with 5
+  -> add 5
 rule picked:
   order -> sum
 "#,
@@ -964,7 +964,7 @@ data tier: number
   -> minimum 5
   -> maximum 10
 data order: tier list
-  -> with 0
+  -> add 0
 rule picked:
   order -> sum
 "#,
@@ -999,7 +999,7 @@ data money: measure
   -> options 10 eur, 20 eur
   -> minimum 0 eur
 data order: money list
-  -> with 10 eur
+  -> add 10 eur
 rule picked:
   order -> sum
 "#,
@@ -1012,7 +1012,7 @@ data money: measure
   -> options 10 eur, 20 eur
   -> minimum 0 eur
 data order: money list
-  -> with 15 eur
+  -> add 15 eur
 rule picked:
   order -> sum
 "#,
@@ -1035,7 +1035,7 @@ spec menu
 uses item
 data rows: item list
   -> key name
-  -> with name: "mocha", price: 1
+  -> add name: "mocha", price: 1
 rule picked:
   rows -> count
 "#,
@@ -1058,7 +1058,7 @@ spec table
 uses rate
 data rows: rate list
   -> key band
-  -> with band: 3, price: 1
+  -> add band: 3, price: 1
 rule picked:
   rows -> count
 "#,
@@ -1169,7 +1169,7 @@ rule picked:
         r#"
 spec scale
 data names: text list
-  -> with "a"
+  -> add "a"
 rule offered:
   names
 data tier: number
@@ -1223,7 +1223,7 @@ fn bare_option_name_selects_the_list_rule() {
     let code = r#"
 spec menu
 data names: text list
-  -> with "ada"
+  -> add "ada"
 rule offered:
   names
 data drink: text
@@ -1424,7 +1424,7 @@ data low: number
 data high: number
 data base: number list
 rule offered:
-  base -> with low -> with high
+  base -> add low -> add high
 data tier: number
   -> options 1, 2
   -> options offered
@@ -1569,7 +1569,7 @@ spec trip
 data region: number list
 data extra: number
 rule offered:
-  region -> with extra
+  region -> add extra
 data destination: number
   -> option 1
   -> options offered
@@ -1743,7 +1743,7 @@ spec trip
 data region: number list
 data extra: number
 rule offered:
-  region -> with extra
+  region -> add extra
 data destination: number
   -> option 1
   -> options offered

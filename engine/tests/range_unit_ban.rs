@@ -56,7 +56,7 @@ data rate: measure
   -> unit eur_per_hour: eur/hour
 
 data wage_band: rate range
-  -> with 10 eur_per_hour...100 eur_per_hour
+  -> default 10 eur_per_hour...100 eur_per_hour
 
 data wage: 60 eur_per_hour
 

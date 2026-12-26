@@ -148,7 +148,7 @@ fn exact_numbers_and_final_violations_are_distinct() -> Result<(), Error> {
 #[test]
 fn independent_rows_ask_for_their_own_data() -> Result<(), Error> {
     let mut engine = Engine::new();
-    engine.load("spec employee\ndata salary: number\nspec payroll\ndata staff: employee list\nrule payroll_total: staff -> sum salary")?;
+    engine.load("spec employee\ndata salary: number\nspec payroll\nuses employee\ndata staff: employee list\nrule payroll_total: staff -> sum salary")?;
     let plan = engine.plan("payroll")?;
     let complete = plan.evaluate(
         "2026",
@@ -170,7 +170,7 @@ fn independent_rows_ask_for_their_own_data() -> Result<(), Error> {
 #[test]
 fn nested_results_keep_their_own_reads_and_sources() -> Result<(), Error> {
     let mut engine = Engine::new();
-    engine.load("spec employee\ndata salary: number\nrule net: salary * 80%\nspec payroll\ndata staff: employee list")?;
+    engine.load("spec employee\ndata salary: number\nrule net: salary * 80%\nspec payroll\nuses employee\ndata staff: employee list")?;
     let answer = engine.evaluate(
         "payroll",
         "2026",
@@ -207,8 +207,10 @@ fn dotted_row_inputs_reach_nested_results() -> Result<(), Error> {
         "spec payment
 data amount: number
 spec employee
+uses payment
 data payments: payment list
 spec payroll
+uses employee
 data staff: employee list",
     )?;
     let plan = engine.plan("payroll")?;
@@ -630,7 +632,7 @@ fn range_limits_are_checked_in_their_declared_units() -> Result<(), Error> {
             "range suggestion violates the minimum constraint",
         ),
         (
-            "date range -> minimum 30 day -> with 2024-01-31...2024-02-29",
+            "date range -> minimum 30 day -> default 2024-01-31...2024-02-29",
             "range fallback violates the minimum constraint",
         ),
         (

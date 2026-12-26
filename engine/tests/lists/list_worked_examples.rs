@@ -18,8 +18,8 @@ spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2.50 eur
-  -> with drink: "latte",    price: 3.50 eur
+  -> add drink: "espresso", price: 2.50 eur
+  -> add drink: "latte",    price: 3.50 eur
 
 data ordered: menu_item.drink
 data quantity: number
@@ -52,14 +52,14 @@ spec parcel_shipping
 uses rate
 data standard_rates: rate list
   -> key band
-  -> with band: 0 kilogram...2 kilogram,     price: 4.95 eur
-  -> with band: 2 kilogram...10 kilogram,    price: 6.95 eur
-  -> with band: 10 kilogram...23 kilogram,   price: 13.95 eur
+  -> add band: 0 kilogram...2 kilogram,     price: 4.95 eur
+  -> add band: 2 kilogram...10 kilogram,    price: 6.95 eur
+  -> add band: 10 kilogram...23 kilogram,   price: 13.95 eur
 data express_rates: rate list
   -> key band
-  -> with band: 0 kilogram...2 kilogram,     price: 9.95 eur
-  -> with band: 2 kilogram...10 kilogram,    price: 12.95 eur
-  -> with band: 10 kilogram...23 kilogram,   price: 19.95 eur
+  -> add band: 0 kilogram...2 kilogram,     price: 9.95 eur
+  -> add band: 2 kilogram...10 kilogram,    price: 12.95 eur
+  -> add band: 10 kilogram...23 kilogram,   price: 19.95 eur
 
 data parcel_weight: rate.weight
 data express:       boolean
@@ -94,9 +94,9 @@ spec freight
 uses freight_rate
 data rates: freight_rate list
   -> key band, volume_band
-  -> with band: 0 kilogram...5 kilogram,    volume_band: 0 liter...2 liter,    price: 6.95 eur
-  -> with band: 0 kilogram...5 kilogram,    volume_band: 2 liter...20 liter,   price: 9.95 eur
-  -> with band: 5 kilogram...20 kilogram,   volume_band: 0 liter...20 liter,   price: 14.95 eur
+  -> add band: 0 kilogram...5 kilogram,    volume_band: 0 liter...2 liter,    price: 6.95 eur
+  -> add band: 0 kilogram...5 kilogram,    volume_band: 2 liter...20 liter,   price: 9.95 eur
+  -> add band: 5 kilogram...20 kilogram,   volume_band: 0 liter...20 liter,   price: 14.95 eur
 
 data parcel_weight: freight_rate.weight
 data parcel_volume: freight_rate.volume
@@ -121,8 +121,8 @@ spec payroll
 
 uses employee
 data staff: employee list
-  -> with name: "Ada",   salary: 9000 eur
-  -> with name: "Grace", salary: 9500 eur
+  -> add name: "Ada",   salary: 9000 eur
+  -> add name: "Grace", salary: 9500 eur
 
 
 rule total_bonus:
@@ -159,8 +159,8 @@ data income: finance.money
 
 uses tax_bracket
 data brackets: tax_bracket list
-  -> with band: 0 eur...38000 eur,       rate: 36%,  income: income
-  -> with band: 38000 eur...76000 eur,   rate: 37%,  income: income
+  -> add band: 0 eur...38000 eur,       rate: 36%,  income: income
+  -> add band: 38000 eur...76000 eur,   rate: 37%,  income: income
 
 
 rule tax:
@@ -226,21 +226,21 @@ spec parcel_shipping
 uses rate
 data standard_rates: rate list
   -> key band
-  -> with band: "light", price: 1
+  -> add band: "light", price: 1
 uses rate
 data express_rates: rate list
-  -> with band: "light", price: 2
+  -> add band: "light", price: 2
 data express: boolean
 rule rates:
   standard_rates
   unless express then express_rates
 "#;
     let err = document::load_planning_err(code);
-    assert_eq!(err,"source-1.lemma:156..165: duplicate member rate. Rename the import to 'uses rate_spec: rate'.");
+    assert_eq!(err,"source-1.lemma:155..164: duplicate member rate. Rename the import to 'uses rate_spec: rate'.");
     let single = code.replace("uses rate\ndata express_rates", "data express_rates");
     assert_eq!(
         document::load_planning_err(&single),
-        "source-1.lemma:293..306: branch result differs from the rule type"
+        "source-1.lemma:291..304: branch result differs from the rule type"
     );
 }
 

@@ -194,13 +194,20 @@ fn show(defs: &mut Value) {
         ],
     );
     let properties = map(reference("ShowProperty"));
-    defs["ShowRow"] = record(
+    let single_row = record(
         json!({
             "title":string(),"description":string(),"type":{"const":"object"},"additionalProperties":{"const":true},
             "properties":properties,"required":array(string()),"propertyNames":object(json!({"enum":array(string())}))
         }),
         &["description", "propertyNames"],
     );
+    let selected_row = object(json!({
+        "type":{"const":"object"},
+        "properties":{"type":"object","properties":{"spec":object(json!({"const":string()}))},
+            "required":["spec"],"additionalProperties":reference("ShowProperty")},
+        "required":{"const":["spec"]},"additionalProperties":{"const":false}
+    }));
+    defs["ShowRow"] = json!({"oneOf":[single_row, object(json!({"oneOf":array(selected_row)}))]});
     expressions(defs);
     let expr = reference("ShowExpression");
     let branch = object(json!({"condition":expr,"result":expr}));
@@ -254,7 +261,7 @@ fn expressions(defs: &mut Value) {
         json!({"op":{"enum":["add","subtract","multiply","divide","modulo","power"]},"operand":expr}),
     );
     let comparison = json!({"enum":["is","is_not","greater_than","less_than","greater_than_or_equal","less_than_or_equal"]});
-    let commands = json!({"enum":["key","with","first","last","find","sum","avg","product","min","max","count","any","all","where","top"]});
+    let commands = json!({"enum":["key","add","first","last","find","sum","avg","product","min","max","count","any","all","where","top"]});
     defs["ShowExpression"] = json!({"oneOf":[
         reference("Literal"),
         object(json!({"type":{"enum":["rule","data"]},"name":string()})),
@@ -342,6 +349,16 @@ fn declaration(root: &Value) -> String {
             let sep = if std::ptr::eq(node, root) { "\n" } else { " " };
             output.push('{');
             pending.push(Text(format!("{sep}}}")));
+            // A string index signature must also accept the named properties.
+            if node["additionalProperties"].is_object() {
+                pending.push(Text(";".into()));
+                for value in fields.values().rev() {
+                    pending.push(Schema(value));
+                    pending.push(Text(" | ".into()));
+                }
+                pending.push(Schema(&node["additionalProperties"]));
+                pending.push(Text(format!("{sep}  [key: string]: ")));
+            }
             let required = node["required"]
                 .as_array()
                 .expect("BUG: record requirements");

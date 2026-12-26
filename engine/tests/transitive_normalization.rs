@@ -130,9 +130,9 @@ rule recovered: exp rate
 spec portfolio
 uses growth
 data items: growth list
-  -> with exponent: 30
-  -> with exponent: 31
-  -> with exponent: 30
+  -> add exponent: 30
+  -> add exponent: 31
+  -> add exponent: 30
 "#,
         "portfolio",
     );

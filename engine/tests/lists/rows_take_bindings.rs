@@ -17,7 +17,7 @@ spec template
 uses stap
 uses a: stap
 data stappen: stap list
-  -> with a
+  -> add a
 rule totaal: stappen -> sum stappen.kosten
 
 spec probe
@@ -83,14 +83,14 @@ fn binding_a_rule_over_the_rows_to_their_instance_is_planning_error() {
 #[test]
 fn binding_a_rule_over_the_rows_to_the_uses_their_list_names_is_planning_error() {
     let source = held_in_a_list("\n  -> with stap.bedrag: eigen")
-        .replace("  -> with a\n", "")
+        .replace("  -> add a\n", "")
         .replace("rule uitkomst", "rule eigen: t.totaal\nrule uitkomst");
     assert_contains(&load_err(&source), "ircular");
 }
 
 #[test]
 fn run_data_rows_take_a_reference_bound_on_the_uses_their_list_names() {
-    let source = held_in_a_list("\n  -> with stap.bedrag: bedrag").replace("  -> with a\n", "");
+    let source = held_in_a_list("\n  -> with stap.bedrag: bedrag").replace("  -> add a\n", "");
     let engine = load_ok(&source);
     let rows = vec![data! {}, data! {}];
     let response = evaluate(&engine, "probe", data! {"t.stappen": rows, "bedrag": "5"});

@@ -501,7 +501,7 @@ data money: measure
   -> unit eur: 1
 data money2: money
   -> unit eur: 1
-data amount: money2 -> with 5 eur
+data amount: money2 -> default 5 eur
 rule doubled: amount * 2"#;
     let plan = document::load_ok(code).plan("test").expect("plan");
     assert_eq!(plan.units("2026", "money2").unwrap(), ["eur"]);

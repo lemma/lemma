@@ -68,7 +68,7 @@ fn catalog(c: &mut Criterion) {
             "spec tariff\ndata code: number\ndata cents: number\nspec catalog\nuses tariff\nrule rates: tariff list -> key code\n",
         );
         for code in 1..=2_000 {
-            writeln!(source, "  -> with code: {code}, cents: {}", 2 * code).unwrap();
+            writeln!(source, "  -> add code: {code}, cents: {}", 2 * code).unwrap();
         }
         for i in 1..=consumers {
             writeln!(

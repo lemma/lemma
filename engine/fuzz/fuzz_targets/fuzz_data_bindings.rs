@@ -28,10 +28,10 @@ data pct: ratio
 data window: 1...10
 data items: item list
   -> key name
-  -> with name: "a", price: 1 eur, qty: 1
-  -> with name: "b", price: 2 eur, qty: 2
+  -> add name: "a", price: 1 eur, qty: 1
+  -> add name: "b", price: 2 eur, qty: 2
 data wanted: item.name
-  -> with "a"
+  -> default "a"
 rule rn: n
 rule rt: t
 rule rb: b

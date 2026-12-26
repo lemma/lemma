@@ -288,6 +288,9 @@ impl Graph {
     pub(super) fn check_inputs(&mut self, scopes: &[Scope]) -> Result<(), Error> {
         let mut checked = BTreeMap::new();
         for (&(d, l), &i) in &self.roots {
+            if scopes[d].variant_rows.contains_key(&l) {
+                continue;
+            }
             if scopes[d].selection_storage || l >= scopes[d].spec.data.len() {
                 continue;
             }
@@ -369,7 +372,8 @@ impl Graph {
                             | Command::Trait
                             | Command::Help
                             | Command::Suggest
-                            | Command::With
+                            | Command::Default
+                            | Command::Add
                     )
                 }) {
                     groups.push((owner, commands, selection, endpoint));
@@ -584,7 +588,8 @@ impl Graph {
                             | Command::Trait
                             | Command::Help
                             | Command::Suggest
-                            | Command::With
+                            | Command::Default
+                            | Command::Add
                     ) {
                         continue;
                     }

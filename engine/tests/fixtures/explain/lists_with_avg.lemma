@@ -8,4 +8,4 @@ spec scores
 uses item
 
 rule average:
-  item list -> with score: 3 -> avg score
+  item list -> add score: 3 -> avg score

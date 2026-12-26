@@ -347,8 +347,8 @@ rule decision: approved unless name is "Suspended" then veto "Suspended"
 spec reviews
 uses review
 data applications: review list
-  -> with name: "Suspended", approved: false
-  -> with name: "Eligible", approved: true
+  -> add name: "Suspended", approved: false
+  -> add name: "Eligible", approved: true
 rule any_failed: (applications -> any(decision)) is veto
 rule all_failed: (applications -> all(decision)) is veto
 rule has_failure: applications -> any(decision is veto)"#;
@@ -592,7 +592,7 @@ spec catalog
 uses catalog_item
 data stock: catalog_item list
   -> key code
-  -> with code: "tea"
+  -> add code: "tea"
 data discontinued: catalog_item list
 rule retained: stock -> first
 rule absent: stock -> find "coffee"

@@ -189,7 +189,7 @@ data n: number
 data b: boolean
 data items: item list
   -> key name
-  -> with name: "a", price: 1 eur
+  -> add name: "a", price: 1 eur
 rule rn: n
 rule rb: b
 rule total: items -> sum price
@@ -362,12 +362,12 @@ uses base
 data flag: true
 data extra: 3
 data wanted: item.name
-  -> with "a"
+  -> default "a"
 data items: item list
   -> key name
-  -> with name: "a", qty: 1
-  -> with name: "b", qty: 2
-  -> with name: "c", qty: 0
+  -> add name: "a", qty: 1
+  -> add name: "b", qty: 2
+  -> add name: "c", qty: 0
 rule listed: items -> where qty > 0 -> sum qty
 rule composed:
   base.qty
@@ -423,8 +423,8 @@ data y: 50
 data flag: true
 data items: item list
   -> key name
-  -> with name: "a", qty: 1
-  -> with name: "b", qty: 2
+  -> add name: "a", qty: 1
+  -> add name: "b", qty: 2
 rule with_unless:
   x
   unless flag then y

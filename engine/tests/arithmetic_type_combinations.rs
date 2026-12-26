@@ -1114,7 +1114,7 @@ fn every_operator_on_text_rejected() {
 fn list_add_list_rejected() {
     let code = r#"spec t
 data xs: number list
-  -> with 1, 2
+  -> add 1, 2
 rule result: xs + xs"#;
     document::expect_plan_error(code, "Cannot apply '+' to xs and xs.");
 }

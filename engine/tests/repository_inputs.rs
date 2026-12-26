@@ -58,6 +58,7 @@ uses policy
 data salary: number
 rule tax: salary * policy.rate
 spec payroll
+uses employee
 data staff: employee list
 rule total: staff -> sum tax",
     )?;
@@ -82,7 +83,7 @@ fn shared_input_defaults_use_the_importing_instances_rate() -> Result<(), Error>
         "global spec pricing
 data rate: number
 data money: measure -> unit eur: 1 -> unit gbp: rate
-data fee: money -> with 1 gbp
+data fee: money -> default 1 gbp
 rule euros: fee as eur as number
 spec bills
 uses first_bank: pricing -> with rate: 2
@@ -223,9 +224,10 @@ uses policy
 data salary: number
 rule tax: salary * policy.rate
 spec payroll
+uses employee
 uses salaried: employee -> with salary: 3
 uses consultant: employee -> with salary: 5 -> with policy.rate: 7
-data staff: employee list -> with salaried, consultant
+data staff: employee list -> add salaried, consultant
 rule total: staff -> sum tax",
     )?;
     let plan = engine.plan("payroll")?;
@@ -374,7 +376,7 @@ fn a_missing_binding_does_not_fall_through_to_the_repository() -> Result<(), Err
     let mut engine = Engine::new();
     engine.load(
         "global spec policy
-data rate: number -> with 1
+data rate: number -> default 1
 spec payroll
 data custom: number
 uses independent: policy
@@ -705,7 +707,7 @@ fn a_request_replaces_the_written_rows_of_a_global() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(&SHARED_LIST.replace(
         "interval list",
-        "interval list\n  -> with minutes: 5\n  -> with minutes: 6",
+        "interval list\n  -> add minutes: 5\n  -> add minutes: 6",
     ))?;
     let plan = engine.plan("sheet")?;
     assert_eq!(plan.evaluate("2026", "2026", data! {})?["direct"], 44);
@@ -725,10 +727,10 @@ fn a_request_replaces_the_written_rows_of_a_global() -> Result<(), Error> {
 #[test]
 fn each_row_of_a_global_spec_has_its_own_data() -> Result<(), Error> {
     for (binding, rows, input, total) in [
-        ("", "\n  -> with a: 3", data! {}, 7),
-        ("", "\n  -> with b: 4", data! {"rows.1.a":3}, 10),
+        ("", "\n  -> add a: 3", data! {}, 7),
+        ("", "\n  -> add b: 4", data! {"rows.1.a":3}, 10),
         ("", "", data! {"rows":[{"a":5},{"a":6}]}, 24),
-        ("\n  -> with b: 2", "\n  -> with a: 3", data! {}, 8),
+        ("\n  -> with b: 2", "\n  -> add a: 3", data! {}, 8),
         ("\n  -> with b: 2", "", data! {"rows":[{"a":5}]}, 12),
     ] {
         let mut engine = Engine::new();
@@ -736,7 +738,7 @@ fn each_row_of_a_global_spec_has_its_own_data() -> Result<(), Error> {
             "global spec target
 data a: number
 data b: number
-  -> with 1
+  -> default 1
 rule d: a * 2 + b
 spec sheet
 uses target{binding}
@@ -752,7 +754,7 @@ rule total: rows -> sum rows.d"
 #[test]
 fn a_supplied_row_names_a_unit_that_a_shared_rate_sizes() -> Result<(), Error> {
     for (size, usd) in [("rate", 4), ("eur_per_usd", 2)] {
-        for (fallback, omitted) in [("", None), ("\n  -> with 3 usd", Some(3 * usd))] {
+        for (fallback, omitted) in [("", None), ("\n  -> default 3 usd", Some(3 * usd))] {
             let mut engine = Engine::new();
             engine.load(&format!(
                 "global spec rates

@@ -171,10 +171,11 @@ fn nested_rows_keep_the_written_rows_and_the_version_of_the_spec() {
 data fee: number
 data tint: text
 ";
-    let spec = "uses red: label -> with tint: \"red\"
+    let spec = "uses label
+uses red: label -> with tint: \"red\"
 uses blue: label -> with tint: \"blue\"
-data labels: label list -> with red, blue
-data rates: number list -> with 1, 2
+data labels: label list -> add red, blue
+data rates: number list -> add 1, 2
 data waste: number -> suggest 5
 data packed: date
 data contents: crate list

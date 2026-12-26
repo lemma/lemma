@@ -1024,7 +1024,7 @@ data score: number
 spec cart
 uses item
 data items: item list
-  -> with score: 3
+  -> add score: 3
 rule average:
   items -> avg score
 "#;
@@ -1039,7 +1039,7 @@ rule average:
         assert_eq!(results.len(), 1);
         assert!(
             results[0].errors.is_empty(),
-            "item/cart with `-> with score: 3` must be clean, got: {:?}",
+            "item/cart with `-> add score: 3` must be clean, got: {:?}",
             results[0].errors
         );
         workspace

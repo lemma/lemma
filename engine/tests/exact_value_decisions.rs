@@ -22,7 +22,7 @@ fn survey(rows: &[(&str, u32, u32)], rules: &str) -> Answer {
     let mut code = format!("{PLOT}\nspec survey\nuses plot\ndata plots: plot list\n");
     for (label, scale, area) in rows {
         code.push_str(&format!(
-            "  -> with label: \"{label}\", scale: {scale}, area: {area}\n"
+            "  -> add label: \"{label}\", scale: {scale}, area: {area}\n"
         ));
     }
     code.push_str(rules);
@@ -75,8 +75,8 @@ rule keyed_count: plots -> key side -> count
 
     let mut code = format!("{PLOT}\nspec survey\nuses plot\ndata plots: plot list\n");
     code.push_str(
-        r#"  -> with label: "north", scale: 1, area: 8
-  -> with label: "south", scale: 1, area: 5
+        r#"  -> add label: "north", scale: 1, area: 8
+  -> add label: "south", scale: 1, area: 5
 data wanted: number
 rule doubled: (plots -> key side -> find (2 * (wanted / 3))).label
 rule single: (plots -> key side -> find (4 * wanted / 6)).label
@@ -316,8 +316,8 @@ rule band: side...(2 * side)
 spec survey
 uses plot
 data plots: plot list
-  -> with label: "first_band", side: 1
-  -> with label: "second_band", side: 1.5
+  -> add label: "first_band", side: 1
+  -> add label: "second_band", side: 1.5
 rule band_count: plots -> key band -> count
 "#,
     )

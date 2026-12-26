@@ -2047,7 +2047,7 @@ spec factors
 data units: number
 rule net: units
 spec factors 2026
-data discount: number -> with 1
+data discount: number -> default 1
 data units: number
 rule net: units - discount
 spec invoice
@@ -2108,7 +2108,7 @@ spec rate
 data percent: number
 rule factor: percent / 100
 spec rate 2026
-data surcharge: number -> with 1
+data surcharge: number -> default 1
 data percent: number
 rule factor: (percent + surcharge) / 100
 spec invoice 2025
@@ -2186,7 +2186,12 @@ fn global_inputs_stay_in_the_selected_root() {
 
 #[test]
 fn written_catalog_uses_the_evaluation_date_even_across_root_versions() {
-    for import in ["", "uses item"] {
+    for import in ["uses item", "uses article: item"] {
+        let row = if import == "uses item" {
+            "item"
+        } else {
+            "article"
+        };
         for later in ["", "spec shop 2026\nrule total: 25"] {
             let mut engine = Engine::new();
             engine
@@ -2201,7 +2206,7 @@ data price: number
 rule amount: price * 3
 spec shop
 {import}
-rule items: item list -> with price: 5
+rule items: {row} list -> add price: 5
 rule total: items -> sum amount
 {later}
 "#
@@ -2249,7 +2254,7 @@ data price: number
 rule amount: price
 spec shop
 uses item
-rule items: item list -> with price: 5
+rule items: item list -> add price: 5
 rule total: items -> sum amount
 "#
                 )
@@ -2262,7 +2267,7 @@ rule total: items -> sum amount
 
 #[test]
 fn written_catalog_resolves_fields_by_name_for_each_version() {
-    for rows in ["with price: 5, quantity: 2", "with order"] {
+    for rows in ["add price: 5, quantity: 2", "add order"] {
         let mut engine = Engine::new();
         engine
             .load(&format!(
@@ -2277,6 +2282,7 @@ data price: number
 rule discount: 1
 rule amount: price * quantity - discount
 spec shop
+uses item
 uses order: item -> with price: 5, quantity: 2
 rule items: item list -> {rows} -> key price
 rule selected: items -> first
@@ -2311,9 +2317,10 @@ uses tariff
 data price: number
 rule amount: price * tariff.rate
 spec shop
+uses item
 uses original: item 2025-01-01
-rule current_items: item list -> with price: 5
-rule original_items: original list -> with price: 5
+rule current_items: item list -> add price: 5
+rule original_items: original list -> add price: 5
 rule total: current_items -> sum amount
 rule previous: original_items -> sum amount
 "#,
@@ -2338,7 +2345,8 @@ data price: number -> maximum 10
 spec item 2025-06-01
 data price: number -> maximum 20
 spec shop
-rule items: item list -> with price: 5
+uses item
+rule items: item list -> add price: 5
 rule total: items -> sum price
 "#,
         )
@@ -2355,14 +2363,18 @@ fn written_catalog_forwards_lists_to_each_row_version() {
 spec item
 data price: number
 spec basket
+uses item
 data lines: item list
 rule amount: lines -> sum price
 spec basket 2025-06-01
+uses item
 data lines: item list
 rule amount: (lines -> sum price) * 2
 spec shop
-rule items: item list -> with price: 5
-rule baskets: basket list -> with lines: items
+uses item
+uses basket
+rule items: item list -> add price: 5
+rule baskets: basket list -> add lines: items
 rule total: baskets -> sum amount
 "#,
         )
@@ -2389,7 +2401,8 @@ rule amount: price * 3
 spec item 2026
 rule renamed: 1
 spec shop
-rule selected: item list -> with price: 5 -> first
+uses item
+rule selected: item list -> add price: 5 -> first
 rule total: selected.amount
 spec shop 2026
 rule total: 25

@@ -32,8 +32,8 @@ fn duration_and_calendar_are_distinct() -> Result<(), Error> {
     engine.load(
         "spec trip
 uses lemma std
-data elapsed: std.duration -> with 2 hour
-data period: std.calendar -> with 2 year
+data elapsed: std.duration -> default 2 hour
+data period: std.calendar -> default 2 year
 rule minutes: elapsed as minute as number
 rule months: period as month as number",
     )?;

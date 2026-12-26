@@ -10,7 +10,7 @@ spec fares_card
 data money: measure
   -> unit eur: 1.00
 data fares: money list
-  -> with 89 eur, 120 eur, 64 eur
+  -> add 89 eur, 120 eur, 64 eur
 "#
 }
 
@@ -58,9 +58,9 @@ rule bonus:
 spec payroll
 uses employee
 data staff: employee list
-  -> with name: "Ada", salary: 9000 eur
-  -> with name: "Grace", salary: 9500 eur
-  -> with name: "Edsger", salary: 8000 eur
+  -> add name: "Ada", salary: 9000 eur
+  -> add name: "Grace", salary: 9500 eur
+  -> add name: "Edsger", salary: 8000 eur
 rule total_bonus:
   staff -> sum bonus
 rule mean_salary:
@@ -99,12 +99,12 @@ fn value_expression_on_value_list_is_error() {
         r#"
 spec fares_card
 data fares: number list
-  -> with 1, 2
+  -> add 1, 2
 rule total:
   fares -> sum fares
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:70..75: expected a list of instances");
+    assert_eq!(&err, "source-1.lemma:69..74: expected a list of instances");
 }
 
 #[test]
@@ -129,7 +129,7 @@ fn count_greater_than_zero_binds_at_keyword() {
         r#"
 spec items
 data fares: number list
-  -> with 1, 2
+  -> add 1, 2
 rule nonempty:
   fares -> count > 0
 "#,
@@ -179,8 +179,8 @@ data price: measure
 spec order
 uses line
 data lines: line list
-  -> with qty: 2, price: 3 eur
-  -> with qty: 1, price: 4 eur
+  -> add qty: 2, price: 3 eur
+  -> add qty: 1, price: 4 eur
 rule total:
   lines -> sum(qty * price)
 rule doubled:
@@ -198,7 +198,7 @@ fn sort_without_direction_is_asc() {
         r#"
 spec fares_card
 data fares: number list
-  -> with 3, 1, 2
+  -> add 3, 1, 2
 rule ranked:
   fares -> sort
 rule lowest:
@@ -225,13 +225,13 @@ fn value_list_condition_is_not_and_in() {
         r#"
 spec codes
 data codes: text list
-  -> with "A1", "B2", "C3"
+  -> add "A1", "B2", "C3"
 rule has_a:
   codes -> any is "A1"
 rule no_z:
   codes -> all is not "Z9"
 data scores: number list
-  -> with 1, 5, 9
+  -> add 1, 5, 9
 rule mid:
   scores -> where in 2...9
 rule mid_n:
@@ -259,7 +259,7 @@ fn value_list_bare_compound_condition_is_error() {
             r#"
 spec fares_card
 data fares: number list
-  -> with 1, 2
+  -> add 1, 2
 rule bad:
   fares -> {condition}
 "#
@@ -277,7 +277,7 @@ data mass: measure
   -> unit kilogram: 1.00
   -> unit gram: 0.001
 data samples: mass list
-  -> with 1 kilogram, 500 gram
+  -> add 1 kilogram, 500 gram
 rule total:
   samples -> sum
 "#,
@@ -298,14 +298,14 @@ rule times:
 "#,
         fares = fares_spec()
     ));
-    assert_eq!(&err, "source-1.lemma:130..146: incompatible row expression");
+    assert_eq!(&err, "source-1.lemma:129..145: incompatible row expression");
 }
 
 #[test]
 fn min_max_sort_reject_text_boolean_range() {
     for ty in [
-        "text list -> with \"a\", \"b\"",
-        "boolean list -> with true, false",
+        "text list -> add \"a\", \"b\"",
+        "boolean list -> add true, false",
     ] {
         let code = &format!(
             r#"
@@ -320,7 +320,7 @@ rule ranked:
     let code = r#"
 spec sample
 data bands: number range list
-  -> with 0...1, 1...2
+  -> add 0...1, 1...2
 rule smallest:
   bands -> min
 "#;
@@ -456,8 +456,8 @@ rule bonus:
 spec payroll
 uses employee
 data staff: employee list
-  -> with name: "Ada", salary: 9000 eur
-  -> with name: "Grace", salary: 9500 eur
+  -> add name: "Ada", salary: 9000 eur
+  -> add name: "Grace", salary: 9500 eur
 rule total:
   staff -> sum bonus
 rule any_paid:
@@ -510,7 +510,7 @@ rule bonus:
 spec payroll
 uses employee
 data staff: employee list
-  -> with name: "Ada", salary: 9000 eur
+  -> add name: "Ada", salary: 9000 eur
 rule n:
   staff -> count
 "#,
@@ -536,9 +536,9 @@ spec fares_card
 data money: measure
   -> unit eur: 1.00
 data fares: money list
-  -> with 89 eur, 120 eur, 64 eur
+  -> add 89 eur, 120 eur, 64 eur
 data take: number
-  -> with 2
+  -> default 2
 rule two:
   fares -> sort desc -> top 2
 rule two_n:
@@ -577,7 +577,7 @@ fn top_evaluates_expression_argument() {
         r#"
 spec fares_card
 data fares: number list
-  -> with 1
+  -> add 1
 data take: number
 rule bad:
   fares -> top(take + 1)
@@ -593,13 +593,13 @@ fn top_non_number_type_is_planning_error() {
         r#"
 spec fares_card
 data fares: number list
-  -> with 1
+  -> add 1
 data label: text
 rule bad:
   fares -> top label
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:82..100: incompatible row expression");
+    assert_eq!(&err, "source-1.lemma:81..99: incompatible row expression");
 }
 
 #[test]
@@ -608,7 +608,7 @@ fn top_non_whole_literal_violates() {
         r#"
 spec fares_card
 data fares: number list
-  -> with 1
+  -> add 1
 rule bad:
   fares -> top 1.5
 "#,
@@ -626,7 +626,7 @@ fn top_non_whole_reference_vetoes() {
         r#"
 spec fares_card
 data fares: number list
-  -> with 1, 2
+  -> add 1, 2
 data take: number
 rule sliced:
   fares -> top take
@@ -651,9 +651,9 @@ data salary: number
 spec payroll
 uses employee
 data staff: employee list
-  -> with name: "Ada", age: 40, salary: 9
-  -> with name: "Grace", age: 30, salary: 9
-  -> with name: "Edsger", age: 20, salary: 8
+  -> add name: "Ada", age: 40, salary: 9
+  -> add name: "Grace", age: 30, salary: 9
+  -> add name: "Edsger", age: 20, salary: 8
 rule ordered:
   staff -> sort age asc -> sort salary desc
 rule first_name:
@@ -688,8 +688,8 @@ data salary: number
 spec payroll
 uses employee
 data staff: employee list
-  -> with name: "Ada", salary: 9
-  -> with name: "Grace", salary: 9
+  -> add name: "Ada", salary: 9
+  -> add name: "Grace", salary: 9
 rule top_one:
   staff -> sort salary desc -> top 1
 rule name:
@@ -730,10 +730,10 @@ data qty: number
 data sku: text
 spec order
 data price_factor: number
-  -> with 2
+  -> default 2
 uses line
 data lines: line list
-  -> with qty: 3, sku: "latte"
+  -> add qty: 3, sku: "latte"
 rule total:
   lines -> sum(qty * price_factor)
 "#,
@@ -755,8 +755,8 @@ data bonus: number
 spec payroll
 uses employee
 data staff: employee list
-  -> with bonus: 10
-  -> with bonus: 20
+  -> add bonus: 10
+  -> add bonus: 20
 rule total:
   staff -> sum staff.bonus
 "#,

@@ -105,16 +105,16 @@ fn catalog_key_json_is_list_command_key() {
     let root = json["steps"].as_array().unwrap().last().unwrap();
     let pipeline = &root["pipeline"];
     assert_eq!(pipeline["input"], "row list");
-    let [key, with] = pipeline["commands"].as_array().unwrap().as_slice() else {
-        panic!("expected key and with")
+    let [key, add] = pipeline["commands"].as_array().unwrap().as_slice() else {
+        panic!("expected key and add")
     };
     assert_eq!(key["op"], "key");
     assert_eq!(key["stage"], "key name");
-    assert_eq!(with["op"], "with");
-    assert_eq!(with["stage"], r#"with name: "Ada", score: 10"#);
+    assert_eq!(add["op"], "add");
+    assert_eq!(add["stage"], r#"add name: "Ada", score: 10"#);
     assert_eq!(
         root["expression"],
-        r#"row list -> key name -> with name: "Ada", score: 10"#
+        r#"row list -> key name -> add name: "Ada", score: 10"#
     );
 }
 
@@ -165,11 +165,11 @@ fn rule_catalog_json_keeps_the_full_definition() {
     assert_eq!(items["value"]["value"]["len"], 4);
     let body = items["body"].as_str().expect("body");
     assert!(
-        body.contains(r#"with name: "Ada", score: 10, note: "first""#),
+        body.contains(r#"add name: "Ada", score: 10, note: "first""#),
         "{body}"
     );
     assert!(
-        body.contains(r#"with name: "Di", score: 40, note: "fourth""#),
+        body.contains(r#"add name: "Di", score: 40, note: "fourth""#),
         "{body}"
     );
 }

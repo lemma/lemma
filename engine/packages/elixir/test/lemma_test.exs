@@ -591,6 +591,40 @@ defmodule LemmaTest do
                Map.fetch!(typed.results, "total")
     end
 
+    test "spec lists select imports and report missing inputs on the caller's row" do
+      {:ok, engine} = Lemma.new()
+
+      :ok =
+        Lemma.load(engine, """
+        spec van
+        data days: number
+        rule cost: days * 95
+        spec bicycle
+        data hours: number
+        rule cost: hours * 5
+        spec fleet
+        uses van
+        uses courier: bicycle
+        data vehicles: spec list -> options van, courier
+        rule total: vehicles -> sum cost
+        """)
+
+      for {row, missing} <- [
+            {%{"spec" => "courier"}, ["vehicles.2.hours"]},
+            {%{"spec" => "courier", "hours" => "4"}, []}
+          ] do
+        assert {:ok, response} =
+                 Lemma.evaluate(engine, %{spec: "fleet"}, %{
+                   data: %{
+                     "now" => "2026-03-15",
+                     "vehicles" => [%{"spec" => "van", "days" => "5"}, row]
+                   }
+                 })
+
+        assert Lemma.Response.from_map(response).results["total"].open == missing
+      end
+    end
+
     test "list data in, list and row results out" do
       {:ok, engine} = Lemma.new()
 
@@ -814,8 +848,8 @@ defmodule LemmaTest do
           spec cafe
           uses menu_item
           data menu: menu_item list
-            -> with drink: "espresso", size: 1
-            -> with drink: "latte"
+            -> add drink: "espresso", size: 1
+            -> add drink: "latte"
           rule drinks: menu -> count
           """
         })
@@ -840,8 +874,8 @@ defmodule LemmaTest do
         uses menu_item
         data order: text
         data menu: menu_item list
-          -> with drink: "espresso", size: 1
-          -> with drink: order
+          -> add drink: "espresso", size: 1
+          -> add drink: order
         rule drinks: menu -> count
         """)
 

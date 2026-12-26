@@ -91,7 +91,7 @@ data package_weight: measure
   -> unit gram: 1
   -> unit kilogram: 1000
   -> minimum 0 gram
-  -> with 2.5 kilogram
+  -> default 2.5 kilogram
 
 data money: measure
   -> unit eur: 1.00
@@ -136,7 +136,7 @@ $ lemma evaluate shipping now=2026-03-15 is_express=false package_weight="6 kilo
 └───────────────┴───────────┘
 ```
 
-The `is_express` data gets a default value of `true` and Lemma understands this is a boolean input. The `package_weight` and `money` data are of type measure: they name the units a value may use, any constraints that apply (`-> minimum 0 gram`) and a default value (`-> with 2.5 kilogram`). Lemma converts between units automatically.
+The `is_express` data gets a default value of `true` and Lemma understands this is a boolean input. The `package_weight` and `money` data are of type measure: they name the units a value may use, any constraints that apply (`-> minimum 0 gram`) and a default value (`-> default 2.5 kilogram`). Lemma converts between units automatically.
 
 Each rule starts with a base case, then `unless` lines for exceptions. The last matching `unless` wins. A 2.5 kilogram package is over 1 kilogram, so `base_shipping` is 8.99 eur; at 6 kilograms the later line wins and it becomes 15.99 eur. `express_fee` is 4.99 eur when `is_express` is true, otherwise 0 eur.
 
@@ -304,8 +304,8 @@ spec order
 uses order_line
 
 data lines: order_line list
-  -> with item: "notebook", quantity: 2,  price: 4.50 eur
-  -> with item: "pen",      quantity: 10, price: 1.20 eur
+  -> add item: "notebook", quantity: 2,  price: 4.50 eur
+  -> add item: "pen",      quantity: 10, price: 1.20 eur
 
 rule total:
   lines -> sum line_total

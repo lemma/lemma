@@ -198,7 +198,7 @@ fn test_prefix_call_form_applies_operators_to_result() {
     let code = r#"
     spec test
     data x: 1.2
-    data express: boolean -> with false
+    data express: boolean -> default false
     rule tight: (x -> floor) + 0.5
     rule wide: x + 0.5 -> floor
     rule scaled: sqrt(16) * 2

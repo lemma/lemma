@@ -33,6 +33,7 @@ module.exports = grammar({
 
     _item: ($) =>
       choice(
+        $.spec_list,
         $.spec_header,
         $.repo_header,
         $.data_header,
@@ -48,6 +49,8 @@ module.exports = grammar({
         $.operator,
         $.punctuation,
       ),
+
+    spec_list: (_) => seq(keyword("spec"), alias(token(/[lL][iI][sS][tT]/), "list")),
 
     // `spec <logical name>`; an optional effective datetime follows as flat tokens.
     spec_header: ($) => seq(keyword("spec"), field("name", $.logical_name)),

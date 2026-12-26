@@ -462,7 +462,7 @@ data duration: measure
 data adjusted: measure
   -> unit crossed: gbp / gbp * meter
   -> unit nominal: 1 meter
-data requested: distance -> with 1 meter
+data requested: distance -> default 1 meter
 rule result: 3 crossed as nominal as number
 rule reading: requested as meter as number
 rule currency: 1 eur as eur as number";
@@ -647,13 +647,13 @@ const SELECTED_AMOUNT: &str = "spec pricing 2023
 data money: measure
   -> unit eur: 1
   -> unit gbp: 2
-data billed: money -> with 12 eur
+data billed: money -> default 12 eur
 spec pricing 2025
-data rate: number -> with 3
+data rate: number -> default 3
 data money: measure
   -> unit eur: 1
   -> unit gbp: rate
-data billed: money -> with 12 eur
+data billed: money -> default 12 eur
 spec annual_return
 data filed: date
 uses shop: pricing -> effective filed
@@ -692,7 +692,7 @@ fn child_measure_extends_its_parent_without_changing_dimension() {
 data bundle: price -> unit dozen: 12 cent
 data price: money -> unit cent: 0.01 eur
 data money: measure -> unit eur: 1
-data bill: money -> with 1 eur
+data bill: money -> default 1 eur
 rule total: (bill + 2 bundle.dozen) as price.cent as number";
     let p = load(artifact(source).expect("extended currency"));
     assert_eq!(

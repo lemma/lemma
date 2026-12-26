@@ -1045,7 +1045,7 @@ spec order
 uses line
 data lines: line list
 data discounts: number list
-  -> with 5, 10
+  -> add 5, 10
 rule total: lines -> sum cost
 rule biggest: lines -> sort cost desc -> first
 rule discount_total: discounts -> sum
@@ -1110,8 +1110,8 @@ rule cost: qty * article.price
 spec order
 uses line
 data lines: line list
-  -> with qty: 2, article.price: 5
-  -> with qty: 1
+  -> add qty: 2, article.price: 5
+  -> add qty: 1
 rule total: lines -> sum cost
 
 spec bracket
@@ -1123,7 +1123,7 @@ spec tax
 data income: number
 uses bracket
 data brackets: bracket list
-  -> with threshold: 0, income: income
+  -> add threshold: 0, income: income
 rule applicable: brackets -> where applies -> count
 "#;
 

@@ -79,13 +79,25 @@ pub fn bind(target: &Target, mut payload: Value, arguments: &[String]) -> Result
     while let Some((fields, prefix, parent, supplied_lists)) = pending.pop() {
         let mut names = std::collections::BTreeSet::new();
         let mut children = Vec::new();
+        // Resolve types through the selected import, regardless of JSON field order.
+        // Data itself retains the caller's row shape for engine intake.
+        let selected = fields
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case("spec"))
+            .and_then(|(_, value)| value.as_str())
+            .map(|tag| format!("{prefix}{tag}."));
         for (field, value) in fields {
             if value.is_null() {
                 continue;
             }
             let name = field.to_ascii_lowercase();
             ensure!(names.insert(name.clone()), "Duplicate data key '{name}'");
-            let path = format!("{prefix}{name}");
+            let base = if name == "spec" {
+                &prefix
+            } else {
+                selected.as_ref().unwrap_or(&prefix)
+            };
+            let path = format!("{base}{name}");
             match target
                 .plan
                 .input_kind_in_rows(target.effective_at, &path, &supplied_lists)?

@@ -1177,7 +1177,7 @@ data qty: number
 spec order
 uses line
 data lines: line list
-  -> with price: 2
+  -> add price: 2
 rule total: lines -> sum qty
 "#,
             "order",
@@ -1205,8 +1205,8 @@ data score: number
 spec cart
 uses item
 data items: item list
-  -> with score: 10
-  -> with score: 11
+  -> add score: 10
+  -> add score: 11
 rule average: items -> avg score
 "#,
             "cart",

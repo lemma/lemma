@@ -149,7 +149,7 @@ spec catalog
 uses item
 data items: item list
   -> key name
-  -> with name: "a", qty: qty
+  -> add name: "a", qty: qty
 
 data qty: number
 rule first_qty: (items -> find "a").qty

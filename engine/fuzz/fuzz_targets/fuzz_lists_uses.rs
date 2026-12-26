@@ -132,14 +132,14 @@ uses base
 data flag: true
 data extra: 3
 data wanted: item.name
-  -> with "a"
+  -> default "a"
 data items: item list
   -> key name
-  -> with name: "a", qty: 1
-  -> with name: "b", qty: 2
-  -> with name: "c", qty: 0
+  -> add name: "a", qty: 1
+  -> add name: "b", qty: 2
+  -> add name: "c", qty: 0
 data fares: number list
-  -> with 1, 2, 10
+  -> add 1, 2, 10
 data empty: number list
 rule listed: {pipeline}
 rule valued: {valued}

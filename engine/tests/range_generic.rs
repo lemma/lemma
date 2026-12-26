@@ -623,7 +623,7 @@ fn named_range_over_element(element_value: &str) -> String {
 
 #[test]
 fn named_range_does_not_inherit_element_scalar_suggestion_or_value() {
-    for element_value in ["suggest", "with"] {
+    for element_value in ["suggest", "default"] {
         let code = named_range_over_element(element_value);
         let engine = document::load_ok(&code);
         let plan = engine.plan("pricing").expect("pricing plan");

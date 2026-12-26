@@ -270,7 +270,7 @@ data base: number
 
 spec shop
 uses r: rates
-data fee: r.base -> with 7
+data fee: r.base -> default 7
 data discount: number
 rule total: fee + discount
 "#;

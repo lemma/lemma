@@ -594,7 +594,7 @@ rule doubled: n * 2`,
 
     await run('show lists source rows of an instance list with their fields', () => {
       engine.load({
-        'menu.lemma': 'spec menu_item\ndata drink: text\ndata size: number\n\nspec cafe\nuses menu_item\ndata menu: menu_item list\n  -> with drink: "espresso", size: 1\n  -> with drink: "latte"\nrule drinks: menu -> count',
+        'menu.lemma': 'spec menu_item\ndata drink: text\ndata size: number\n\nspec cafe\nuses menu_item\ndata menu: menu_item list\n  -> add drink: "espresso", size: 1\n  -> add drink: "latte"\nrule drinks: menu -> count',
       });
       const menu = engine.show(null, 'cafe', null).properties.menu;
       deepStrictEqual(menu.default, [{ drink: 'espresso', size: '1' }, { drink: 'latte' }]);
@@ -612,8 +612,8 @@ spec cafe
 uses menu_item
 data special: "espresso"
 data menu: menu_item list
-  -> with drink: special, size: 1
-  -> with drink: "latte"
+  -> add drink: special, size: 1
+  -> add drink: "latte"
 rule drinks: menu -> count`);
       const menu = fresh.show(null, 'cafe', null).properties.menu;
       assert(!('default' in menu));

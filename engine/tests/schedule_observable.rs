@@ -381,8 +381,8 @@ uses item
 data base: number
 rule extra: base + 1
 data items: item list
-  -> with bonus: extra
-  -> with bonus: 3
+  -> add bonus: extra
+  -> add bonus: 3
 rule first_bonus: (items -> first).bonus
 rule last_doubled: (items -> last).doubled
 rule total: items -> sum items.doubled
@@ -493,8 +493,8 @@ data base: number
 rule first_code: "a"
 rule second_price: base + 1
 data items: item list
-  -> with code: first_code, price: 1
-  -> with code: "b", price: second_price
+  -> add code: first_code, price: 1
+  -> add code: "b", price: second_price
 rule by_key: (items -> key code -> find "b").price
 rule keyed: items -> key code -> count
 rule head: (items -> first).doubled

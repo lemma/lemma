@@ -7,7 +7,7 @@ rule eligible: adult
 spec applications
 uses applicant
 data applicants: applicant list
-  -> with name: "Ready", adult: true
-  -> with name: "Blocked", adult: false
+  -> add name: "Ready", adult: true
+  -> add name: "Blocked", adult: false
 rule accepted:
   applicants -> any(eligible or adult)

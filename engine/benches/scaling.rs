@@ -81,7 +81,7 @@ fn conditions(c: &mut Criterion) {
     let mut group = c.benchmark_group("conditions");
     for n in [16, 32, 64, 128, 256, 512] {
         let mut source =
-            String::from("spec discounts\ndata level: number -> with 0\nrule discount: 0\n");
+            String::from("spec discounts\ndata level: number -> add 0\nrule discount: 0\n");
         for i in 1..=n {
             writeln!(source, "  unless level is {i} then {i}").expect("BUG: write to string");
         }
@@ -97,7 +97,7 @@ fn junction(c: &mut Criterion) {
     let mut group = c.benchmark_group("junction");
     for n in [16, 32, 64, 128, 256, 512] {
         let mut source =
-            String::from("spec discounts\ndata level: number -> with 0\nrule eligible: level is 0");
+            String::from("spec discounts\ndata level: number -> add 0\nrule eligible: level is 0");
         for i in 1..n {
             write!(source, " and level < {i}").expect("BUG: write to string");
         }

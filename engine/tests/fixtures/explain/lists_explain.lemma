@@ -13,14 +13,14 @@ uses menu_item
 
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 2.50 eur, size: 1
-  -> with drink: "latte",    price: 3.50 eur, size: 2
+  -> add drink: "espresso", price: 2.50 eur, size: 1
+  -> add drink: "latte",    price: 3.50 eur, size: 2
 
 data ordered: menu_item.drink
-  -> with "latte"
+  -> default "latte"
 
 data fares: menu_item.price list
-  -> with 89 eur, 120 eur
+  -> add 89 eur, 120 eur
 
 rule selected:
   menu -> find ordered
@@ -69,10 +69,10 @@ rule top_two:
 
 rule extended:
   menu
-  -> with drink: "mocha", price: 4 eur, size: 2
+  -> add drink: "mocha", price: 4 eur, size: 2
 
 rule high_fares:
   fares -> where >= 100 eur
 
 rule more_fares:
-  fares -> with 64 eur
+  fares -> add 64 eur

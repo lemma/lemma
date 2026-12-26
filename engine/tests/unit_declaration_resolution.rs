@@ -384,8 +384,8 @@ rule cost: article.price
 spec basket
 uses line
 data lines: line list
-  -> with article.price: 12 eur, article.rate: 2
-  -> with article.price: 20 eur, article.rate: 4
+  -> add article.price: 12 eur, article.rate: 2
+  -> add article.price: 20 eur, article.rate: 4
 rule total: lines -> sum cost";
     let p = document::load_ok(source).plan("basket").unwrap();
     let a = p.evaluate("2026", "2026", lemma_engine::data! {}).unwrap();
@@ -406,7 +406,7 @@ uses wrapper
 data quantity: number
 spec order
 uses line
-data lines: line list -> with quantity: 1
+data lines: line list -> add quantity: 1
 rule first_holder: (lines -> first).wrapper.holder
 rule first_amount: first_holder.amount";
     let p = document::load_ok(source).plan("order").unwrap();

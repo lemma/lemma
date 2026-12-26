@@ -495,8 +495,8 @@ data prijs: number
 spec order
 uses item
 data regels: item list
-  -> with naam: "a", prijs: 3
-  -> with naam: "b", prijs: 5
+  -> add naam: "a", prijs: 3
+  -> add naam: "b", prijs: 5
 rule eerste:
   regels -> first
 rule prijs_eerste:
@@ -951,7 +951,7 @@ fn self_list_with_sealed_rows_is_planning_error() {
 spec node
 data amount: number
 data children: node list
-  -> with amount: base
+  -> add amount: base
 rule base:
   5
 rule doubled:
@@ -962,7 +962,7 @@ rule total:
     );
     assert_eq!(
         &error,
-        "source-1.lemma:31..78: self-list children cannot have written rows"
+        "source-1.lemma:31..77: self-list children cannot have written rows"
     );
 }
 
@@ -1116,7 +1116,7 @@ uses holder: box
 rule base:
   7
 rule a_boxes:
-  crates -> with items: holder.items
+  crates -> add items: holder.items
 rule a_total:
   a_boxes -> sum (a_boxes.items -> sum a_boxes.items.target)
 "#
@@ -1135,9 +1135,10 @@ fn appended_row_field_holds_sealed_rows() {
         answer["a_total"].explain().root().unwrap().format(),
         Some("7")
     );
-    let engine = document::load_ok(
-        source.replace("uses item\ndata items: item list", "data items: item list"),
-    );
+    let engine = document::load_ok(source.replace(
+        "uses item\ndata items: item list",
+        "uses article: item\ndata items: article list",
+    ));
     let response = engine
         .evaluate("owner", "2026-10-05", "2026-10-05", no_crates())
         .expect("evaluate");
@@ -1154,9 +1155,10 @@ fn appended_row_field_holds_sealed_rows_explain() {
         answer["a_total"].explain().root().unwrap().format(),
         Some("7")
     );
-    let engine = document::load_ok(
-        source.replace("uses item\ndata items: item list", "data items: item list"),
-    );
+    let engine = document::load_ok(source.replace(
+        "uses item\ndata items: item list",
+        "uses article: item\ndata items: article list",
+    ));
     let response = engine
         .evaluate("owner", "2026-10-05", "2026-10-05", no_crates())
         .expect("evaluate");
@@ -1192,7 +1194,7 @@ uses holder: box
 rule base:
   7
 rule a_boxes:
-  crates -> with items: holder.items
+  crates -> add items: holder.items
 rule a_total:
   {reader}
 "#
@@ -1236,7 +1238,7 @@ uses holder: box
 rule base:
   7
 rule extended:
-  crates -> with items: holder.items
+  crates -> add items: holder.items
 rule shelf_total:
   extended -> sum total
 
@@ -1298,7 +1300,7 @@ data picks: item list
 rule base:
   7
 rule a_picks:
-  picks -> with target: base
+  picks -> add target: base
 rule a_doubled:
   a_picks -> sum doubled
 rule first_doubled:
@@ -1378,8 +1380,8 @@ spec order
 uses part
 data share: number
 data lines: part list
-  -> with share: 30
-  -> with share: 20
+  -> add share: 30
+  -> add share: 20
 
 spec root
 uses part
@@ -1392,9 +1394,9 @@ uses whole: part
   -> with share: 100
   -> with parts: a, b
 data parts: part list
-  -> with whole
+  -> add whole
 data orders: order list
-  -> with share: 100
+  -> add share: 100
 rule r: {rule}
 "
     )
@@ -1449,7 +1451,7 @@ uses parts: detail
 spec root
 uses part
 data parts: part list
-  -> with {field}: 100
+  -> add {field}: 100
 rule r: parts -> sum {read}
 "
         )

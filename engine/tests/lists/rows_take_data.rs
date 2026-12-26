@@ -44,14 +44,14 @@ const HELD: &str = r#"
 spec stap
 data bedrag: number
 data extra: number
-  -> with 0
+  -> default 0
 rule kosten: bedrag + extra
 
 spec template
 uses stap
 uses a: stap
 data stappen: stap list
-  -> with a
+  -> add a
 rule totaal: stappen -> sum stappen.kosten
 
 spec probe
@@ -95,7 +95,7 @@ spec groep
 uses stap
 uses a: stap
 data stappen: stap list
-  -> with a
+  -> add a
 rule totaal: stappen -> sum stappen.bedrag
 
 spec probe

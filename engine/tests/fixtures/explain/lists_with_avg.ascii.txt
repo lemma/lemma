@@ -1,3 +1,3 @@
 average: 3
-└─ item list -> with score: 3 -> avg score
+└─ item list -> add score: 3 -> avg score
    └─ score: 3

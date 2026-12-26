@@ -1988,3 +1988,47 @@ fn an_evaluation_needs_the_moment_of_the_calculation() {
     let again = evaluate(&[moment.trim()]).success();
     assert_eq!(again.get_output().stdout, output.stdout);
 }
+
+#[test]
+fn show_json_preserves_versioned_rule_types_across_formula_changes() {
+    let directory = TempDir::new().unwrap();
+    let path = directory.path().join("price.lemma");
+    fs::write(
+        &path,
+        "spec price
+data quantity: number
+rule amount: quantity * 2
+
+spec price 2098
+data quantity: number
+rule amount: quantity * 3
+
+spec price 2099
+data quantity: number
+rule amount: quantity * 4",
+    )
+    .unwrap();
+    let interfaces = ["2097", "2098", "2099"].map(|year| {
+        let output = cargo_bin_cmd!("lemma")
+            .args(["show", "--path"])
+            .arg(&path)
+            .args(["price", "--effective", year, "--json"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let schema: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            schema["x-lemma-rules"]["amount"]["type"],
+            serde_json::json!({"kind": "number"}),
+            "{year}"
+        );
+        (
+            schema["required"].clone(),
+            schema["properties"].clone(),
+            schema["$defs"].clone(),
+            schema["x-lemma-rules"]["amount"]["type"].clone(),
+        )
+    });
+    assert_eq!(interfaces[0], interfaces[1]);
+    assert_eq!(interfaces[0], interfaces[2]);
+}

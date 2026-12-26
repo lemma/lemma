@@ -28,7 +28,7 @@ rule bonus:
 spec payroll
 uses employee 2024
 data staff: employee list
-  -> with name: "Ada", salary: 100
+  -> add name: "Ada", salary: 100
 rule source_bonus:
   (staff -> first).bonus
 rule evaluate_bonus:
@@ -85,7 +85,7 @@ rule bonus:
 spec payroll 2024-01-01
 uses employee
 data staff: employee list
-  -> with name: "Ada", salary: 100
+  -> add name: "Ada", salary: 100
 rule source_bonus:
   (staff -> first).bonus
 "#,
@@ -113,14 +113,14 @@ data name: text
 spec payroll 2024-01-01
 uses employee
 data staff: employee list
-  -> with name: "Ada"
+  -> add name: "Ada"
 rule first_name:
   (staff -> first).name
 
 spec payroll 2025-01-01
 uses employee
 data staff: employee list
-  -> with name: "Grace"
+  -> add name: "Grace"
 rule first_name:
   (staff -> first).name
 "#,
@@ -166,7 +166,7 @@ data pay: number
 spec payroll
 uses employee
 data staff: employee list
-  -> with name: "Ada", salary: 1
+  -> add name: "Ada", salary: 1
 "#,
         ),
     ]);

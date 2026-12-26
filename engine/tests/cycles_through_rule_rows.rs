@@ -25,7 +25,7 @@ spec shop
 uses item
 data items: item list
   -> key code
-  -> with code: "a", price: total
+  -> add code: "a", price: total
 data wanted: text
 rule selected: items -> find wanted
 rule total: selected.price
@@ -51,7 +51,7 @@ spec shop
 uses item
 data items: item list
   -> key code
-  -> with code: "a", price: base
+  -> add code: "a", price: base
 data wanted: text
 rule base: 4
 rule selected: items -> find wanted

@@ -32,7 +32,7 @@ spec catalog
 uses item
 data items: item list
   -> key name
-  -> with name: "a", price: 1
+  -> add name: "a", price: 1
 rule total: items -> sum price
 
 spec order
@@ -40,10 +40,10 @@ data money: measure -> unit eur: 1 -> unit cent: 0.01
 data shipping: money
 data express: boolean
 data discounts: number list
-  -> with 5, 10
+  -> add 5, 10
 uses line
 data lines: line list
-  -> with qty: 2, article.price: 5
+  -> add qty: 2, article.price: 5
 uses part
 data parts: part list
 uses supplier: article
@@ -322,7 +322,7 @@ spec order
 uses lemma std
 uses line
 data items: line list
-  -> with weight: 2 kilogram, price: 3 eur_per_kg
+  -> add weight: 2 kilogram, price: 3 eur_per_kg
 rule total: items -> sum cost
 "#,
         ))
@@ -584,16 +584,18 @@ data name: text
 data price: number
 
 spec aisle
+uses stock_item
 data name: text
 data products: stock_item list
-  -> with name: "tea", price: 2
-  -> with name: "milk"
+  -> add name: "tea", price: 2
+  -> add name: "milk"
 data extras: stock_item list
 rule total: (products -> sum price) + (extras -> sum price)
 
 spec warehouse
+uses aisle
 data aisles: aisle list
-  -> with name: "south"
+  -> add name: "south"
 data overflow: aisle list
 rule total: (aisles -> sum total) + (overflow -> sum total)
 "#,
@@ -693,7 +695,7 @@ fn numbered_rows_inside_an_open_list_keep_only_their_unbound_fields() {
         .load(
             r#"
 spec fee
-data extra: number -> with 0
+data extra: number -> default 0
 
 spec line
 uses fee
@@ -702,19 +704,21 @@ data price: number
 rule cost: price + fee.extra
 
 spec cart
+uses line
 data items: line list
-  -> with name: "cut"
-  -> with name: "drill"
+  -> add name: "cut"
+  -> add name: "drill"
 rule total: items -> sum cost
 
 spec shipment
-data destination: text -> with "Leiden"
+data destination: text -> default "Leiden"
 uses c: cart -> with items.2.price: 7, items.2.fee.extra: 1
 rule total: c.total
 
 spec deliveries
+uses shipment
 data reserved: shipment list
-  -> with destination: "Utrecht"
+  -> add destination: "Utrecht"
 data shipments: shipment list
 rule total: shipments -> sum total
 rule reserved_total: reserved -> sum reserved.total
@@ -779,7 +783,22 @@ rule reserved_total: reserved -> sum reserved.total
         "{schema}"
     );
     assert_eq!(row["properties"]["c.items.1.fee.extra"]["type"], "string");
-    assert_eq!(row["properties"].as_object().unwrap().len(), 3);
+    assert_eq!(
+        row["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect::<std::collections::BTreeSet<_>>(),
+        std::collections::BTreeSet::from([
+            "c.items.1.fee.extra",
+            "c.items.1.price",
+            "c.line.fee.extra",
+            "c.line.name",
+            "c.line.price",
+            "destination"
+        ])
+    );
     assert!(plan
         .evaluate(
             "2026",
@@ -848,6 +867,7 @@ data age: number -> minimum 18 -> help "Age in years"
 rule adult: age >= 21
 
 spec team
+uses person
 uses lead: person
 data staff: person list
 data money: measure -> unit eur: 1
@@ -876,4 +896,36 @@ rule ok: lead.adult and (staff -> all adult) and budget > 6 eur
         document(&engine, "person")["description"],
         "Someone who works here"
     );
+}
+
+#[test]
+fn spec_list_schema_checks_the_selected_import_and_its_fields() {
+    let mut engine = Engine::new();
+    engine
+        .load(
+            "spec van
+data days: number
+spec bicycle
+data electric: boolean
+spec fleet
+uses van
+uses courier: bicycle
+data vehicles: spec list -> options van, courier",
+        )
+        .unwrap();
+    let schema = document(&engine, "fleet");
+    assert_eq!(
+        schema_errors(&api_show_def(), &schema),
+        Vec::<String>::new()
+    );
+    jsonschema::draft202012::meta::validate(&schema).unwrap();
+    let rows = json!({"vehicles":[{"spec":"van","days":"2"},{"spec":"courier","electric":true}]});
+    assert_eq!(schema_errors(&schema, &rows), Vec::<String>::new());
+    for row in [
+        json!({"days":"2"}),
+        json!({"spec":"bicycle"}),
+        json!({"spec":"van","electric":true}),
+    ] {
+        assert!(!schema_errors(&schema, &json!({"vehicles":[row]})).is_empty());
+    }
 }

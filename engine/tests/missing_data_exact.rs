@@ -406,7 +406,7 @@ fn a_member_read_of_a_request_row_misses_the_same() {
 #[test]
 fn a_spec_written_row_misses_the_same() {
     assert_missing(
-        &format!("{ROW}spec main\nuses row\ndata n: number\ndata open: boolean\ndata rows: row list\n  -> with x: n, b: open, c: true\nrule r: rows -> sum rows.q\n"),
+        &format!("{ROW}spec main\nuses row\ndata n: number\ndata open: boolean\ndata rows: row list\n  -> add x: n, b: open, c: true\nrule r: rows -> sum rows.q\n"),
         &[],
         &["open"],
     );
@@ -415,7 +415,7 @@ fn a_spec_written_row_misses_the_same() {
 /// A rule that makes rows reads every field it writes: it vetoes when one misses data.
 #[test]
 fn rows_a_rule_makes_miss_every_field_it_writes() {
-    let code = format!("{ROW}spec main\nuses row\ndata n: number\ndata open: boolean\nrule rows: row list\n  -> with x: n, b: open, c: true\nrule r: rows -> sum q\n");
+    let code = format!("{ROW}spec main\nuses row\ndata n: number\ndata open: boolean\nrule rows: row list\n  -> add x: n, b: open, c: true\nrule r: rows -> sum q\n");
     assert_missing(&code, &[], &["n", "open"]);
     assert_missing(&code, &[("open", "true")], &["n"]);
     assert_missing(&code, &[("n", "1")], &["open"]);

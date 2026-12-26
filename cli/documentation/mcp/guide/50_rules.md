@@ -42,7 +42,7 @@ VIP ordering 75 items gets **25%** (not 20%): both `qty >= 50` and `is_vip` matc
 Postfix `->` in rule expressions: `staff -> sum bonus`, `menu -> find ordered`, `staff -> sort salary desc -> first`. One operand is bare; anything wider takes parentheses (`lines -> sum(qty * price)`). `->` takes everything on its left up to a comparison, `in`, `not`, `and`, `or`: `items -> count > 0`, `own_cost + (parts -> sum cost)`.
 
 - Reduce: `sum`, `avg`, `product`, `min`, `max`, `count`, `any`, `all`.
-- Transform (same list type): `where`, `sort ... asc|desc`, `top n`, `with`.
+- Transform (same list type): `where`, `sort ... asc|desc`, `top n`, `add`.
 - One row: `find`, `first`, `last`. Read a row with a dot: `(staff -> first).bonus`.
 - Value lists take no expression; conditions start with the operator: `fares -> where >= 100 eur`.
 - A name on both the row and the enclosing spec must be qualified with the list name (`components.quantity`).

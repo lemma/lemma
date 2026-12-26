@@ -233,7 +233,9 @@ fn check_constraints(
             .filter(|c| {
                 !matches!(
                     c.command,
-                    TypeConstraintCommand::With | TypeConstraintCommand::Suggest
+                    TypeConstraintCommand::Default
+                        | TypeConstraintCommand::Add
+                        | TypeConstraintCommand::Suggest
                 )
             })
             .map(|c| (c.command, &c.args))
@@ -762,6 +764,17 @@ impl Graph {
         r: &Reference,
         at: &Span,
     ) -> Result<usize, Error> {
+        // An option copies the import. Its bindings and selector still belong
+        // to the declaration enclosing the list, even when a row has a namesake.
+        if let Some(list) = scopes[d].variant_list {
+            let parent = scopes[d].parent.expect("BUG: spec list has an owner");
+            let arg = if r.name == "now" && r.segments.is_empty() {
+                self.clock(scopes, parent, at)
+            } else {
+                self.path(scopes, parent, r, at, None)?
+            };
+            return Ok(self.variant_argument(scopes, d, parent, list, arg, at));
+        }
         if r.name == "now" {
             if !r.segments.is_empty() {
                 return Err(error(at, "use bare now instead of std.now"));
@@ -1294,6 +1307,27 @@ impl Graph {
 
     // A row captures only a named owner member. Materialize a literal
     // or a projection once at its owner, so nested reads retain its frame.
+    fn variant_argument(
+        &mut self,
+        scopes: &[Scope],
+        row: usize,
+        parent: usize,
+        list: usize,
+        arg: usize,
+        at: &Span,
+    ) -> usize {
+        let source = self.row_source(scopes, parent, arg);
+        let port = self.next_label(&scopes[row], row);
+        self.bindings.insert((row, port), arg);
+        self.row_wiring
+            .entry((parent, list))
+            .or_default()
+            .push((port, source));
+        let root = self.push(at, Form::Argument((row, port)), vec![]);
+        self.member(row, port, format!("#argument{port}"), root);
+        self.push(at, Form::Name((row, port)), vec![])
+    }
+
     fn row_source(&mut self, scopes: &[Scope], d: usize, arg: usize) -> usize {
         if let Form::Name((owner, source)) = self.nodes[arg].form {
             if owner == d {
@@ -2273,7 +2307,7 @@ impl Graph {
                             | Command::Suggest
                             | Command::Option
                             | Command::Options => continue,
-                            Command::With => {}
+                            Command::Add => {}
                             _ => {
                                 return Err(error(
                                     &span(&c.source_location),
@@ -3235,7 +3269,7 @@ impl Graph {
                 let origin = row_lists.get(list).copied().unwrap_or(*list);
                 row_lists.insert(i, origin);
                 match command {
-                    List::With { .. } => {
+                    List::Add { .. } => {
                         named_lists.entry(origin).or_insert(i);
                         last_row.insert(origin, i);
                     }
@@ -3376,7 +3410,7 @@ impl Graph {
                         .ok_or_else(|| {
                             error(
                                 at,
-                                "`list` holds the instances that it names, as in `list -> with alpha, beta`. Write the type for any other list, as in `number list`",
+                                "`spec list` holds the instances that it names, as in `spec list -> add alpha, beta`. Write the type for any other list, as in `number list`",
                             )
                         })?;
                     let rows = definitions(scopes, &rows);
@@ -3680,17 +3714,26 @@ impl Graph {
                             descending,
                         } => (Form::Sort(*descending), Some(ids[arg.index()])),
                         List::Top { n } => (Form::Top, Some(ids[n.index()])),
-                        List::With {
-                            rows: crate::compiler::parsing::ListWithRows::Values(values),
+                        List::Add {
+                            rows: crate::compiler::parsing::ListAddRows::Values(values),
                         } => {
                             let context = contexts[i.index()];
                             let rows = known_instances(&mut lists, &binders, context, *list, at)?
                                 .filter(|found| found.list)
                                 .map(|found| found.rows);
-                            let keyed = known_instances(&mut lists, &binders, context, i, at)?
-                                .is_some_and(|found| {
-                                    found.rows.iter().any(|&row| !scopes[row].fields.is_empty())
-                                });
+                            let result = known_instances(&mut lists, &binders, context, i, at)?;
+                            if matches!(
+                                e.table.kind(row_lists[&i]),
+                                ExpressionKind::ListType { .. }
+                            ) && result
+                                .as_ref()
+                                .is_some_and(|found| instances::mixed(scopes, &found.rows))
+                            {
+                                return Err(error(at, "A typed list takes rows of one spec. Write `spec list` to combine instances of different specs."));
+                            }
+                            let keyed = result.is_some_and(|found| {
+                                found.rows.iter().any(|&row| !scopes[row].fields.is_empty())
+                            });
                             if let [value] = values.as_slice() {
                                 if matches!(e.table.kind(*value), ExpressionKind::Reference(_)) {
                                     let added =
@@ -3788,8 +3831,8 @@ impl Graph {
                             ids.push(checked);
                             continue;
                         }
-                        List::With {
-                            rows: crate::compiler::parsing::ListWithRows::FieldPairs(pairs),
+                        List::Add {
+                            rows: crate::compiler::parsing::ListAddRows::FieldPairs(pairs),
                         } => {
                             let (row, declared_key) = {
                                 let context = contexts[i.index()];
@@ -4338,6 +4381,31 @@ fn declarations(scopes: &[Scope]) -> Result<Graph, Error> {
         }
         if s.open_fields.is_some() {
             continue;
+        }
+        for &list in s.variant_rows.keys() {
+            let at = span(&s.spec.data[list].source_location);
+            let raw = s.rows[&list];
+            let operand = graph.push(&at, Form::Name((d, list)), vec![]);
+            let item = graph.push(&at, Form::Binder(operand), vec![]);
+            let tag = graph.push(&at, Form::Projection((raw, 0)), vec![item]);
+            let mut branches = Vec::new();
+            for (label, import) in scopes[raw].spec.data.iter().enumerate().skip(1) {
+                let text = graph.push(
+                    &at,
+                    Form::Text(import.reference.name.chars().map(u32::from).collect()),
+                    vec![],
+                );
+                branches.push(graph.push(&at, Form::Primitive(Op::Is), vec![tag, text]));
+                branches.push(graph.push(&at, Form::Projection((raw, label)), vec![item]));
+            }
+            let missing = graph.push(
+                &at,
+                Form::Violation(crate::runtime::goal::NO_ROW, branches[1]),
+                vec![],
+            );
+            let body = graph.ordered_choice(&at, missing, &branches);
+            let map = graph.push(&at, Form::Map, vec![operand, body]);
+            graph.roots.insert((d, s.labels.len() + list), map);
         }
         for (&list, &alias) in &s.direct_templates {
             let at = span(&s.spec.data[list].source_location);

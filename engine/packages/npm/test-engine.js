@@ -95,7 +95,7 @@ assert.equal(pay('7.5').number, '150');
 engine.update(null, 'spec payroll\ndata hours: number\nrule pay: hours * 24', 'payroll.lemma');
 assert.equal(pay('7.5').number, '180');
 
-engine.load('spec shift\ndata hours: number\nspec week\ndata shifts: shift list\nrule total: shifts -> sum hours');
+engine.load('spec shift\ndata hours: number\nspec week\nuses shift\ndata shifts: shift list\nrule total: shifts -> sum hours');
 const week = engine.evaluate({
   spec: 'week', effective,
   data: { now, shifts: [{ hours: 2n }, { hours: '3.25' }] },
@@ -145,4 +145,11 @@ try {
   globalThis.fetch = originalFetch;
 }
 engine.free();
+
+const fleet = new Engine();
+fleet.load('spec van\ndata days: number\nrule cost: days * 95\nspec bicycle\ndata hours: number\nrule cost: hours * 5\nspec fleet\nuses van\nuses courier: bicycle\ndata vehicles: spec list -> options van, courier\nrule total: vehicles -> sum cost');
+const quote = second => fleet.evaluate({ spec: 'fleet', data: { now, vehicles: [{ days: '5', spec: 'van' }, second] } }).results.total;
+assert.deepEqual(quote({ spec: 'courier' }).open, ['vehicles.2.hours']);
+assert.equal(quote({ spec: 'courier', hours: '4' }).number, '495');
+fleet.free();
 console.log('  ok  browser Engine loading, planning, exact inputs, rows, explanations, edits and registry');

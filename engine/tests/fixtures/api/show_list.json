@@ -711,7 +711,7 @@
         {
           "result": {
             "type": "list_command",
-            "command": "with",
+            "command": "add",
             "list": {
               "type": "data",
               "name": "menu"
@@ -826,7 +826,7 @@
         {
           "result": {
             "type": "list_command",
-            "command": "with",
+            "command": "add",
             "list": {
               "type": "data",
               "name": "fares"

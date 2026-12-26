@@ -225,6 +225,11 @@ impl References {
             if scope.request_root == d {
                 refs.rules.entry(d).or_default();
             }
+            for &row in scope.rows.values() {
+                refs.rules
+                    .entry(scopes[row].storage.unwrap_or(row))
+                    .or_default();
+            }
         }
         for (&(d, list), values) in &g.row_wiring {
             if g.request_row(scopes, (d, list)) == d {
@@ -256,12 +261,9 @@ impl References {
                 if let Some(path) = member_path(scopes, d, label) {
                     refs.inputs.entry(path).or_default().push(id);
                 }
-            } else if d == scopes[d].request_root {
+            } else if let Some(rules) = refs.rules.get_mut(&scopes[d].storage.unwrap_or(d)) {
                 if let Some(rule) = scopes[d].spec.rules.get(label - scopes[d].spec.data.len()) {
-                    refs.rules
-                        .entry(d)
-                        .or_default()
-                        .insert(rule.name.clone(), id);
+                    rules.insert(rule.name.clone(), id);
                 }
             }
         }
@@ -453,7 +455,7 @@ pub(super) fn order(g: &mut Graph, scopes: &[Scope]) -> Result<Ordering, Error> 
             context,
         })
     })?;
-    if !recursive.is_empty() || !g.row_wiring.is_empty() {
+    if !groups.is_empty() && (!recursive.is_empty() || !g.row_wiring.is_empty()) {
         nodes.sort_by_key(|&i| groups[i]);
     }
     Ok(Ordering {
@@ -2489,6 +2491,10 @@ pub(crate) fn build(
     if public != 0 {
         scopes[public].select_metadata();
     }
+    // Every direct child of a family can become the schema root at inspection time.
+    let is_public = |site: usize| {
+        site == 0 || (scopes[0].spec.name == "#family" && scopes[site].parent == Some(0))
+    };
     let mut formats = formats;
     let shared_inputs = graph
         .repository_declarations
@@ -2511,7 +2517,7 @@ pub(crate) fn build(
         for (public, scope) in scopes
             .iter()
             .enumerate()
-            .filter(|(d, s)| *d == 0 || (s.parent == Some(0) && scopes[0].spec.name == "#family"))
+            .filter(|(site, _)| is_public(*site))
         {
             for (&name, &label) in &scope.labels {
                 if scope.recursive_template == Some(label) {
@@ -2559,7 +2565,7 @@ pub(crate) fn build(
                 .typed_root(key)
                 .and_then(|typed| results[typed].as_ref()),
         ) {
-            if key.0 == public
+            if is_public(key.0)
                 || out.references.writable.contains_key(&key)
                 || shared_inputs.contains(&key)
             {
@@ -2860,6 +2866,7 @@ pub(crate) fn build(
             .templates
             .keys()
             .chain(&s.repository_rows)
+            .chain(s.variant_rows.keys())
             .chain(
                 s.mapped_children
                     .keys()
@@ -2956,7 +2963,10 @@ pub(crate) fn build(
             });
             if (s.children.contains_key(&label)
                 && matches!(graph.nodes[id].form, Form::Application(_, app, _) if app == label))
-                || configured.is_some_and(|l| !graph.row_versions.contains_key(&s.rows[&l]))
+                || configured.is_some_and(|l| {
+                    !s.variant_rows.contains_key(&l)
+                        && !graph.row_versions.contains_key(&s.rows[&l])
+                })
             {
                 src.applications.insert(label, name.clone());
             }

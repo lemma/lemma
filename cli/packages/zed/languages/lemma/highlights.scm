@@ -23,6 +23,7 @@
   "meta"
 ] @keyword
 
+(spec_list) @type
 (spec_header name: (logical_name) @type)
 (repo_header name: (logical_name) @namespace)
 (data_header name: (data_path) @property)
@@ -45,4 +46,4 @@
   (#match? @function.builtin "^(?i)(sqrt|sin|cos|tan|asin|acos|atan|log|exp|abs|floor|ceil|round)$"))
 
 ((identifier) @keyword.operator
-  (#match? @keyword.operator "^(?i)(help|suggest|unit|trait|minimum|maximum|above|below|lower|upper|precision|option|options|length|key|find|first|last|sum|avg|product|count|min|max|any|all|where|sort|top|asc|desc)$"))
+  (#match? @keyword.operator "^(?i)(help|suggest|default|add|unit|trait|minimum|maximum|above|below|lower|upper|precision|option|options|length|key|find|first|last|sum|avg|product|count|min|max|any|all|where|sort|top|asc|desc)$"))

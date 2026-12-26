@@ -961,6 +961,11 @@ impl ExecutionPlan {
         let (key, site) = self.translate(start, path.iter(), public, host, |d, s, host| {
             let src = &self.sources.definitions[d];
             if let Seg::Application(id) = s {
+                // Storage uses a separate application for each permitted import.
+                // The selected application is the caller's row, at the same path.
+                if public && src.identity.name.starts_with(super::VARIANT_PREFIX) {
+                    return Ok(*s);
+                }
                 if let Some((l, _)) = self.rows.mapped.get(&(d, *id)) {
                     if !public {
                         return Err(PathError::Invalid);

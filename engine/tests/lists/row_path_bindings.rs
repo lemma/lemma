@@ -11,7 +11,7 @@ fn written_rows(binding: &str) -> String {
         "
 spec deel
 data toeslag: number
-  -> with 0
+  -> default 0
 
 spec stap
 uses deel
@@ -22,8 +22,8 @@ rule kosten: bedrag + deel.toeslag
 spec template
 uses stap
 data stappen: stap list
-  -> with naam: \"zagen\"
-  -> with naam: \"boren\"
+  -> add naam: \"zagen\"
+  -> add naam: \"boren\"
 rule totaal: stappen -> sum stappen.kosten
 
 spec probe
@@ -115,14 +115,14 @@ spec knoop
 uses blad
 data naam: text
 data bladen: blad list
-  -> with naam: "zaag", q: 1
-  -> with naam: "boor"
+  -> add naam: "zaag", q: 1
+  -> add naam: "boor"
 rule som: bladen -> sum bladen.q
 
 spec boom
 uses knoop
 data knopen: knoop list
-  -> with naam: "stam"
+  -> add naam: "stam"
 rule som: knopen -> sum knopen.som
 
 spec probe
@@ -143,14 +143,14 @@ fn row_path_filling_a_key_field_sets_the_row_key() {
         r#"
 spec artikel
 data code: text
-  -> with "A"
+  -> default "A"
 data prijs: number
 
 spec winkel
 uses artikel
 data artikelen: artikel list
   -> key code
-  -> with prijs: 5
+  -> add prijs: 5
 
 spec probe
 uses w: winkel
@@ -167,15 +167,15 @@ fn row_path_that_duplicates_a_row_key_is_planning_error() {
         r#"
 spec artikel
 data code: text
-  -> with "A"
+  -> default "A"
 data prijs: number
 
 spec winkel
 uses artikel
 data artikelen: artikel list
   -> key code
-  -> with prijs: 5
-  -> with code: "B", prijs: 7
+  -> add prijs: 5
+  -> add code: "B", prijs: 7
 
 spec probe
 uses w: winkel
@@ -185,7 +185,7 @@ rule aantal: w.artikelen -> count
     );
     assert_contains(
         &error,
-        "source-1.lemma:153..180: duplicate or overlapping literal key",
+        "source-1.lemma:155..181: duplicate or overlapping literal key",
     );
 }
 
@@ -194,7 +194,7 @@ fn row_path_over_a_value_the_row_writes_is_planning_error() {
     let error = load_err(written_rows("\n  -> with stappen.2.naam: \"lakken\""));
     assert_contains(
         &error,
-        "source-1.lemma:310..339: row field is already filled",
+        "source-1.lemma:311..340: row field is already filled",
     );
 }
 
@@ -206,7 +206,7 @@ fn row_path_over_a_value_the_list_dictates_is_planning_error() {
     );
     assert_contains(
         &load_err(&source),
-        "source-1.lemma:330..354: stappen.2.bedrag is already filled",
+        "source-1.lemma:331..355: stappen.2.bedrag is already filled",
     );
 }
 

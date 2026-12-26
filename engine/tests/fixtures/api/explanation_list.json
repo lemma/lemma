@@ -36,7 +36,7 @@
           {
             "file": "coffee_order_lists.lemma",
             "start": 129,
-            "end": 277
+            "end": 275
           }
         ]
       ],
@@ -69,7 +69,7 @@
           {
             "file": "coffee_order_lists.lemma",
             "start": 129,
-            "end": 277
+            "end": 275
           }
         ]
       ],
@@ -104,7 +104,7 @@
           {
             "file": "coffee_order_lists.lemma",
             "start": 129,
-            "end": 277
+            "end": 275
           }
         ],
         [
@@ -112,7 +112,7 @@
           {
             "file": "coffee_order_lists.lemma",
             "start": 129,
-            "end": 277
+            "end": 275
           }
         ]
       ],
@@ -144,7 +144,7 @@
           {
             "file": "coffee_order_lists.lemma",
             "start": 172,
-            "end": 223
+            "end": 222
           }
         ]
       ],
@@ -175,7 +175,7 @@
           {
             "file": "coffee_order_lists.lemma",
             "start": 175,
-            "end": 197
+            "end": 196
           }
         ]
       ],
@@ -237,8 +237,8 @@
           "menu",
           {
             "file": "coffee_order_lists.lemma",
-            "start": 226,
-            "end": 277
+            "start": 225,
+            "end": 275
           }
         ]
       ],
@@ -268,8 +268,8 @@
           "menu",
           {
             "file": "coffee_order_lists.lemma",
-            "start": 229,
-            "end": 248
+            "start": 228,
+            "end": 246
           }
         ]
       ],
@@ -333,7 +333,7 @@
           {
             "file": "coffee_order_lists.lemma",
             "start": 129,
-            "end": 277
+            "end": 275
           }
         ]
       ],
@@ -370,7 +370,7 @@
           {
             "file": "coffee_order_lists.lemma",
             "start": 129,
-            "end": 277
+            "end": 275
           }
         ]
       ],
@@ -405,7 +405,7 @@
           {
             "file": "coffee_order_lists.lemma",
             "start": 129,
-            "end": 277
+            "end": 275
           }
         ]
       ],
@@ -547,8 +547,8 @@
           "ordered",
           {
             "file": "coffee_order_lists.lemma",
-            "start": 311,
-            "end": 326
+            "start": 309,
+            "end": 327
           }
         ]
       ],
@@ -578,8 +578,8 @@
           "ordered",
           {
             "file": "coffee_order_lists.lemma",
-            "start": 279,
-            "end": 326
+            "start": 277,
+            "end": 327
           }
         ]
       ],

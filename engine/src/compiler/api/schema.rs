@@ -199,7 +199,7 @@ fn written_rows(data: &crate::compiler::parsing::LemmaData) -> Option<Vec<Value>
     for command in constraints
         .iter()
         .flatten()
-        .filter(|c| c.command == TypeConstraintCommand::With)
+        .filter(|c| c.command == TypeConstraintCommand::Add)
     {
         for arg in &command.args {
             let CommandArg::Literal(value) = arg else {
@@ -216,10 +216,21 @@ fn written_rows(data: &crate::compiler::parsing::LemmaData) -> Option<Vec<Value>
 /// Return the removed definitions with the ones that replace them.
 fn share_rows(document: &mut Value, defs: &mut BTreeMap<String, Value>) -> Vec<(String, String)> {
     fn references(row: &mut Value) -> impl Iterator<Item = &mut Value> {
-        row["properties"]
-            .as_object_mut()
-            .expect("BUG: input properties are an object")
-            .values_mut()
+        let objects = match row.get("oneOf") {
+            Some(_) => row["oneOf"]
+                .as_array_mut()
+                .expect("BUG: spec list alternatives")
+                .as_mut_slice(),
+            None => std::slice::from_mut(row),
+        };
+        objects
+            .iter_mut()
+            .flat_map(|object| {
+                object["properties"]
+                    .as_object_mut()
+                    .expect("BUG: input properties are an object")
+                    .values_mut()
+            })
             .filter_map(|property| property.get_mut("items")?.get_mut("$ref"))
     }
     let mut shapes = std::collections::HashMap::new();
@@ -305,7 +316,17 @@ impl Builder<'_> {
         let name = match self.names.entry(key) {
             std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::btree_map::Entry::Vacant(entry) => {
-                let title = title(self.plan.spec_at_site(site));
+                let title = if self
+                    .plan
+                    .spec_at_site(site)
+                    .declaration
+                    .name
+                    .starts_with(crate::runtime::VARIANT_PREFIX)
+                {
+                    field.to_owned()
+                } else {
+                    title(self.plan.spec_at_site(site))
+                };
                 let base = format!("LemmaRow_{}", title.replace(['@', '/', ' '], "_"));
                 let mut name = base.clone();
                 while self.allocated.contains_key(&name) {
@@ -422,6 +443,7 @@ impl Builder<'_> {
         if row {
             name.push_str(" row")
         }
+        let mut row_rules = row.then(|| plan.consumers(site));
         let mut properties = Map::new();
         let mut required = Vec::new();
         let mut stack = vec![(site, String::new(), Vec::new(), false)];
@@ -488,8 +510,17 @@ impl Builder<'_> {
                 } else {
                     self.consumers.of_own(vec![node])
                 };
-                let ids = plan.formats.references.inputs.get(&full);
-                let used = ids.is_some_and(|ids| !self.consumers.of_own(ids.clone()).is_empty());
+                // An import that provides a list type also exposes a separate instance.
+                // Its inputs count only when a rule reads that instance.
+                let used = if let Some(local) = &mut row_rules {
+                    path.is_empty() || !local.of(vec![node]).is_empty()
+                } else {
+                    plan.formats
+                        .references
+                        .inputs
+                        .get(&full)
+                        .is_some_and(|ids| !self.consumers.of_own(ids.clone()).is_empty())
+                };
                 let list = plan.formats.member_types[&key].list;
                 let mut property = self.property(key, &full, data, parent, &path);
                 if let Some(bound) = bindings {
@@ -505,7 +536,7 @@ impl Builder<'_> {
                 } else {
                     property["x-lemma-needed-by-rules"] = json!(rules);
                 }
-                if property.get("default").is_none() && !list && (row || used) {
+                if property.get("default").is_none() && !list && used {
                     required.push(full.clone())
                 }
                 properties.insert(full, property);
@@ -530,6 +561,29 @@ impl Builder<'_> {
                 required.push(full.clone())
             }
             properties.insert(full.clone(), property);
+        }
+        if row
+            && plan
+                .spec_at_site(site)
+                .declaration
+                .name
+                .starts_with(crate::runtime::VARIANT_PREFIX)
+        {
+            let mut alternatives = Vec::new();
+            for option in plan.spec_at_site(site).declaration.data.iter().skip(1) {
+                let tag = &option.reference.name;
+                let prefix = format!("{tag}.");
+                let mut fields = Map::new();
+                fields.insert("spec".into(), json!({"const":tag}));
+                for (path, property) in &properties {
+                    if let Some(field) = path.strip_prefix(&prefix) {
+                        fields.insert(field.to_owned(), property.clone());
+                    }
+                }
+                alternatives.push(json!({"type":"object","properties":fields,
+                    "required":["spec"],"additionalProperties":false}));
+            }
+            return json!({"oneOf":alternatives});
         }
         required.sort();
         let mut schema =

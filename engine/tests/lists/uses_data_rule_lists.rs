@@ -409,7 +409,7 @@ fn uses_items_item_list_with_rows_is_error() {
         "{ITEM}
 spec cart
 uses items: item list
-  -> with name: \"Ben\", score: 1500, bonus: 50, ath: 1200
+  -> add name: \"Ben\", score: 1500, bonus: 50, ath: 1200
 "
     ));
     assert_eq!(&err, "source-1.lemma:13:18: `uses items: item list` is not valid; `uses` imports one sealed item Write `uses items: item` for one item, or `data items: item list` for a caller-owned list, or a list-valued rule for a sealed catalog");
@@ -423,7 +423,7 @@ spec cart
 uses item
 rule items:
   item list
-    -> with name: \"Ben\", score: 1500, bonus: 50, ath: 1200
+    -> add name: \"Ben\", score: 1500, bonus: 50, ath: 1200
 rule winners:
   items -> where beat_ath -> count
 "
@@ -476,7 +476,7 @@ fn per_row_key_fills_unbound_field() {
 spec cart
 uses item
 data items: item list
-  -> with name: \"Ben\", score: 1500, ath: 0
+  -> add name: \"Ben\", score: 1500, ath: 0
 rule winners:
   items -> where beat_ath -> count
 "
@@ -505,7 +505,7 @@ spec cart
 uses item
   -> with ath: 0
 data items: item list
-  -> with name: \"Ben\", score: 1500
+  -> add name: \"Ben\", score: 1500
 rule winners:
   items -> where beat_ath -> count
 "
@@ -536,7 +536,7 @@ spec cart
 uses item
   -> with ath: 0
 data items: item list
-  -> with name: \"Ben\", score: 1500
+  -> add name: \"Ben\", score: 1500
 rule winners:
   items -> where beat_ath -> count
 "
@@ -562,7 +562,7 @@ spec cart
 uses item
   -> with ath: 1200
 data items: item list
-  -> with {row}
+  -> add {row}
 rule winners:
   items -> where beat_ath -> count
 "
@@ -573,7 +573,7 @@ rule winners:
     assert_eq!(err.to_string(), "unknown input path items.1.ath");
     assert_eq!(
         load_planning_err(&source("name: \"Ben\", score: 1500, bonus: 50, ath: 1200")),
-        "source-1.lemma:258..267: expected an open row field ath"
+        "source-1.lemma:257..266: expected an open row field ath"
     );
 }
 
@@ -627,7 +627,7 @@ spec cart
 uses item
   -> with ath: 1200
 data items: item list
-  -> with name: \"Ben\", score: 1500
+  -> add name: \"Ben\", score: 1500
 rule winners:
   items -> where beat_ath
 rule n:
@@ -651,9 +651,9 @@ spec cart
 uses item
   -> with ath: 1200
 data low: item list
-  -> with name: \"Ben\", score: 1500
+  -> add name: \"Ben\", score: 1500
 data high: item list
-  -> with name: \"Ben\", score: 1600
+  -> add name: \"Ben\", score: 1600
 rule winners:
   (low -> any beat_ath) and (high -> all beat_ath)
 "
@@ -673,7 +673,7 @@ spec cart
 uses item
 data items: item list
   -> key name
-  -> with name: \"Ben\", score: 1500, bonus: 50, ath: 0
+  -> add name: \"Ben\", score: 1500, bonus: 50, ath: 0
 rule picked:
   (items -> find \"Ben\").score
 "
@@ -696,7 +696,7 @@ spec cart
 uses item
 rule winners:
   item list
-    -> with name: \"Ben\", score: 1500, bonus: 50, ath: 1200
+    -> add name: \"Ben\", score: 1500, bonus: 50, ath: 1200
     -> where beat_ath
     -> count
 "
@@ -720,13 +720,13 @@ spec cart
 uses item
 rule winners:
   item list
-    -> with name: \"Ben\", score: 1500, ath: 1200
+    -> add name: \"Ben\", score: 1500, ath: 1200
     -> where beat_ath
 "
     ));
     assert_eq!(
         &err,
-        "source-1.lemma:185..242: winners row 1 leaves bonus open"
+        "source-1.lemma:185..241: winners row 1 leaves bonus open"
     );
 }
 
@@ -738,7 +738,7 @@ spec cart
 uses item
 rule average:
   item list
-    -> with score: 5
+    -> add score: 5
     -> avg score
 "
     ));
@@ -754,7 +754,7 @@ fn downstream_reader_does_not_reopen_built() {
 spec cart
 uses item
 rule built:
-  item list -> with score: 5, bonus: 2
+  item list -> add score: 5, bonus: 2
 rule later:
   built -> avg scaled
 "
@@ -772,7 +772,7 @@ spec cart
 uses item
   -> with bonus: 2
 rule built:
-  item list -> with score: 5, bonus: 3
+  item list -> add score: 5, bonus: 3
 rule later:
   built -> avg scaled
 "
@@ -784,7 +784,7 @@ spec cart
 uses item
   -> with bonus: 2
 rule built:
-  item list -> with score: 5
+  item list -> add score: 5
 rule later:
   built -> avg scaled
 "
@@ -800,7 +800,7 @@ spec cart
 uses item
 rule average_full:
   item list
-    -> with score: 5, bonus: 2, ath: 0, name: \"x\"
+    -> add score: 5, bonus: 2, ath: 0, name: \"x\"
     -> avg score
 "
     ));
@@ -823,9 +823,9 @@ spec cart
 uses item
 data flag: boolean
 rule total:
-  item list -> with score: 1500, bonus: 50, ath: 1200 -> any beat_ath
+  item list -> add score: 1500, bonus: 50, ath: 1200 -> any beat_ath
   unless flag then
-    item list -> with score: 300, bonus: 10, ath: 1200 -> any beat_ath
+    item list -> add score: 300, bonus: 10, ath: 1200 -> any beat_ath
 "
     ));
     let response = evaluate(&engine, "cart", Data::new());
@@ -847,15 +847,15 @@ uses item
 data extras: item list
 rule menu:
   item list
-    -> with name: \"House\", score: 100, ath: 1200
-    -> with extras
+    -> add name: \"House\", score: 100, ath: 1200
+    -> add extras
 rule winners:
   menu -> where beat_ath
 "
     ));
     assert_eq!(
         &err,
-        "source-1.lemma:205..263: menu row 1 leaves bonus open"
+        "source-1.lemma:205..262: menu row 1 leaves bonus open"
     );
 }
 
@@ -866,9 +866,9 @@ fn two_item_lists_in_one_rule_both_finished() {
 spec cart
 uses item
 rule winners:
-  (item list -> with score: 1500, bonus: 50, ath: 1200 -> any beat_ath)
+  (item list -> add score: 1500, bonus: 50, ath: 1200 -> any beat_ath)
   and
-  (item list -> with score: 1600, bonus: 10, ath: 1200 -> all beat_ath)
+  (item list -> add score: 1600, bonus: 10, ath: 1200 -> all beat_ath)
 "
     );
     let partial = document::load_ok(&code);
@@ -901,9 +901,9 @@ fn two_item_lists_first_row_must_be_closed() {
 spec cart
 uses item
 rule winners:
-  (item list -> with score: 1500, ath: 1200 -> any beat_ath)
+  (item list -> add score: 1500, ath: 1200 -> any beat_ath)
   and
-  (item list -> with score: 1600, bonus: 10, ath: 1200 -> all beat_ath)
+  (item list -> add score: 1600, bonus: 10, ath: 1200 -> all beat_ath)
 "
     );
     let error = document::plan_all(&mut Engine::new(), &code).unwrap_err();
@@ -931,8 +931,8 @@ uses menu_item
 rule menu:
   menu_item list
     -> key drink
-    -> with drink: "espresso", price: 2.50
-    -> with drink: "latte",    price: 3.50
+    -> add drink: "espresso", price: 2.50
+    -> add drink: "latte",    price: 3.50
 data ordered: menu.drink
 rule selected_drink:
   menu -> find ordered
@@ -940,7 +940,7 @@ rule selected_drink:
     );
     assert_eq!(
         &err,
-        "source-1.lemma:250..274: 'menu' is not a `uses` import alias"
+        "source-1.lemma:248..272: 'menu' is not a `uses` import alias"
     );
 }
 
@@ -958,8 +958,8 @@ uses menu_item
 rule menu:
   menu_item list
     -> key drink
-    -> with drink: "espresso", price: 2.50
-    -> with drink: "latte",    price: 3.50
+    -> add drink: "espresso", price: 2.50
+    -> add drink: "latte",    price: 3.50
 data ordered: menu_item.drink
 rule selected_drink:
   (menu -> find ordered).drink
@@ -1029,8 +1029,8 @@ uses rate
 rule rates:
   rate list
     -> key band
-    -> with band: 0...2, price: 5
-    -> with band: 2...10, price: 7
+    -> add band: 0...2, price: 5
+    -> add band: 2...10, price: 7
 rule cost:
   (rates -> find 1).price
 "#,
@@ -1059,8 +1059,8 @@ uses item
 data extras: item list
 rule menu:
   item list
-    -> with name: \"House\", score: 100, bonus: 0, ath: 1200
-    -> with extras
+    -> add name: \"House\", score: 100, bonus: 0, ath: 1200
+    -> add extras
 rule winners:
   menu -> where beat_ath
 rule n:
@@ -1098,11 +1098,11 @@ spec cart
 uses item
   -> with ath: 1200
 rule house:
-  item list -> with score: 100, bonus: 0
+  item list -> add score: 100, bonus: 0
 rule guests:
-  item list -> with score: 1500, bonus: 50
+  item list -> add score: 1500, bonus: 50
 rule menu:
-  house -> with guests
+  house -> add guests
 rule n:
   menu -> count
 "
@@ -1121,7 +1121,7 @@ uses item
 data low: item list
 data high: item list
 rule joined:
-  low -> with high
+  low -> add high
 rule n:
   joined -> count
 "
@@ -1162,7 +1162,7 @@ uses ada: item
 uses grace: item
   -> with name: \"Grace\", score: 1600, bonus: 10, ath: 0
 rule staff:
-  item list -> with ada, grace
+  item list -> add ada, grace
 rule total:
   staff -> sum score
 "
@@ -1186,7 +1186,7 @@ uses ada: item
 uses grace: item
   -> with name: \"Grace\", score: 1600, bonus: 10, ath: 0
 rule staff:
-  item list -> with ada, grace
+  item list -> add ada, grace
 rule total:
   staff -> sum scaled
 "
@@ -1207,7 +1207,7 @@ data n: number
 
 spec catalog
 uses row
-rule rows: row list -> with n: 5
+rule rows: row list -> add n: 5
 
 spec consumer
 uses row
@@ -1277,7 +1277,7 @@ data lines: line list
 spec catalog
 uses other
 data rows: other list
-  -> with name: "x"
+  -> add name: "x"
 spec wrapper
 uses catalog
 uses o: order
@@ -1286,7 +1286,7 @@ uses o: order
     );
     assert_eq!(
         &err,
-        "source-1.lemma:209..233: row type or key does not match the receiving list"
+        "source-1.lemma:208..232: row type or key does not match the receiving list"
     );
 }
 
@@ -1299,7 +1299,7 @@ data n: number
 
 spec catalog
 uses row
-rule rows: row list -> with n: 5
+rule rows: row list -> add n: 5
 
 spec consumer
 uses row
@@ -1482,8 +1482,8 @@ spec catalog
 uses row
 rule rows:
   row list
-  -> with n: 2
-  -> with n: 3
+  -> add n: 2
+  -> add n: 3
 
 spec consumer
 uses row
@@ -1574,7 +1574,7 @@ spec radio
 data band: text
 data countries: text list
 data services: text list
-  -> with "voice", "sms"
+  -> add "voice", "sms"
 rule country_count: countries -> count
 rule service_count: services -> count
 
@@ -1583,7 +1583,7 @@ uses radio
 rule radios:
   radio list
   -> key band
-  -> with band: "B20"
+  -> add band: "B20"
 rule countries_served: radios -> sum country_count
 rule services_available: radios -> sum service_count
 "#,
@@ -1608,7 +1608,7 @@ uses radio
 rule radios:
   radio list
   -> key band
-  -> with band: "B20", bandwidth: 20 megahertz
+  -> add band: "B20", bandwidth: 20 megahertz
 rule total_bandwidth: radios -> sum bandwidth
 "#,
     );
@@ -1630,8 +1630,8 @@ spec payroll
 uses employee
 rule staff:
   employee list
-  -> with salary: 3000
-  -> with salary: 5000
+  -> add salary: 3000
+  -> add salary: 5000
 rule total: staff -> sum tax
 "#,
     );
@@ -1656,12 +1656,12 @@ spec subscription
 uses service
 data plan: text
 data services: service list
-  -> with name: "voice"
+  -> add name: "voice"
 spec catalog
 uses subscription
 rule plans:
   subscription list
-  -> with plan: "prepaid"
+  -> add plan: "prepaid"
 "#,
         "plans",
         "price",

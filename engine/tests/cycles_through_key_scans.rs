@@ -36,7 +36,7 @@ data price: number
 spec shop
 uses item
 data items: item list
-  -> with code: r, price: 1
+  -> add code: r, price: 1
 rule r: "a"
   unless (items -> key code -> count) > 5 then "b"
 "#,
@@ -54,7 +54,7 @@ data price: number
 spec shop
 uses item
 data items: item list
-  -> with code: r, price: 1
+  -> add code: r, price: 1
 rule r: "a"
   unless (items -> key code -> find "b").price > 0 then "b"
 "#,
@@ -73,7 +73,7 @@ spec shop
 uses item
 data items: item list
   -> key code
-  -> with code: r, price: 1
+  -> add code: r, price: 1
 rule r: "a"
   unless (items -> find "b").price > 0 then "b"
 "#,
@@ -93,7 +93,7 @@ spec shop
 uses item
 data items: item list
   -> key code
-  -> with code: r, price: 1
+  -> add code: r, price: 1
 rule r: "a"
   unless (items -> find "b").price > 0 then "b"
 "#,
@@ -130,16 +130,16 @@ data price: number
 spec shop
 uses item
 data items: item list
-  -> with code: second_code, price: 4
-  -> with code: "c", price: 7
+  -> add code: second_code, price: 4
+  -> add code: "c", price: 7
 rule second_code: "b"
 rule found: (items -> key code -> find "b").price
 "#;
     assert_eq!(value(code, "shop", "found"), 4);
     let declared = code
         .replace(
-            "  -> with code: second_code",
-            "  -> key code\n  -> with code: second_code",
+            "  -> add code: second_code",
+            "  -> key code\n  -> add code: second_code",
         )
         .replace("items -> key code -> find", "items -> find");
     assert_eq!(value(&declared, "shop", "found"), 4);
@@ -158,7 +158,7 @@ data price: number
 spec catalog
 uses item
 data items: item list
-  -> with code: r, price: 1
+  -> add code: r, price: 1
 rule r: "a"
   unless (items -> key code -> count) > 5 then "b"
 
@@ -183,7 +183,7 @@ data price: number
 spec shop
 uses item
 data items: item list
-  -> with code: r, price: 1
+  -> add code: r, price: 1
 rule r: "a"
   unless (items -> key code -> top 5 -> find "b").price > 0 then "b"
 "#,
@@ -206,8 +206,8 @@ spec shop
 uses tier
 data tiers: tier list
   -> key band
-  -> with band: 0 eur...10 eur, fee: 2, gbp_rate: s
-  -> with band: 10 eur...20 eur, fee: 3, gbp_rate: s
+  -> add band: 0 eur...10 eur, fee: 2, gbp_rate: s
+  -> add band: 10 eur...20 eur, fee: 3, gbp_rate: s
 rule s: (tiers -> find 5 eur).fee
 "#;
     let plan = plan(code, "shop").unwrap();
@@ -277,7 +277,7 @@ rule keyed: items -> key code -> count
 spec shop
 uses item
 data mine: item list
-  -> with code: r, price: 1
+  -> add code: r, price: 1
 uses c: catalog
   -> with items: mine
 rule r: "a"
@@ -302,8 +302,8 @@ rule fee: selected.price
 spec shop
 uses item
 data mine: item list
-  -> with code: "a", price: 4
-  -> with code: second_code, price: 7
+  -> add code: "a", price: 4
+  -> add code: second_code, price: 7
 uses c: catalog
   -> with items: mine
 rule second_code: "b"
@@ -332,7 +332,7 @@ spec shop
 uses tier
 data tiers: tier list
   -> key code
-  -> with code: "gold", fee: 6, minimum: selected
+  -> add code: "gold", fee: 6, minimum: selected
 rule selected: (tiers -> find "gold").fee
 rule due: (tiers -> first).net
 "#;

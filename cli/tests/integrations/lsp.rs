@@ -147,7 +147,7 @@ data score: number
 spec cart
 uses item
 data items: item list
-  -> with score: 3
+  -> add score: 3
 rule average:
   items -> avg score
 "#;

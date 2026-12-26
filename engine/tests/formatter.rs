@@ -659,16 +659,16 @@ spec coffee_order
 uses menu_item
 data menu: menu_item list
   -> key drink
-  -> with drink: "espresso", price: 1
+  -> add drink: "espresso", price: 1
 "#;
     let formatted = format_source(source, SourceType::Volatile).expect("format");
     let key = formatted.find("-> key drink").expect("key");
-    let with = formatted.find("-> with").expect("with");
-    assert!(key < with, "key before with, got:\n{formatted}");
+    let add = formatted.find("-> add").expect("add");
+    assert!(key < add, "key before add, got:\n{formatted}");
 }
 
 #[test]
-fn list_with_before_key_is_format_error() {
+fn list_add_before_key_is_format_error() {
     let source = r#"
 spec menu_item
 data drink: text
@@ -677,24 +677,24 @@ data price: number
 spec coffee_order
 uses menu_item
 data menu: menu_item list
-  -> with drink: "espresso", price: 1
+  -> add drink: "espresso", price: 1
   -> key drink
 "#;
-    let err = format_source(source, SourceType::Volatile).expect_err("with before key");
+    let err = format_source(source, SourceType::Volatile).expect_err("add before key");
     let message = err.to_string();
     assert!(
-        message.contains("key") && message.contains("with"),
-        "expected key-before-with error, got: {message}"
+        message.contains("key") && message.contains("add"),
+        "expected key-before-add error, got: {message}"
     );
 }
 
-/// Inline `-> with` lines that carry every named field; used to assert equal column starts.
-fn inline_with_rows<'a>(formatted: &'a str, fields: &[&str]) -> Vec<&'a str> {
+/// Inline `-> add` lines that carry every named field; used to assert equal column starts.
+fn inline_rows<'a>(formatted: &'a str, fields: &[&str]) -> Vec<&'a str> {
     formatted
         .lines()
         .filter(|line| {
             let trimmed = line.trim_start();
-            trimmed.starts_with("-> with ")
+            trimmed.starts_with("-> add ")
                 && fields
                     .iter()
                     .all(|field| trimmed.contains(&format!("{field}:")))
@@ -702,11 +702,11 @@ fn inline_with_rows<'a>(formatted: &'a str, fields: &[&str]) -> Vec<&'a str> {
         .collect()
 }
 
-fn assert_with_columns_align(formatted: &str, fields: &[&str]) {
-    let rows = inline_with_rows(formatted, fields);
+fn assert_row_columns_align(formatted: &str, fields: &[&str]) {
+    let rows = inline_rows(formatted, fields);
     assert!(
         rows.len() >= 2,
-        "need at least two inline -> with rows, got:\n{formatted}"
+        "need at least two inline -> add rows, got:\n{formatted}"
     );
     for field in fields {
         let needle = format!("{field}:");
@@ -735,18 +735,18 @@ data price: number
 spec coffee_order
 uses menu_item
 data menu: menu_item list
-  -> with drink: "a", price: 2.50
-  -> with drink: "espresso", price: 3
+  -> add drink: "a", price: 2.50
+  -> add drink: "espresso", price: 3
 "#;
     let formatted = format_source(source, SourceType::Volatile).expect("format");
-    assert_with_columns_align(&formatted, &["drink", "price"]);
+    assert_row_columns_align(&formatted, &["drink", "price"]);
     let espresso = formatted.find("espresso").expect("espresso");
     let short = formatted.find("\"a\"").expect("short drink");
     assert!(short < espresso, "{formatted}");
 }
 
 #[test]
-fn long_aligned_row_stays_one_line_per_with() {
+fn long_aligned_row_stays_one_line_per_add() {
     let source = r#"
 spec menu_item
 data drink: text
@@ -757,13 +757,13 @@ data price: number
 spec coffee_order
 uses menu_item
 data menu: menu_item list
-  -> with drink: "single-origin espresso from the highlands", description: "a very long tasting note that will not fit", origin: "ethiopia", price: 4.50
-  -> with drink: "house blend", description: "short", origin: "brazil", price: 3
+  -> add drink: "single-origin espresso from the highlands", description: "a very long tasting note that will not fit", origin: "ethiopia", price: 4.50
+  -> add drink: "house blend", description: "short", origin: "brazil", price: 3
 "#;
     let formatted = format_source(source, SourceType::Volatile).expect("format");
-    let rows = inline_with_rows(&formatted, &["drink", "description", "origin", "price"]);
+    let rows = inline_rows(&formatted, &["drink", "description", "origin", "price"]);
     assert_eq!(rows.len(), 2, "aligned rows stay inline, got:\n{formatted}");
-    assert_with_columns_align(&formatted, &["drink", "description", "origin", "price"]);
+    assert_row_columns_align(&formatted, &["drink", "description", "origin", "price"]);
     assert!(
         rows.iter().all(|line| line.len() > 56),
         "fixture rows must exceed MAX_COLS so the width gate is exercised:\n{formatted}"
@@ -781,8 +781,8 @@ data price: number
 spec coffee_order
 uses menu_item
 data menu: menu_item list
-  -> with drink: "single-origin espresso from the highlands", description: "a very long tasting note that will not fit", price: 4.50
-  -> with price: 12.50, description: "another very long tasting note that forces wrap", drink: "house blend from the valley"
+  -> add drink: "single-origin espresso from the highlands", description: "a very long tasting note that will not fit", price: 4.50
+  -> add price: 12.50, description: "another very long tasting note that forces wrap", drink: "house blend from the valley"
 "#;
     let formatted = format_source(source, SourceType::Volatile).expect("format");
     assert!(
@@ -809,16 +809,16 @@ data price: number
 spec coffee_order
 uses menu_item
 data menu: menu_item list
-  -> with drink: "a", origin: "ethiopia highlands estate", price: 4.50
-  -> with drink: "single-origin espresso", origin: "br", price: 3
+  -> add drink: "a", origin: "ethiopia highlands estate", price: 4.50
+  -> add drink: "single-origin espresso", origin: "br", price: 3
 "#;
     let formatted = format_source(source, SourceType::Volatile).expect("format");
     assert_eq!(
-        inline_with_rows(&formatted, &["drink", "origin", "price"]).len(),
+        inline_rows(&formatted, &["drink", "origin", "price"]).len(),
         2,
         "{formatted}"
     );
-    assert_with_columns_align(&formatted, &["drink", "origin", "price"]);
+    assert_row_columns_align(&formatted, &["drink", "origin", "price"]);
 }
 
 #[test]
@@ -834,8 +834,8 @@ spec catalog
 rule jeugd:
   jeugdrij list
   -> key ingang, schaal, jaren
-  -> with ingang: 2025-07-01, schaal: "C", jaren: 15...16, bedrag: 6.58
-  -> with ingang: 2025-07-01, schaal: "C", jaren: 16...17, bedrag: 8.04
+  -> add ingang: 2025-07-01, schaal: "C", jaren: 15...16, bedrag: 6.58
+  -> add ingang: 2025-07-01, schaal: "C", jaren: 16...17, bedrag: 8.04
 "#;
     let formatted = format_source(source, SourceType::Volatile).expect("format");
     assert!(
@@ -843,15 +843,15 @@ rule jeugd:
         "catalog spine is multi-line, got:\n{formatted}"
     );
     assert_eq!(
-        inline_with_rows(&formatted, &["ingang", "schaal", "jaren", "bedrag"]).len(),
+        inline_rows(&formatted, &["ingang", "schaal", "jaren", "bedrag"]).len(),
         2,
         "{formatted}"
     );
-    assert_with_columns_align(&formatted, &["ingang", "schaal", "jaren", "bedrag"]);
+    assert_row_columns_align(&formatted, &["ingang", "schaal", "jaren", "bedrag"]);
     assert!(
         !formatted
             .lines()
-            .any(|line| line.contains("-> key") && line.contains("-> with")),
+            .any(|line| line.contains("-> key") && line.contains("-> add")),
         "key and with must not share a line, got:\n{formatted}"
     );
 }
@@ -867,10 +867,10 @@ data c: number
 
 spec catalog
 rule table:
-  row list -> key a -> with a: 1, b: 2, c: 3"#,
+  row list -> key a -> add a: 1, b: 2, c: 3"#,
     );
     for i in 2..=64 {
-        source.push_str(&format!(" -> with a: {i}, b: {}, c: {}", i + 1, i + 2));
+        source.push_str(&format!(" -> add a: {i}, b: {}, c: {}", i + 1, i + 2));
     }
     source.push('\n');
 
@@ -881,22 +881,22 @@ rule table:
         elapsed.as_secs() < 2,
         "catalog format must stay bounded, took {elapsed:?}"
     );
-    let with_lines = formatted
+    let add_lines = formatted
         .lines()
-        .filter(|line| line.trim_start().starts_with("-> with "))
+        .filter(|line| line.trim_start().starts_with("-> add "))
         .count();
     assert_eq!(
-        with_lines, 64,
-        "expected one -> with line per row, got:\n{formatted}"
+        add_lines, 64,
+        "expected one -> add line per row, got:\n{formatted}"
     );
     assert!(
         !formatted.lines().any(|line| {
-            let n = line.matches("-> with").count();
+            let n = line.matches("-> add").count();
             n > 1
         }),
-        "aligned catalog must not keep many -> with on one line, got:\n{formatted}"
+        "aligned catalog must not keep many -> add on one line, got:\n{formatted}"
     );
-    assert_with_columns_align(&formatted, &["a", "b", "c"]);
+    assert_row_columns_align(&formatted, &["a", "b", "c"]);
 }
 
 #[test]
@@ -904,7 +904,7 @@ fn comma_list_wraps_with_deeper_indent() {
     let source = r#"
 spec fares_card
 data fares: number list
-  -> with 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
+  -> add 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
 "#;
     let formatted = format_source(source, SourceType::Volatile).expect("format");
     assert!(formatted.contains(","), "{formatted}");
@@ -991,11 +991,11 @@ spec parcel
 uses rate
 data standard_rates: rate list
   -> key band
-  -> with band: "light"
+  -> add band: "light"
 uses rate
 data express_rates: rate list
   -> key band
-  -> with band: "light"
+  -> add band: "light"
 data express: boolean
 rule rates:
   standard_rates
@@ -1010,7 +1010,7 @@ rule rates:
 
 #[test]
 fn command_argument_canonical_form() {
-    let spec = "spec t data money: measure -> unit eur: 1.00 data fares: money list -> with 1 eur data take: number";
+    let spec = "spec t data money: measure -> unit eur: 1.00 data fares: money list -> add 1 eur data take: number";
     for (input, expected) in [
         ("fares -> top (take)", "fares -> top take"),
         ("fares -> top(2)", "fares -> top 2"),
@@ -1072,7 +1072,7 @@ data salary: number
 spec payroll
 uses employee
 data staff: employee list
-  -> with salary: 1
+  -> add salary: 1
 rule top_salary:
   staff -> sort salary desc -> first
 "#;

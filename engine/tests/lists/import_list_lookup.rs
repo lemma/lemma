@@ -16,7 +16,7 @@ spec tabel
 uses rij
 data rijen: rij list
   -> key sleutel
-  -> with sleutel: "c", bedrag: 1
+  -> add sleutel: "c", bedrag: 1
 
 spec loon
 uses tabellen: tabel
@@ -41,7 +41,7 @@ data bedrag: number
 spec tabel
 uses rijen: rij list
   -> key sleutel
-  -> with sleutel: "c", bedrag: 1
+  -> add sleutel: "c", bedrag: 1
 
 spec loon
 uses tabellen: tabel
@@ -180,7 +180,7 @@ uses rij
 data toeslag: number
 data rijen: rij list
   -> key sleutel
-  -> with sleutel: "c", bedrag: toeslag
+  -> add sleutel: "c", bedrag: toeslag
 
 spec loon
 uses tabellen: tabel
@@ -215,7 +215,7 @@ uses rij
 rule rijen:
   rij list
     -> key sleutel
-    -> with sleutel: "c", bedrag: 1
+    -> add sleutel: "c", bedrag: 1
 
 spec loon
 uses tabellen: tabel
@@ -245,8 +245,8 @@ spec sheet
 uses entry
 data rows: entry list
   -> key code
-  -> with code: "c", amount: 1
-  -> with code: "d", amount: 4
+  -> add code: "c", amount: 1
+  -> add code: "d", amount: 4
 
 spec reader
 uses sheet
@@ -277,8 +277,8 @@ spec sheet
 uses entry
 data rows: entry list
   -> key group, code
-  -> with group: "a", code: "1", amount: 3
-  -> with group: "a", code: "2", amount: 8
+  -> add group: "a", code: "1", amount: 3
+  -> add group: "a", code: "2", amount: 8
 
 spec reader
 uses sheet
@@ -312,7 +312,7 @@ spec sheet
 uses entry
 data rows: entry list
   -> key code
-  -> with code: "c"
+  -> add code: "c"
 
 spec reader
 uses sheet
@@ -347,7 +347,7 @@ uses entry
   -> with amount: 1
 data rows: entry list
   -> key code
-  -> with code: "c"
+  -> add code: "c"
 
 spec reader
 uses sheet
@@ -383,7 +383,7 @@ spec sheet
 uses entry
 data rows: entry list
   -> key code
-  -> with code: "c"
+  -> add code: "c"
 
 spec reader
 uses entry
@@ -420,7 +420,7 @@ uses entry
   -> with amount: 1
 data rows: entry list
   -> key code
-  -> with code: "c"
+  -> add code: "c"
 
 spec reader
 uses entry
@@ -453,7 +453,7 @@ uses entry
 data factor: number
 data rows: entry list
   -> key code
-  -> with code: "c", amount: factor
+  -> add code: "c", amount: factor
 
 spec reader
 uses sheet
@@ -486,7 +486,7 @@ spec inner
 uses entry
 data rows: entry list
   -> key code
-  -> with code: "c", amount: 1
+  -> add code: "c", amount: 1
 
 spec sheet
 uses inner
@@ -516,7 +516,7 @@ uses entry
   -> with amount: 1
 data rows: entry list
   -> key code
-  -> with code: "c"
+  -> add code: "c"
 
 spec reader
 uses entry

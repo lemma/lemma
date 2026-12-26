@@ -3,7 +3,7 @@ data low: number
 data high: number
 data base: number list
 rule offered:
-  base -> with low -> with high
+  base -> add low -> add high
 data tier: number
   -> options 1, 2
   -> options offered

@@ -285,13 +285,13 @@ bound_tests! {
     uses_with_data: "uses target\n    -> with a: rate", "target.{}";
     uses_with_rule: "uses target\n    -> with a: rule_rate", "target.{}";
     uses_with_branches: "uses target\n    -> with a: chosen", "target.{}";
-    spec_written_row_with_data: "uses target\ndata rows: target list\n    -> with a: rate", "(rows -> first).{}";
-    spec_written_row_with_rule: "uses target\ndata rows: target list\n    -> with a: rule_rate", "(rows -> first).{}";
-    spec_written_row_with_branches: "uses target\ndata rows: target list\n    -> with a: chosen", "(rows -> first).{}";
-    rule_made_row_with_data: "uses target\nrule rows: target list\n    -> with a: rate", "(rows -> first).{}";
-    rule_made_row_with_rule: "uses target\nrule rows: target list\n    -> with a: rule_rate", "(rows -> first).{}";
-    rule_made_row_with_literal: "uses target\nrule rows: target list\n    -> with a: 100 kcal_per_lap", "(rows -> first).{}";
-    rule_made_row_with_branches: "uses target\nrule rows: target list\n    -> with a: chosen", "(rows -> first).{}";
+    spec_written_row_with_data: "uses target\ndata rows: target list\n    -> add a: rate", "(rows -> first).{}";
+    spec_written_row_with_rule: "uses target\ndata rows: target list\n    -> add a: rule_rate", "(rows -> first).{}";
+    spec_written_row_with_branches: "uses target\ndata rows: target list\n    -> add a: chosen", "(rows -> first).{}";
+    rule_made_row_with_data: "uses target\nrule rows: target list\n    -> add a: rate", "(rows -> first).{}";
+    rule_made_row_with_rule: "uses target\nrule rows: target list\n    -> add a: rule_rate", "(rows -> first).{}";
+    rule_made_row_with_literal: "uses target\nrule rows: target list\n    -> add a: 100 kcal_per_lap", "(rows -> first).{}";
+    rule_made_row_with_branches: "uses target\nrule rows: target list\n    -> add a: chosen", "(rows -> first).{}";
     provider_with_data: "uses reader\n    -> with target.a: rate", "reader.{}";
     provider_with_rule: "uses reader\n    -> with target.a: rule_rate", "reader.{}";
     provider_with_branches: "uses reader\n    -> with target.a: chosen", "reader.{}";
@@ -301,8 +301,8 @@ bound_tests! {
 #[test]
 fn sums_over_rows_bound_to_an_extension() {
     for rows in [
-        "data rows: target list\n    -> with a: rate",
-        "rule rows: target list\n    -> with a: rate",
+        "data rows: target list\n    -> add a: rate",
+        "rule rows: target list\n    -> add a: rate",
     ] {
         for (member, expected) in [("as_is", 2), ("doubled", 4), ("plus", 3), ("branch", 2)] {
             let result = bound_result(&format!("uses target\n{rows}"), "rows -> sum {}", member);
@@ -316,8 +316,8 @@ fn sums_over_rows_bound_to_an_extension() {
 #[test]
 fn an_instance_bound_to_an_extension_as_result() {
     for rows in [
-        "data rows: target list\n    -> with a: rate",
-        "rule rows: target list\n    -> with a: rate",
+        "data rows: target list\n    -> add a: rate",
+        "rule rows: target list\n    -> add a: rate",
     ] {
         let code = format!("{BOUND}\nuses target\n{rows}\nrule result:\n    rows\n");
         let answer = document::load_ok(code)

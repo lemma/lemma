@@ -3252,7 +3252,7 @@ impl Graph {
                 c.command,
                 TypeConstraintCommand::Help
                     | TypeConstraintCommand::Unit
-                    | TypeConstraintCommand::With
+                    | TypeConstraintCommand::Default | TypeConstraintCommand::Add
                     | TypeConstraintCommand::Suggest
                     | TypeConstraintCommand::Trait
             )))

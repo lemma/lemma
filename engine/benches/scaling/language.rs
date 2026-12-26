@@ -104,7 +104,7 @@ pub fn language(c: &mut Criterion) {
             writeln!(miss, "  unless x is {} then {i}", i + 3).unwrap();
             let key = size - i;
             writeln!(descending, "  unless x is {key} then {key}").unwrap();
-            writeln!(list, "  -> with price: {}", i + 1).unwrap();
+            writeln!(list, "  -> add price: {}", i + 1).unwrap();
         }
         for source in [&mut chain, &mut independent] {
             writeln!(source, "rule total: r{}", size - 1).unwrap();
@@ -123,7 +123,7 @@ pub fn language(c: &mut Criterion) {
             .collect::<Vec<_>>()
             .join(", ");
         let cells = prepare(&format!(
-            "spec invoice\ndata prices: number list -> with {prices}\nrule total: prices -> sum"
+            "spec invoice\ndata prices: number list -> add {prices}\nrule total: prices -> sum"
         ));
         let mut group = c.benchmark_group("language/list");
         group.bench_function(BenchmarkId::new("cell", size), |b| {

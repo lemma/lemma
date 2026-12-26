@@ -123,15 +123,8 @@ export interface ShowProperty {
   "allOf"?: Array<{   "items": {   "pattern": string; }; }>;
 }
 
-export interface ShowRow {
-  "title": string;
-  "description"?: string;
-  "type": "object";
-  "additionalProperties": true;
-  "properties": Record<string, ShowProperty>;
-  "required": Array<string>;
-  "propertyNames"?: {   "enum": Array<string>; };
-}
+export type ShowRow = {   "title": string;   "description"?: string;   "type": "object";   "additionalProperties": true;   "properties": Record<string, ShowProperty>;   "required": Array<string>;   "propertyNames"?: {   "enum": Array<string>; }; }
+  | {   "oneOf": Array<{   "type": "object";   "properties": {   "spec": {   "const": string; };   [key: string]: ShowProperty | {   "const": string; }; };   "required": ["spec"];   "additionalProperties": false; }>; };
 
 export type Scalar = {   "result": string;   "number": string; }
   | {   "result": string;   "boolean": boolean; }
@@ -158,7 +151,7 @@ export type ShowExpression = Literal
   | {   "field": string;   "value": ShowExpression;   "type": "row_field_value"; }
   | {   "type": "row_value"; }
   | {   "message"?: string;   "type": "veto"; }
-  | {   "list": ShowExpression;   "args": Array<ShowExpression>;   "command": "key" | "with" | "first" | "last" | "find" | "sum" | "avg" | "product" | "min" | "max" | "count" | "any" | "all" | "where" | "top";   "type": "list_command"; }
+  | {   "list": ShowExpression;   "args": Array<ShowExpression>;   "command": "key" | "add" | "first" | "last" | "find" | "sum" | "avg" | "product" | "min" | "max" | "count" | "any" | "all" | "where" | "top";   "type": "list_command"; }
   | {   "list": ShowExpression;   "args": Array<ShowExpression>;   "command": "sort";   "direction": "asc" | "desc";   "type": "list_command"; }
   | {   "type": "and" | "or";   "operands": Array<ShowExpression>; }
   | {   "first": ShowExpression;   "steps": Array<{   "op": "add" | "subtract" | "multiply" | "divide" | "modulo" | "power";   "operand": ShowExpression; }>;   "type": "arithmetic"; }

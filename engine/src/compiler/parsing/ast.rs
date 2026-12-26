@@ -491,7 +491,7 @@ pub enum ExpressionKind {
     ListType {
         element: ParentType,
     },
-    /// `list` without a type: a list of the instances that `-> with` names.
+    /// `spec list`: a list of the instances that `-> add` names.
     List,
     /// Postfix `->` list command: `fares -> sum`, `fares -> where >= 100 eur`.
     ListCommand {
@@ -601,7 +601,7 @@ impl ListCommand {
         use ListCommand::*;
         match self {
             Key { .. } => "key",
-            With { .. } => "with",
+            Add { .. } => "add",
             First => "first",
             Last => "last",
             Find { .. } => "find",
@@ -639,9 +639,9 @@ impl ListCommand {
                 }
             }
             ListCommand::Top { n } => f(*n),
-            ListCommand::With { rows } => match rows {
-                ListWithRows::Values(values) => values.iter().copied().for_each(f),
-                ListWithRows::FieldPairs(pairs) => pairs.iter().for_each(|(_, value)| f(*value)),
+            ListCommand::Add { rows } => match rows {
+                ListAddRows::Values(values) => values.iter().copied().for_each(f),
+                ListAddRows::FieldPairs(pairs) => pairs.iter().for_each(|(_, value)| f(*value)),
             },
         }
     }
@@ -666,9 +666,9 @@ impl ListCommand {
                 }
             }
             ListCommand::Top { n } => vec![n],
-            ListCommand::With { rows } => match rows {
-                ListWithRows::Values(values) => values.iter_mut().collect(),
-                ListWithRows::FieldPairs(pairs) => {
+            ListCommand::Add { rows } => match rows {
+                ListAddRows::Values(values) => values.iter_mut().collect(),
+                ListAddRows::FieldPairs(pairs) => {
                     pairs.iter_mut().map(|(_, value)| value).collect()
                 }
             },
@@ -716,8 +716,8 @@ pub enum ListCommand {
     Top {
         n: ExprId,
     },
-    With {
-        rows: ListWithRows,
+    Add {
+        rows: ListAddRows,
     },
     /// `-> key a, b` on a Spec-element list expression.
     Key {
@@ -754,9 +754,9 @@ pub enum ListPredicateForm {
     Instance,
 }
 
-/// `-> with` rows on a list expression.
+/// `-> add` rows on a list expression.
 #[derive(Debug, Clone, PartialEq)]
-pub enum ListWithRows {
+pub enum ListAddRows {
     Values(Vec<ExprId>),
     FieldPairs(Vec<(Reference, ExprId)>),
 }
@@ -1171,7 +1171,8 @@ impl fmt::Display for CommandArg {
 pub enum TypeConstraintCommand {
     Help,
     Suggest,
-    With,
+    Default,
+    Add,
     Unit,
     Trait,
     Minimum,
@@ -1191,7 +1192,8 @@ impl fmt::Display for TypeConstraintCommand {
         let s = match self {
             TypeConstraintCommand::Help => "help",
             TypeConstraintCommand::Suggest => "suggest",
-            TypeConstraintCommand::With => "with",
+            TypeConstraintCommand::Default => "default",
+            TypeConstraintCommand::Add => "add",
             TypeConstraintCommand::Unit => "unit",
             TypeConstraintCommand::Trait => "trait",
             TypeConstraintCommand::Minimum => "minimum",
@@ -1216,7 +1218,8 @@ pub fn try_parse_type_constraint_command(s: &str) -> Option<TypeConstraintComman
     match s.trim() {
         s if s.eq_ignore_ascii_case("help") => Some(TypeConstraintCommand::Help),
         s if s.eq_ignore_ascii_case("suggest") => Some(TypeConstraintCommand::Suggest),
-        s if s.eq_ignore_ascii_case("with") => Some(TypeConstraintCommand::With),
+        s if s.eq_ignore_ascii_case("default") => Some(TypeConstraintCommand::Default),
+        s if s.eq_ignore_ascii_case("add") => Some(TypeConstraintCommand::Add),
         s if s.eq_ignore_ascii_case("unit") => Some(TypeConstraintCommand::Unit),
         s if s.eq_ignore_ascii_case("trait") => Some(TypeConstraintCommand::Trait),
         s if s.eq_ignore_ascii_case("minimum") => Some(TypeConstraintCommand::Minimum),
@@ -1246,9 +1249,9 @@ impl TypeConstraintCommand {
     pub fn continuation_shape(self) -> ContinuationShape {
         match self {
             TypeConstraintCommand::Unit => ContinuationShape::Assignment,
-            TypeConstraintCommand::With | TypeConstraintCommand::Options => {
-                ContinuationShape::CommaSeparated
-            }
+            TypeConstraintCommand::Add
+            | TypeConstraintCommand::Default
+            | TypeConstraintCommand::Options => ContinuationShape::CommaSeparated,
             TypeConstraintCommand::Help
             | TypeConstraintCommand::Suggest
             | TypeConstraintCommand::Trait
@@ -1267,7 +1270,8 @@ impl TypeConstraintCommand {
     pub const ALL: &[Self] = &[
         Self::Help,
         Self::Suggest,
-        Self::With,
+        Self::Default,
+        Self::Add,
         Self::Unit,
         Self::Trait,
         Self::Minimum,
@@ -1378,15 +1382,15 @@ pub fn prefix_reference(alias: &str, relative: &Reference) -> Reference {
 /// Parse-time data value (before type resolution)
 pub enum DataValue {
     /// Declares data: optional explicit parent type, optional constraints (`-> ...`),
-    /// optional literal value, and optional instance-list body (`-> key` / `-> with` rows).
+    /// optional literal value, and optional instance-list body (`-> key` / `-> add` rows).
     ///
     /// Examples:
     /// - `data x: 3.14` → `base: None`, `value: Some(Number)`
     /// - `data x: number -> minimum 0` → `base: Some(Number)`, `constraints: Some(...)`
     /// - `data x: finance.money` → `base: Some(Qualified { spec_alias: "finance", inner: Custom("money") })`
-    /// - `data staff: employee list -> with name: "Ada"` → `base: Some(List { … })`, `list: Some(…)`
+    /// - `data staff: employee list -> add name: "Ada"` → `base: Some(List { … })`, `list: Some(…)`
     ///
-    /// Value-list rows stay in `constraints` (`money list -> with 89 eur`). Instance-list
+    /// Value-list rows stay in `constraints` (`money list -> add 89 eur`). Instance-list
     /// `-> key` and field / named-instance rows live in `list`.
     Definition {
         base: Option<ParentType>,
@@ -1410,7 +1414,7 @@ pub enum DataValue {
     },
 }
 
-/// Instance-list body on `data x: spec list`: `-> key` and `-> with` rows.
+/// Instance-list body on `data vehicles: van list`: `-> key` and `-> add` rows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InstanceListBody {
     pub key: Option<InstanceListKey>,
@@ -1426,15 +1430,15 @@ pub struct InstanceListKey {
     pub source_location: Source,
 }
 
-/// One `-> with` line under a data instance list.
+/// One `-> add` line under a data instance list.
 #[derive(Debug, Clone, PartialEq)]
 pub enum InstanceListRow {
-    /// `-> with drink: "latte", price: 3.50 eur`: one row.
+    /// `-> add drink: "latte", price: 3.50 eur`: one row.
     Fields {
         bindings: Vec<RowBinding>,
         source_location: Source,
     },
-    /// `-> with ada, grace`: one row per named `uses` instance.
+    /// `-> add ada, grace`: one row per named `uses` instance.
     Values {
         values: Vec<WithRhs>,
         source_location: Source,
@@ -1467,7 +1471,7 @@ impl DataValue {
 
     /// Whether planning must resolve this [`LemmaData`] row through the type resolver / named types.
     ///
-    /// Spec-element instance lists (`list: Some` or empty `spec list`) are planned via
+    /// Spec-element instance lists (`list: Some` or empty instance list) are planned via
     /// `add_instance_list`, not the named-type registry.
     #[must_use]
     pub fn definition_needs_type_resolution(&self) -> bool {
@@ -1606,7 +1610,7 @@ impl fmt::Display for AstAtom<'_> {
             AstAtom::Reference(reference) => write!(f, "{reference}"),
             AstAtom::Veto(veto) => write!(f, "{veto}"),
             AstAtom::ListType(element) => write!(f, "{element}"),
-            AstAtom::List => write!(f, "list"),
+            AstAtom::List => write!(f, "spec list"),
         }
     }
 }
@@ -1789,11 +1793,11 @@ fn command_view<'a>(
             argument: argument.as_ref().map(child),
         },
         ListCommand::Top { n } => CommandView::Top(child(n)),
-        ListCommand::With { rows } => CommandView::With(match rows {
-            ListWithRows::Values(values) => {
+        ListCommand::Add { rows } => CommandView::Add(match rows {
+            ListAddRows::Values(values) => {
                 values.iter().map(|value| (None, child(value))).collect()
             }
-            ListWithRows::FieldPairs(pairs) => pairs
+            ListAddRows::FieldPairs(pairs) => pairs
                 .iter()
                 .map(|(name, value)| (Some(AstAtom::Reference(name)), child(value)))
                 .collect(),
@@ -2294,11 +2298,11 @@ fn canonicalize_list_command(command: &mut ListCommand) {
         | ListCommand::Where { .. }
         | ListCommand::Sort { .. }
         | ListCommand::Top { .. }
-        | ListCommand::With {
-            rows: ListWithRows::Values(_),
+        | ListCommand::Add {
+            rows: ListAddRows::Values(_),
         } => {}
-        ListCommand::With {
-            rows: ListWithRows::FieldPairs(pairs),
+        ListCommand::Add {
+            rows: ListAddRows::FieldPairs(pairs),
         } => {
             for (name, _) in pairs {
                 canonicalize_reference(name);

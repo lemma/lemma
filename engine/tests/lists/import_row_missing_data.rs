@@ -34,7 +34,7 @@ data salary: number
 spec payroll
 uses employee
 data staff: employee list
-  -> with name: "ada"
+  -> add name: "ada"
 rule pay: (staff -> first).salary
 spec report
 uses p: payroll

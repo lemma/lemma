@@ -1,6 +1,6 @@
 #![cfg(feature = "compiler")]
 
-//! A list writes fields on its rows directly (`-> with x`) or through a path into an
+//! A list writes fields on its rows directly (`-> add x`) or through a path into an
 //! instance of the row (`-> with b.d`, `-> with b.c.d`). Show leaves both out of the row
 //! schema, as evaluation seals both: a row neither needs nor may supply them.
 
@@ -45,7 +45,7 @@ uses a
   -> with b.c.d: d
 uses eerste: a
 data rows: a list
-  -> with eerste
+  -> add eerste
 rule rx: rows -> sum rows.rx
 rule rv: rows -> sum rows.rv
 rule rb: rows -> sum rows.rb

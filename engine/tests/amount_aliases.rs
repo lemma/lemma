@@ -11,7 +11,7 @@ data rate: number
 data money: measure
   -> unit eur: 1
   -> unit gbp: rate
-data fee: money -> with 12 eur
+data fee: money -> default 12 eur
 spec order
 uses bank: exchange -> with rate: 2
 uses broker: exchange -> with rate: 3
@@ -116,13 +116,13 @@ fn alternate_units_follow_the_selected_version_and_preserve_missing_rates() -> R
 data money: measure
   -> unit eur: 1
   -> unit gbp: 2
-data billed: money -> with 11 eur
+data billed: money -> default 11 eur
 spec pricing 2025
 data rate: number
 data money: measure
   -> unit eur: 1
   -> unit gbp: rate
-data billed: money -> with 11 eur
+data billed: money -> default 11 eur
 spec invoice
 data filed: date
 uses shop: pricing -> effective filed
@@ -199,9 +199,9 @@ data amount: money
 spec order
 uses line
 data lines: line list
-  -> with amount: 10 lines.money.gbp, rate: 2
-  -> with rate: 3, amount: 4 gbp
-  -> with rate: 5, amount: 0 gbp
+  -> add amount: 10 lines.money.gbp, rate: 2
+  -> add rate: 3, amount: 4 gbp
+  -> add rate: 5, amount: 0 gbp
 rule total: lines -> sum amount
 rule first_amount: (lines -> first).amount
 rule expensive: lines -> where(amount > 5 lines.money.gbp) -> count",
@@ -324,8 +324,8 @@ spec order
 uses line
 data lines: line list
   -> key code
-  -> with code: \"A\", amount: 12 eur, rate: 2
-  -> with code: \"B\", amount: 12 eur, rate: 3
+  -> add code: \"A\", amount: 12 eur, rate: 2
+  -> add code: \"B\", amount: 12 eur, rate: 3
 data wanted: text
 rule selected: lines -> find wanted
 rule price: selected.amount as gbp

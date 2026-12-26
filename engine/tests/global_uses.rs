@@ -419,10 +419,10 @@ uses regel
 uses meting
 
 data lines: regel list
-  -> with regel
+  -> add regel
 
 data metingen: meting list
-  -> with meting
+  -> add meting
 
 rule binnen:
   lines -> sum lines.n
@@ -604,7 +604,7 @@ uses b: component
   -> with price: 4 eur_per_kg
 
 data lines: component list
-  -> with a, b
+  -> add a, b
 
 rule total:
   lines -> sum lines.price_per_pack
@@ -697,7 +697,7 @@ uses b: regel
   -> with weight: 500 gram
 
 data lines: regel list
-  -> with a, b
+  -> add a, b
 
 rule total:
   lines -> sum lines.kg
@@ -1848,7 +1848,7 @@ fn rows_as_result(provider: &str) -> [(String, &'static str); 3] {
     .map(|(yields, row)| {
         (
             format!(
-                "{PROVIDED}\nspec main\n\n{provider}\nuses line{}\n\ndata rows: line list\n  -> with amount: 3\n\nrule r:\n  {yields}\n",
+                "{PROVIDED}\nspec main\n\n{provider}\nuses line{}\n\ndata rows: line list\n  -> add amount: 3\n\nrule r:\n  {yields}\n",
                 forwarded("")
             ),
             row,
@@ -2035,9 +2035,12 @@ fn a_provider_bound_to_a_rule_over_rows_that_read_it_is_a_planning_cycle() {
 #[test]
 fn a_written_row_fills_a_global_in_the_selected_version() {
     let component = "uses scales\ndata price: number\nrule scaled: price * scales.factor\n";
-    for (uses, list) in [("uses c: component\n", "c"), ("", "component")] {
+    for (uses, list) in [
+        ("uses c: component\n", "c"),
+        ("uses component\n", "component"),
+    ] {
         let code = format!(
-            "global spec scales\ndata factor: number\n\nspec component\n{component}\nspec component 2025-01-01\n{component}\nspec article\n{uses}data parts: {list} list\n  -> with scales.factor: 4, price: 5\n  -> with price: 5\nrule total: parts -> sum scaled\n"
+            "global spec scales\ndata factor: number\n\nspec component\n{component}\nspec component 2025-01-01\n{component}\nspec article\n{uses}data parts: {list} list\n  -> add scales.factor: 4, price: 5\n  -> add price: 5\nrule total: parts -> sum scaled\n"
         );
         let answer = document::load_ok(&code)
             .evaluate("article", "2026", "2026", data! {"scales.factor": 2})
@@ -2050,7 +2053,7 @@ fn a_written_row_fills_a_global_in_the_selected_version() {
 /// rows that a request writes below it.
 #[test]
 fn rows_of_a_recursive_list_read_the_shared_input() {
-    let written = "data sheets: sheet list\n  -> with line.amount: 1\n  -> with line.amount: 2\n";
+    let written = "data sheets: sheet list\n  -> add line.amount: 1\n  -> add line.amount: 2\n";
     for (tail, mut input, expected) in [
         (
             "uses settings\nuses line\n  -> with settings.factor: 3\ndata lines: line list\nrule total: lines -> sum lines.total\n",

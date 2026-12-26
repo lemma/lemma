@@ -294,7 +294,7 @@ rule result: y
         .unwrap_or_else(|e| panic!("invalid JSON: {e}; {body_text}"));
     let books = body
         .as_array()
-        .unwrap_or_else(|| panic!("specs response must be Repository[]: {body}"));
+        .unwrap_or_else(|| panic!("specs response must be Book[]: {body}"));
 
     let workspace = books
         .iter()
@@ -1014,7 +1014,7 @@ fn evaluation_requires_now_and_the_api_document_fills_it_in() {
     let temp_dir = tempfile::tempdir().unwrap();
     std::fs::write(
         temp_dir.path().join("fee.lemma"),
-        "spec fee\nrule amount: 10\n",
+        "spec fee\ndata quantity: number\ndata active: boolean\ndata start: date\nrule amount: quantity * 2\nrule eligible: active and now >= start\n",
     )
     .unwrap();
     let port = SERVER_TEST_PORT + 16;
@@ -1052,7 +1052,31 @@ fn evaluation_requires_now_and_the_api_document_fills_it_in() {
         .unwrap()
         .starts_with("now: required"));
     assert_eq!(supplied.0, 200, "{}", supplied.1);
-    assert_eq!(show.1["required"], serde_json::json!(["now"]));
+    assert_eq!(
+        supplied.1["results"]["amount"]["open"],
+        serde_json::json!(["quantity"])
+    );
+    assert_eq!(show.0, 200);
+    assert_eq!(document.0, 200);
+    let paths = &document.1["paths"]["/fee"];
+    let check = |schema: &serde_json::Value, value: &serde_json::Value| {
+        let root = serde_json::json!({"components":document.1["components"],"allOf":[schema]});
+        let validator = jsonschema::draft202012::options()
+            .should_validate_formats(true)
+            .build(&root)
+            .unwrap();
+        validator.validate(value).unwrap();
+    };
+    check(
+        &paths["get"]["responses"]["200"]["content"]["application/json"]["schema"],
+        &show.1,
+    );
+    for mime in ["application/json", "application/x-www-form-urlencoded"] {
+        check(
+            &paths["post"]["requestBody"]["content"][mime]["schema"],
+            &serde_json::json!({"now":"2026-03-15"}),
+        );
+    }
     for name in ["fee_request", "fee_form_request"] {
         let now = &document.1["components"]["schemas"][name]["properties"]["now"];
         assert!(

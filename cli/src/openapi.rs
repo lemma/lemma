@@ -84,6 +84,10 @@ pub fn try_generate_openapi_effective(
         let target = crate::evaluation::Target::new(engine, &spec.declaration.name[..], &instant)?;
         let declaration = &target.spec().declaration;
         let start = declaration.effective_from();
+        // Inspection lists the data needed for complete results. HTTP also
+        // accepts partial evaluations and reports unresolved inputs per rule.
+        let mut schema = request_document(&target);
+        schema["required"] = serde_json::json!(["now"]);
         interfaces.push(document::Interface {
             name: declaration.name.clone(),
             commentary: declaration.commentary.clone(),
@@ -92,7 +96,7 @@ pub fn try_generate_openapi_effective(
                 .iter()
                 .map(|rule| rule.name.clone())
                 .collect(),
-            schema: request_document(&target),
+            schema,
             start: start.cloned(),
             end: target.plan.effective_to(target.effective_at).cloned(),
         });
@@ -212,6 +216,22 @@ fn definitions() -> serde_json::Map<String, Value> {
         .as_object()
         .expect("BUG: missing definitions")
         .clone();
+    // HTTP inspection adds the version end and clock to the Engine schema.
+    // Date and boolean fields describe their wire encodings with oneOf.
+    let show = &mut defs.get_mut("Show").expect("BUG: Show schema")["properties"];
+    show["x-lemma-effective-to"] = json!({"type":["string","null"]});
+    show["properties"]["properties"]["now"] = json!({
+        "type":"object", "required":["oneOf","x-lemma-type"],
+        "properties":{"oneOf":{"type":"array","items":{"type":"object"}},"x-lemma-type":{"$ref":"#/$defs/ShowType"}}
+    });
+    let field = defs
+        .get_mut("ShowProperty")
+        .expect("BUG: ShowProperty schema");
+    field["properties"]["oneOf"] = json!({"type":"array","items":{"type":"object"}});
+    field["properties"]["format"] = json!({"type":"string"});
+    field["properties"]["x-lemma-value"] = json!({"type":"object"});
+    field["required"] = json!(["x-lemma-path", "x-lemma-type", "x-lemma-needed-by-rules"]);
+    field["oneOf"] = json!([{"required":["type"]},{"required":["oneOf"]}]);
     defs.get_mut("Explanation")
         .expect("BUG: explanation schema")["properties"]["effective_from"] =
         json!({"type":["string","null"]});
@@ -460,7 +480,7 @@ rule total: price"#,
     }
 
     #[test]
-    fn suggestion_only_field_is_required_with_json_schema_default() {
+    fn suggestion_does_not_supply_a_default_or_prevent_partial_evaluation() {
         let engine = create_engine_with_code(
             r#"
 spec age_check
@@ -470,16 +490,9 @@ rule adult: age >= 18
         );
         let spec = generate_openapi(&engine, false);
         let body = &spec["components"]["schemas"]["age_check_request"];
-        let required = body["required"]
-            .as_array()
-            .expect("required array")
-            .iter()
-            .map(|v| v.as_str().unwrap())
-            .collect::<Vec<_>>();
-        assert!(
-            required.contains(&"age"),
-            "suggest-only fields must stay required, got {required:?}"
-        );
+        let target = crate::evaluation::Target::new(&engine, "age_check", "2026").unwrap();
+        assert_eq!(request_document(&target)["required"], json!(["age", "now"]));
+        assert_eq!(body["required"], json!(["now"]));
         assert!(body["properties"]["age"].get("default").is_none());
         assert_eq!(body["properties"]["age"]["examples"], json!(["18"]));
     }
@@ -984,12 +997,12 @@ rule discount: 20
         let spec = generate_openapi(&engine, false);
 
         let schema = &spec["components"]["schemas"]["test_request"];
-        let required = schema["required"]
-            .as_array()
-            .expect("required should be array");
-
-        assert!(required.contains(&Value::String("name".to_string())));
-        assert!(!required.contains(&Value::String("quantity".to_string())));
+        let target = crate::evaluation::Target::new(&engine, "test", "2026").unwrap();
+        assert_eq!(
+            request_document(&target)["required"],
+            json!(["name", "now"])
+        );
+        assert_eq!(schema["required"], json!(["now"]));
     }
 
     #[test]
@@ -1026,14 +1039,11 @@ rule result:
             spec["components"]["schemas"]["test_form_request"]["properties"]["active"]["examples"],
             json!(["true"])
         );
-        let required = req_schema["required"]
-            .as_array()
-            .expect("required array")
-            .iter()
-            .map(|v| v.as_str().unwrap())
-            .collect::<Vec<_>>();
-        assert!(required.contains(&"quantity"));
-        assert!(required.contains(&"active"));
+        assert_eq!(req_schema["required"], json!(["now"]));
+        assert_eq!(
+            spec["components"]["schemas"]["test_form_request"]["required"],
+            json!(["now"])
+        );
     }
 
     const LIST_CODE: &str = r#"spec line
@@ -1180,7 +1190,7 @@ rule applicable: brackets -> where applies -> count
         let schemas = &document["components"]["schemas"];
         let request = &schemas["line_request"];
         assert_eq!(request["properties"]["article.price"]["type"], "string");
-        assert_eq!(request["required"], json!(["article.price", "qty", "now"]));
+        assert_eq!(request["required"], json!(["now"]));
         assert_eq!(
             schemas["line_form_request"]["properties"]["article.price"]["type"],
             "string"

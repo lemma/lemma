@@ -1502,6 +1502,7 @@ dependencies = [
  "ignore",
  "indexmap",
  "inquire",
+ "jsonschema",
  "lemma-engine",
  "notify",
  "notify-debouncer-mini",

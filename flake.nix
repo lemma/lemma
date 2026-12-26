@@ -32,7 +32,9 @@
             overlays = [ rust-overlay.overlays.default ];
           };
           rustToolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
-          rustNightly = pkgs.rust-bin.nightly.latest.default;
+          rustNightly = pkgs.rust-bin.nightly.latest.default.override {
+            extensions = [ "llvm-tools-preview" ];
+          };
         in
         {
           default = pkgs.mkShell {

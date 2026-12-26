@@ -22,8 +22,9 @@ const METHODOLOGY: &str = "\
   tests (`engine/tests/**`) via `cargo llvm-cov nextest -p lemma-engine --lib --tests`, \
   without the core.
 - Line, function, and region percentages come from LLVM source-based coverage.
-- Each run starts with `cargo llvm-cov clean` on the target crate so repeated measurements stay deterministic.
-- Tests run single-threaded (`NEXTEST_TEST_THREADS=1`) so coverage counters stay stable across runs.";
+- Each run clears prior coverage data for the target crate with `cargo llvm-cov clean`.
+- Nextest runs tests in parallel by default. Set `NEXTEST_TEST_THREADS` to choose the worker count.
+- The Nix nightly toolchain excludes the verified Core from instrumentation with `#[coverage(off)]`.";
 
 const OUT_OF_SCOPE: &str = "\
 ### Out of scope
@@ -62,8 +63,6 @@ pub fn run(root: &Path) -> Result<(), String> {
             "lemma-engine",
             "--lib",
             "--tests",
-            "--ignore-filename-regex",
-            "engine/src/core/",
             "-E",
             "not test(/^verified::/)",
         ],

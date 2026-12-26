@@ -7,6 +7,8 @@
 //! Each feature includes the layers below it. Set `default-features = false` and enable
 //! `runtime` to deploy without a parser, or `core` to use no external dependencies.
 
+#![cfg_attr(coverage_nightly, feature(coverage_attribute))]
+
 #[cfg(feature = "core")]
 mod allocation;
 #[cfg(all(feature = "core", not(test)))]
@@ -14,6 +16,7 @@ mod borrowed;
 
 // The extraction harness uses this same module tree as its crate root.
 #[cfg(feature = "core")]
+#[cfg_attr(coverage_nightly, coverage(off))]
 #[path = "core/lib.rs"]
 mod verified;
 #[cfg(feature = "core")]

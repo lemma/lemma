@@ -13,7 +13,7 @@
 mod cli;
 mod engine;
 
-use crate::benchmarks::common::{capture_environment, EnvironmentInfo};
+use crate::benchmarks::common::{capture_environment, capture_stdout, EnvironmentInfo};
 use serde::Deserialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -164,12 +164,18 @@ pub fn run_coverage_and_write(
     package: &str,
     llvm_args: &[&str],
 ) -> Result<(), String> {
+    eprintln!("coverage: measuring {package} with nextest");
     clean_llvm_cov(root, package)?;
     let output = run_llvm_cov(root, llvm_args)?;
     let combined = combine_output(&output);
     let test_run = parse_nextest_summary(&combined)?;
     let report = parse_llvm_cov_json(&combined)?;
-    let env = capture_environment(root)?;
+    let mut env = capture_environment(root)?;
+    env.rustc_version = capture_stdout(
+        "rustup",
+        &["run", crate::nightly_toolchain(), "rustc", "-Vv"],
+        None,
+    )?;
     let markdown = compose_report(config, &env, &report, &test_run)?;
     let digest = compute_input_digest(root, config.input_paths)?;
     let markdown = embed_input_digest(&markdown, &digest);
@@ -289,8 +295,21 @@ impl FNV1A64 {
     }
 }
 
+// cargo-llvm-cov also locates rustc and its matching LLVM tools via PATH.
+fn coverage_cargo() -> Command {
+    let nightly = crate::nightly_toolchain();
+    let mut command = Command::new("rustup");
+    command
+        .env("PATH", crate::nightly_cargo_path(nightly))
+        .env_remove("CARGO")
+        .env_remove("RUSTC")
+        .env_remove("RUSTDOC")
+        .args(["run", nightly, "cargo"]);
+    command
+}
+
 fn clean_llvm_cov(root: &Path, package: &str) -> Result<(), String> {
-    let status = Command::new("cargo")
+    let status = coverage_cargo()
         .current_dir(root)
         .args(["llvm-cov", "clean", "-p", package])
         .status()
@@ -306,7 +325,7 @@ fn clean_llvm_cov(root: &Path, package: &str) -> Result<(), String> {
 }
 
 fn run_llvm_cov(root: &Path, args: &[&str]) -> Result<Output, String> {
-    let mut command = Command::new("cargo");
+    let mut command = coverage_cargo();
     command
         .current_dir(root)
         .arg("llvm-cov")
@@ -314,7 +333,6 @@ fn run_llvm_cov(root: &Path, args: &[&str]) -> Result<Output, String> {
         .args(args)
         .arg("--json")
         .arg("--summary-only")
-        .env("NEXTEST_TEST_THREADS", "1")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     command
@@ -475,6 +493,14 @@ pub fn parse_llvm_cov_json(output: &str) -> Result<CoverageReport, String> {
         .into_iter()
         .next()
         .ok_or_else(|| "llvm-cov JSON missing data section".to_string())?;
+    // Check LLVM's unfiltered file list before selecting the package to publish.
+    if let Some(file) = data
+        .files
+        .iter()
+        .find(|file| relative_module_path(&file.filename, "engine/src/core").is_some())
+    {
+        return Err(format!("verified Core was instrumented: {}", file.filename));
+    }
     Ok(CoverageReport {
         totals: data.totals,
         modules: data
@@ -689,6 +715,15 @@ mod tests {
         let report = parse_llvm_cov_json(SAMPLE_JSON).expect("parse");
         assert_eq!(report.modules.len(), 2);
         assert!((report.totals.lines.percent - 70.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn rejects_instrumented_core_before_filtering() {
+        let json = SAMPLE_JSON.replace("planning/graph.rs", "core/eval/machine.rs");
+        assert_eq!(
+            parse_llvm_cov_json(&json).unwrap_err(),
+            "verified Core was instrumented: /repo/engine/src/core/eval/machine.rs"
+        );
     }
 
     #[test]

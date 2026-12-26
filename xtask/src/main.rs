@@ -236,9 +236,7 @@ fn nightly_toolchain() -> &'static str {
             return name;
         }
     }
-    panic!(
-        "Rust nightly toolchain required for --fuzz. Use `nix develop`, or: rustup install nightly"
-    );
+    panic!("Rust nightly toolchain required for fuzzing and coverage. Use `nix develop`.");
 }
 
 fn run_npm_wasm_precommit() {

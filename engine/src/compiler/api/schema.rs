@@ -399,8 +399,16 @@ impl Builder<'_> {
         }
         property["x-lemma-type"] = info;
         property["x-lemma-path"] = json!(path);
-        if let Some(Some(bounds)) = plan.bounds.get(&key) {
-            property["x-lemma-bounds"] = bounds
+        for (bounds, element) in [(&*plan.bounds, false), (&plan.formats.element_bounds, true)] {
+            let Some(Some(bounds)) = bounds.get(&key) else {
+                continue;
+            };
+            let target = if element {
+                &mut property["items"]
+            } else {
+                &mut property
+            };
+            target["x-lemma-bounds"] = bounds
                 .iter()
                 .map(|bound| {
                     json!({
@@ -410,6 +418,26 @@ impl Builder<'_> {
                     })
                 })
                 .collect();
+            if ty.list && !element {
+                for bound in bounds {
+                    let ParsedValue::Number(n) = &bound.value else {
+                        unreachable!("BUG: list limits are whole numbers")
+                    };
+                    let size = u64::from(n.to_u32().expect("BUG: validated list limit"));
+                    match bound.command {
+                        TypeConstraintCommand::Minimum => {
+                            target["minItems"] = size.into();
+                        }
+                        TypeConstraintCommand::Maximum => {
+                            target["maxItems"] = target["maxItems"]
+                                .as_u64()
+                                .map_or(size, |v| v.min(size))
+                                .into();
+                        }
+                        _ => unreachable!("BUG: unexpected list limit"),
+                    }
+                }
+            }
         }
         if ty.list {
             let inherited = plan.formats.list_parents.get(&key).into_iter().flatten();

@@ -1370,7 +1370,10 @@ fn variant_specs(
         });
         let mut names = BTreeSet::new();
         for command in constraints.iter().flatten() {
-            if command.command == Command::Help {
+            if matches!(
+                command.command,
+                Command::Help | Command::Minimum | Command::Maximum
+            ) {
                 continue;
             }
             if !matches!(command.command, Command::Option | Command::Options) {
@@ -1677,10 +1680,10 @@ pub(super) fn resolve_catalog<'a>(
                     }
                     for command in constraints.iter().flatten() {
                         use crate::compiler::parsing::TypeConstraintCommand::{
-                            Help, Option, Options,
+                            Help, Maximum, Minimum, Option, Options,
                         };
                         match command.command {
-                            Help => (),
+                            Help | Minimum | Maximum => (),
                             Option | Options => {
                                 return Err(error(
                                     &at,

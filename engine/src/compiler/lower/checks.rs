@@ -1,7 +1,7 @@
 //! Input checks keep the external key and violation subject on the raw member.
 use super::{error, span, Error, Form, Graph, Op, ParsedValue, Scope};
 use crate::compiler::parsing::{
-    CommandArg, DataValue, LogicalConnective, TypeConstraintCommand as Command,
+    CommandArg, Constraint, DataValue, LogicalConnective, TypeConstraintCommand as Command,
 };
 use std::collections::BTreeMap;
 
@@ -285,17 +285,88 @@ impl Graph {
         Ok(())
     }
 
+    // A named list inherits the size constraints of its list declarations.
+    // The element type has its own, independent, constraints.
+    fn list_limits<'a>(
+        scopes: &[Scope<'a>],
+        d: usize,
+        l: usize,
+    ) -> Result<Vec<&'a Constraint>, Error> {
+        let data = &scopes[d].spec.data[l];
+        let mut declarations = Vec::new();
+        if !scopes[d].rows.contains_key(&l) {
+            if let DataValue::Definition {
+                base: Some(base), ..
+            } = &data.value
+            {
+                if let Some((_, parents)) =
+                    Self::value_list_type(scopes, d, base, &span(&data.source_location))?
+                {
+                    declarations = parents;
+                }
+            }
+        }
+        let mut lower = None;
+        let mut upper = None;
+        for field in declarations.into_iter().chain([l]) {
+            let DataValue::Definition { constraints, .. } = &scopes[d].spec.data[field].value
+            else {
+                continue;
+            };
+            for c in constraints
+                .iter()
+                .flatten()
+                .filter(|c| matches!(c.command, Command::Minimum | Command::Maximum))
+            {
+                let value = match c.args.as_slice() {
+                    [CommandArg::Literal(ParsedValue::Number(n))] => n.to_u32(),
+                    _ => None,
+                }
+                .ok_or_else(|| {
+                    error(
+                        &span(&c.source_location),
+                        format!(
+                            "list {} requires a whole number from 0 to {}",
+                            c.command,
+                            u32::MAX
+                        ),
+                    )
+                })?;
+                if c.command == Command::Minimum {
+                    if lower.is_none_or(|(min, _)| value > min) {
+                        lower = Some((value, c));
+                    }
+                } else if upper.is_none_or(|(max, _)| value < max) {
+                    upper = Some((value, c));
+                }
+                if let (Some((min, _)), Some((max, _))) = (lower, upper) {
+                    if min > max {
+                        return Err(error(
+                            &span(&c.source_location),
+                            format!("list minimum {min} is greater than maximum {max}"),
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(lower.into_iter().chain(upper).map(|(_, c)| c).collect())
+    }
+
     pub(super) fn check_inputs(&mut self, scopes: &[Scope]) -> Result<(), Error> {
         let mut checked = BTreeMap::new();
         for (&(d, l), &i) in &self.roots {
-            if scopes[d].variant_rows.contains_key(&l) {
-                continue;
-            }
             if scopes[d].selection_storage || l >= scopes[d].spec.data.len() {
                 continue;
             }
+            let list = matches!(self.nodes[i].form, Form::Rows(_) | Form::Items(_));
+            let limits = if list {
+                Self::list_limits(scopes, d, l)?
+            } else {
+                Vec::new()
+            };
             let date = !self.durations.contains(&(d, l))
                 && match &self.nodes[i].form {
+                    Form::Items(_) if !limits.is_empty() => false,
                     Form::Argument(_) if self.local_amounts.contains_key(&(d, l)) => false,
                     Form::Given(_, Some(e)) => calendar_input(e),
                     Form::Given(_, None) => {
@@ -359,6 +430,9 @@ impl Graph {
                     unreachable!("BUG: a given has a declaration")
                 };
                 let commands = constraints.as_deref().unwrap_or_default();
+                if scopes[d].variant_rows.contains_key(&l) {
+                    continue;
+                }
                 if commands.iter().any(|c| {
                     if endpoint {
                         return matches!(
@@ -376,10 +450,17 @@ impl Graph {
                             | Command::Add
                     )
                 }) {
-                    groups.push((owner, commands, selection, endpoint));
+                    groups.push((
+                        owner,
+                        commands,
+                        selection,
+                        endpoint,
+                        list && (owner, field) == (d, l),
+                    ));
                 }
             }
             if date
+                || !limits.is_empty()
                 || !groups.is_empty()
                 || self.row_supplied.contains_key(&(d, l))
                 || self.row_overrides.contains_key(&(d, l))
@@ -391,7 +472,7 @@ impl Graph {
                 } else {
                     derived
                 };
-                checked.insert((d, l), (label, date, groups));
+                checked.insert((d, l), (label, date, groups, limits));
             }
         }
         for o in &mut self.nodes {
@@ -401,7 +482,7 @@ impl Graph {
                 }
             }
         }
-        for ((d, l), (label, date, groups)) in checked {
+        for ((d, l), (label, date, groups, limits)) in checked {
             let at = &self.nodes[self.roots[&(d, l)]].at.clone();
             let raw = self.push(at, Form::Name((d, l)), vec![]);
             // The private list argument is optional on replacement rows. Read
@@ -446,9 +527,9 @@ impl Graph {
             };
             let mut tests = Vec::new();
             let form = &self.nodes[self.roots[&(d, l)]].form;
-            let list = matches!(form, Form::Rows(_));
+            let list = matches!(form, Form::Rows(_) | Form::Items(_));
             let range = matches!(form, Form::Given(_, Some(super::Elem::Range(_))))
-                || (list
+                || (matches!(form, Form::Rows(_))
                     && matches!(
                         self.nodes[self.nodes[self.roots[&(d, l)]].parts[0]].form,
                         Form::Items(super::Elem::Range(_))
@@ -463,7 +544,7 @@ impl Graph {
             // A value has one precision: the nearest declaration leads. The
             // versions of one selected parent are alternatives of that one.
             let mut leading = Vec::new();
-            for &(owner, commands, selection, endpoint) in groups.iter().rev() {
+            for &(owner, commands, selection, endpoint, ..) in groups.iter().rev() {
                 if endpoint {
                     continue;
                 }
@@ -555,7 +636,7 @@ impl Graph {
             };
             let mut scalar_bounds = Vec::new();
             let mut inherited_options = OptionChecks::default();
-            for (owner, commands, selection, endpoint) in groups {
+            for (owner, commands, selection, endpoint, declaration) in groups {
                 let start = tests.len();
                 let source = selection.map_or(d, |case| case.version(scopes));
                 let receiver = self.import_receiver(scopes, source, owner, None, at)?;
@@ -571,6 +652,9 @@ impl Graph {
                     &mut inherited_options
                 };
                 for c in commands {
+                    if declaration && matches!(c.command, Command::Minimum | Command::Maximum) {
+                        continue;
+                    }
                     // On a named element type the scalar limits constrain
                     // the endpoints. Only range declarations constrain width.
                     let strict = matches!(c.command, Command::Above | Command::Below);
@@ -797,10 +881,12 @@ impl Graph {
                             | Command::Precision
                             | Command::Length
                     ) {
-                        let bounds = self
-                            .bounds
-                            .entry((d, l))
-                            .or_insert_with(|| Some(Vec::new()));
+                        let published = if list {
+                            &mut self.element_bounds
+                        } else {
+                            &mut self.bounds
+                        };
+                        let bounds = published.entry((d, l)).or_insert_with(|| Some(Vec::new()));
                         if selection.is_some() {
                             *bounds = None;
                         } else if let Some(rows) = bounds {
@@ -925,6 +1011,41 @@ impl Graph {
                 format!("#inherited{l}")
             };
             self.member(d, label, name, valid);
+            // Size checks run once on the resolved list, outside the per-item
+            // quantifier. Count does not force any row fields.
+            if !limits.is_empty() {
+                let public = (d, scopes[d].labels.len() + l);
+                let result = self.roots[&public];
+                let mut parts = vec![result];
+                let count = self.list_count(at, raw);
+                let mut published = Vec::new();
+                for c in limits {
+                    let [CommandArg::Literal(value)] = c.args.as_slice() else {
+                        unreachable!("BUG: validated list limit requires one literal")
+                    };
+                    let site = span(&c.source_location);
+                    let bound = self.literal(scopes, d, value, &site)?;
+                    let (op, goal) = match c.command {
+                        Command::Minimum => (Op::Lt, crate::runtime::goal::MINIMUM),
+                        Command::Maximum => (Op::Gt, crate::runtime::goal::MAXIMUM),
+                        _ => unreachable!("BUG: expected a list size constraint"),
+                    };
+                    let invalid = self.push(&site, Form::Primitive(op), vec![count, bound]);
+                    let failure = self.push(&site, Form::Violation(goal, result), vec![bound]);
+                    parts.extend([invalid, failure]);
+                    published.push(crate::compiler::Bound {
+                        command: c.command,
+                        value: value.clone(),
+                        exclusive: false,
+                    });
+                }
+                self.bounds.insert((d, l), Some(published));
+                let checked = self.push(at, Form::Choose, parts);
+                if scopes[d].keyed_rows.contains(&l) {
+                    self.keyed_sizes.insert((d, l), checked);
+                }
+                self.roots.insert(public, checked);
+            }
         }
         for o in &mut self.nodes {
             if let Form::Index(d, items) | Form::Unique(d, items) = &mut o.form {

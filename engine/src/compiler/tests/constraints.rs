@@ -175,7 +175,10 @@ fn scalar_constraint_validation_rejects_bad_types_and_option_sources() {
         OFFER.replace("options offered", "options 4, offered"),
         OFFER.replace("options offered", "options 4, 4"),
         OFFER.replace("options offered", "options missing"),
-        OFFER.replace("number list -> options offered", "number list -> minimum 3"),
+        OFFER.replace(
+            "number list -> options offered",
+            "number list -> minimum 3.5",
+        ),
         OFFER.replace("number list -> options offered", "number list -> length 3"),
         "spec annual_return\ndata discount: ratio -> precision 0.01".into(),
         "spec annual_return\ndata length: number -> length 3".into(),

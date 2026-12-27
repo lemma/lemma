@@ -38,6 +38,7 @@ pub(crate) struct MemberType {
 
 #[derive(Default)]
 pub(crate) struct Formats {
+    pub element_bounds: super::Bounds,
     pub families: BTreeMap<usize, String>,
     pub member_types: BTreeMap<MemberId, MemberType>,
     /// The shared instance with the sizes of the units that a supplied row can name, by the

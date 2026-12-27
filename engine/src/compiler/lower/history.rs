@@ -149,7 +149,7 @@ impl Graph {
         self.push(at, Form::Name(key), vec![])
     }
 
-    fn list_count(&mut self, at: &Span, list: usize) -> usize {
+    pub(super) fn list_count(&mut self, at: &Span, list: usize) -> usize {
         let one = self.instant(at, 1);
         self.push(at, Form::Sum, vec![list, one])
     }

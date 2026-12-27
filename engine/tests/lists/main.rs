@@ -10,6 +10,7 @@ pub mod temporal;
 mod import_list_lookup;
 mod import_row_missing_data;
 mod list_access;
+mod list_bounds;
 mod list_commands;
 mod list_declarations;
 mod list_evaluate_data;

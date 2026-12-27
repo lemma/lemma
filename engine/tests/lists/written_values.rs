@@ -793,3 +793,15 @@ fn portable_catalog_keeps_defaults_and_seals_after_loading() {
         .unwrap();
     assert!(plan.evaluate(sealed).is_err());
 }
+
+#[test]
+fn a_key_scan_keeps_the_size_check_on_its_list() {
+    let engine = load_ok(TIERS.replace("-> key code", "-> key code -> minimum 1 -> maximum 2"));
+    assert_eq!(evaluate(&engine, "shop", Data::new())["selected"], 6);
+    let answer = evaluate(&engine, "shop", lemma_engine::data! {"tiers":[]});
+    for rule in ["selected", "lowest"] {
+        let v = answer[rule].violations();
+        assert_eq!(v[0].requirement, Requirement::Minimum);
+        assert_eq!(v[0].path, "tiers");
+    }
+}

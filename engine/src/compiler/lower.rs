@@ -135,6 +135,9 @@ pub(super) struct Graph {
         ),
     >,
     pub(super) bounds: Bounds,
+    pub(super) element_bounds: Bounds,
+    /// Size guards shared by the full and key-only views of a recursive lookup.
+    keyed_sizes: BTreeMap<MemberId, usize>,
     formats: BTreeMap<usize, std::sync::Arc<Format>>,
     durations: std::collections::BTreeSet<MemberId>,
     duration_items: std::collections::BTreeSet<usize>,
@@ -2352,6 +2355,8 @@ impl Graph {
                         use crate::compiler::parsing::TypeConstraintCommand as Command;
                         match c.command {
                             Command::Help
+                            | Command::Minimum
+                            | Command::Maximum
                             | Command::Suggest
                             | Command::Option
                             | Command::Options => continue,

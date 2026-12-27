@@ -203,8 +203,21 @@ impl Graph {
                 self.member(d, full_label, format!("#complete{label}"), complete);
                 let complete = self.push(&at, Form::Name((d, full_label)), vec![]);
                 let full = self.check_unique(&at, &fields, row, complete);
-                self.roots.insert(checked, full);
                 let narrow = self.check_unique(&at, &fields, row, raw);
+                let narrow = if let Some(&guard) = self.keyed_sizes.get(&source) {
+                    // Both views have the same number of rows. Keep the public
+                    // guard and reuse its tests before the reduced key scan.
+                    self.nodes[guard].parts[0] = full;
+                    let mut parts = self.nodes[guard].parts.clone();
+                    parts[0] = narrow;
+                    let size = self.push(&at, Form::Choose, parts);
+                    let port = self.change_label(scopes, &[d]);
+                    self.member(d, port, format!("#size{label}"), size);
+                    self.push(&at, Form::Name((d, port)), vec![])
+                } else {
+                    self.roots.insert(checked, full);
+                    narrow
+                };
                 let view = self.push(&at, Form::Index(row, fields), vec![narrow]);
                 views.insert(source, view);
                 view

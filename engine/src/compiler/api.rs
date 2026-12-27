@@ -541,7 +541,10 @@ impl Engine {
         let location = scopes[resolve::public_root(&scopes)].at.clone();
         let mut graph = lower::lower(&scopes)?;
         let bounds = std::mem::take(&mut graph.bounds);
-        let mut formats = lower::display::Formats::default();
+        let mut formats = lower::display::Formats {
+            element_bounds: std::mem::take(&mut graph.element_bounds),
+            ..Default::default()
+        };
         let admitted = lower::emit(
             graph,
             scopes,
@@ -820,6 +823,7 @@ impl Plan {
     }
 
     /// Static limits of a root input, including inherited endpoint bounds.
+    /// For lists, minimum and maximum limit the number of rows.
     /// Returns None for unknown members, rules or version-dependent limits.
     pub fn bounds<'date>(
         &self,

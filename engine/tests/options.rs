@@ -809,8 +809,8 @@ rule picked:
 }
 
 #[test]
-fn spec_list_rejects_minimum_and_accepts_help() {
-    let err = document::load_err(format!(
+fn spec_list_checks_minimum_and_accepts_help() {
+    let code = format!(
         r#"
 {}
 spec contest
@@ -821,11 +821,12 @@ rule picked:
   people -> count
 "#,
         person()
-    ));
-    assert_eq!(
-        err.split_once(": ").unwrap().1,
-        "minimum does not apply to a list of spec instances"
     );
+    assert_eq!(
+        violation(&code, "contest", Data::new()),
+        Requirement::Minimum
+    );
+    assert_eq!(eval_value(&code, "contest", data! {"people":[{}]}), "1");
     document::load_ok(format!(
         r#"
 {}

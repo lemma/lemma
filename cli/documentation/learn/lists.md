@@ -315,6 +315,38 @@ rule unit_cost:
 - A row never reads its parent. A parent dictates what its rows read: `uses part -> with ...` inside `spec part` binds its own rows, at every level (see [What a list dictates to its rows](#what-a-list-dictates-to-its-rows)). It is no instance to read: `part.unit_cost` inside `spec part` is an error.
 - Pin the row Spec when the body must stay fixed: `uses part 2024-01-01` then `data components: part list`.
 
+## List size
+
+A shipment can contain one to twelve parcels. Both sizes count toward the same limit.
+
+```lemma
+spec small
+
+data weight: number
+
+
+spec medium
+
+data weight: number
+
+
+spec shipment
+
+uses small
+
+uses medium
+
+data items: spec list
+  -> options small, medium
+  -> minimum 1
+  -> maximum 12
+
+rule size:
+  items -> count
+```
+
+With no written rows, omitting `items` gives an empty list. Both omission and an explicit `[]` violate the minimum. A thirteenth parcel violates the maximum. The same commands work on value lists and lists of one Spec. To limit each parcel’s weight, place the bounds on `weight`.
+
 ## Evaluation data
 
 A data list is one input. You may replace every row with one JSON array, or supply individual fields that no `uses -> with` binding seals with dotted keys that match ask keys (`staff.2.salary`). In a value list the cell is a row (`fares.2`).

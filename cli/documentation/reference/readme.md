@@ -747,6 +747,8 @@ data fares: money list
   -> add 64 eur
 ```
 
+- On any data list, `-> minimum 1` requires at least one row and `-> maximum 12` permits at most twelve. Both bounds are inclusive. Each takes a nonnegative whole number up to 4294967295. A named list inherits its parent’s limits. A minimum greater than the maximum is a planning error.
+- The engine checks the list used in the evaluation, including written rows when the caller omits the list. An out-of-bounds count produces a violation on the list. The request schema exposes the limits as `minItems` and `maxItems`.
 - On a value list, `-> add` takes comma-separated values: literals, or names of data and rules.
 - On an instance list, `-> add field: value, field: value` adds one inline row. Fields are paths relative to the row Spec (`product.price`). On a data list these values are defaults. For example, `items.1.product.price` replaces only the price in the first row. A row may also continue over several lines after each comma.
 - `-> add ada, grace` adds named instances, declared with `uses`, as rows. Open fields inherit inputs from the named instance. A row override such as `staff.1.salary` takes precedence over `ada.salary`. Bindings on the list template apply to every row. Writing the same field on both the template and the source is a planning error. One `-> add` cannot mix field pairs and references.
@@ -939,7 +941,7 @@ rule amount:
   price
 ```
 
-`option` and `options` constrain any type, including each element of a list. `-> option` adds one literal of that type. `-> options` adds literals of that type, or names exactly one rule whose result is a list of that type. A later `-> option` or `-> options` adds to the set. For `data vehicles: spec list`, options name the permitted local imports. A fixed row type such as `van list` already selects one import and rejects both commands. A quoted string is text. A bare name that is both a legal value and a rule is a planning error. A value outside the set vetoes. No `options` leaves the value unconstrained by a set. On a list, `minimum`, `maximum`, `above`, `below`, `precision`, and `length` belong on the element type. Text keeps those static displays on the type as `options`, and `show` also publishes them as `enum`. A rule result's `open_options` is the closed list of values for this run. An open input with no entry is not constrained. An empty array means nothing is valid.
+`option` and `options` constrain any type, including each element of a list. `-> option` adds one literal of that type. `-> options` adds literals of that type, or names exactly one rule whose result is a list of that type. A later `-> option` or `-> options` adds to the set. For `data vehicles: spec list`, options name the permitted local imports. A fixed row type such as `van list` already selects one import and rejects both commands. A quoted string is text. A bare name that is both a legal value and a rule is a planning error. A value outside the set vetoes. No `options` leaves the value unconstrained by a set. On a data list, `minimum` and `maximum` limit the number of rows. To constrain individual values, put the bounds, `above`, `below`, `precision`, or `length` on the element type. Text keeps those static displays on the type as `options`, and `show` also publishes them as `enum`. A rule result's `open_options` is the closed list of values for this run. An open input with no entry is not constrained. An empty array means nothing is valid.
 
 **For** `number`**:**
 

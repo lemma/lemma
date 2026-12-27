@@ -575,6 +575,20 @@ impl Rows {
                     rows.private_inputs
                         .insert(host, (d, m.label), Some(field))?;
                     rows.defaults.insert(host, (d, field), m.label)?;
+                } else if let Some(target) = name.strip_prefix("#size") {
+                    let invalid = || LoadError::Representation("invalid list size check");
+                    let label = target.parse::<usize>().map_err(|_| invalid())?;
+                    if !matches!(p.exprs.nodes[m.expr], Node::Choose(..))
+                        || !def.members.iter().any(|source| {
+                            source.label == label
+                                && matches!(p.exprs.nodes[source.expr], Node::Given(..))
+                                && matches!(source.ty, crate::verified::ir::syntax::Ty::List(_))
+                        })
+                    {
+                        return Err(invalid());
+                    }
+                    rows.private_inputs
+                        .insert(host, (d, m.label), Some(label))?;
                 } else if let Some(target) = name.strip_prefix("#complete") {
                     append(host, &mut selections, (target, m.expr))?;
                 } else if let Some(target) = name.strip_prefix("#supplied") {

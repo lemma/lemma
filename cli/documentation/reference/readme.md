@@ -1192,7 +1192,7 @@ data can_decline: false
 
 The same clock applies to all imports, global specs and list rows. Use bare `now` without an import or declaration. For older specs, remove `rule now: std.now`, replace `std.now` with `now` in expressions, and rename unrelated fields called `now` to a name such as `observed_at`. Import `uses lemma std` for duration units.
 
-Rust callers pass `evaluation_at` to `evaluate`. The CLI, the HTTP server and the SDKs require `now` in every request. `lemma evaluate -i`, the forms in `/docs` and MCP `evaluate` use the current moment when you leave it out. The CLI `--effective` and HTTP `Accept-Datetime` select a spec version independently. Use `now as time` for the time of day.
+Rust callers pass `evaluation_at` to `evaluate`. The HTTP server and the SDKs require `now` in every request. `lemma evaluate`, the forms in `/docs` and MCP `evaluate` use the current moment when you leave it out. The CLI `--effective` and HTTP `Accept-Datetime` select a spec version independently. Use `now as time` for the time of day.
 
 ### Date predicates and windows
 

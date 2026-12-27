@@ -17,7 +17,7 @@ lemma evaluate [[book] spec] [-] [name=value ...] [--path PATH] [--rules=RULES] 
 
 **Syntax:**
 - Positionals: optional book qualifier (e.g. `@iso/countries`), then spec name (see `lemma evaluate --help`)
-- `now=<datetime>`: the moment of the calculation, which `now` reads in a spec. Required, also as the `now` key of JSON data. Repeat the same moment to get the same results, for instance to explain more of them. With `-i` the current moment is used when you leave it out, and printed as `now=...` on stderr
+- `now=<datetime>` sets the moment of the calculation. You can also supply `now` in JSON. If you omit it, the CLI uses the current UTC time. Interactive mode prints that time as `now=...` on stderr so you can repeat the calculation.
 - `-`: read a JSON data object from stdin (`cat order.json | lemma evaluate pricing - now=2026-03-15`). Strings, booleans, single-unit maps (`{"weight": {"kilogram": "12"}}`), arrays. A list is one key holding an array that replaces every source row: strings for a value list (`{"fares": ["89 eur", "120 eur"]}`), objects keyed by row data names for an instance list (`{"staff": [{"name": "Ada", "salary": "9000 eur"}]}`). `null` omits a key; a `null` list item is an error (`list item 2 is null`). JSON numbers are rejected (`pass as string: "84"`). Combines with `name=value`; a key given in both (case-insensitive) is an error. With `-i`, bound keys are skipped in prompts. Without `-`, stdin is not read.
 - `spec --rules=rule`: evaluate one rule
 - `spec --rules=rule1,rule2`: evaluate specific rules (comma-separated)
@@ -252,7 +252,7 @@ These are all the limits that Lemma has. There is no limit on the number of rows
 
 **Effective datetime**: when no `--effective` flag or `Accept-Datetime` header is provided, the engine uses the current instant to select the temporal version of the root spec.
 
-**Moment of the calculation**: `now` is a required input of `lemma evaluate`, HTTP and the SDKs, next to the business data. A request without it is an error. `lemma evaluate -i`, the forms in `/docs` and MCP `evaluate` use the current moment when you leave it out.
+**Moment of the calculation**. HTTP requests and SDK calls require `now`. The CLI, the forms in `/docs` and MCP `evaluate` use the current UTC time if you omit it.
 
 **Accept-Datetime (HTTP)**: clients send `Accept-Datetime` with the same formats as `--effective`: `YYYY`, `YYYY-MM`, `YYYY-MM-DD`, or an ISO 8601 datetime. Date-only forms resolve to the UTC midnight start of that period (a precise evaluation instant). Empty or omitted → now. Invalid values are a bad request. Responses include `Vary: Accept-Datetime`. When the resolved spec row has an `effective_from`, the server also sets `Memento-Datetime` to that instant.
 

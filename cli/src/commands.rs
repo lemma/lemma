@@ -53,9 +53,10 @@ enum Commands {
     /// Evaluate rules and display results
     ///
     /// Load a workspace (see `--path`), evaluate the specified spec, and display results.
+    /// Omit now to use the current UTC time or pass now=2026-03-15 to fix the calculation date.
     ///
     /// Examples:
-    ///   lemma evaluate calculator now=2026-03-15 income=85000
+    ///   lemma evaluate calculator income=85000
     ///   lemma evaluate --path tax.lemma calculator now=2026-03-15 income=85000
     ///   lemma evaluate --path ./project calculator now=2026-03-15 income=85000
     ///   lemma evaluate @iso/countries alpha2 now=2026-03-15
@@ -82,7 +83,7 @@ enum Commands {
         /// Enable interactive mode for spec/rule/data selection
         #[arg(short = 'i', long)]
         interactive: bool,
-        /// Effective datetime for evaluation (e.g. 2026, 2026-03, 2026-03-04, 2026-03-04T10:30:00Z)
+        /// Select the spec version independently of now (e.g. 2026, 2026-03, 2026-03-04, 2026-03-04T10:30:00Z)
         #[arg(long)]
         effective: Option<String>,
     },
@@ -462,13 +463,6 @@ fn evaluate_command(options: EvaluateOptions<'_>) -> Result<()> {
         if options.rules.is_none() {
             rules = interactive::select_rules(&plan)?;
         }
-        if payload.get("now").is_none() {
-            let now = crate::openapi::now().to_string();
-            // Repeat this moment to get the same results or more of their explanation.
-            output::note(format_args!("now={now}"));
-            payload["now"] = now.into();
-        }
-        interactive::prompt_data(&plan, &rules, &mut payload)?;
         plan
     } else {
         positional_plan(
@@ -477,6 +471,16 @@ fn evaluate_command(options: EvaluateOptions<'_>) -> Result<()> {
             options.effective.map(String::as_str),
         )?
     };
+    if payload.get("now").is_none() {
+        let now = crate::openapi::now().to_string();
+        if options.interactive {
+            output::note(format_args!("now={now}"));
+        }
+        payload["now"] = now.into();
+    }
+    if options.interactive {
+        interactive::prompt_data(&plan, &rules, &mut payload)?;
+    }
     let data = crate::evaluation::bind(&plan, payload, &[])?;
     let evaluation = crate::evaluation::Evaluation::run(&plan, data, &rules)?;
     if options.json {

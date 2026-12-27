@@ -1956,11 +1956,11 @@ fn explanation_levels_need_an_explanation_and_at_least_one_level() {
 }
 
 #[test]
-fn an_evaluation_needs_the_moment_of_the_calculation() {
+fn evaluation_uses_the_system_clock_unless_now_is_supplied() {
     let dir = TempDir::new().unwrap();
     fs::write(
         dir.path().join("warranty.lemma"),
-        "spec warranty\ndata sold: date\nrule expired: now > sold + 730 day\n",
+        "spec warranty\ndata sold: date\nrule expired: now > sold + 730 day\nrule instant: now\n",
     )
     .unwrap();
     let evaluate = |arguments: &[&str]| {
@@ -1970,9 +1970,16 @@ fn an_evaluation_needs_the_moment_of_the_calculation() {
             .args(arguments)
             .assert()
     };
-    evaluate(&[])
-        .failure()
-        .stderr(predicate::str::contains("now: required"));
+    let before = chrono::Utc::now().timestamp_micros();
+    let result = evaluate(&["--json", "--effective=2025"])
+        .success()
+        .stderr("");
+    let after = chrono::Utc::now().timestamp_micros();
+    let json: serde_json::Value = serde_json::from_slice(&result.get_output().stdout).unwrap();
+    let instant = json["results"]["instant"]["result"].as_str().unwrap();
+    let actual = chrono::DateTime::parse_from_rfc3339(instant).unwrap();
+    assert!((before..=after).contains(&actual.timestamp_micros()));
+    evaluate(&["now=invalid"]).failure();
     evaluate(&["now=2025-01-10"])
         .success()
         .stdout(predicate::str::contains("false"));
@@ -1985,7 +1992,7 @@ fn an_evaluation_needs_the_moment_of_the_calculation() {
     let output = interactive.get_output();
     let moment = String::from_utf8(output.stderr.clone()).unwrap();
     assert!(moment.starts_with("now=20"), "{moment}");
-    let again = evaluate(&[moment.trim()]).success();
+    let again = evaluate(&[moment.trim(), "--rules=expired"]).success();
     assert_eq!(again.get_output().stdout, output.stdout);
 }
 

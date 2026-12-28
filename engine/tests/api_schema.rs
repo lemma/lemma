@@ -106,6 +106,8 @@ fn real_show_run_list_and_error_documents_validate_against_schema() {
     let plan = engine.plan("sample").unwrap();
     let show = plan.input_schema(DATE).unwrap();
     let specs = to_value(engine.specs().collect::<Vec<_>>()).unwrap();
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/api/specs.json")).unwrap();
+    assert_eq!(specs, fixture);
     assert_eq!(show["x-lemma-effective-from"], specs[0]["effective_from"]);
     assert!(specs[0]["effective_from"].is_string());
     let answer = plan.evaluate(DATE, DATE, data! {"amount":2}).unwrap();

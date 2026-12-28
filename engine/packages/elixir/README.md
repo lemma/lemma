@@ -70,6 +70,8 @@ Use `Lemma.EngineError.from_map/1` for typed diagnostics. Loading and installati
 :ok = Lemma.remove(engine, "pricing.lemma")
 ```
 
+Each version in `group["specs"]` has a `"source"` map. Its `"label"` is the full label passed to `Lemma.load/2`. For an unlabelled string the engine supplies a label such as `source-1.lemma`. The `"start"` and `"end"` maps hold one-based `"line"` and `"column"` positions. Columns count Unicode scalar values. The range includes the entire declaration, from `global` or `spec` through the last token, with an exclusive end.
+
 Download a book from LemmaBase with `Lemma.install/2`. Load the returned document explicitly to make it available to your specs. For a custom HTTP transport, pass a function accepting the URL and request headers to `Lemma.install/3`.
 
 ```elixir

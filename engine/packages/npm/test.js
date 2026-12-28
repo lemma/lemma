@@ -212,7 +212,10 @@ export async function test() {
     await run('embedded lemma std in list and source', () => {
       const fresh = new Engine();
       const group = fresh.specs().find((g) => g.book === 'lemma');
-      deepStrictEqual(group.specs, [{ name: 'std' }]);
+      const [version] = group.specs;
+      deepStrictEqual(group.specs, [{ name: 'std', source: version.source }]);
+      assert(version.source.label === 'lemma/std.lemma');
+      assert(version.source.start.column === 1);
       const std = fresh.source('lemma', 'std', null);
       assert(fresh.source('lemma', null, null) === `book lemma\n\n${std}`);
       assert(std.startsWith('global spec std\n'));

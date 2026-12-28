@@ -43,7 +43,9 @@ export async function local(module: WebAssembly.Module, code: string, data: Eval
     const recommendations: Recommendation[] = engine.quality();
     const dependency: BookInstallResult = await engine.install('@iso/countries');
     engine.load([[dependency.id, dependency.source]]);
-    return { menu, consumers, drink, recommendations };
+    const label: string = version.source.label;
+    const end: number = version.source.end.column;
+    return { menu, consumers, drink, recommendations, label, end };
   } finally {
     engine.free();
   }

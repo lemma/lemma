@@ -14,6 +14,8 @@ pub struct Book<'a> {
 
 #[derive(Serialize)]
 pub struct Version<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<lemma_engine::SpecSource<'a>>,
     pub name: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effective_from: Option<&'a DateTimeValue>,
@@ -43,6 +45,11 @@ impl<'a> From<&'a SpecRef> for Dependency<'a> {
 }
 
 pub fn books(engine: &Engine, all: bool) -> Vec<Book<'_>> {
+    // Server listings must not disclose paths on the host filesystem.
+    collect_books(engine, all, false)
+}
+
+fn collect_books(engine: &Engine, all: bool, include_sources: bool) -> Vec<Book<'_>> {
     let mut groups = BTreeMap::<Option<&str>, Vec<Version>>::new();
     groups.insert(None, Vec::new());
     let local = engine
@@ -58,6 +65,7 @@ pub fn books(engine: &Engine, all: bool) -> Vec<Book<'_>> {
             }
         }
         versions.push(Version {
+            source: include_sources.then(|| spec.provenance()),
             name: &declaration.name,
             effective_from: declaration.effective_from(),
             effective_to: None,
@@ -137,7 +145,7 @@ impl DocumentOrder {
 /// Keep editions chronological within each spec family. The family's first
 /// declaration determines its position in the host's document order.
 pub fn in_document_order<'a>(engine: &'a Engine, documents: &DocumentOrder) -> Vec<Book<'a>> {
-    let mut groups = books(engine, true);
+    let mut groups = collect_books(engine, true, true);
     let mut order = BTreeMap::new();
     for spec in engine.specs() {
         let document = documents

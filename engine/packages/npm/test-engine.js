@@ -40,11 +40,34 @@ assert.equal(settled.unavailable.boolean, true);
 assert.equal(settled.recovered.number, '0');
 assert.deepEqual(settled.recovered.violations, []);
 
+const source = (label, line, column, endLine, endColumn) => ({
+  label, start: { line, column }, end: { line: endLine, column: endColumn },
+});
+const editions = new Engine();
+const label = 'eu/tax/rates.lemma';
+editions.load([
+  [label, 'book tax\n  spec rate 2026\nrule title: "é🚚"\n\nspec cost\nrule amount: 5'],
+  ['archive/rates.lemma', 'book tax\nspec rate 2025\nrule amount: 2'],
+]);
+const tax = () => editions.specs().find(group => group.book === 'tax').specs;
+assert.deepEqual(tax().map(v => [v.name, v.source]), [
+  ['rate', source('archive/rates.lemma', 2, 1, 3, 15)],
+  ['rate', source(label, 2, 3, 3, 17)],
+  ['cost', source(label, 5, 1, 6, 15)],
+]);
+editions.update('tax', 'book tax\n\n spec rate 2026\nrule amount: 12', label);
+assert.deepEqual(tax().map(v => v.source), [
+  source('archive/rates.lemma', 2, 1, 3, 15), source(label, 3, 2, 4, 16),
+]);
+editions.free();
+
+const zebra = { name: 'zebra', source: source('source-2.lemma', 1, 1, 2, 15) };
+const alpha = { name: 'alpha', source: source('source-3.lemma', 1, 1, 2, 15) };
 const ordered = new Engine();
 ordered.load({ 'source-2.lemma': 'spec zebra\nrule amount: 1' });
 ordered.load('spec alpha\nrule amount: 2');
 ordered.update(null, 'spec zebra\nrule amount: 3', 'source-2.lemma');
-assert.deepEqual(ordered.specs()[0].specs, [{ name: 'zebra' }, { name: 'alpha' }]);
+assert.deepEqual(ordered.specs()[0].specs, [zebra, alpha]);
 assert.equal(ordered.evaluate({ spec: 'alpha', data: { now } }).results.amount.number, '2');
 assert.equal(ordered.evaluate({ spec: 'zebra', data: { now } }).results.amount.number, '3');
 assert.throws(
@@ -52,13 +75,13 @@ assert.throws(
   errors => errors.length === 1 && errors[0].kind === 'request'
     && errors[0].message === "Duplicate document label 'rates.lemma'",
 );
-assert.deepEqual(ordered.specs()[0].specs, [{ name: 'zebra' }, { name: 'alpha' }]);
+assert.deepEqual(ordered.specs()[0].specs, [zebra, alpha]);
 ordered.load({ 'rates.lemma': 'spec rate\nrule amount: 1' });
 assert.throws(
   () => ordered.load({ 'rates.lemma': 'spec fee\nrule rate: 2' }),
   errors => errors.length === 1 && errors[0].message === "Duplicate document label 'rates.lemma'",
 );
-assert.deepEqual(ordered.specs()[0].specs, [{ name: 'zebra' }, { name: 'alpha' }, { name: 'rate' }]);
+assert.deepEqual(ordered.specs()[0].specs, [zebra, alpha, { name: 'rate', source: source('rates.lemma', 1, 1, 2, 15) }]);
 ordered.free();
 
 const payroll = 'spec payroll\ndata hours: number\nrule pay: hours * 20';

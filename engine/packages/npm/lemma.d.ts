@@ -46,7 +46,15 @@ export interface Book {
   specs: SpecVersion[];
 }
 
+/** One-based Unicode scalar coordinates. The end is exclusive. */
+export interface SpecSource {
+  label: string;
+  start: { line: number; column: number };
+  end: { line: number; column: number };
+}
+
 export interface SpecVersion {
+  source: SpecSource;
   name: string;
   effective_from?: string;
   effective_to?: string;

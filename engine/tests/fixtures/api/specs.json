@@ -10,6 +10,17 @@
       "start": 1,
       "end": 23
     },
+    "source": {
+      "label": "sample.lemma",
+      "start": {
+        "line": 2,
+        "column": 1
+      },
+      "end": {
+        "line": 8,
+        "column": 16
+      }
+    },
     "commentary": null,
     "metadata": [
       {

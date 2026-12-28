@@ -37,6 +37,20 @@ pub struct Span {
     pub col: usize,
 }
 
+/// One-based line and column in Unicode scalar values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct SourcePosition {
+    pub line: usize,
+    pub column: usize,
+}
+
+/// The first token through the exclusive end of the last token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeclarationRange {
+    pub start: SourcePosition,
+    pub end: SourcePosition,
+}
+
 /// Tracks expression nesting depth during parsing to prevent stack overflow
 pub struct DepthTracker {
     depth: usize,
@@ -278,6 +292,7 @@ pub struct LemmaSpec {
     pub effective_from: EffectiveDate,
     pub source_type: Option<crate::compiler::parsing::source::SourceType>,
     pub start_line: usize,
+    pub range: Option<DeclarationRange>,
     pub commentary: Option<String>,
     pub data: Vec<LemmaData>,
     pub rules: Vec<LemmaRule>,
@@ -1527,6 +1542,7 @@ impl LemmaSpec {
             effective_from: EffectiveDate::Origin,
             source_type: None,
             start_line: 1,
+            range: None,
             commentary: None,
             data: Vec::new(),
             rules: Vec::new(),

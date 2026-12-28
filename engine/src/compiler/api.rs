@@ -161,6 +161,29 @@ pub struct Spec {
     pub location: Span,
 }
 
+/// Original document label and half-open range of a catalogue declaration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct SpecSource<'a> {
+    pub label: &'a str,
+    pub start: parsing::SourcePosition,
+    pub end: parsing::SourcePosition,
+}
+
+impl Spec {
+    /// Location in the document supplied to the engine, including any global modifier.
+    pub fn provenance(&self) -> SpecSource<'_> {
+        let range = self
+            .declaration
+            .range
+            .expect("BUG: catalogue declaration must have a source range");
+        SpecSource {
+            label: &self.location.file,
+            start: range.start,
+            end: range.end,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 /// A catalog of source declarations. Load documents in any order, then
 /// select a root with [`Engine::plan`]. Use [`Engine::validate`] to check the entire catalog.

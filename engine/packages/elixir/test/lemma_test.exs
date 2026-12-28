@@ -140,7 +140,14 @@ defmodule LemmaTest do
                Lemma.load(engine, %{"pricing.lemma" => "spec unrelated\nrule cost: 1"})
 
       assert {:ok, groups} = Lemma.specs(engine)
-      assert workspace_groups(groups) == [%{"specs" => [%{"name" => "pricing"}]}]
+
+      assert workspace_groups(groups) == [
+               %{
+                 "specs" => [
+                   %{"name" => "pricing", "source" => source("pricing.lemma", 1, 1, 7, 32)}
+                 ]
+               }
+             ]
     end
   end
 
@@ -283,7 +290,12 @@ defmodule LemmaTest do
       assert {:ok, groups} = Lemma.specs(engine)
 
       assert workspace_groups(groups) == [
-               %{"specs" => [%{"name" => "zebra"}, %{"name" => "alpha"}]}
+               %{
+                 "specs" => [
+                   %{"name" => "zebra", "source" => source("source-2.lemma", 1, 1, 2, 15)},
+                   %{"name" => "alpha", "source" => source("source-3.lemma", 1, 1, 2, 15)}
+                 ]
+               }
              ]
 
       assert :ok = Lemma.remove(engine, "source-2.lemma")
@@ -378,7 +390,46 @@ defmodule LemmaTest do
     end
   end
 
+  defp source(label, line, column, last_line, last_column) do
+    %{
+      "label" => label,
+      "start" => %{"line" => line, "column" => column},
+      "end" => %{"line" => last_line, "column" => last_column}
+    }
+  end
+
   describe "specs/1" do
+    test "reports the original range per edition across edits to a book" do
+      {:ok, engine} = Lemma.new()
+      label = "eu/tax/rates.lemma"
+      archive = "archive/rates.lemma"
+
+      assert :ok =
+               Lemma.load(engine, [
+                 {label,
+                  "book tax\n  spec rate 2026\nrule title: \"é🚚\"\n\nspec cost\nrule amount: 5"},
+                 {archive, "book tax\nspec rate 2025\nrule amount: 2"}
+               ])
+
+      versions = fn ->
+        {:ok, groups} = Lemma.specs(engine)
+        Enum.find(groups, &(&1["book"] == "tax"))["specs"]
+      end
+
+      [early, late, cost] = versions.()
+      assert early["effective_from"] == "2025"
+      assert early["source"] == source(archive, 2, 1, 3, 15)
+      assert late["effective_from"] == "2026"
+      assert late["source"] == source(label, 2, 3, 3, 17)
+      assert cost["source"] == source(label, 5, 1, 6, 15)
+      assert {:error, _} = Lemma.update(engine, label, "book tax\nspec rate 2025\nrule amount: 4")
+      assert versions.() == [early, late, cost]
+      assert :ok = Lemma.update(engine, label, "book tax\n\n spec rate 2026\nrule amount: 12")
+      assert versions.() == [early, %{late | "source" => source(label, 3, 2, 4, 16)}]
+      assert :ok = Lemma.remove(engine, label)
+      assert versions.() == [Map.delete(early, "effective_to")]
+    end
+
     test "returns loaded specs with metadata" do
       {:ok, engine} = Lemma.new()
       :ok = Lemma.load(engine, %{"pricing.lemma" => @simple_spec})
@@ -1330,7 +1381,9 @@ defmodule LemmaTest do
       assert workspace_spec_count(groups) == 0
       assert :ok = Lemma.load(engine, %{result["id"] => result["source"]})
       assert {:ok, groups} = Lemma.specs(engine)
-      assert %{"book" => "@iso/countries", "specs" => [%{"name" => "alpha2"}]} in groups
+
+      assert %{"specs" => [%{"name" => "alpha2", "source" => %{"label" => "@iso/countries"}}]} =
+               Enum.find(groups, &(&1["book"] == "@iso/countries"))
     end
 
     test "404 returns registry error" do

@@ -2,6 +2,44 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/lemma/lemma/blob/main/engine/schemas/api.v1.json",
   "$defs": {
+    "SourcePosition": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "line",
+        "column"
+      ],
+      "additionalProperties": false
+    },
+    "SpecSource": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "start": {
+          "$ref": "#/$defs/SourcePosition"
+        },
+        "end": {
+          "$ref": "#/$defs/SourcePosition"
+        }
+      },
+      "required": [
+        "label",
+        "start",
+        "end"
+      ],
+      "additionalProperties": false
+    },
     "Span": {
       "type": "object",
       "properties": {
@@ -74,6 +112,9 @@
         "location": {
           "$ref": "#/$defs/Span"
         },
+        "source": {
+          "$ref": "#/$defs/SpecSource"
+        },
         "commentary": {
           "type": [
             "string",
@@ -106,6 +147,7 @@
         "effective_from",
         "global",
         "location",
+        "source",
         "commentary",
         "metadata",
         "data",

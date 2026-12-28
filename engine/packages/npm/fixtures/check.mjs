@@ -92,7 +92,10 @@ try {
   globalThis.fetch = fetch;
 }
 const catalog = capture('Book[]', engine.specs());
-assert.deepEqual(catalog.find(group => group.book === id).specs, [{ name: 'alpha2' }]);
+assert.deepEqual(catalog.find(group => group.book === id).specs, [{
+  name: 'alpha2',
+  source: { label: id, start: { line: 3, column: 1 }, end: { line: 7, column: 17 } },
+}]);
 const version = catalog.find(group => !group.book).specs.find(item => item.name === spec);
 assert.equal(version.effective_from, '2025');
 assert.equal(version.effective_from, show['x-lemma-effective-from']);

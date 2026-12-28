@@ -135,6 +135,7 @@ fn canonicalize_parse_result(result: &mut ParseResult) {
 /// Parser position to rewind to after a speculative parse.
 struct ParserCheckpoint {
     lexer: LexerCheckpoint,
+    last_span: Span,
     expression_count: usize,
     table_len: usize,
 }
@@ -214,6 +215,7 @@ impl Parser {
     fn checkpoint(&self) -> ParserCheckpoint {
         ParserCheckpoint {
             lexer: self.lexer.checkpoint(),
+            last_span: self.last_span,
             expression_count: self.expression_count,
             table_len: self.table.len(),
         }
@@ -222,6 +224,7 @@ impl Parser {
     /// Rewinds to `checkpoint`, dropping every expression node parsed since.
     fn restore(&mut self, checkpoint: ParserCheckpoint) {
         self.lexer.restore(checkpoint.lexer);
+        self.last_span = checkpoint.last_span;
         self.expression_count = checkpoint.expression_count;
         self.table.truncate(checkpoint.table_len);
     }
@@ -348,6 +351,7 @@ impl Parser {
     }
 
     fn parse_spec(&mut self) -> Result<LemmaSpec, Error> {
+        let first = self.peek()?.span;
         let global = self.at(&TokenKind::Global)?;
         if global {
             self.next()?;
@@ -444,6 +448,26 @@ impl Parser {
             spec = spec.add_meta_field(meta);
         }
 
+        let last = self.last_span;
+        let mut end = SourcePosition {
+            line: last.line,
+            column: last.col,
+        };
+        for ch in self.source[last.start..last.end].chars() {
+            if ch == '\n' {
+                end.line += 1;
+                end.column = 1;
+            } else {
+                end.column += 1;
+            }
+        }
+        spec.range = Some(DeclarationRange {
+            start: SourcePosition {
+                line: first.line,
+                column: first.col,
+            },
+            end,
+        });
         Ok(spec)
     }
 

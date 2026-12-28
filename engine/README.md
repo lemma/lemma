@@ -79,6 +79,8 @@ Inspect a plan before supplying data. `plan.primitive(effective_at, "band")` rep
 
 For a single request, use `engine.evaluate("annual_return", effective_at, evaluation_at, data! { "local_tax.income": 100 })?`. A named book uses a pair such as `("regional", "annual_return")`. Use `engine.specs()` to list loaded declarations and `plan.show(effective_at)?` to inspect the selected declaration. Use `engine.specs_in("regional")` for all versions in one book or `engine.specs_in("lemma")` for the embedded standard library.
 
+For each version returned by `engine.specs()`, `spec.provenance()` gives the original document label and the declaration’s `start` and `end`. Lines and columns start at 1. Columns count Unicode scalar values. The range starts at `global` or `spec` and ends just after the last token. The engine records it during parsing, so listing versions needs no file access.
+
 Use `engine.load(("tax.lemma", source))?` to identify a document in diagnostics. Both timestamps accept a Lemma date literal or a Chrono date and time with microsecond precision. `plan.show(effective_at)?` identifies the declaration in force at the requested instant.
 
 Use `answer.iter()` to visit root outcomes in declaration order. Use `answer.get(path)` for a dynamic name, an imported member such as `local_tax.net`, or a one-based row path such as `staff.2.net`. An unknown name or row returns `None`. A known member has an outcome. Its `value()` returns the typed value when present and `violations()` returns ordered sources. Both `needed()` and `explain()` compute their results on first use.

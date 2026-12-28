@@ -324,3 +324,99 @@ rule total: tariff.price
         assert_eq!(plan.needed_by(date, field).unwrap(), ["total"]);
     }
 }
+
+#[test]
+fn catalogue_ranges_follow_each_edition_and_only_accepted_edits() {
+    let path = "contracts/nl/rates.lemma";
+    let mut engine = load(
+        "book tax\r\n  spec rate 2026\r\nrule title: \"é🚚\"  \r\n\r\nspec cost\r\nrule amount: 5\r\n",
+        path,
+    );
+    engine
+        .load((
+            "archive/rates.lemma",
+            "book tax\nspec rate 2025\nrule amount: 2",
+        ))
+        .unwrap();
+    let locations = |engine: &Engine| {
+        engine
+            .specs()
+            .map(|spec| {
+                let source = spec.provenance();
+                assert_eq!(to_value(spec).unwrap()["source"], to_value(source).unwrap());
+                (
+                    spec.declaration.name.clone(),
+                    source.label.to_owned(),
+                    source.start.line,
+                    source.start.column,
+                    source.end.line,
+                    source.end.column,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let original = locations(&engine);
+    assert_eq!(
+        original,
+        [
+            ("cost".into(), path.into(), 5, 1, 6, 15),
+            ("rate".into(), "archive/rates.lemma".into(), 2, 1, 3, 15),
+            ("rate".into(), path.into(), 2, 3, 3, 17),
+        ]
+    );
+    assert!(engine
+        .replace(path, "book tax\nspec rate 2025\nrule amount: 4")
+        .is_err());
+    assert_eq!(locations(&engine), original);
+    engine
+        .replace(path, "book tax\n\n spec rate 2026\nrule amount: 12")
+        .unwrap();
+    assert_eq!(
+        locations(&engine),
+        [
+            original[1].clone(),
+            ("rate".into(), path.into(), 3, 2, 4, 16)
+        ]
+    );
+    engine.remove(path).unwrap();
+    assert_eq!(locations(&engine), [original[1].clone()]);
+}
+
+#[test]
+fn catalogue_keeps_dependency_labels_and_global_modifiers() {
+    let mut engine = Engine::new();
+    engine
+        .load_in(
+            "@delivery/prices",
+            ("eu/fees.lemma", "  global spec fees\nrule cost: 5"),
+        )
+        .unwrap();
+    let spec = engine.specs_in("@delivery/prices").next().unwrap();
+    assert_eq!(
+        to_value(spec.provenance()).unwrap(),
+        json!({
+            "label": "eu/fees.lemma",
+            "start": {"line":1, "column":3},
+            "end": {"line":2, "column":13}
+        })
+    );
+}
+
+#[test]
+fn catalogue_ends_at_the_last_token_even_when_it_spans_lines() {
+    let engine = load(
+        "spec policy\n\"\"\"Travel\ncover\"\"\"  \n\n  spec fee",
+        "travel.lemma",
+    );
+    let sources: Vec<_> = engine
+        .specs()
+        .map(|spec| to_value(spec.provenance()).unwrap())
+        .collect();
+    assert_eq!(
+        sources,
+        [
+            json!({"label":"travel.lemma","start":{"line":5,"column":3},"end":{"line":5,"column":11}}),
+            json!({"label":"travel.lemma","start":{"line":1,"column":1},"end":{"line":3,"column":9}}),
+        ]
+    );
+}

@@ -75,7 +75,7 @@ Read `response.results[rule]` for the formatted `result`, typed `value`, `violat
 
 - `engine.load(sources)` accepts source text, an object mapping labels to source text, or an array of label and text pairs. A duplicate label or invalid document rejects the entire batch.
 - `engine.update(book, code, label)` replaces a labeled document. Pass `null` for the workspace. A new workspace label adds a document.
-- `engine.specs()` lists spec families in document order within each book and versions chronologically within each family. `engine.show(book, spec, effective)` returns a JSON Schema with input types under `x-lemma-type` and rule descriptions under `x-lemma-rules`.
+- `engine.specs()` lists spec families in document order within each book and versions chronologically within each family. Each version has a `source` with the original document `label` and `start` and `end` positions. Both `line` and `column` start at 1. Columns count Unicode scalar values. The end is exclusive. `engine.show(book, spec, effective)` returns a JSON Schema with input types under `x-lemma-type` and rule descriptions under `x-lemma-rules`.
 - `engine.source(book, spec, effective)` returns formatted source. Omit the spec for the whole book. `engine.format(code, label)` formats source without loading it.
 - `engine.quality()` returns recommendations with source locations.
 

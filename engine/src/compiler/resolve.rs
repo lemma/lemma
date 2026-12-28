@@ -1355,6 +1355,7 @@ fn variant_specs(
         let mut row = LemmaSpec::new(format!("{VARIANT_PREFIX}{label}.{}", spec.name));
         row.effective_from = spec.effective_from.clone();
         row.start_line = spec.start_line;
+        row.range = spec.range;
         row.source_type = spec.source_type.clone();
         row.data.push(LemmaData {
             reference: Reference::local("spec".into()),

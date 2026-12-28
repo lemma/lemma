@@ -50,11 +50,18 @@ fn index() -> Value {
 fn api_v1_schema() -> Value {
     let declarations = array(reference("Declaration"));
     let mut defs = json!({
+        "SourcePosition": object(json!({
+            "line":{"type":"integer","minimum":1},"column":{"type":"integer","minimum":1}
+        })),
+        "SpecSource": object(json!({
+            "label":string(),"start":reference("SourcePosition"),"end":reference("SourcePosition")
+        })),
         "Span": object(json!({"file":string(),"start":index(),"end":index()})),
         "Declaration":object(json!({"name":string(),"source":string(),"location":reference("Span")})),
         "Spec": object(json!({
             "name":string(),"book":nullable_string(),"dependency":nullable_string(),
             "effective_from":nullable_string(),"global":{"type":"boolean"},"location":reference("Span"),
+            "source":reference("SpecSource"),
             "commentary":nullable_string(),"metadata":declarations,"data":declarations,"rules":declarations
         })),
         "Specs": array(reference("Spec")),

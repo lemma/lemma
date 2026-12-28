@@ -69,7 +69,13 @@ defmodule Lemma do
 
   defp install_step({:finished, result}, _transport), do: Native.decode_json(result)
 
-  @doc "Lists spec versions grouped by book."
+  @doc """
+  Lists spec versions grouped by book.
+
+  Each version's `"source"` contains the original document `"label"` and
+  `"start"` and `"end"` positions. Lines and columns start at 1. Columns count
+  Unicode scalar values. The end is just after the declaration's last token.
+  """
   @spec specs(engine()) :: {:ok, [map()]} | {:error, map()}
   def specs(engine), do: Native.lemma_specs(engine) |> Native.decode_json()
 

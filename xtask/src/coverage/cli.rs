@@ -1,7 +1,7 @@
 use super::{check_report, run_coverage_and_write, ReportConfig};
 use std::path::Path;
 
-pub const RESULTS_RELATIVE: &str = "cli/documentation/reference/coverage/cli.md";
+pub const RESULTS_RELATIVE: &str = "target/coverage/cli.md";
 
 pub const INPUT_PATHS: &[&str] = &["cli/src", "cli/tests", "cli/Cargo.toml"];
 
@@ -24,9 +24,9 @@ const OUT_OF_SCOPE: &str = "\
 - WASM and Elixir packages and editor extensions";
 
 const RELATED: &str = "\
-- [CLI integration tests](../../../tests/integrations/)
+- [CLI integration tests](https://github.com/lemma/lemma/tree/main/cli/tests/integrations)
 - [Engine test coverage](engine.md)
-- [CLI benchmarks](../benchmarks/cli.md)";
+- [CLI benchmarks](https://github.com/lemma/lemma/blob/main/cli/documentation/reference/benchmarks/cli.md)";
 
 pub fn check(root: &Path) -> Result<(), String> {
     check_report(root, RESULTS_RELATIVE, INPUT_PATHS)

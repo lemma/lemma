@@ -1,7 +1,7 @@
 use super::{check_report, run_coverage_and_write, ReportConfig};
 use std::path::Path;
 
-pub const RESULTS_RELATIVE: &str = "cli/documentation/reference/coverage/engine.md";
+pub const RESULTS_RELATIVE: &str = "target/coverage/engine.md";
 
 /// The sources without `engine/src/core`, which the Lean proofs cover.
 pub const INPUT_PATHS: &[&str] = &[
@@ -30,12 +30,13 @@ const OUT_OF_SCOPE: &str = "\
 ### Out of scope
 
 - The core (`engine/src/core`) and its unit tests: the Lean proofs cover it
+- Scaling and timing tests run separately without instrumentation\n\
 - Fuzz targets and foreign-language bindings
 - CLI, LSP, OpenAPI, HTTP server and MCP";
 
 const RELATED: &str = "\
 - [CLI test coverage](cli.md)
-- [Engine benchmarks](../benchmarks/core.md)";
+- [Engine benchmarks](https://github.com/lemma/lemma/blob/main/cli/documentation/reference/benchmarks/engine.md)";
 
 pub fn check(root: &Path) -> Result<(), String> {
     check_report(root, RESULTS_RELATIVE, INPUT_PATHS)
@@ -54,17 +55,11 @@ pub fn run(root: &Path) -> Result<(), String> {
         out_of_scope: OUT_OF_SCOPE,
         related_docs: RELATED,
     };
+    let functional = format!("not test(/^verified::/) & ({})", crate::functional_tests());
     run_coverage_and_write(
         root,
         &config,
         "lemma-engine",
-        &[
-            "-p",
-            "lemma-engine",
-            "--lib",
-            "--tests",
-            "-E",
-            "not test(/^verified::/)",
-        ],
+        &["-p", "lemma-engine", "--lib", "--tests", "-E", &functional],
     )
 }

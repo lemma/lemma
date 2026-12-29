@@ -1545,11 +1545,40 @@ Recovery propagates type evidence across connected veto-only providers
 in either declaration order. It preserves the source of each violation
 and introduces no additional runtime read.
 
-Of 1,762 migration sources, 1,760 compiled and all 2,457 results matched
-runtime-only replay. Both rejected sources convert currency to mass.
-Compared with 0.11.5 there are 19 differences in value versus violation
-status, including nine inspections that retain missing sources. There are
-151 display differences and 55 differences in input sets.
+The 0.12 migration sweep uses 1,762 sources from 0.11.5 (`cca55a76`).
+At `7d1b1678`, 1,760 compiled. The two rejections convert currency to mass.
+All 2,457 named empty-request results matched runtime-only replay, including
+ordered violations. List lengths and instance kinds do not establish equality
+of every nested field. All 17 veto inspection fixtures now compile. Both
+execution paths report only `b` for all seven strict and indirect veto cases.
+
+Compared with 0.11.5, 18 results changed between value and violation.
+Eight now have values through exact amounts, a wider numeric range or lazy
+evaluation. One now requires the booking date and nine veto inspections
+preserve missing inputs. Of 150 changed result strings, five reflect scalar
+corrections to zero-day intervals, frequency arithmetic and effective instants.
+The rest concern presentation, units and precision. Of 55 changed input sets,
+40 historical sets still match the immediate missing sources. These include
+four empty-table lookups where supplying the search key cannot yield a row.
+The other changes concern canonical paths, dynamic units and alternatives.
+
+The earlier 1,763-source review recorded 200 first diagnostics across local
+clocks (128), veto inspection (17), row serialization (12), global syntax
+(11), recursive arguments (6), multiple ranges (3) and other cases (23).
+It retained no source identities for successful calls. The extra source
+cannot be identified from these counts. The reproducible 1,762-source run
+had 48 rejections, reduced to 29 by source migration. Restoring ten list
+fixtures and the 17 inspection cases leaves the two dimensional errors.
+
+Release checks on `7d1b1678` with the Mint 1.12.2 lock and corrected Core
+consumer passed. Fresh extraction, Lean, the audit of 88,151 declarations
+and kernel replay passed. The full gate passed 6,178 workspace tests, the
+allocation check, 80 Elixir tests, coverage and five fuzz targets. The
+instrumented catalog test initially exceeded 15 seconds under concurrent
+builds. It passed with three coverage workers and took 7.68 seconds in the
+regular suite. Both packaged crates built independently. All three engine
+layers gave the same tax result. The [benchmarks](cli/documentation/reference/benchmarks/engine.md)
+record timings and allocation counts for this revision.
 
 #### Core list restoration
 

@@ -8,7 +8,11 @@ public = {p["name"]: p["version"] for p in json.load(sys.stdin)["packages"] if p
 if set(public) != {"lemma", "lemma-engine"} or len(set(public.values())) != 1:
     sys.exit(f"Expected matching engine and CLI releases, got {public}")
 print(public["lemma-engine"])')
-cargo package --locked --allow-dirty -p lemma-engine
+case "$#" in
+    0) cargo package --locked --allow-dirty -p lemma-engine ;;
+    1) [[ "$1" == "--use-packaged" ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 tar -xzf "target/package/lemma-engine-$version.crate" -C "$scratch"

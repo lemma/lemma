@@ -1407,7 +1407,7 @@ Evaluate responses (`lemma evaluate --json`, HTTP POST, SDK `evaluate`) carry pe
 - [Engine test coverage](coverage/engine.md)
 - [CLI test coverage](coverage/cli.md)
 
-Regenerate with `cargo coverage all` (requires `[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov)`).
+Run `nix develop -c cargo coverage all` to generate both reports under `target/coverage/`.
 
 ## Benchmarks
 

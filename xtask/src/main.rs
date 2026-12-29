@@ -588,9 +588,9 @@ fn parse_precommit_flags(args: impl Iterator<Item = String>) -> Result<Precommit
     Ok(flags)
 }
 
-fn precommit_from_args(args: impl Iterator<Item = String>) {
+fn precommit_from_args(args: impl Iterator<Item = String>, verify_core: bool) {
     match parse_precommit_flags(args) {
-        Ok(flags) => precommit(flags),
+        Ok(flags) => precommit(flags, verify_core),
         Err(message) => {
             eprintln!("xtask: {message}");
             usage();
@@ -599,7 +599,38 @@ fn precommit_from_args(args: impl Iterator<Item = String>) {
     }
 }
 
-fn precommit(flags: PrecommitFlags) {
+const LOAD_BOUNDS: &str = "binary(=load_scaling) & test(/^load_/)";
+const DEEP_CHAINS: &str = "binary(=lists) & test(/^list_recursion::component_chain_10000_/)";
+
+fn functional_tests() -> String {
+    format!("not (package(=lemma-engine) & (({LOAD_BOUNDS}) | ({DEEP_CHAINS})))")
+}
+
+fn scaling() {
+    for (binary, filter, threads) in [
+        ("load_scaling", LOAD_BOUNDS, "1"),
+        ("lists", DEEP_CHAINS, "2"),
+    ] {
+        run(&[
+            "nextest",
+            "run",
+            "--locked",
+            "-p",
+            "lemma-engine",
+            "--all-features",
+            "--test",
+            binary,
+            "--run-ignored",
+            "all",
+            "--test-threads",
+            threads,
+            "-E",
+            filter,
+        ]);
+    }
+}
+
+fn precommit(flags: PrecommitFlags, verify_core: bool) {
     eprintln!("xtask: fmt --check");
     run(&["fmt", "--all", "--", "--check"]);
     eprintln!("xtask: todo-check");
@@ -648,6 +679,8 @@ fn precommit(flags: PrecommitFlags) {
             "--lib",
             "--test",
             "rational_access",
+            "-E",
+            "not test(/^verified::/)",
         ]);
     }
     eprintln!("xtask: clippy wasm32");
@@ -709,11 +742,18 @@ fn precommit(flags: PrecommitFlags) {
         eprintln!("zed: {e}");
         std::process::exit(1);
     }
-    eprintln!("xtask: verified (Charon, Aeneas, Lean proofs of core)");
-    if let Err(e) = verified::run(&versions::workspace_root(), false) {
-        eprintln!("verified: {e}");
-        std::process::exit(1);
+    if verify_core {
+        eprintln!("xtask: verified (Charon, Aeneas, Lean proofs of core)");
+        if let Err(e) = verified::run(&versions::workspace_root(), false) {
+            eprintln!("verified: {e}");
+            std::process::exit(1);
+        }
     }
+    // The engine runs Core once. The extraction library has the same crate root.
+    let workspace = format!(
+        "{} & not (package(=lemma-ir) & kind(lib))",
+        functional_tests()
+    );
     eprintln!("xtask: nextest");
     run(&[
         "nextest",
@@ -722,15 +762,8 @@ fn precommit(flags: PrecommitFlags) {
         "--all-features",
         "--run-ignored",
         "all",
-    ]);
-    eprintln!("xtask: nextest allocation count");
-    run(&[
-        "nextest",
-        "run",
-        "-p",
-        "lemma-engine",
-        "--test",
-        "eval_allocations",
+        "-E",
+        &workspace,
     ]);
     eprintln!("xtask: cargo package --list (publishable crates)");
     run_publishable_package_gate();
@@ -738,9 +771,9 @@ fn precommit(flags: PrecommitFlags) {
     run_npm_wasm_precommit();
     run_deny_precommit();
     if flags.run_coverage {
-        eprintln!("xtask: coverage --check");
+        eprintln!("xtask: coverage");
         let root = versions::workspace_root();
-        if let Err(e) = coverage::run(&root, &[String::from("all"), String::from("--check")]) {
+        if let Err(e) = coverage::run(&root, &[String::from("all")]) {
             eprintln!("coverage: {e}");
             std::process::exit(1);
         }
@@ -754,7 +787,7 @@ fn precommit(flags: PrecommitFlags) {
 
 fn usage() {
     eprintln!(
-        "usage:\n  cargo precommit [--coverage] [--fuzz] | cargo run -p xtask -- [precommit] [--coverage] [--fuzz]\n  cargo fuzzing [--seconds <n>] | cargo run -p xtask -- fuzzing [--seconds <n>]\n  cargo verify   | cargo run -p xtask -- versions-verify\n  cargo bump <version> | cargo run -p xtask -- versions-bump <version>\n  cargo changelog | cargo run -p xtask -- versions-diff [semver]\n  cargo lsp | cargo run -p xtask -- lsp [vsix|prepare|package|publish-marketplace|publish-openvsx|--help]\n  cargo run -p xtask -- zed <check|grammar-rev|verify-grammar-rev>\n  cargo run -p xtask -- hex-standalone\n  cargo benchmarks <engine|logistics|cli|all> | cargo run -p xtask -- benchmarks <engine|logistics|cli|all>\n  cargo coverage <engine|cli|all> [--check] | cargo run -p xtask -- coverage <engine|cli|all> [--check]\n  cargo run -p xtask -- schema [--check]\n  cargo run -p xtask -- llms\n  cargo run -p xtask -- recursion-check\n  cargo run -p xtask -- todo-check\n  cargo run -p xtask -- verified [--fresh]\n  cargo run -p xtask -- translate\n\n  --coverage  after the gate, run coverage all --check (CI uses this)\n  --fuzz      after the gate, run engine/fuzz for 5 minutes total (split across targets; CI runs this on pull requests)\n  cargo fuzzing  run engine/fuzz only (default 1 hour total; fuzz_parser gets half, the other targets share the rest; optional --seconds <n>)"
+        "usage:\n  cargo precommit [--coverage] [--fuzz] | cargo run -p xtask -- [precommit] [--coverage] [--fuzz]\n  cargo fuzzing [--seconds <n>] | cargo run -p xtask -- fuzzing [--seconds <n>]\n  cargo verify   | cargo run -p xtask -- versions-verify\n  cargo bump <version> | cargo run -p xtask -- versions-bump <version>\n  cargo changelog | cargo run -p xtask -- versions-diff [semver]\n  cargo lsp | cargo run -p xtask -- lsp [vsix|prepare|package|publish-marketplace|publish-openvsx|--help]\n  cargo run -p xtask -- zed <check|grammar-rev|verify-grammar-rev>\n  cargo run -p xtask -- hex-standalone\n  cargo benchmarks <engine|logistics|cli|all> | cargo run -p xtask -- benchmarks <engine|logistics|cli|all>\n  cargo coverage <engine|cli|all> [--check] | cargo run -p xtask -- coverage <engine|cli|all> [--check]\n  cargo run -p xtask -- schema [--check]\n  cargo run -p xtask -- llms\n  cargo run -p xtask -- recursion-check\n  cargo run -p xtask -- todo-check\n  cargo run -p xtask -- verified [--fresh|--fingerprint]\n  cargo run -p xtask -- translate\n\n  --coverage  after the gate, generate both coverage reports\n  --fuzz      after the gate, run engine/fuzz for 5 minutes total (split across targets; CI runs this on pull requests)\n  cargo run -p xtask -- scaling  run load bounds and deep recursive lists\n  cargo fuzzing  run engine/fuzz only (default 1 hour total; fuzz_parser gets half, the other targets share the rest; optional --seconds <n>)"
     );
 }
 
@@ -762,13 +795,17 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let sub = args.next();
     match sub.as_deref() {
-        None => precommit_from_args(args),
-        Some("precommit") => precommit_from_args(args),
+        None => precommit_from_args(args, true),
+        Some("precommit") => precommit_from_args(args, true),
+        Some("ci-checks") if std::env::var_os("GITHUB_ACTIONS").is_some() => {
+            precommit_from_args(args, false);
+        }
+        Some("scaling") if args.next().is_none() => scaling(),
         Some("fuzzing") => fuzzing_from_args(args),
         Some(flag @ ("--coverage" | "--fuzz")) => {
             let mut rest = vec![flag.to_string()];
             rest.extend(args);
-            precommit_from_args(rest.into_iter());
+            precommit_from_args(rest.into_iter(), true);
         }
         Some("versions-verify") => {
             run_versions_verify();
@@ -904,6 +941,16 @@ fn main() {
             let fresh = match (args.next().as_deref(), args.next()) {
                 (None, None) => false,
                 (Some("--fresh"), None) => true,
+                (Some("--fingerprint"), None) => {
+                    match verified::fingerprint(&versions::workspace_root()) {
+                        Ok(key) => println!("{key}"),
+                        Err(error) => {
+                            eprintln!("verified: {error}");
+                            std::process::exit(1);
+                        }
+                    }
+                    return;
+                }
                 _ => {
                     usage();
                     std::process::exit(1);

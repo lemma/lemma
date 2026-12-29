@@ -2701,7 +2701,7 @@ mod tests {
     }
 
     #[test]
-    fn as_lemma_source_measure_unit_not_quoted() {
+    fn as_lemma_source_uses_unquoted_units_and_assignment_colons() {
         let fv = DataValue::Definition {
             base: Some(ParentType::Primitive {
                 primitive: PrimitiveKind::Measure,
@@ -2966,38 +2966,6 @@ mod tests {
         assert_eq!(
             format_constraint_as_source(&TypeConstraintCommand::Unit, &args),
             "unit eur: 1.00"
-        );
-    }
-
-    #[test]
-    fn as_lemma_source_measure_unit_uses_assignment_colon() {
-        let fv = DataValue::Definition {
-            base: Some(ParentType::Primitive {
-                primitive: PrimitiveKind::Measure,
-            }),
-            constraints: Some(vec![
-                test_constraint(
-                    TypeConstraintCommand::Unit,
-                    vec![
-                        CommandArg::Label("eur".to_string()),
-                        CommandArg::UnitExpr(UnitArg::Factor(decimal("1.00"))),
-                    ],
-                ),
-                test_constraint(
-                    TypeConstraintCommand::Unit,
-                    vec![
-                        CommandArg::Label("usd".to_string()),
-                        CommandArg::UnitExpr(UnitArg::Factor(decimal("0.91"))),
-                    ],
-                ),
-            ]),
-            value: None,
-
-            list: None,
-        };
-        assert_eq!(
-            format!("{}", AsLemmaSource(&fv)),
-            "measure -> unit eur: 1.00 -> unit usd: 0.91"
         );
     }
 

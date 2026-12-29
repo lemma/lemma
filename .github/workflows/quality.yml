@@ -24,8 +24,82 @@ defaults:
     shell: nix develop --command bash -euo pipefail {0}
 
 jobs:
+  verified:
+    name: Verify Core
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check verification reuse rules
+        run: python3 -B .github/test_verification.py
+
+      - name: Fingerprint the verification inputs
+        id: inputs
+        run: |
+          key=$(cargo run --locked -q -p xtask -- verified --fingerprint)
+          [[ "$key" =~ ^[0-9a-f]{64}$ ]]
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Look for a trusted verification
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/verification.py "${{ steps.inputs.outputs.key }}"
+
+      - name: Extract Core, build Lean, audit axioms and replay the kernel
+        if: steps.previous.outputs.hit != 'true'
+        run: |
+          cargo run --locked -p xtask -- verified --fresh
+          test -s "target/verified/success/${{ steps.inputs.outputs.key }}"
+
+      - name: Publish the verified fingerprint
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.previous.outputs.hit != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-core-${{ steps.inputs.outputs.key }}
+          path: target/verified/success/${{ steps.inputs.outputs.key }}
+          if-no-files-found: error
+
+  scaling:
+    name: Planning budgets and deep recursion
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      - run: cargo run --locked -p xtask -- scaling
+
+  coverage:
+    name: Engine and CLI coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      - run: cargo coverage all
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: |
+            target/coverage/engine.md
+            target/coverage/cli.md
+          if-no-files-found: error
+
   precommit:
-    name: cargo precommit --coverage${{ github.event_name == 'pull_request' && ' --fuzz' || '' }}
+    name: Functional tests, packages and fuzzing
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -58,12 +132,7 @@ jobs:
         run: cargo package --locked -p lemma-engine -p lemma
 
       - name: Check packaged engine layers
-        run: bash xtask/check-engine-layers.sh
+        run: bash xtask/check-engine-layers.sh --use-packaged
 
-      - name: cargo precommit --coverage --fuzz
-        if: github.event_name == 'pull_request'
-        run: cargo precommit --coverage --fuzz
-
-      - name: cargo precommit --coverage
-        if: github.event_name == 'push'
-        run: cargo precommit --coverage
+      - name: Run functional checks and fuzzing
+        run: cargo run --locked -p xtask -- ci-checks --fuzz

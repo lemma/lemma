@@ -78,7 +78,7 @@ Release pull requests merge into `main` with a merge commit, never squash or reb
 
 CI uses the same flake: Quality and the Linux publish jobs run their steps through `nix develop`. Release binary builds (CLI, NIF natives) stay on the runner toolchains, because a Nix-built Linux binary loads glibc from `/nix/store`. Do not add `setup-*` toolchain actions or version pins to workflows; change `flake.nix`.
 
-Optional local pre-push: contributors may `git config core.hooksPath .githooks` so every `git push` runs `nix develop -c cargo precommit` (`.githooks/pre-push`). Opt-in per clone; no skip env var. CI still owns `--coverage` / `--fuzz` (fuzz on PRs to `main`).
+Optional local pre-push: contributors may `git config core.hooksPath .githooks` so every `git push` runs `nix develop -c cargo precommit` (`.githooks/pre-push`). Opt-in per clone; no skip env var. CI runs the additional scaling, coverage and fuzz checks on pull requests and pushes to `main`.
 
 ---
 
@@ -157,7 +157,7 @@ If you cannot finish an implementation completely, every unfinished path must ha
 
 ### 10. Use `cargo nextest run`, not `cargo test`
 
-Unit tests go in the same module as the code (to test private functions). Engine integration tests go in `engine/tests/`; CLI integration tests in `cli/tests/`. Hex ExUnit tests live in `engine/packages/hex/test/`. Always run with `cargo nextest run` (Rust tests only). Pull requests to `main` run `cargo precommit --coverage --fuzz`. Push to `main` runs `cargo precommit --coverage`. Local shortcut: `cargo precommit` (no coverage check, no fuzz). The gate: versions-verify, mix/hex, vscode npm ci + `npm audit --audit-level=low` + publish CLI smoke, Zed extension (`cargo run -p xtask -- zed check`: tree-sitter generate/test/fixture parse + wasm32-wasip2 build), fmt, recursion-check, clippy `--all-features`, nextest, `cargo package --list` of the four crates.io crates (`lemma-engine`, `lemma-lsp`, `lemma-openapi`, `lemma`; a `warning:` line fails the package step) for package-set hygiene without crates.io resolve (release bottom-up publish owns registry compile), npm WASM build+test+`typecheck:fixtures`, cargo-deny. `--coverage` then runs coverage `--check`. `--fuzz` then runs `engine/fuzz` for 5 minutes total, split across targets (needs nightly + `cargo-fuzz`). Local long campaigns: `cargo fuzzing` (default 1 hour total; `cargo fuzzing --seconds <n>`). Run all of the above via `nix develop` (see **Toolchain: `nix develop` only**).
+Unit tests go in the same module as the code (to test private functions). Engine integration tests go in `engine/tests/`; CLI integration tests in `cli/tests/`. Hex ExUnit tests live in `engine/packages/elixir/test/`. Always run Rust tests with `cargo nextest run`. The [Quality workflow](.github/workflows/quality.yml) requires Core verification, functional checks with fuzzing, scaling, and coverage on pull requests and pushes to `main`. Local `cargo precommit` runs functional checks and Core verification. It checks versions, Elixir, VS Code, Zed, formatting, recursion, unfinished code, native and WebAssembly Clippy, isolated features, workspace tests, package contents for `lemma-engine` and `lemma`, npm WebAssembly and dependency policy. CI builds both packaged crates and compares all three engine layers. Run `cargo run -p xtask -- scaling` for the isolated timing and recursion suites, `cargo coverage all` for both coverage reports and `cargo precommit --fuzz` for the five-minute fuzz campaign. Run all commands through `nix develop`.
 
 ### 11. Fix incomplete work and continue
 

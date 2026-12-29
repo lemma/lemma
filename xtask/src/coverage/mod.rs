@@ -4,10 +4,10 @@
 //! cargo coverage engine        # lemma-engine lib + integration tests, without the core
 //! cargo coverage cli           # lemma CLI lib + integration + binary
 //! cargo coverage all           # both, sequentially
-//! cargo coverage all --check   # verify committed reports match inputs
+//! cargo coverage all --check   # verify local reports match inputs
 //! ```
 //!
-//! Writes reports under `cli/documentation/reference/coverage/`. Any subprocess failure
+//! Writes reports under `target/coverage/`. Any subprocess failure
 //! aborts the run; no partial reports.
 
 mod cli;
@@ -22,6 +22,7 @@ use std::process::{Command, Output, Stdio};
 const REPORT_FORMAT_VERSION: u32 = 1;
 const DIGEST_MARKER: &str = "<!-- coverage-input-digest: ";
 const COVERAGE_TOOLING_PATHS: &[&str] = &[
+    "xtask/src/main.rs",
     "xtask/src/coverage/mod.rs",
     "xtask/src/coverage/engine.rs",
     "xtask/src/coverage/cli.rs",
@@ -754,7 +755,7 @@ mod tests {
             nav_title: "Engine test coverage",
             nav_order: 55,
             title: "Engine test coverage",
-            results_relative: "cli/documentation/reference/coverage/engine.md",
+            results_relative: "target/coverage/engine.md",
             src_prefix: "engine/src",
             input_paths: engine::INPUT_PATHS,
             methodology: "- Tooling\n",

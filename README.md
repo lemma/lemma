@@ -490,7 +490,7 @@ Profiling: build with debug info via `cargo build --profile profiling -p lemma`,
 
 Optional local pre-push gate (opt-in, per clone): `git config core.hooksPath .githooks` runs `nix develop -c cargo precommit` on every push. No skip switch.
 
-Pull requests to `main` run `cargo precommit --coverage --fuzz`. Push to `main` runs `cargo precommit --coverage`. Bare `cargo precommit` is the local shortcut: the same gate without the coverage-report check and without fuzz. The gate covers `versions-verify`, Hex `mix precommit`, VS Code `npm precommit`, `fmt --check`, Clippy (`--all-features`), Nextest (`--all-features`), WASM npm `build.js` + `test.js`, and cargo-deny. `--coverage` checks the committed coverage reports (`cargo coverage all --check`). `--fuzz` runs 5 minutes of fuzz total across [engine/fuzz](engine/fuzz) targets. Regenerate coverage with `cargo coverage all` when engine or CLI sources change. `cargo nextest` alone is Rust tests only. When bumping the workspace release version, use `cargo bump <version>` and `cargo verify` (see [xtask/README.md](xtask/README.md)).
+The [Quality workflow](.github/workflows/quality.yml) runs functional checks, Core verification, scaling tests and coverage in parallel on pull requests and pushes to `main`. All four jobs must pass. Run `cargo precommit` locally for functional checks and Core verification. See the [developer commands](xtask/README.md) for scaling, coverage, fuzzing and release checks.
 
 ## License
 

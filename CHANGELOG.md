@@ -1,11 +1,14 @@
 # Changelog
 
-Releases cover the Lemma engine, `lemma` CLI, OpenAPI crate, LSP, SDKs and VS Code extension. They all follow the same version everywhere. The release version is `[workspace.package] version` in the root `Cargo.toml`. Git tags follow `lemma-v{version}` (for example `lemma-v0.8.20`); releases before the rename used `cli-v{version}`. Draft notes for the next version quickly by running `cargo changelog` to print `git diff` / `git log` since the latest release tag (`xtask` `versions-diff`).
+Releases cover the Lemma engine, `lemma` CLI, SDKs and editor extensions. They all follow the same version everywhere. The release version is `[workspace.package] version` in the root `Cargo.toml`. Git tags follow `lemma-v{version}` (for example `lemma-v0.8.20`); releases before the rename used `cli-v{version}`. Draft notes for the next version quickly by running `cargo changelog` to print `git diff` / `git log` since the latest release tag (`xtask` `versions-diff`).
 
 ## [0.12.0]
 
 The [migration guide](cli/documentation/reference/migration_0_12.md) shows what to change in specs and in the code that evaluates them.
 
+- **[breaking] Use `-> with` only on `uses`.** Write list rows with `-> add` and overridable scalar values with `-> default`.
+- **[breaking] Install the engine and CLI from two Cargo packages.** `lemma-engine` provides the `core`, `runtime` and `compiler` features. `lemma` includes the language server and OpenAPI support.
+- Find the source of each Spec version through `specs()` in JavaScript and Elixir or `Spec::provenance()` in Rust. Each entry gives the document label and the full declaration range.
 - **[breaking] Name a collection of specs with `book`.** Write `book finance` in place of `repo finance`. The API field is `book`. Imports keep their existing spelling, such as `uses finance tax`.
 
 - **[breaking] Missing inputs keep `is veto` unresolved.** A fallback such as `income unless income is veto then 0` applies only when every cause is final. To use zero when income is missing, declare `data income: 0`. Both `is veto` and `is not veto` preserve all causes while an input is missing.

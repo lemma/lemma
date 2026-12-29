@@ -30,6 +30,7 @@ fn main() {
         .map(|(label, expr)| Member {
             label,
             about: label,
+            row_arguments: Vec::new(),
             ty: Ty::Elem(Elem::Number),
             expr,
         })

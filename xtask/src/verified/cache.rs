@@ -47,6 +47,8 @@ fn sources(root: &Path) -> Result<Fingerprint, String> {
         "Cargo.toml",
         "Cargo.lock",
         ".cargo/config.toml",
+        ".github/workflows/quality.yml",
+        ".github/verification.py",
         "rust-toolchain.toml",
         "flake.nix",
         "flake.lock",
@@ -80,7 +82,7 @@ fn sources(root: &Path) -> Result<Fingerprint, String> {
     Ok(hash)
 }
 
-fn inputs(root: &Path) -> Result<String, String> {
+pub(super) fn inputs(root: &Path) -> Result<String, String> {
     let mut hash = sources(root)?;
     for (program, args, dir) in [
         ("rustc", &["-Vv"][..], CORE_REL),

@@ -99,8 +99,10 @@ replayed the full import of Generated, Specification and Proofs with
 their hypotheses, including the host contracts above.
 
 Local precommit can reuse a [previously successful full run](../../xtask/README.md#local-core-verification)
-when the verification inputs and generated Lean match. CI and
-`cargo run -p xtask -- verified --fresh` perform all steps including fresh kernel replay.
+when the verification inputs and generated Lean match. [CI](../../xtask/README.md#github-actions)
+can reuse an exact verification fingerprint from a successful Quality push to
+`main`. Without that evidence it runs `cargo run -p xtask -- verified --fresh`,
+which performs every step including kernel replay.
 
 ### Mandatory inputs and allocation
 

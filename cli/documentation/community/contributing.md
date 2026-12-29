@@ -29,7 +29,7 @@ To run bare `cargo precommit` (via `nix develop`) before every `git push`:
 git config core.hooksPath .githooks
 ```
 
-That is per-repo and opt-in. There is no skip env var. CI still runs `cargo precommit --coverage --fuzz` (PRs to `main`) and `--coverage` (push to `main`).
+The hook applies to this clone only.
 
 ## Making changes
 
@@ -41,7 +41,7 @@ That is per-repo and opt-in. There is no skip env var. CI still runs `cargo prec
    cargo precommit
    ```
 
-   That is the local gate. Pull requests to `main` run `cargo precommit --coverage --fuzz`. Push to `main` runs `cargo precommit --coverage`. The gate: versions-verify, Hex `mix precommit`, VS Code `npm ci` + `npm audit --audit-level=low` + package, fmt, clippy (`--all-features`), nextest (including ignored benches), WASM npm build+test, cargo-deny. `cargo package --list` of the crates.io crates fails on a `warning:` line (package-set hygiene; release bottom-up publish owns registry compile). `--coverage` runs `cargo coverage all --check`. `--fuzz` runs 5 minutes total across `engine/fuzz` targets. All tools come from `nix develop`. Regenerate coverage with `cargo coverage all` when engine or CLI sources change. `cargo nextest` alone is Rust tests only.
+   This runs functional tests, package checks and Core verification. Run `cargo run -p xtask -- scaling` separately to check the planning budgets and recursive lists.
 
 ### Release version (maintainers)
 
@@ -54,7 +54,7 @@ Do not hand-edit those copies unless you keep them in sync.
 
 ## Pull requests
 
-A pull request to `main` runs `cargo precommit --coverage --fuzz`. Push to `main` runs `cargo precommit --coverage`. That must pass.
+Pull requests and pushes to `main` must pass all four [Quality jobs](https://github.com/lemma/lemma/actions/workflows/quality.yml). Functional checks include fuzzing. Separate jobs verify Core, exercise scaling and generate the engine and CLI coverage reports. Download the `coverage` artifact from the run for your commit.
 
 ## Project structure
 
@@ -85,10 +85,10 @@ The [engine tests](https://github.com/lemma/lemma/tree/main/engine/tests) exerci
 
 ### Fuzz testing
 
-Pull requests to `main` check committed coverage reports, then run 5 minutes of fuzz total:
+To include the five-minute CI fuzz campaign in the local gate, run
 
 ```bash
-cargo precommit --coverage --fuzz
+cargo precommit --fuzz
 ```
 
 Requires nightly Rust and `cargo-fuzz`. Local long campaign (1 hour total, half of it on `fuzz_parser`, from repo root):

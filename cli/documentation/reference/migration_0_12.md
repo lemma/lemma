@@ -11,6 +11,9 @@ Change the specs first, then the calls that evaluate them. `lemma specs` loads a
 
 | 0.11 | 0.12 |
 | --- | --- |
+| `repo finance` | `book finance` |
+| `data days: number -> with 30` | `data days: number -> default 30` |
+| `data fares: number list -> with 12, 15` | `data fares: number list -> add 12, 15` |
 | `-> decimals 2` | `-> precision 0.01` |
 | `-> decimals 0` | `-> precision 1` |
 | `uses lemma units` | `uses units: lemma std` |
@@ -66,6 +69,12 @@ rule taxable:
   income
 ```
 
+### Lists and defaults
+
+Keep `-> with` on `uses` to bind a value on that import. Use `-> default` for a typed input that the caller can override. Use `-> add` to write rows or append to a list.
+
+For a list of one Spec, use its local import name, as in `data vehicles: van list`. To accept different Specs in one list, declare both imports and write `data vehicles: spec list -> options van, bicycle`. Each supplied row names its import in the `spec` field. A rule can combine named instances with `rule vehicles: spec list -> add van, bicycle`.
+
 ### Bindings on rows
 
 - A list takes the bindings of the `uses` it names, and a written row leaves those fields out. Remove a field from the row when the parent already binds it.
@@ -89,7 +98,7 @@ A name with two readings is an error. Inside `parts.parts -> sum parts.share`, w
 
 ## Evaluation
 
-Every evaluation needs `now`, also when no rule reads it.
+The CLI uses the current UTC time if you omit `now`. Supply it explicitly to repeat a calculation. HTTP and SDK calls require the calculation time even when no rule reads it.
 
 | Where | 0.12 |
 | --- | --- |
@@ -100,6 +109,10 @@ Every evaluation needs `now`, also when no rule reads it.
 | Rust | the `evaluation_at` argument |
 
 `--effective` and `effective` still select the versions. They no longer set the date that rules read.
+
+## Finding a Spec in the source
+
+Use `Lemma.specs(engine)` in Elixir or `engine.specs()` in JavaScript. Each version has a `source` with the original document label and the start and end of the entire declaration. In Rust, call `spec.provenance()` on each declaration from `engine.specs()`. Lines and columns start at 1. Columns count Unicode scalar values. The end is exclusive.
 
 ## Results in JSON
 
@@ -120,6 +133,7 @@ Every evaluation needs `now`, also when no rule reads it.
 
 ## Packages
 
-- **Rust**: prepare a spec with `engine.plan(spec)?` and call `plan.evaluate(effective_at, evaluation_at, data! { … })?`. See the [Rust guide](../tools/rust.md).
+- **Rust**: install the CLI with `cargo install lemma`. Add the engine with `cargo add lemma-engine --rename lemma`. The default features include the compiler. To run saved artifacts without it, disable default features and enable `runtime`. For the dependency-free verified layer, enable only `core`.
+- **Rust evaluation**: prepare a spec with `engine.plan(spec)?` and call `plan.evaluate(effective_at, evaluation_at, data! { … })?`. See the [Rust guide](../tools/rust.md).
 - **JavaScript**: `update` needs the label of the document as its third argument. `Engine.withLimits`, `limits` and `remove` are gone. See the [JavaScript guide](../tools/javascript.md).
 - **Elixir**: `Lemma.remove(engine, label)` and `Lemma.update(engine, label, code)` take the label of a document. `Lemma.new/0` has no limits, and `Lemma.limits/1` and `Lemma.run/3` are gone. See the [Elixir guide](../tools/elixir.md).

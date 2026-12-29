@@ -27,10 +27,11 @@ const CORE_NAMESPACE: &str = "Lemma";
 const STANDARD_AXIOMS: &[&str] = &["propext", "Classical.choice", "Quot.sound"];
 
 pub fn run(workspace: &Path, fresh: bool) -> Result<(), String> {
-    if std::env::var_os("CI").is_some() {
-        return verify(workspace).map(drop);
-    }
-    cache::run(workspace, fresh)
+    cache::run(workspace, fresh || std::env::var_os("CI").is_some())
+}
+
+pub fn fingerprint(workspace: &Path) -> Result<String, String> {
+    cache::inputs(workspace)
 }
 
 fn verify(workspace: &Path) -> Result<String, String> {

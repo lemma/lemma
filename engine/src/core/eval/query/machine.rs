@@ -300,13 +300,13 @@ impl Machine {
         host: &mut M,
     ) -> Result<(), Stop> {
         let p = world.table.place(id);
-        let r = world.try_record(heap, p, host)?;
+        let (reads, ways, global) = world.try_dependencies(heap, p, host)?;
         storage::room(heap.cells.len())?;
         let ctx = world.ctx;
         self.try_visit_given(world, heap, id, p, host)?;
-        self.try_visit_reads(world, heap, &r.reads, host)?;
-        self.try_visit_ways(world, heap, &r.ways, host)?;
-        if r.global {
+        self.try_visit_reads(world, heap, &reads, host)?;
+        self.try_visit_ways(world, heap, &ways, host)?;
+        if global {
             let (d, l) = match &ctx.program.exprs.nodes[p.expr] {
                 Node::Given(l, _) => (instance_definition(heap, frame_instance(heap, p.frame)), *l),
                 _ => panic!("BUG: a place with global reads is a given"),

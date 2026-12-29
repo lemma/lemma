@@ -141,7 +141,8 @@ theorem record_cut (E : CutEnv nodes c dp z P b) {w : Late.World} (hS : Stage (r
   refine post_branch (fun id hr => ?_) (fun e hr => ?_) <;> subst hr
   · obtain ⟨g1, g2⟩ := h2 id rfl
     refine post_bind (eval_query_table_PlaceTable_record _ _) fun r1 hr1 => ?_
-    refine post_bind (eval_query_table_Record_copy r1 (g2.records r1 hr1)) fun r2 hr2 => ?_
+    refine post_bind (Link_WorldStorage_material g2 r1 (g2.records r1 hr1)) fun full hf => ?_
+    refine post_bind (eval_query_table_Record_copy full hf) fun r2 hr2 => ?_
     exact post_ok.mpr ⟨trivial, fun q h => by cases h; exact ⟨g1, g2, hr2⟩⟩
   · exact post_residual (post_ok.mpr ⟨h1, fun _ h => by cases h⟩)
 

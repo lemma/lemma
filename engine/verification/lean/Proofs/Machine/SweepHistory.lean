@@ -15,6 +15,7 @@ theorem MergeWrites.mono {a b xs} (trace : MergeWrites a xs) (le : a ≤ b) :
     MergeWrites b xs := by
   induction trace with
   | empty => exact .empty
+  | reserve small few => exact .reserve small (few.trans le)
   | start h => exact .start h
   | mark ws es few => exact .mark ws es (few.trans_le le)
   | push ws few => exact .push ws (few.trans_le le)

@@ -77,14 +77,15 @@ theorem GraphHost.follow_row (b : GraphHost host m live word entry pat edge boun
 theorem GraphHost.follow_rows (b : GraphHost host m live word entry pat edge bound)
     (g : query.graph.KeyGraph) (wf : GraphWf g) (few : g.nodes.val < bound)
     (outs : Slice (alloc.vec.Vec Usize)) (ho : OutsRep g outs.val)
+    {dense : Option IdSet} (indexed : RowIndex g outs.val dense)
     (fr : IdSet) {F : Nat → Prop} (fromSet : NodeSet g fr F)
     {s : heap.Seg} {sx : Segment} (hs : SegRep s sx) :
     ∀ k : Nat, ∀ (next : IdSet) (P : Nat → Prop) (i : Usize),
       i.val + k = fr.items.val.length → NodeSet g next P →
       ∀ {state : M} {prior : List Event}, live state prior → Passed m prior →
       query.graph.KeyGraph.try_follow_loop (table.IndexBuffer.Blanket host)
-        g outs fr s state next i ⦃ r => WorldEnded m live prior id
-          (query.graph.KeyGraph.try_follow_loop QueryTable.directIds g outs fr s () next i)
+        g outs dense fr s state next i ⦃ r => WorldEnded m live prior id
+          (query.graph.KeyGraph.try_follow_loop QueryTable.directIds g outs dense fr s () next i)
           (r.1,(),r.2) ⦄ := by
   intro k
   induction k with
@@ -112,15 +113,17 @@ theorem GraphHost.follow_rows (b : GraphHost host m live word entry pat edge bou
       intro e he
       obtain ⟨_,atEdge,_⟩ := (ho.2 _ _ row e).mp he
       exact (List.getElem?_eq_some_iff.mp atEdge).1
+    obtain ⟨selected,choose,candidates⟩ := candidates_spec indexed row hs
+    have allowed := fun e (he : e ∈ selected.val) => valid e (candidates.subset he)
     obtain ⟨j,inc,js⟩ := usize_add_ok (x := i) (y := 1#usize) (by scalar_tac)
     have jv : j.val = i.val + 1 := by simpa using js
     unfold query.graph.KeyGraph.try_follow_loop
     conv in (loop _ ((),next,i)) => rw [loop.eq_1]
     rw [loop.eq_1]
     simp only [query.graph.KeyGraph.try_follow_loop.body,more,↓reduceIte,
-      vec_index_ok get,slice_index_ok row,bind_ok,inc,query.graph.KeyGraph.try_follow_row]
+      vec_index_ok get,slice_index_ok row,choose,bind_ok,inc,query.graph.KeyGraph.try_follow_row]
     obtain ⟨⟨r,dst,t⟩,run,xs,a,⟨h1,p1,same⟩ | ⟨reason,eq,stop,-⟩⟩ :=
-      spec_imp_exists (b.follow_row g wf few es valid hs es.val.length next P 0#usize
+      spec_imp_exists (b.follow_row g wf few selected allowed hs selected.val.length next P 0#usize
         (by simp) rep here paid)
     case inr =>
       change r = .Err reason at eq
@@ -130,7 +133,7 @@ theorem GraphHost.follow_rows (b : GraphHost host m live word entry pat edge bou
       exact WorldEnded.stopped paid a stop rfl
     have room := b.room
     obtain ⟨_,direct,out,rfl,good⟩ :=
-      spec_imp_exists (follow_inner_spec wf (by omega) hs es valid rep 0#usize (by simp))
+      spec_imp_exists (follow_inner_spec wf (by omega) hs selected allowed rep 0#usize (by simp))
     simp only [direct,uncurry,bind_ok,ok.injEq,Prod.mk.injEq] at same
     obtain ⟨rfl,rfl⟩ := same
     simp only [run,direct,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
@@ -140,14 +143,15 @@ theorem GraphHost.follow_rows (b : GraphHost host m live word entry pat edge bou
 theorem GraphHost.follow (b : GraphHost host m live word entry pat edge bound)
     (g : query.graph.KeyGraph) (wf : GraphWf g) (few : g.nodes.val < bound)
     (outs : Slice (alloc.vec.Vec Usize)) (ho : OutsRep g outs.val)
+    {dense : Option IdSet} (indexed : RowIndex g outs.val dense)
     (fr : IdSet) {F : Nat → Prop} (fromSet : NodeSet g fr F)
     {s : heap.Seg} {sx : Segment} (hs : SegRep s sx)
     {state : M} {prior : List Event} (here : live state prior) (paid : Passed m prior) :
-    query.graph.KeyGraph.try_follow (table.IndexBuffer.Blanket host) g outs fr s state ⦃ r =>
+    query.graph.KeyGraph.try_follow (table.IndexBuffer.Blanket host) g outs dense fr s state ⦃ r =>
       WorldEnded m live prior id
-        (do let ans ← query.graph.KeyGraph.follow g outs fr s; ok (.Ok ans,())) (r.1,(),r.2) ⦄ := by
+        (do let ans ← indexedFollow g outs dense fr s; ok (.Ok ans,())) (r.1,(),r.2) ⦄ := by
   have room := b.room
-  have fits := (MergeWrites.start (bound := bound) b.merge.wordSize).layout b.cells b.start
+  have fits := (MergeWrites.empty (bound := bound)).layout b.cells b.start
   obtain ⟨t,⟨next,run,active,pass,direct⟩ | ⟨reason,run,stop⟩⟩ :=
     b.merge.empty_decision b.width here paid
   case inr =>
@@ -160,13 +164,13 @@ theorem GraphHost.follow (b : GraphHost host m live word entry pat edge bound)
   have vacant : NodeSet g next (fun _ => False) :=
     ⟨[],rep,by simp,by simp⟩
   obtain ⟨_,steps,dst,rfl,_⟩ :=
-    spec_imp_exists (follow_outer_spec wf (by omega) hs outs ho fr fromSet vacant 0#usize (by simp))
-  unfold query.graph.KeyGraph.follow query.graph.KeyGraph.try_follow
+    spec_imp_exists (follow_outer_spec wf (by omega) hs outs ho indexed fr fromSet vacant 0#usize (by simp))
+  unfold indexedFollow query.graph.KeyGraph.try_follow
   simp only [QueryTable.directIds] at steps
   simp only [run,direct_new_ids,direct,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,
     steps,plan.types.copied]
   refine WorldEnded.after_writes fits paid ?_
-  refine spec_mono (b.follow_rows g wf few outs ho fr fromSet hs fr.items.val.length
+  refine spec_mono (b.follow_rows g wf few outs ho indexed fr fromSet hs fr.items.val.length
     next _ 0#usize (by simp) vacant active pass) ?_
   intro r done
   simpa only [QueryTable.directIds,steps] using done
@@ -178,7 +182,7 @@ theorem GraphHost.start_set (b : GraphHost host m live word entry pat edge bound
       WorldEnded m live prior id
         (do let ans ← query.graph.KeyGraph.start g; ok (.Ok ans,())) (r.1,(),r.2) ⦄ := by
   have room := b.room
-  have fits := (MergeWrites.start (bound := bound) b.merge.wordSize).layout b.cells b.start
+  have fits := (MergeWrites.empty (bound := bound)).layout b.cells b.start
   obtain ⟨t,⟨next,run,active,pass,direct⟩ | ⟨reason,run,stop⟩⟩ :=
     b.merge.empty_decision b.width here paid
   case inr =>
@@ -200,6 +204,6 @@ theorem GraphHost.start_set (b : GraphHost host m live word entry pat edge bound
     · simp only [pos,↓reduceIte,insert,uncurry,bind_ok,WorldId.from_err,spec_ok]
       exact WorldEnded.stopped pass (a.layout b.cells b.start) stop rfl
   · simp only [pos,↓reduceIte,uncurry,bind_ok,plan.types.copied,spec_ok]
-    exact .granted (writes := []) (by simp [Addressable]) (by simpa) (by simpa) rfl
+    exact .granted (writes := []) (by simp [Addressable]) (by simpa using active) (by simpa using pass) rfl
 
 end Lemma.Ir.Execution

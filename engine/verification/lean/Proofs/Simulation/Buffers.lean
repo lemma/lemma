@@ -9,7 +9,11 @@ each ends next to that of `Direct`. -/
 
 set_option maxRecDepth 100000
 
-simulate Lemma.eval.query.table.IdSet.try_new
+simulate Lemma.eval.query.table.IdSet.try_sized
+  Lemma.eval.query.table.IdSet.try_new
+  Lemma.eval.query.table.IdSet.promote_loop.body
+  Lemma.eval.query.table.IdSet.promote_loop
+  Lemma.eval.query.table.IdSet.promote
   Lemma.eval.query.table.Parts.try_empty
   Lemma.eval.query.table.Rep.try_empty
   Lemma.eval.query.table.Record.try_empty
@@ -47,6 +51,7 @@ simulate Lemma.eval.query.table.IdSet.try_new
   Lemma.eval.query.table.IdSet.try_copy
   Lemma.eval.query.table.Parts.try_copy
   Lemma.eval.query.table.Rep.try_copy
+  Lemma.eval.query.table.Record.try_copy_from
   Lemma.eval.query.table.Record.try_copy
   Lemma.eval.query.astep.ReadReps.try_with_followed
   Lemma.plan.types.copy_slice
@@ -143,6 +148,15 @@ simulate Lemma.eval.query.graph.UnitBuffer.dimension by
 simulate Lemma.eval.query.graph.UnitBuffer.exponent by
   intros; exact Sim.through (T.plan.measures.try_wide_of (by assumption) (by assumption) _)
     (by intro d run; dsimp only at run; unfold Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalQueryGraphUnitBuffer.exponent Lemma.plan.measures.wide_of at run; answered)
+simulate Lemma.eval.query.world.RecordBuffer.materialize by
+  intros; exact Sim.through (T.eval.query.table.Record.try_copy_from (by assumption) _ _ (by assumption))
+    (by
+        intro d run
+        dsimp only at run
+        unfold Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalQueryWorldRecordBuffer.materialize at run
+        obtain ⟨⟨r,u⟩,made,rest⟩ := (bind_eq_ok ..).mp run
+        obtain ⟨v,read,last⟩ := (bind_eq_ok ..).mp rest
+        rw [made,← last,copied_ok read])
 simulate Lemma.eval.query.world.RecordBuffer.duplicate by
   intros; exact Sim.through (T.eval.query.table.Record.try_copy (by assumption) _ (by assumption))
     (by intro d run; dsimp only at run; unfold Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalQueryWorldRecordBuffer.duplicate Lemma.eval.query.table.Record.copy at run; exact unwrapped run)

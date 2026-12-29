@@ -114,7 +114,7 @@ theorem WalkHost.global_reads {header edge Ustride integer pivot : Usize} {abi :
       simp only [check,bind_ok,↓reduceIte]
       obtain ⟨next,⟨s,new,active1,pass1,blank⟩ | ⟨reason,new,stop⟩⟩ :=
         b.records.merge.empty_decision b.records.width active pass
-      all_goals have seed := (MergeWrites.start (bound := bound) b.records.merge.wordSize).layout layout.arrays.cells layout.arrays.start
+      all_goals have seed := (MergeWrites.empty (bound := bound)).layout layout.arrays.cells layout.arrays.start
       case inr =>
         simp only [new,uncurry,bind_ok,WorldId.from_err,spec_ok]
         exact .stopped pass seed stop rfl

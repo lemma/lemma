@@ -227,7 +227,7 @@ fn required_keys(
         Some(i) => i,
         None => panic!("BUG: a place of `required` has an entry"),
     };
-    if query::inspection::is_probe(ctx, place.expr) {
+    if query::inspection::use_scan(ctx, memo, place.expr) {
         return query::inspection::try_inspection(
             ctx,
             heap,

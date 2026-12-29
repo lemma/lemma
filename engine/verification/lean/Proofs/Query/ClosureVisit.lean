@@ -96,23 +96,30 @@ theorem ClosureHost.visit (b : ClosureHost host m live word entry place flag rec
   obtain ⟨p,placeEq,hp⟩ := spec_imp_exists (QueryGraph.place_of_table R.rep.table hi)
   unfold dropClosureHost query.machine.Machine.visit
   simp only [placeEq,bind_ok]
-  refine spec_bind (b.records.closure_record b.layout V' calls R hp hm.1 hm
+  refine spec_bind (b.records.closure_dependencies b.layout V' calls R hp hm
     (by unfold owes at space; omega) active pass) ?_
-  rintro ⟨r,W1,heap1,state1⟩ ⟨xs1,ax1,a1⟩
+  rintro ⟨result,W1,heap1,state1⟩ ⟨xs1,ax1,a1⟩
   dsimp only at a1 ⊢
-  rcases a1 with ⟨here1,paid1,call1⟩ | ⟨reason,rfl,stop,-⟩
+  rcases a1 with ⟨here1,paid1,same1⟩ | ⟨reason,rfl,stop,-⟩
   case inr =>
     simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,WorldId.from_err,spec_ok]
     exact ⟨.stopped pass ax1 stop rfl,fun h => by cases h⟩
-  simp only [direct_record,call1,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+  obtain ⟨⟨r,t,g⟩,call1,-⟩ := spec_imp_exists (record_wide_spec V.setup V.rep V.step R.rep R.wf hp
+    (Late.goodP_whole.mp hm.1))
+  have deps := dependencies_eq call1
+  simp only [call1,uncurry,bind_ok] at deps
+  simp only [deps,ok.injEq,Prod.mk.injEq] at same1
+  obtain ⟨rfl,ht,hg,-⟩ := same1
+  subst t g
+  simp only [deps,uncurry,bind_ok]
   refine ClosureEnded.after ax1 pass ?_
   cases r with
   | Err err =>
-    simp only [WorldId.from_err,bind_ok,spec_ok]
+    simp only [dependencies,core.result.Result.Insts.CoreOpsTry.branch,WorldId.from_err,bind_ok,spec_ok]
     exact ⟨.granted (writes := []) (by simp [Addressable]) (by simpa using here1)
       (by simpa using paid1) rfl,fun h => by cases h⟩
   | Ok rc =>
-  simp only [bind_ok]
+  simp only [dependencies,core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
   have h0 := (post_spec (record_wide_spec V.setup V.rep V.step R.rep R.wf hp
     (Late.goodP_whole.mp hm.1))).out call1
   obtain ⟨ps1,R1,hsz1,hst1⟩ := ((record_owed V' R hp hm).out call1).2 rc rfl

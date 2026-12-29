@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.CheckedTop
 public import Proofs.Query.ByElementsChecked
 public import Proofs.Query.JoinTopChecked
 public import Proofs.Query.RulePick
@@ -61,7 +62,7 @@ theorem RecordHost.pick_rules (b : RecordHost host m live word entry place flag 
   dsimp only at hsome ⊢
   have hlp : PlaceRep nodes h { pi with expr := l' } ⟨Φ,l⟩ := ⟨hp.1,hl⟩
   simp only [Std.bind_assoc,uncurry]
-  refine spec_bind (b.checked_recall here paid A.known.toOpen hlp few layout
+  refine spec_bind (b.checked_top here paid A.known.toOpen hlp few layout
     (fun i => budget i _)) ?_
   rintro ⟨result,out,next⟩ ⟨xs,ax,answer⟩
   dsimp only at answer ⊢
@@ -69,23 +70,29 @@ theorem RecordHost.pick_rules (b : RecordHost host m live word entry place flag 
   case inr =>
     simp only [uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,from_halt,spec_ok]
     exact .stopped paid ax stop rfl
-  simp only [try_recall_eq,same,uncurry,bind_ok]
-  cases result with
+  have P := recall_spec A hlp (below_operand H hgood (Or.inr (Or.inl hsome)))
+  obtain ⟨⟨answer,after⟩,directRead,P⟩ := spec_imp_exists P
+  simp only [try_top_eq,same,uncurry,bind_ok]
+  rw [directTop,top_read A hlp,directRead] at same
+  cases answer with
   | Err err =>
+    simp only [bind_ok,uncurry,ok.injEq,Prod.mk.injEq] at same
+    obtain ⟨rfl,rfl⟩ := same
     simp only [core.result.Result.Insts.CoreOpsTry.branch,from_halt,bind_ok,uncurry,spec_ok]
     exact .granted ax active pass rfl
   | Ok src =>
-  have P := recall_spec A hlp (below_operand H hgood (Or.inr (Or.inl hsome)))
-  rw [same,spec_ok] at P
   obtain ⟨ps1,n,G,K,hlr⟩ := P
+  obtain ⟨top,test,-⟩ := spec_imp_exists (rep_is_top_spec hlr.1.1)
+  simp only [bind_ok,uncurry,test,ok.injEq,Prod.mk.injEq] at same
+  obtain ⟨rfl,eqW⟩ := same
+  subst after
   dsimp only at G K hlr
-  have grow := (Link_WorldStorage_directRecall caps _).out same
+  have grow := (Link_WorldStorage_directRecall caps _).out directRead
   have count := grow.2.2.size
   have len : src.elems.items.val.length ≤ C.elems := RecCap.elems grow.2.1
   have hrec := hlr.2.1
   refine WorldEnded.after_writes ax paid ?_
-  obtain ⟨top,test,-⟩ := spec_imp_exists (rep_is_top_spec hlr.1.1)
-  simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,test]
+  simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
   cases top
   case false =>
     simp only [Bool.false_eq_true,↓reduceIte,bind_ok,uncurry,spec_ok]

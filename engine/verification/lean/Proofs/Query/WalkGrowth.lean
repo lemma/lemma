@@ -35,6 +35,7 @@ theorem recall_growth (inv : WorldCore nodes c w W h ps) (hp : PlaceRep nodes h 
     cases b
     · cases ok_injective check
     obtain ⟨src,_,copy⟩ := (bind_eq_ok ..).mp check
+    obtain ⟨_,_,copy⟩ := (bind_eq_ok ..).mp copy
     obtain ⟨dst,_,last⟩ := (bind_eq_ok ..).mp copy
     cases ok_injective last
     exact rule_growth inv hp rule

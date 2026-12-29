@@ -80,7 +80,7 @@ theorem ensure_round_checked (b : Lemma.Size.RetryHost host m live word entry pl
         (stored_record_space R1.core recordAt).trans (by omega)
       simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,↓reduceIte]
       refine WorldEnded.after_writes ax paid ?_
-      refine spec_bind (b.records.open_round layout R1.core R1.making copies few active pass) ?_
+      refine spec_bind (b.records.open_round layout R1.core R1.making (R1.making.grew changed).1 copies few active pass) ?_
       rintro ⟨res,y,z⟩ ⟨ys,bill,out⟩
       dsimp only [uncurry] at out ⊢
       rcases out with ⟨alive,through,eq⟩ | ⟨reason,rfl,stop,-⟩

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.StableWideQueryCost
 public import Proofs.Query.ConditionDependencies
-public import Proofs.Query.InspectionSwitch
+public import Proofs.Query.StrictDispatch
 public import Proofs.Query.KeySort
 
 @[expose] public section
@@ -19,8 +19,9 @@ theorem required_keys_call {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c 
       DependencyFound ctx.program.exprs.nodes.val heap1 c π r.2 r.1 ⦄ := by
   obtain ⟨hrep1, hwf1c, hsm1, -⟩ := _root_.id hin
   obtain ⟨i,e,found,get,eq⟩ := located hin
-  rw [select_required hin.place found]
-  by_cases inspects : probe π.expr = true
+  obtain ⟨scan,dispatch,correct⟩ := spec_imp_exists (use_scan_spec hin)
+  rw [select_required dispatch found]
+  by_cases inspects : scan = true
   · rw [ite_eq_left inspects]
     have allowance := inspection_budget c π
     have count := Execution.Inspection.place_bound hin.setup hin.total hin.entry (i.val+1)
@@ -44,7 +45,7 @@ theorem required_keys_call {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c 
     | Ok output =>
       obtain ⟨ids,rfl,keys,ext,wf,small⟩ := res
       refine ⟨?_,ext,wf,small hsm1⟩
-      rw [Required.probe hin.setup inspects,report_probe inspects,← eq]
+      rw [correct inspects,← eq]
       exact RequiredLoop.requiredGood_keys keys rfl
   rw [ite_eq_right inspects]
   have hcw : CtxRep (requiredCtx ctx) heap1 (worldOf c .Accepting).ctx :=

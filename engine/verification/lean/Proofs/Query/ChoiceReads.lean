@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.StoredRecord
 public import Proofs.Query.WaySize
 public import Proofs.Query.SelectedClosure
 public import Proofs.Query.RequiredViable
@@ -29,8 +30,9 @@ theorem choice_reads (hW : WorldRep nodes c (wide c) W heap ps)
     core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied]
   refine spec_bind (placeTable_record_spec hW.table (List.getElem?_eq_some_iff.mp hi).1) ?_
   intro r hr
-  obtain ⟨a, ⟨-, -, -, ⟨rs, ys, hrs, hys, hrl, hrd⟩, -⟩, hex, hwl, -⟩ :=
+  obtain ⟨full,res,a, ⟨-, -, -, ⟨rs, ys, hrs, hys, hrl, hrd⟩, -⟩, hex, hwl, -⟩ :=
     hW.records _ _ _ hi hf hr
+  rw [← res.fields.2.1,← res.fields.2.2.1]
   have ha := (Late.rep_whole (c.widening c.ann)).mp hex
   have room := hW.placesRoom
   have hrn := nodup_lt_length hrs.2.1 hrl

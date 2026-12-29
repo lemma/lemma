@@ -1,6 +1,7 @@
 module
 public import Specification.Link.QueryReps
 public import Proofs.Table.Insert
+public import Proofs.CommonRust
 public import Proofs.Query.DecisionSet
 
 /-! The sets of ids of `engine/src/core/eval/query/table.rs`: every function of `IdSet`
@@ -36,42 +37,6 @@ theorem idUnion_length {xs ys : List Nat} : (idUnion xs ys).length ≤ xs.length
 theorem idUnion_nil (ys : List Nat) : idUnion [] ys = ys := by
   simp [idUnion]
 
-/-! ## The index of a set -/
-
-/-- A key of an entry of a table has a value. -/
-theorem keyGet_entry {t : eval.table.KeyTable} {e : eval.table.KeyEntry} (he : e ∈ t.entries.val) :
-    keyGet t e.key.1.val e.key.2.1.val e.key.2.2.val ≠ none := by
-  rw [keyGet_eq]
-  intro hn
-  rw [Option.map_eq_none_iff, List.find?_eq_none] at hn
-  exact hn e he (by simp [keyIs])
-
-/-- A key with a value is the key of an entry. -/
-theorem entry_of_keyGet {t : eval.table.KeyTable} {a b c : Nat} (h : keyGet t a b c ≠ none) :
-    ∃ e ∈ t.entries.val, e.key.1.val = a ∧ e.key.2.1.val = b ∧ e.key.2.2.val = c := by
-  rw [keyGet_eq] at h
-  cases hf : t.entries.val.find? (keyIs a b c) with
-  | none => rw [hf] at h; exact absurd rfl h
-  | some e =>
-  have he := hf
-  have hm := List.mem_of_find?_eq_some he
-  have hk := List.find?_some he
-  simp only [keyIs, Bool.and_eq_true, beq_iff_eq] at hk
-  exact ⟨e, hm, hk.1.1, hk.1.2, hk.2⟩
-
-/-- The index of a set has no more entries than the set has ids. -/
-theorem idSetRep_entries {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetRep s xs) :
-    s.index.entries.val.length ≤ xs.length := by
-  obtain ⟨-, -, hw, hk⟩ := h
-  have hsub : (s.index.entries.val.map fun e => (e.key.1.val, e.key.2.1.val, e.key.2.2.val)) ⊆
-      xs.map fun a => (a, 0, 0) := by
-    intro k hk'
-    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk'
-    obtain ⟨ha, hb, hc⟩ := (hk _ _ _).mp (keyGet_entry he)
-    exact List.mem_map.mpr ⟨_, ha, by simp [hb, hc]⟩
-  have := (hw.1.subperm hsub).length_le
-  simpa using this
-
 theorem idSetRep_length {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetRep s xs) :
     s.items.val.length = xs.length := by
   rw [← h.1, List.length_map]
@@ -80,84 +45,98 @@ theorem idSetRep_length {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetR
 
 /-- `IdSet::new` is the empty set. -/
 theorem idSet_new_spec : eval.query.table.IdSet.new ⦃ s => IdSetRep s [] ⦄ := by
-  rw [new_ids]
-  obtain ⟨t, ht, he, hw⟩ := spec_imp_exists new_spec
-  rw [ht, bind_ok, spec_ok]
-  refine ⟨rfl, List.nodup_nil, hw, fun a b c => ?_⟩
-  simp [keyGet_eq, he]
+  rw [new_ids, spec_ok]
+  exact ⟨rfl,List.nodup_nil,by simp [blankIds]⟩
 
-/-- `IdSet::contains` is membership. -/
 theorem idSet_contains_spec {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetRep s xs)
     (id : Usize) : eval.query.table.IdSet.contains s id ⦃ b => b = decide (id.val ∈ xs) ⦄ := by
-  unfold eval.query.table.IdSet.contains
-  obtain ⟨r, hr, hrv⟩ := spec_imp_exists (get_spec s.index (id, 0#usize, 0#usize) h.2.2.1)
+  unfold eval.query.table.IdSet.contains eval.query.table.DIRECT_IDS
+  have n := idSetRep_length h
+  have ix := h.2.2
+  split at ix
+  · rename_i few
+    have le : s.items.len ≤ 8#usize := by scalar_tac
+    simp only [le,↓reduceIte]
+    apply spec_mono (Tt_contains_slice _ _)
+    intro r hr
+    rw [Bool.eq_iff_iff,hr,decide_eq_true_eq,← h.1,deref_val]
+    simp only [List.mem_map]
+    exact ⟨fun hm => ⟨id,hm,rfl⟩,fun ⟨k,hm,eq⟩ => usize_ext eq ▸ hm⟩
+  rename_i many
+  have large : ¬s.items.len ≤ 8#usize := by scalar_tac
+  simp only [large,↓reduceIte]
+  obtain ⟨r, hr, hrv⟩ := spec_imp_exists (get_spec s.index (id, 0#usize, 0#usize) ix.1)
   rw [hr, bind_ok, spec_ok]
-  have hiff := h.2.2.2 id.val 0 0
+  have hiff := ix.2 id.val 0 0
   have hrv' : r.map (·.val) = keyGet s.index id.val 0 0 := by simpa using hrv
   rw [← hrv'] at hiff
   cases r with
   | none => simp at hiff; simp [hiff]
   | some x => simp at hiff; simp [hiff]
 
-/-- `IdSet::insert` adds an id that the set lacks, after its ids, and says whether it did. -/
+private theorem append_rep {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetRep s xs)
+    {id : Usize} (fresh : id.val ∉ xs) {v : alloc.vec.Vec Usize}
+    (items : v.val = s.items.val ++ [id]) {t : eval.table.KeyTable}
+    (index : if (xs ++ [id.val]).length ≤ 8 then t.entries.val = [] ∧ t.slots.val = []
+      else IdIndex t (xs ++ [id.val])) :
+    IdSetRep ⟨v,t⟩ (xs ++ [id.val]) := by
+  refine ⟨by simp [items,h.1], ?_,index⟩
+  exact List.nodup_append.mpr ⟨h.2.1,List.nodup_singleton _,
+    fun x hx y hy hxy => by simp at hy; subst hy hxy; exact fresh hx⟩
+
+theorem indexed_put_spec {s : eval.query.table.IdSet} {xs : List Nat}
+    (h : IdSetRep s xs) (id : Usize) (hroom : id.val ∉ xs → xs.length + 1 ≤ Usize.max)
+    {t : eval.table.KeyTable} (ix : IdIndex t xs) (enough : 8 ≤ xs.length)
+    (existsAlready : id.val ∈ xs → s.index = t) :
+    putIndexed s.items t id ⦃ r => r.1 = decide (id.val ∉ xs) ∧
+      IdSetRep r.2 (if id.val ∈ xs then xs else xs ++ [id.val]) ⦄ := by
+  unfold putIndexed
+  obtain ⟨⟨b,t'⟩,call,ans⟩ := spec_imp_exists (index_push ix id s.items.len hroom)
+  rw [call,bind_ok]
+  rcases ans with ⟨rfl,missing,next⟩ | ⟨rfl,present,rfl⟩
+  · have := hroom missing
+    have len := idSetRep_length h
+    obtain ⟨v,push,items⟩ := spec_imp_exists (alloc.vec.Vec.push_spec s.items id (by omega))
+    simp only [uncurry,↓reduceIte,push,bind_ok,spec_ok,missing]
+    refine ⟨by simp,append_rep h missing items ?_⟩
+    rw [ite_eq_right (by simp; omega)]
+    exact next
+  · simp only [uncurry,Bool.false_eq_true,↓reduceIte,spec_ok,present]
+    change id.val ∈ xs → s.index = t' at existsAlready
+    rw [← existsAlready present]
+    exact ⟨by simp,h⟩
+
 theorem idSet_insert_fresh {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetRep s xs)
     (id : Usize) (hroom : id.val ∉ xs → xs.length + 1 ≤ Usize.max) :
     eval.query.table.IdSet.insert s id ⦃ r => r.1 = decide (id.val ∉ xs) ∧
       IdSetRep r.2 (if id.val ∈ xs then xs else xs ++ [id.val]) ⦄ := by
-  obtain ⟨hitems, hnd, hw, hk⟩ := h
-  have hent := idSetRep_entries ⟨hitems, hnd, hw, hk⟩
-  have hlen : s.items.val.length = xs.length := by rw [← hitems, List.length_map]
-  have missing (hnew : ∀ e ∈ s.index.entries.val, e.key ≠ (id, 0#usize, 0#usize)) : id.val ∉ xs := by
-      intro hm
-      obtain ⟨e, he, h1, h2, h3⟩ := entry_of_keyGet ((hk _ 0 0).mpr ⟨hm, rfl, rfl⟩)
-      exact hnew e he (Prod.ext (usize_ext h1) (Prod.ext (usize_ext h2) (usize_ext h3)))
   rw [insert_id]
-  obtain ⟨p, hp, hins, hw'⟩ := spec_imp_exists (insert_spec' s.index (id, 0#usize, 0#usize)
-    (alloc.vec.Vec.len s.items) hw (fun fresh => by have := hroom (missing fresh); omega))
-  rw [hp, bind_ok]
-  obtain ⟨added, t'⟩ := p
-  have hget := keyGet_inserted hins
-  rcases hins with ⟨rfl, hnew, -⟩ | ⟨rfl, ⟨e, he, hek⟩, rfl⟩
-  · have hnot := missing hnew
-    have enough := hroom hnot
-    show (do
-      let v ← s.items.push id
-      ok (true, ({ items := v, index := t' } : eval.query.table.IdSet))) ⦃ _ ⦄
-    obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec s.items id (by omega))
-    rw [hv, bind_ok, spec_ok]
-    refine ⟨by simp [hnot], ?_⟩
-    simp only [hnot, ↓reduceIte]
-    refine ⟨by simp [hvv, List.map_append, hitems], ?_, hw', fun a b c => ?_⟩
-    · exact List.nodup_append.mpr ⟨hnd, List.nodup_singleton _,
-        fun x hx y hy hxy => by simp at hy; subst hy hxy; exact hnot hx⟩
-    · dsimp only
-      have hz : (0#usize : Usize).val = 0 := by simp
-      have hg := hget a b c
-      dsimp only at hg
-      rw [hz] at hg
-      rw [hg]
-      have := hk a b c
-      by_cases hab : id.val = a ∧ 0 = b ∧ 0 = c
-      · obtain ⟨rfl, rfl, rfl⟩ := hab
-        simp
-      · simp only [hab, ↓reduceIte, Option.or_none]
-        rw [this]
-        simp only [List.mem_append, List.mem_singleton]
-        constructor
-        · rintro ⟨ha, hb, hc⟩; exact ⟨Or.inl ha, hb, hc⟩
-        · rintro ⟨ha | ha, hb, hc⟩
-          · exact ⟨ha, hb, hc⟩
-          · exact absurd ⟨ha.symm, hb.symm, hc.symm⟩ hab
-  · have hin : id.val ∈ xs := by
-      have := keyGet_entry he
-      rw [hek] at this
-      exact ((hk _ _ _).mp this).1
-    show (ok (false, ({ items := s.items, index := s.index } : eval.query.table.IdSet)) :
-      Result _) ⦃ _ ⦄
-    rw [spec_ok]
-    refine ⟨by simp [hin], ?_⟩
-    simp only [hin, ↓reduceIte]
-    exact ⟨hitems, hnd, hw, hk⟩
+  unfold putId
+  have n := idSetRep_length h
+  have ix := h.2.2
+  rw [n]
+  split at ix
+  · rename_i small
+    obtain ⟨b,call,eq⟩ := spec_imp_exists (idSet_contains_spec h id)
+    rw [ite_eq_left small,call,bind_ok,eq]
+    by_cases present : id.val ∈ xs
+    · simp [present,h]
+    simp only [present,decide_false,Bool.false_eq_true,↓reduceIte]
+    by_cases lt : xs.length < 8
+    · obtain ⟨v,push,items⟩ := spec_imp_exists (alloc.vec.Vec.push_spec s.items id
+        (by have := hroom present; omega))
+      rw [ite_eq_left lt,push,bind_ok,spec_ok]
+      refine ⟨by simp,append_rep h present items ?_⟩
+      rw [ite_eq_left (by simp; omega)]
+      exact ix
+    obtain ⟨t,run,ready⟩ := promote_spec s.items.deref
+    rw [deref_val,h.1] at ready
+    simp only [lt,↓reduceIte,run,uncurry,bind_ok,plan.types.copied]
+    simpa only [present,↓reduceIte] using indexed_put_spec h id hroom ready
+      (by omega) (fun seen => (present seen).elim)
+  · rename_i large
+    rw [ite_eq_right large]
+    exact indexed_put_spec h id hroom ix (by omega) (fun _ => rfl)
 
 theorem idSet_insert_spec {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetRep s xs)
     (id : Usize) (hroom : xs.length + 2 ≤ Usize.max) :
@@ -314,7 +293,7 @@ theorem idSet_copy_spec {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetR
     (by simpa using hroom) (by simp) false (by simp))
   change b = _ at eq
   subst b
-  simp only [eval.query.table.IdSet.copy,eval.query.table.IdSet.try_copy,direct_new_ids,he,
+  simp only [eval.query.table.IdSet.copy,eval.query.table.IdSet.try_copy,direct_sized_ids,he,
     eval.query.table.IdSet.try_insert_all,hr,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,
     plan.types.copied,spec_ok]
   rw [idUnion_nil] at hrr

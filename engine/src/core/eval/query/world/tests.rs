@@ -700,6 +700,78 @@ fn possible_row_program() -> (Prepared, [usize; 3]) {
     (p, [name0, b0, px])
 }
 
+fn two_rates_and_a_reference() -> Prepared {
+    let mut e = Exprs::new();
+    let first = num(&mut e, 8);
+    let second = num(&mut e, 13);
+    let rates = e.intern(Node::List(vec![first, second], Elem::Number));
+    let name = e.intern(Node::Name(0));
+    prepared(
+        e,
+        vec![def(vec![
+            member(0, Ty::List(Elem::Number), rates),
+            member(1, Ty::List(Elem::Number), name),
+        ])],
+        no_annotations(),
+    )
+}
+
+#[test]
+fn closure_visits_copy_only_the_dependency_fields_of_a_finished_list() {
+    let p = two_rates_and_a_reference();
+    for kind in [Kind::Widening, Kind::Accepting] {
+        crate::eval::storage::Reservations::check_prefixes(|host| {
+            let mut heap = Heap::new();
+            let request = Request::new();
+            let ctx = Ctx::new(&p, &request);
+            let roots = ctx.root_places(&mut heap);
+            let mut world = World::try_new(ctx, kind, host)?;
+            world.try_ensure(&mut heap, roots[1], host)?;
+            let start = host.sizes.len();
+            let (reads, ways, global) = world.try_dependencies(&mut heap, roots[1], host)?;
+            let projected = host.sizes.len() - start;
+            let before = host.sizes.len();
+            let record = world.try_record(&mut heap, roots[1], host)?;
+            assert_eq!(reads.items, record.reads.items);
+            assert_eq!(ways.items, record.ways.items);
+            assert_eq!(global, record.global);
+            assert_eq!(record.elems.items.len(), 2);
+            assert!(projected < host.sizes.len() - before);
+            Ok(())
+        });
+    }
+}
+
+#[test]
+fn a_fixed_list_reference_keeps_its_own_reads_and_borrows_the_producers_elements() {
+    let p = two_rates_and_a_reference();
+    for kind in [Kind::Widening, Kind::Accepting] {
+        crate::eval::storage::Reservations::check_prefixes(|host| {
+            let mut heap = Heap::new();
+            let request = Request::new();
+            let ctx = Ctx::new(&p, &request);
+            let roots = ctx.root_places(&mut heap);
+            let mut world = World::try_new(ctx, kind, host)?;
+            let id = world.try_ensure(&mut heap, roots[1], host)?;
+            let source = world.try_ensure(&mut heap, roots[0], host)?;
+            let stored = world.table.record(id);
+            assert_eq!(stored.reads.items, [source]);
+            assert_eq!(stored.shared, kind == Kind::Widening);
+            assert_eq!(stored.elems.is_empty(), kind == Kind::Widening);
+            let record = world.try_record(&mut heap, roots[1], host)?;
+            assert!(!record.shared);
+            assert_eq!(record.reads.items, [source]);
+            assert_eq!(record.elems.items.len(), 2);
+            assert_eq!(record.elems.items, world.table.record(source).elems.items);
+            assert_eq!(
+                record.families.items,
+                world.table.record(source).families.items
+            );
+            Ok(())
+        });
+    }
+}
+
 #[test]
 fn ensure_preserves_the_reservation_prefix_across_suspended_rows_and_rounds() {
     let mut e = Exprs::new();

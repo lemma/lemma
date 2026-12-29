@@ -28,7 +28,8 @@ theorem viability_record (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
   refine post_branch (fun id hr => ?_) (fun e hr => ?_) <;> subst hr
   · obtain ⟨ps1,R1,size,step,_⟩ := done id rfl
     refine post_bind (eval_query_table_PlaceTable_record _ _) fun t ht => ?_
-    refine post_bind (eval_query_table_Record_copy t (R1.held.records t ht)) fun t' ht' => ?_
+    refine post_bind (Link_WorldStorage_material R1.held t (R1.held.records t ht)) fun full hf => ?_
+    refine post_bind (eval_query_table_Record_copy full hf) fun t' ht' => ?_
     refine post_ok.mpr ⟨trivial,fun rc eq => ?_⟩
     cases eq
     exact ⟨ps1,step.goes R1 size,ht'⟩

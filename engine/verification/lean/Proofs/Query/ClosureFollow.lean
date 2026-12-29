@@ -1,6 +1,7 @@
 module
 public import Proofs.Query.ClosureDirect
 public import Proofs.Query.DecisionSet
+public import Proofs.Query.DependencyCall
 
 @[expose] public section
 open Aeneas Aeneas.Std Result WP
@@ -12,7 +13,8 @@ def directChanges (w : World) (h : heap.Heap) (p : outcome.Place) :
   let (r,t,g,_) ← w.changes Lemma_irEvalQueryWorldRoundBuffer h p ()
   ok (r,t,g)
 
-theorem changes_eq (self : World) (heap : eval.heap.Heap) (p : outcome.Place) :
+theorem changes_eq {self : World} {heap : eval.heap.Heap} {p : outcome.Place}
+    {out} (run : self.record heap p = ok out) :
     directChanges self heap p = (do
   let (r, self1, heap1) ← eval.query.world.World.record self heap p
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
@@ -25,11 +27,40 @@ theorem changes_eq (self : World) (heap : eval.heap.Heap) (p : outcome.Place) :
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
         Bool (core.convert.FromSame eval.storage.Stop) residual
     ok (r1, self1, heap1)) := by
+  obtain ⟨r,t,g⟩ := out
+  have fields := record_fields run
   unfold directChanges World.changes
-  simp only [direct_record,Std.bind_assoc,uncurry,bind_ok]
-  congr 1
-  funext ⟨r,t,h⟩
-  cases r <;> simp [uncurry,Std.bind_assoc,core.result.Result.Insts.CoreOpsTry.branch]
+  cases r with
+  | Err e =>
+    simp only [run,WorldEnsure.try_ensure_direct,fields,uncurry,bind_ok,
+      core.result.Result.Insts.CoreOpsTry.branch, WorldId.from_err]
+  | Ok rc =>
+    obtain ⟨i,src,made,get,top,-⟩ := fields
+    simp only [run,WorldEnsure.try_ensure_direct,made,get,top,uncurry,bind_ok,
+      core.result.Result.Insts.CoreOpsTry.branch,Std.bind_assoc]
+
+def dependencies : core.result.Result Record storage.Stop →
+    core.result.Result (IdSet × IdSet × Bool) storage.Stop
+  | .Err e => .Err e
+  | .Ok r => .Ok (r.reads,r.ways,r.global)
+
+/-- A traversal sees the same dependencies as a complete read. -/
+theorem dependencies_eq {w : World} {h : heap.Heap} {p : outcome.Place}
+    {out} (run : w.record h p = ok out) :
+    w.try_dependencies Lemma_irEvalQueryWorldRoundBuffer h p () = (do
+      let (r,t,g) ← w.record h p
+      ok (dependencies r,t,g,())) := by
+  obtain ⟨r,t,g⟩ := out
+  have fields := record_fields run
+  unfold World.try_dependencies
+  cases r with
+  | Err e =>
+    simp only [run,WorldEnsure.try_ensure_direct,fields,uncurry,bind_ok,
+      core.result.Result.Insts.CoreOpsTry.branch, WorldId.from_err,dependencies]
+  | Ok rc =>
+    obtain ⟨i,src,made,get,_,reads,ways,global⟩ := fields
+    simp only [run,WorldEnsure.try_ensure_direct,made,get,reads,ways,global,uncurry,bind_ok,
+      core.result.Result.Insts.CoreOpsTry.branch,dependencies]
 
 def directFollows (self : query.machine.Machine) (world : World) (h : heap.Heap) (i : Usize) :
     Result (core.result.Result Bool storage.Stop × World × heap.Heap) := do

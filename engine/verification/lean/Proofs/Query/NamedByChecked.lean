@@ -52,7 +52,7 @@ theorem named_by_checked (b : WalkHost host m live word entry place flag record 
     (here : live state prior) (paid : Passed m prior) :
     namedCall host wd h pi state ⦃ r => WorldEnded m live prior Halt.Stop
       (directNamed wd h pi) (r.1,(r.2.1,r.2.2.1),r.2.2.2) ⦄ := by
-  have init := (MergeWrites.start (bound := bound) b.records.merge.wordSize).layout
+  have init := (MergeWrites.empty (bound := bound)).layout
     layout.arrays.cells layout.arrays.start
   obtain ⟨s,⟨dst,new,ready,pass,direct⟩ | ⟨reason,new,stop⟩⟩ :=
     b.records.merge.empty_decision b.records.width here paid

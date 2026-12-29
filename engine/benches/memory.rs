@@ -6,6 +6,7 @@ use std::fmt::Write;
 static GLOBAL: &StatsAlloc<System> = &INSTRUMENTED_SYSTEM;
 
 mod common;
+pub mod growth;
 
 const EVAL_WARMUP_ITERATIONS: usize = 100;
 const EVAL_MEASURED_ITERATIONS: usize = 1_000;
@@ -66,7 +67,10 @@ fn push_row(table: &mut String, spec_name: &str, measured: usize, totals: &Itera
     .expect("BUG: writing to String never fails");
 }
 
-fn main() {
+fn main() -> std::process::ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("--growth") {
+        return growth::suite(true);
+    }
     let fixtures = common::fixtures();
 
     for (name, explain) in [("eval", false), ("evaluate_explain", true)] {
@@ -111,4 +115,5 @@ fn main() {
     }
 
     print!("{plan_table}");
+    std::process::ExitCode::SUCCESS
 }

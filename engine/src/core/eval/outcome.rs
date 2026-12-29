@@ -70,7 +70,7 @@ impl Memo {
     #[inline]
     pub fn index_of(&self, place: Place) -> Option<usize> {
         let n = self.slots.len();
-        let mut k = hash_place(place) % n;
+        let mut k = crate::eval::heap::hash_slot(hash_place(place), n);
         let mut steps = 0;
         while steps < n && self.slots[k] != 0 {
             let i = self.slots[k] - 1;
@@ -144,7 +144,7 @@ impl Memo {
         }
         let entry = self.entries[n - 1];
         let size = self.slots.len();
-        let mut k = hash_place(entry.place) % size;
+        let mut k = crate::eval::heap::hash_slot(hash_place(entry.place), size);
         let mut steps = 0;
         while steps < size && self.slots[k] != n {
             k = if k + 1 == size { 0 } else { k + 1 };

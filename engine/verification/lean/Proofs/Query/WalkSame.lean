@@ -99,7 +99,7 @@ theorem recall_same (W : eval.query.world.World) (p : eval.outcome.Place) :
     cases b with
     | false => exact Ret.ok hx
     | true =>
-      exact (Ret.any _).bind fun r1 _ => (Ret.any _).bind fun r2 _ => Ret.ok hx
+      exact (Ret.any _).bind fun r1 _ => (Ret.any _).bind fun r2 _ => (Ret.any _).bind fun _ _ => Ret.ok hx
   | Break _ => exact (Ret.any _).bind fun _ _ => Ret.ok hx
 
 theorem rep_same (W : eval.query.world.World) (p : eval.outcome.Place) :

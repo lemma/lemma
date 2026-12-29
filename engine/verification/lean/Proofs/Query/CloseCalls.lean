@@ -170,7 +170,8 @@ theorem changes_spec {nodes : List ir.program.Node} {c : Ctx} {es : List Entry} 
       | .Ok b => ∃ ps', WStep nodes c W heap ps r.2.1 r.2.2 ps' ∧ WorldEnsure.Done r.2.1 ps' ρ ∧
           (b = true ↔ MayBePresent (c.widening c.ann) ρ)
       | .Err s => s = .Index ⦄ := by
-  rw [Lemma.Link.WorldStorage.changes_eq]
+  obtain ⟨_,complete,_⟩ := spec_imp_exists (record_spec hS hT he hrep hδ hW hwf hp hρ)
+  rw [Lemma.Link.WorldStorage.changes_eq complete]
   refine spec_bind (record_spec hS hT he hrep hδ hW hwf hp hρ) ?_
   rintro ⟨r, W1, heap1⟩ hr
   simp only [uncurry]

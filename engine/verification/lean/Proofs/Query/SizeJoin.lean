@@ -25,7 +25,7 @@ theorem direct_insert_writes (a b : IdSet) :
   exact ⟨_,rfl⟩
 
 theorem direct_copy_writes (a : IdSet) : Post (IdSet.try_copy directIds a ()) Writes := by
-  simp only [IdSet.try_copy,direct_new_ids,Std.bind_assoc,uncurry,bind_ok,
+  simp only [IdSet.try_copy,direct_sized_ids,Std.bind_assoc,uncurry,bind_ok,
     core.result.Result.Insts.CoreOpsTry.branch]
   refine post_bind (post_true _) fun t _ => ?_
   refine post_bind (direct_insert_writes t a) ?_

@@ -311,6 +311,19 @@ theorem compute_size_priced (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRus
       first
       | (simp only [List.mem_append, or_assoc]; done)
       | (simp only [List.mem_append]; tauto)
+  obtain ⟨shared,call,share⟩ := spec_imp_exists (share_spec A8 rep4 hrdR)
+  rw [call,bind_ok]
+  cases shared
+  case true =>
+    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,plain,_⟩ := share rfl
+    have nt : rep4.is_top = ok false := by rw [plain]; rfl
+    simp only [↓reduceIte,eval.query.world.World.add_family,nt,bind_ok,uncurry,
+      Bool.false_eq_true]
+    refine post_bind (eval_query_world_World_room W8 heap7) fun result cap => ?_
+    refine post_branch (fun o hr => ?_) (fun e hr => ?_) <;> subst hr
+    · exact post_ok.mpr ⟨g,d,hg0,hd,⟨trivial,z8.mono (by omega)⟩,m8,fun _ => a8⟩
+    · compute_err g hg0 d hd cap z8 m8 (fun _ => a8)
+  simp only [Bool.false_eq_true,↓reduceIte]
   refine post_bind (post_and (post_spec (elements_spec hS A8 hr12.1 (hrep4.mono M8'.step.heap) hex hrdR
       (fun ρ hρ => stepReads_may hS hg hst hU hρ) hu4 (hel1.mono M8'.step.heap M8'.step.places)))
     (eval_query_world_World_elements z8.caps pi rep4 hcap reads6 el1)) ?_

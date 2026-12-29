@@ -15,10 +15,16 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-/-- A set of ids: its items, in order, each once, and an index that finds each. -/
+/-- The key table covers the indexed ids and no other keys. -/
+def IdIndex (t : eval.table.KeyTable) (xs : List Nat) : Prop :=
+  WfKeyTable t ∧ ∀ a b c, keyGet t a b c ≠ none ↔ (a ∈ xs ∧ b = 0 ∧ c = 0)
+
+/-- Small sets are searched in encounter order. The first insertion beyond
+eight entries builds a complete index before publishing the new id. -/
 def IdSetRep (s : eval.query.table.IdSet) (xs : List Nat) : Prop :=
-  s.items.val.map (·.val) = xs ∧ xs.Nodup ∧ WfKeyTable s.index ∧
-    ∀ a b c, keyGet s.index a b c ≠ none ↔ (a ∈ xs ∧ b = 0 ∧ c = 0)
+  s.items.val.map (·.val) = xs ∧ xs.Nodup ∧
+  if xs.length ≤ 8 then s.index.entries.val = [] ∧ s.index.slots.val = []
+  else IdIndex s.index xs
 
 /-- The parts of a rep: the cells of its list values, of its instances and of its other values. -/
 def PartsRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) (p : eval.query.table.Parts)

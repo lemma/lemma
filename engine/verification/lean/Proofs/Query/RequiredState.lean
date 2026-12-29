@@ -201,7 +201,8 @@ theorem record_sz {w : Late.World} (hS : Stage (requestContext c dp) w) (hc : w.
     have hW1 := R1.rep
     refine spec_bind (placeTable_record_spec hW1.table (List.getElem?_eq_some_iff.mp hi).1) ?_
     intro r1 hr1
-    obtain ⟨a, ha, hex, hwl, hsz⟩ := hW1.records id.val ρ r1 hi hf hr1
+    obtain ⟨full,res,a, ha, hex, hwl, hsz⟩ := hW1.records id.val ρ r1 hi hf hr1
+    rw [res.material,bind_ok]
     refine spec_bind (record_copy_spec ha hsz) ?_
     rintro r2 ⟨h2, -, hwe⟩
     simp only [spec_ok]

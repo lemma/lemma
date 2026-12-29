@@ -2,6 +2,7 @@ module
 public import Proofs.Query.GraphSpelling
 public import Proofs.Query.GraphFollowHost
 public import Proofs.Query.GraphAfter
+public import Proofs.Query.GraphIndexHost
 
 @[expose] public section
 
@@ -44,7 +45,7 @@ theorem GraphHost.spell_start (b : GraphHost host m live word entry pat edge bou
     core.result.Result.Insts.CoreOpsTry.branch]
   refine WorldEnded.after_writes layout paid ?_
   obtain ⟨st,start,hst⟩ := spec_imp_exists (start_spec kg (by omega))
-  obtain ⟨outs,rows,houts⟩ := spec_imp_exists (out_edges_spec kg wf)
+  obtain ⟨outs,rows,houts,short⟩ := spec_imp_exists (bounded_out_edges_spec kg wf)
   have stRun := direct_copy_result (call := query.graph.KeyGraph.try_start QueryTable.directIds kg ()) start
   have outRun := direct_copy_result (call := query.graph.KeyGraph.try_out_edges
     (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanTypingSlot _) kg ()) rows
@@ -57,11 +58,28 @@ theorem GraphHost.spell_start (b : GraphHost host m live word entry pat edge bou
     (by rw [rows,bind_ok]) (by intros; simp only [uncurry,bind_ok,WorldId.from_err]) ?_
   intro mid history active pass
   simp only [uncurry,bind_ok]
+  have valid : OutsRep kg outs.slice.val := by simpa [alloc.vec.Vec.val] using houts
+  have limits : RowsBounded kg outs.slice.val := by simpa [alloc.vec.Vec.val] using short
+  obtain ⟨_,ixRun,dense,ordered,rfl,good,marked⟩ := spec_imp_exists
+    (index_positions_spec kg (by omega) outs.slice valid)
+  simp only [alloc.vec.Vec.deref_mut,lift,ixRun,uncurry,bind_ok]
+  obtain ⟨⟨r,newrows,t⟩,call,xs,a,⟨active,passed,same⟩ | ⟨reason,eq,stop,-⟩⟩ :=
+    spec_imp_exists (b.index_positions prune kg few edges outs.slice valid limits active pass)
+  case inr =>
+    change r = .Err reason at eq
+    subst r
+    simp only [call,uncurry,bind_ok,
+      WorldId.from_err,spec_ok]
+    exact WorldEnded.stopped pass a stop rfl
+  rw [ixRun] at same
+  cases ok_injective same
+  simp only [call,uncurry,bind_ok]
+  refine WorldEnded.after_writes a pass ?_
   obtain ⟨ys,fit,final,⟨dst,save,push,h2,p2⟩ | ⟨reason,save,stop⟩⟩ :=
-    sets.write_bounded b.width active pass (v := alloc.vec.Vec.new IdSet) st (by simp; omega) room bytes
+    sets.write_bounded b.width active passed (v := alloc.vec.Vec.new IdSet) st (by simp; omega) room bytes
   case inr =>
     simp only [save,uncurry,bind_ok,WorldId.from_err,spec_ok]
-    exact WorldEnded.stopped pass fit stop rfl
+    exact WorldEnded.stopped passed fit stop rfl
   simp only [save,Lemma_irPlanTypingSlot.store,push,uncurry,bind_ok,spec_ok]
   exact WorldEnded.granted fit h2 p2 rfl
 
@@ -72,6 +90,7 @@ theorem GraphHost.spell_descend (b : GraphHost host m live word entry pat edge b
     (sets : SlotsAt IdSet host m live stride) (bytes : bound * stride.val < 2 ^ (m.bits - 1))
     (kg : query.graph.KeyGraph) (wf : GraphWf kg) (few : kg.nodes.val < bound)
     (outs : alloc.vec.Vec (alloc.vec.Vec Usize)) (ho : OutsRep kg outs.val)
+    (dense : IdSet) (indexed : RowIndex kg outs.val (some dense))
     (steps : PathSteps) {heap : heap.Heap} {κ : Key} (way : WayRep heap κ steps.val) :
     ∀ n : Nat, ∀ (ix : paths.PathIndex) (keys : List (Usize × Usize))
       (v : alloc.vec.Vec IdSet) (k i : Usize), i.val = n → n ≤ steps.val.length →
@@ -80,9 +99,9 @@ theorem GraphHost.spell_descend (b : GraphHost host m live word entry pat edge b
       ∀ {state : M} {prior : List Event}, live state prior → Passed m prior →
       query.graph.Spelling.try_at_loop (table.IndexBuffer.Blanket host)
         (paths.PathBuffer.Blanket host) (plan.typing.Slot.Blanket _ host)
-        kg outs ix v state k steps i ⦃ r => WorldEnded m live prior id
+        kg outs dense ix v state k steps i ⦃ r => WorldEnded m live prior id
           (do let (a,t,w,_) ← query.graph.Spelling.try_at_loop QueryTable.directIds
-                Lemma_irEvalPathsPathBuffer (Lemma_irPlanTypingSlot _) kg outs ix v () k steps i
+                Lemma_irEvalPathsPathBuffer (Lemma_irPlanTypingSlot _) kg outs dense ix v () k steps i
               ok (a,t,w)) (r.1,(r.2.1,r.2.2.1),r.2.2.2) ⦄ := by
   intro n
   induction n with
@@ -110,12 +129,14 @@ theorem GraphHost.spell_descend (b : GraphHost host m live word entry pat edge b
     have room := b.room
     simp only [uncurry,query.graph.Spelling.try_at_loop.body,pos,↓reduceIte,sub,bind_ok,
       vec_index_ok atStep,vec_index_ok get]
-    obtain ⟨dst,direct,reached⟩ := spec_imp_exists (follow_spec wf (by omega) hs _ rows fr nodes)
+    have mark : RowIndex kg outs.deref.val (some dense) := by simpa [deref_val]
+    obtain ⟨dst,direct,reached⟩ := spec_imp_exists
+      (indexedFollow_spec wf (by omega) hs _ rows mark fr nodes)
     have run := direct_copy_result (call := query.graph.KeyGraph.try_follow
-      QueryTable.directIds kg outs.deref fr s ()) direct
+      QueryTable.directIds kg outs.deref (some dense) fr s ()) direct
     simp only [run,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
     obtain ⟨⟨r,t⟩,advance,xs,a,⟨h1,p1,same⟩ | ⟨reason,eq,stop,-⟩⟩ :=
-      spec_imp_exists (b.follow kg wf few _ rows fr nodes hs here paid)
+      spec_imp_exists (b.follow kg wf few _ rows mark fr nodes hs here paid)
     case inr =>
       change r = .Err reason at eq
       subst r
@@ -192,7 +213,7 @@ theorem GraphHost.spell (b : GraphHost host m live word entry pat edge bound)
     have used := rep.len
     obtain ⟨key,fr,_,get,atSet⟩ := rep.held _ found
     obtain ⟨⟨r,pi,v,last⟩,run,xs,a,⟨h1,p1,same⟩ | ⟨reason,eq,stop,-⟩⟩ :=
-      spec_imp_exists (b.spell_descend cache cells sets bytes sp.graph wf few sp.outs rep.outs
+      spec_imp_exists (b.spell_descend cache cells sets bytes sp.graph wf few sp.outs rep.outs sp.dense rep.indexed
         steps way steps.val.length sp.index keys sp.sets x steps.len (by simp) le_rfl rep.ix
         (by omega) (by omega) fr _ get atSet active pass)
     case inr =>

@@ -218,7 +218,7 @@ theorem candidates_order (rep : Columns region h es answers)
       ⦃ r => PoolResult m live prior region h es r (fun v =>
         answers.candidates directIds target () = ok (.Ok v,()) ∧ Pool region h es v) ⦄ := by
   obtain ⟨mid,fresh⟩ := cost.merge.empty_decision cost.width active paid
-  have fit := (MergeWrites.start (bound := bound) cost.merge.wordSize).layout cost.layout cost.items
+  have fit := (MergeWrites.empty (bound := bound)).layout cost.layout cost.items
   unfold Answers.candidates
   rcases fresh with ⟨keys,call,here,pass,direct⟩ | ⟨reason,call,denied⟩
   · simp only [call,direct_new_ids,direct,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]

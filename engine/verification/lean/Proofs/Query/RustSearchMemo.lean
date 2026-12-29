@@ -405,7 +405,7 @@ theorem pop_spec (m : eval.outcome.Memo) (hx : MemoOrd m) (hne : m.entries.val �
   rw [vec_index_ok hentry, bind_ok]
   obtain ⟨H, hH⟩ := hash_place_ok entry.place
   rw [hH, bind_ok]
-  obtain ⟨k, hk, hkv⟩ := usize_rem_ok (x := H) (y := alloc.vec.Vec.len m.slots)
+  obtain ⟨k, hk, hkv⟩ := hash_slot_ok (x := H) (y := alloc.vec.Vec.len m.slots)
     (by rw [hslen]; omega)
   rw [hk, bind_ok]
   obtain ⟨H', hH', D, x, hD, hx, hxv, hb⟩ := he i.val entry hentry

@@ -18,8 +18,7 @@ open Lemma.Link.QueryTable
 
 theorem eval_query_table_IdSet_new :
     Post eval.query.table.IdSet.new fun s => s.items.val = [] := by
-  rw [new_ids]
-  post_walk
+  rw [new_ids,post_ok]
   rfl
 
 theorem eval_query_table_IdSet_insert (s : eval.query.table.IdSet) (id : Usize) :
@@ -27,9 +26,8 @@ theorem eval_query_table_IdSet_insert (s : eval.query.table.IdSet) (id : Usize) 
       r.2.items.val.length ≤ s.items.val.length + 1 ∧
         ∀ v ∈ r.2.items.val, v ∈ s.items.val ∨ v = id := by
   rw [insert_id]
-  post_walk
-  · next h => simp [h]
-  · exact ⟨Nat.le_succ _, fun v h => .inl h⟩
+  unfold putId putIndexed
+  split <;> post_walk <;> simp_all
 
 theorem insert_all_direct (s o : eval.query.table.IdSet) :
     Post (eval.query.table.IdSet.try_insert_all directIds s o ()) fun r =>
@@ -73,7 +71,7 @@ theorem try_copy_ids_direct (s : eval.query.table.IdSet) :
       ∃ dst, r.1 = .Ok dst ∧ dst.items.val.length ≤ s.items.val.length ∧
         ∀ v ∈ dst.items.val, v ∈ s.items.val := by
   unfold eval.query.table.IdSet.try_copy
-  simp only [direct_new_ids,Std.bind_assoc,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+  simp only [direct_sized_ids,Std.bind_assoc,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   apply post_bind eval_query_table_IdSet_new
   intro t ht
   apply post_bind (insert_all_direct t s)

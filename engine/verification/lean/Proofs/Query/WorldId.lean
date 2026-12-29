@@ -255,8 +255,16 @@ theorem world_id_growth {nodes : List ir.program.Node} {c : Ctx} {w : Late.World
         rw [getElem?_places hil] at hπ
         change pt.records.val[i]? = some r at hr
         rw [hrec, List.getElem?_append_left (by rw [hW.table.2.2.1]; exact hil)] at hr
-        obtain ⟨a0, h1, h2⟩ := hW.records i π r hπ hf hr
-        exact ⟨a0, recordRep_places hW.ways h1, h2⟩
+        obtain ⟨full, res, a0, h1, h2⟩ := hW.records i π r hπ hf hr
+        refine ⟨full, res.keep ?_, a0, recordRep_places hW.ways h1, h2⟩
+        intro j p flag saved
+        constructor
+        · simp only [e0]
+          rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp flag).1]
+          exact flag
+        · change pt.records.val[j]? = some p
+          rw [hrec,List.getElem?_append_left (List.getElem?_eq_some_iff.mp saved).1]
+          exact saved
       · change rl.val[i]? = some r at hr
         rw [e2] at hr
         by_cases hil : i < ps.length

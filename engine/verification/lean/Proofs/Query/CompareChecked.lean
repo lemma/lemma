@@ -27,7 +27,7 @@ theorem RecordHost.compare_checked (b : RecordHost host m live word entry place 
     (layout : RecordLayout m place flag record row bound)
     (stage : Stage c w) (A : WorldEnsure.At nodes c w R E i.val π pi W h ps)
     (post : w.cut → (∀ o, w.out π o → Late.MayOut w π o) ∧ ∀ t, w.elem π t → Late.ElemFrom w π t)
-    {r : Record} (exactRec : ExactRec nodes h ps W.ways w π r)
+    {r : Record} (exactRec : w.cut → ExactRec nodes h ps W.ways w π r)
     (size : ps.length + ps.length + 1 ≤ bound) (ways : W.ways.ways.val.length * 2 ≤ bound)
     {state : M} {prior : List Event} (here : live state prior) (paid : Passed m prior) :
     W.compare (RoundBuffer.Blanket host) h i r state ⦃ z =>
@@ -42,6 +42,7 @@ theorem RecordHost.compare_checked (b : RecordHost host m live word entry place 
     exact .granted (writes := []) (by simp [Addressable]) (by simpa using here)
       (by simpa using paid) rfl
   have cut : w.cut := inv.kind.mp (by cases test : W.kind <;> simp_all)
+  have exactRec := exactRec cut
   obtain ⟨priorRec,old,judge⟩ := judge_spec A cut (post cut) exactRec
   obtain ⟨same,decideLate,-⟩ := spec_imp_exists judge
   obtain ⟨a,⟨-,-,-,⟨xs,ys,rx,ry,px,reads⟩,-⟩,exactA,valid,-⟩ := exactRec

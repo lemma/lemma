@@ -9,7 +9,9 @@ use crate::plan::occurrences::Direct;
 use crate::plan::typing::Slot;
 
 /// Index entries and their ordered positions share the caller's storage.
-pub(crate) trait IndexBuffer: Slot<usize> {
+pub(crate) trait IndexBuffer:
+    Slot<usize> + crate::plan::premises::TableBuffer<usize>
+{
     fn index(&mut self) -> Result<KeyTable, Stop>;
     fn remember(
         &mut self,
@@ -120,7 +122,7 @@ impl KeyTable {
     #[inline]
     fn position(&self, key: (usize, usize, usize)) -> Option<usize> {
         let n = self.slots.len();
-        let mut k = hash_key(key) % n;
+        let mut k = crate::eval::heap::hash_slot(hash_key(key), n);
         let mut found = None;
         let mut steps = 0;
         while found.is_none() && steps < n && self.slots[k] != 0 {

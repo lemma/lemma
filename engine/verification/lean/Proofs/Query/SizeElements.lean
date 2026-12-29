@@ -124,12 +124,12 @@ theorem eval_query_world_World_member_elements {w : eval.query.world.World} {h :
 
 theorem eval_query_world_World_picked_elements_loop {w : eval.query.world.World}
     {h : eval.heap.Heap} (hw : Held C ctx w h) (e : eval.query.world.Elems)
-    (s : eval.query.table.IdSet) (hn : s.items.val.length ≤ C.elems) :
+    (s : eval.query.table.Record) (hn : s.elems.items.val.length ≤ C.elems) :
     Post (eval.query.world.World.picked_elements_loop Lemma_irEvalQueryWorldRecordBuffer directIds
       w h e () s 0#usize) fun r =>
       Adds C ctx w h C.elems r.1 r.2.1 h := by
   unfold eval.query.world.World.picked_elements_loop
-  world_loop (fun x => x.2.2.2.val ≤ s.items.val.length ∧
+  world_loop (fun x => x.2.2.2.val ≤ s.elems.items.val.length ∧
     Fit C ctx w h (x.2.2.2.val * 1) x.1 h)
   rintro ⟨w1, e1, ⟨⟩, j⟩ ⟨hj, hf⟩
   have hw1 := hf.caps
@@ -142,7 +142,7 @@ theorem eval_query_world_World_picked_elements {w : eval.query.world.World} {h :
       w h p e ()) fun r =>
       Adds C ctx w h (C.elems + 1) r.1 r.2.1 r.2.2.1 := by
   unfold eval.query.world.World.picked_elements
-  simp only [try_recall_eq,Std.bind_assoc,uncurry,
+  simp only [try_top_eq,Std.bind_assoc,uncurry,
     bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   world_auto
 

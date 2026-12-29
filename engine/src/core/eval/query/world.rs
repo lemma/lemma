@@ -84,6 +84,7 @@ pub(super) trait RecordBuffer: Slot<bool> + Slot<Record> + Slot<Vec<Place>> {
     fn intern_place(&mut self, table: &mut PlaceTable, p: Place) -> Result<usize, Stop>;
     fn blank(&mut self) -> Result<Record, Stop>;
     fn duplicate(&mut self, record: &Record) -> Result<Record, Stop>;
+    fn materialize(&mut self, record: &Record, source: &Record) -> Result<Record, Stop>;
     fn schedule(&mut self, later: &mut IdSet, id: usize) -> Result<bool, Stop>;
 }
 
@@ -98,6 +99,10 @@ impl RecordBuffer for Direct {
 
     fn duplicate(&mut self, record: &Record) -> Result<Record, Stop> {
         Ok(record.copy())
+    }
+
+    fn materialize(&mut self, record: &Record, source: &Record) -> Result<Record, Stop> {
+        Ok(copied(record.try_copy_from(source, self)))
     }
 
     fn schedule(&mut self, later: &mut IdSet, id: usize) -> Result<bool, Stop> {
@@ -116,6 +121,10 @@ impl<M: Storage> RecordBuffer for M {
 
     fn duplicate(&mut self, record: &Record) -> Result<Record, Stop> {
         record.try_copy(self)
+    }
+
+    fn materialize(&mut self, record: &Record, source: &Record) -> Result<Record, Stop> {
+        record.try_copy_from(source, self)
     }
 
     fn schedule(&mut self, later: &mut IdSet, id: usize) -> Result<bool, Stop> {
@@ -1136,7 +1145,53 @@ impl<'c> World<'c> {
         if !self.finished[id] {
             return Err(Halt::Need(p));
         }
-        allocated(host.duplicate(self.table.record(id)))
+        allocated(self.copy_record(id, host))
+    }
+
+    fn copy_record<M: RecordBuffer>(&self, id: usize, host: &mut M) -> Result<Record, Stop> {
+        let r = self.table.record(id);
+        if r.shared {
+            host.materialize(r, self.table.record(r.reads.items[0]))
+        } else {
+            host.duplicate(r)
+        }
+    }
+
+    /// The source must have finished in this world. Only a fixed, identical
+    /// list can forward its elements through a single local name.
+    fn share_elements(&self, pi: Place, rep: &Rep, reads: &IdSet) -> bool {
+        if self.kind != Kind::Widening
+            || !matches!(self.ctx.program.exprs.nodes[pi.expr], Node::Name(_))
+            || reads.items.len() != 1
+            || rep.lists().len() != 1
+        {
+            return false;
+        }
+        let source = reads.items[0];
+        if !self.finished[source] {
+            return false;
+        }
+        let producer = self.table.record(source);
+        let lists = producer.rep.lists();
+        !producer.shared && lists.len() == 1 && lists[0] == rep.lists()[0]
+    }
+
+    /// Only a changing list needs its element and family sets in these rules.
+    fn try_top_record<M: RecordBuffer>(
+        &mut self,
+        p: Place,
+        host: &mut M,
+    ) -> Result<Option<Record>, Halt> {
+        let id = self.try_rule_id(p, host)?;
+        if !self.finished[id] {
+            return Err(Halt::Need(p));
+        }
+        let record = self.table.record(id);
+        if record.rep.is_top() {
+            Ok(Some(allocated(host.duplicate(record))?))
+        } else {
+            Ok(None)
+        }
     }
 
     /// The record of a place that the round before computed, empty when it did not: a late read of
@@ -1394,7 +1449,22 @@ impl<'c> World<'c> {
         host: &mut M,
     ) -> Result<Record, Stop> {
         let id = self.try_ensure(heap, p, host)?;
-        host.duplicate(self.table.record(id))
+        self.copy_record(id, host)
+    }
+
+    /// Each closure visits only the outgoing dependencies. Snapshot them before
+    /// meeting other places, which may extend the table.
+    pub(super) fn try_dependencies<M: RoundBuffer>(
+        &mut self,
+        heap: &mut Heap,
+        p: Place,
+        host: &mut M,
+    ) -> Result<(IdSet, IdSet, bool), Stop> {
+        let id = self.try_ensure(heap, p, host)?;
+        let r = self.table.record(id);
+        let reads = r.reads.try_copy(host)?;
+        let ways = r.ways.try_copy(host)?;
+        Ok((reads, ways, r.global))
     }
 
     /// Whether the list of a place may change (`World.Changes`): a good place changes exactly when
@@ -1405,7 +1475,8 @@ impl<'c> World<'c> {
         p: Place,
         host: &mut M,
     ) -> Result<bool, Stop> {
-        Ok(self.try_record(heap, p, host)?.rep.is_top())
+        let id = self.try_ensure(heap, p, host)?;
+        Ok(self.table.record(id).rep.is_top())
     }
 
     // ---------------------------------------------------------------------------------------
@@ -2455,7 +2526,10 @@ impl<'c> World<'c> {
         self.body_rules(heap, pi, &mut rep, &mut reads, &mut el, host)?;
         self.key_rules(heap, pi, &mut reads, host)?;
         self.room(heap)?;
-        self.elements(heap, pi, &rep, &reads, &mut el, host)?;
+        let shared = self.share_elements(pi, &rep, &reads);
+        if !shared {
+            self.elements(heap, pi, &rep, &reads, &mut el, host)?;
+        }
         self.add_family(heap, id, pi, &rep, &mut el, host)?;
         self.room(heap)?;
         Ok(Record {
@@ -2465,6 +2539,7 @@ impl<'c> World<'c> {
             reads,
             ways,
             global,
+            shared,
         })
     }
 
@@ -2735,10 +2810,9 @@ impl<'c> World<'c> {
             frame: pi.frame,
             expr: l,
         };
-        let lr = self.try_recall(lp, host)?;
-        if !lr.rep.is_top() {
+        let Some(lr) = self.try_top_record(lp, host)? else {
             return Ok(());
-        }
+        };
         let top = Rep::Top(allocated(Parts::try_empty(host))?);
         *rep = allocated(Rep::try_join(rep, &top, host))?;
         self.by_elements(heap, &lr, rep, reads, host)
@@ -2810,10 +2884,9 @@ impl<'c> World<'c> {
             frame: pi.frame,
             expr: l,
         };
-        let lr = self.try_recall(lp, host)?;
-        if !lr.rep.is_top() {
+        let Some(lr) = self.try_top_record(lp, host)? else {
             return Ok(());
-        }
+        };
         self.elements_known(heap, &lr.elems, host)?;
         let mut k = 0;
         while k < lr.elems.items.len() {
@@ -3005,10 +3078,9 @@ impl<'c> World<'c> {
             frame: pi.frame,
             expr: l,
         };
-        let lr = self.try_recall(lp, host)?;
-        if !lr.rep.is_top() {
+        let Some(lr) = self.try_top_record(lp, host)? else {
             return Ok(());
-        }
+        };
         let mut k = 0;
         while k < lr.elems.items.len() {
             if let Some(p) = pending_place(heap, lr.elems.items[k]) {

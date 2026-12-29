@@ -65,14 +65,17 @@ theorem RecordHost.checked_operand (b : RecordHost host m live word entry place 
     rw [A.core.finishedLen] at old
     have pos := QueryWays.pre_get_lt pre old hi
     have saved := QueryWays.pre_get_lt records (A.core.table.2.2.1.symm ▸ old) atSlot
-    have rep := A.recs i.val ρ src pos done saved
-    have size := budget i.val pos done src saved
+    obtain ⟨shown,source,rep⟩ := A.recs i.val ρ src pos done saved
+    have res : Resolves w out src shown := source.keep fun j t flag stored =>
+      ⟨by rw [finished]; exact WorldEnsure.getElem?_padded flag, QueryWays.pre_get records stored⟩
+    have size : recSize shown (R ρ) ≤ bound := by
+      simpa only [recSize,res.fields.2.1,res.fields.2.2.1] using budget i.val pos done src saved
     have small : (R ρ).rep.size ≤ bound := by
       unfold recSize ARec.size at size
       omega
     obtain ⟨ys,charge,after,⟨copy,call,ready,passed,direct⟩ | ⟨reason,call,stop⟩⟩ :=
       b.merge.replica b.width active pass rep.1.1 small layout.room
-    · have ordinary : src.rep.copy = ok copy := by
+    · have ordinary : shown.rep.copy = ok copy := by
         simp only [Rep.copy,direct,uncurry,bind_ok,plan.types.copied]
       obtain ⟨full,fullCall,_⟩ := spec_imp_exists (record_copy_spec rep.1 (Nat.add_le_add_right size 2 |>.trans layout.room))
       have projection : full.rep = copy := by
@@ -83,11 +86,11 @@ theorem RecordHost.checked_operand (b : RecordHost host m live word entry place 
         obtain ⟨_,_,call4⟩ := (bind_eq_ok ..).mp call3
         cases ok_injective call4
         rfl
-      simp only [↓reduceIte,read,call,bind_ok,uncurry,query.astep.lists.allocated,spec_ok,
+      simp only [↓reduceIte,read,res.material,← res.fields.1,call,bind_ok,uncurry,query.astep.lists.allocated,spec_ok,
         fullCall,projection]
       exact WorldEnded.prepend (.granted (charge.layout layout.cells layout.start) ready passed rfl)
         space paid
-    · simp only [↓reduceIte,read,call,bind_ok,uncurry,query.astep.lists.allocated,spec_ok]
+    · simp only [↓reduceIte,read,res.material,← res.fields.1,call,bind_ok,uncurry,query.astep.lists.allocated,spec_ok]
       exact WorldEnded.prepend (.stopped pass (charge.layout layout.cells layout.start) stop rfl)
         space paid
 

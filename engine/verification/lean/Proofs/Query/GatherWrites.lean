@@ -14,8 +14,7 @@ open Lemma.eval PlanRoom QueryTable QuerySearch eval.query.table eval.query.aste
 variable {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List Event → Prop}
     {state : M} {prior : List Event} {word entry place : Usize} {bound : Nat}
 
-/-- All three indexes start independently, even when the ordinary call has
-the same empty value in all three fields. -/
+/-- Each of the three empty sets starts without reserving any slots. -/
 theorem MergeHost.empty_parts_checked (b : MergeHost host m live word entry)
     (width : m.bits = Usize.numBits) (here : live state prior) (paid : Passed m prior) :
     ∃ writes, MergeWrites 0 writes ∧ ∃ next,
@@ -23,7 +22,7 @@ theorem MergeHost.empty_parts_checked (b : MergeHost host m live word entry)
         live next (prior ++ writes) ∧ Passed m (prior ++ writes) ∧ Parts.empty = ok dst) ∨
       ∃ reason, Parts.try_empty (table.IndexBuffer.Blanket host) state =
         ok (.Err reason,next) ∧ GrowthStop m (prior ++ writes) reason := by
-  have cost : MergeWrites 0 (typeStart word.val) := .start b.wordSize
+  have cost : MergeWrites 0 [] := .empty
   obtain ⟨s,⟨a,ca,sa,pa,da⟩ | ⟨reason,ca,stop⟩⟩ := b.empty_decision width here paid
   case inr =>
     refine ⟨_,cost,s,.inr ⟨reason,?_,stop⟩⟩

@@ -1,4 +1,5 @@
 module
+import all Init.Data.Nat.Power2.Basic
 public import Proofs.Math.Basic
 public import Specification.Link.Heap
 
@@ -58,6 +59,24 @@ theorem usize_rem_ok {x y : Usize} (h : y.val ≠ 0) :
     ∃ z : Usize, x % y = ok z ∧ z.val = x.val % y.val := by
   obtain ⟨z, hz, hv⟩ := spec_imp_exists (UScalar.rem_spec x h)
   exact ⟨z, hz, hv⟩
+
+/-- For every positive table size, including a saturated index, the probe
+starts at precisely the residue used by the index invariant. -/
+theorem hash_slot_ok {x y : Usize} (h : y.val ≠ 0) :
+    ∃ z : Usize, eval.heap.hash_slot x y = ok z ∧ z.val = x.val % y.val := by
+  obtain ⟨pred,sub,val⟩ := usize_sub_ok (x := y) (y := 1#usize) (by simp; omega)
+  have hp : pred.val = y.val - 1 := by simpa using val
+  unfold eval.heap.hash_slot
+  simp only [sub, lift, bind_ok]
+  split
+  · rename_i hz
+    have low : y.val &&& (y.val - 1) = 0 := by
+      rw [← hp, ← UScalar.val_and,hz]
+      rfl
+    obtain ⟨k,eq⟩ := (Nat.and_sub_one_eq_zero_iff_isPowerOfTwo h).mp low
+    refine ⟨_,rfl,?_⟩
+    rw [UScalar.val_and,hp,eq,Nat.and_two_pow_sub_one_eq_mod]
+  · exact usize_rem_ok h
 
 /-- A probe of the index moves to the next slot, cyclically. -/
 theorem mod_step {a n : Nat} (hn : 0 < n) :
@@ -124,7 +143,7 @@ theorem empty_slot_spec (slots : Slice Usize) (h : Usize)
     obtain ⟨j, hj⟩ := hz; have := (List.getElem?_eq_some_iff.mp hj).1; omega
   have hlen : (Slice.len slots).val = slots.val.length := Slice.len_val slots
   unfold eval.heap.empty_slot
-  obtain ⟨k, hk, hkv⟩ := usize_rem_ok (x := h) (y := Slice.len slots) (by omega)
+  obtain ⟨k, hk, hkv⟩ := hash_slot_ok (x := h) (y := Slice.len slots) (by omega)
   dsimp only
   rw [hk, bind_ok]
   have hloop : eval.heap.empty_slot_loop slots (Slice.len slots) k 0#usize ⦃ k1 =>

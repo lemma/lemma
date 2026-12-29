@@ -3112,7 +3112,7 @@ fn find_pays_for_reachable_predicates_candidates_and_the_no_match_result() {
 }
 
 #[test]
-fn list_body_violations_keep_their_kind_and_pay_for_each_intermediate_index() {
+fn list_body_violations_keep_their_kind_without_allocating_empty_indexes() {
     use crate::eval::storage::Reservations;
 
     let lo = list_ops();
@@ -3169,18 +3169,9 @@ fn list_body_violations_keep_their_kind_and_pay_for_each_intermediate_index() {
                 for (p, q) in gathered.reads.iter().zip([at(lo.l), predicate]) {
                     assert_eq!((p.frame, p.expr), (q.frame, q.expr));
                 }
-                // Each empty set of parts starts three indexes. All operators build
-                // the violation and merge it. Find also copies the predicate, and
-                // a missing predicate admits a separate no-match result and merge.
-                let sets = match (op, missing) {
-                    (3, true) => 5,
-                    (3, false) => 3,
-                    _ => 2,
-                };
-                assert_eq!(
-                    host.sizes[start..].iter().filter(|&&n| n == 16).count(),
-                    3 * sets
-                );
+                // Empty parts, including the no-match alternative of find,
+                // never reserve an index.
+                assert_eq!(host.sizes[start..].iter().filter(|&&n| n == 16).count(), 0);
                 Ok(())
             });
         }

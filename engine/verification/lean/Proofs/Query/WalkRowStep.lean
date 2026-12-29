@@ -88,7 +88,7 @@ theorem WalkHost.row_step (b : WalkHost host m live word entry place flag record
   obtain ⟨M1,A1⟩ := A.grew hg1
   obtain ⟨D,member,hD,hm,hrr,hp⟩ := ho
   simp only
-  have a2 := (MergeWrites.start (bound := bound) b.records.merge.wordSize).layout
+  have a2 := (MergeWrites.empty (bound := bound)).layout
     layout.arrays.cells layout.arrays.start
   obtain ⟨u2,⟨empty2,new2,active2,pass2,direct2⟩ | ⟨reason,new2,stop⟩⟩ :=
     b.records.merge.empty_decision b.records.width active1 pass1
@@ -131,7 +131,7 @@ theorem WalkHost.row_step (b : WalkHost host m live word entry place flag record
   have size2 : held W2 h1 ≤ held W h1 + 1 := fit2.size
   have len2 := K2.core.table.1.length_eq
   unfold held at size2
-  have a4 := (MergeWrites.start (bound := bound) b.records.merge.wordSize).layout
+  have a4 := (MergeWrites.empty (bound := bound)).layout
     layout.arrays.cells layout.arrays.start
   obtain ⟨u4,⟨empty4,new4,active4,pass4,direct4⟩ | ⟨reason,new4,stop⟩⟩ :=
     b.records.merge.empty_decision b.records.width active3 pass3
@@ -195,7 +195,7 @@ theorem WalkHost.row_step (b : WalkHost host m live word entry place flag record
   have fit4 := (post_iff.mp (eval_query_world_World_state_of fit3.caps parent val5.deref) _ run6).2
   have size4 : held W4 h3 ≤ held W3 h3 + 1 := fit4.size
   unfold held at size4
-  have a7 := (MergeWrites.start (bound := bound) b.records.merge.wordSize).layout
+  have a7 := (MergeWrites.empty (bound := bound)).layout
     layout.arrays.cells layout.arrays.start
   obtain ⟨u7,⟨empty7,new7,active7,pass7,direct7⟩ | ⟨reason,new7,stop⟩⟩ :=
     b.records.merge.empty_decision b.records.width active6 pass6

@@ -70,7 +70,7 @@ theorem MergeHost.walk_state (b : MergeHost host m live word entry)
   have first : Slice.index_usize step 0#usize = ok x := by simp [Slice.index_usize,h]
   have len := seen x (by rw [h]; exact List.mem_cons_self)
   simp only [full,Bool.false_eq_true,↓reduceIte,bind_ok]
-  have a := (MergeWrites.start (bound := bound) b.wordSize).layout cells start
+  have a := (MergeWrites.empty (bound := bound)).layout cells start
   obtain ⟨u,⟨empty,new,active,pass,direct⟩ | ⟨reason,new,stop⟩⟩ := b.empty_decision width here paid
   case inr =>
     simp only [new,uncurry,query.astep.lists.allocated,bind_ok,

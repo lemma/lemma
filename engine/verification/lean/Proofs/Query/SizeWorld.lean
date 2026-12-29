@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectTop
 public import Proofs.Query.WalkDirect
 public import Proofs.Query.DirectChildren
 public import Proofs.Query.DirectRecords
@@ -207,6 +208,18 @@ theorem eval_query_table_PlaceTable_record (t : eval.query.table.PlaceTable) (i 
   size_walk
   exact List.mem_of_getElem? (by assumption)
 
+theorem Link_WorldStorage_material {w : eval.query.world.World} {h : eval.heap.Heap}
+    (hw : Held C ctx w h) (r : eval.query.table.Record) (hr : RecCap C h.cells.val r) :
+    Post (Lemma.Link.WorldStorage.material w r) (RecCap C h.cells.val) := by
+  unfold Lemma.Link.WorldStorage.material
+  split
+  · size_walk
+    constructor
+    · exact hr.rep
+    · rename_i src mem
+      exact (hw.records src mem).elems
+  · exact post_ok.mpr hr
+
 theorem Link_WorldStorage_pad {cells : List eval.heap.Cell}
     (t : eval.query.table.PlaceTable) (v v1 : alloc.vec.Vec Bool)
     (v2 : alloc.vec.Vec eval.query.table.Record)
@@ -251,6 +264,14 @@ theorem Link_WorldStorage_directRecall {w : eval.query.world.World} {h : eval.he
       OnStop r.1 (Full (held w h + 1)) ∧ OnOk r.1 (RecCap C h.cells.val) ∧
         Fit C ctx w h 1 r.2 h := by
   rw [Lemma.Link.WorldStorage.recall_eq]
+  world_auto
+
+theorem Link_WorldStorage_directTop {w : eval.query.world.World} {h : eval.heap.Heap}
+    (hw : Held C ctx w h) (p : eval.outcome.Place) :
+    Post (Lemma.Link.WorldStorage.directTop w p) fun r =>
+      OnStop r.1 (Full (held w h + 1)) ∧ OnOk r.1 (fun opt => OnSome opt (RecCap C h.cells.val)) ∧
+        Fit C ctx w h 1 r.2 h := by
+  rw [Lemma.Link.WorldStorage.top_eq]
   world_auto
 
 theorem Link_WorldStorage_directLate {w : eval.query.world.World} {h : eval.heap.Heap}

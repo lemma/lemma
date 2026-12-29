@@ -82,9 +82,9 @@ theorem MergeHost.decision_copy (b : MergeHost host m live word entry)
       ∃ reason, IdSet.try_copy (table.IndexBuffer.Blanket host) src state =
         ok (.Err reason,next) ∧ GrowthStop m (prior ++ writes) reason := by
   obtain ⟨mid,⟨s,call,active,pass,start⟩ | ⟨reason,call,stop⟩⟩ :=
-    b.empty_decision width here paid
+    b.sized_decision width here paid (alloc.vec.Vec.len src.items)
   case inr =>
-    refine ⟨_,.start b.wordSize,mid,.inr ⟨reason,?_,stop⟩⟩
+    refine ⟨_,.reserve b.wordSize count,mid,.inr ⟨reason,?_,stop⟩⟩
     simp [IdSet.try_copy,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from]
@@ -92,11 +92,11 @@ theorem MergeHost.decision_copy (b : MergeHost host m live word entry)
   rw [start,spec_ok] at rep
   obtain ⟨writes,charge,next,run⟩ := b.decision_rows (other := src) width active pass rep
     0#usize false (by simpa using count) room
-  refine ⟨_,.append (.start b.wordSize) charge,next,?_⟩
+  refine ⟨_,.append (.reserve b.wordSize count) charge,next,?_⟩
   rw [← List.append_assoc]
   rcases run with ⟨changed,dst,checked,alive,passed,ordinary⟩ | ⟨reason,dst,checked,stop⟩
   · refine .inl ⟨dst,?_,alive,passed,?_⟩ <;>
-      simp only [IdSet.try_copy,IdSet.try_insert_all,call,direct_new_ids,start,
+      simp only [IdSet.try_copy,IdSet.try_insert_all,call,direct_sized_ids,start,
         checked,ordinary,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   · refine .inr ⟨reason,?_,stop⟩
     simp [IdSet.try_copy,IdSet.try_insert_all,call,checked,uncurry,

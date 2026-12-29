@@ -1,5 +1,6 @@
 module
 public import Proofs.Query.GraphFollow
+public import Proofs.Query.GraphIndexBuild
 
 /-! The keys of the request that a key graph spells (`Spelling` and `known_entries` of
 `engine/src/core/eval/query/graph.rs`): the out-edges of each node (`out_edges`), the nodes an edge
@@ -25,6 +26,7 @@ structure SpellRep (heap : eval.heap.Heap) (kg : eval.query.graph.KeyGraph)
     (sp : eval.query.graph.Spelling) (m : List (Usize × Usize)) : Prop where
   graph : sp.graph = kg
   outs : OutsRep kg sp.outs.val
+  indexed : RowIndex kg sp.outs.val (some sp.dense)
   ix : IxMap sp.index m
   root : (0#usize, 0#usize) ∈ m
   held : ∀ q ∈ m, ∃ κ st, PathRep heap q.1.val κ ∧ sp.sets.val[q.2.val]? = some st ∧
@@ -68,11 +70,13 @@ theorem spelling_new_spec {nodes : List ir.program.Node} (hw : WfHeap nodes heap
   have outRun := direct_copy_result (call := eval.query.graph.KeyGraph.try_out_edges
     (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanTypingSlot _) kg ()) rows
 
+  obtain ⟨_,ixRun,dense,ordered,rfl,good,marked⟩ := spec_imp_exists
+    (index_positions_spec kg hroom outs.slice (by simpa [alloc.vec.Vec.val] using houts))
   obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec
     (alloc.vec.Vec.new eval.query.table.IdSet) st (by simp; scalar_tac))
   simp only [empty,Lemma_irEvalPathsPathBuffer.register,put,uncurry,bind_ok,
-    core.result.Result.Insts.CoreOpsTry.branch,stRun,outRun,Lemma_irPlanTypingSlot.store,hv,spec_ok]
-  refine ⟨_,rfl,rfl, houts, hix1, List.mem_singleton_self _, ?_, ?_⟩
+    core.result.Result.Insts.CoreOpsTry.branch,stRun,outRun,alloc.vec.Vec.deref_mut,lift,ixRun,Lemma_irPlanTypingSlot.store,hv,spec_ok]
+  refine ⟨_,rfl,rfl, good, marked, hix1, List.mem_singleton_self _, ?_, ?_⟩
 
   · intro q hq
     simp only [List.mem_singleton] at hq
@@ -94,7 +98,7 @@ theorem at_loop_spec (hwg : GraphWf kg) (hroom : kg.nodes.val + 2 ≤ Usize.max 
     (hnot : ∀ st ∈ steps.val, st.1 ∉ m.map (·.1)) {k0 p0 : Usize} (hat : (p0, k0) ∈ m)
     (hp0 : PathRep heap p0.val (κ.take (κ.length - steps.val.length))) :
     eval.query.graph.Spelling.try_at_loop QueryTable.directIds Lemma_irEvalPathsPathBuffer
-      (Lemma_irPlanTypingSlot _) sp.graph sp.outs sp.index sp.sets () k0 steps
+      (Lemma_irPlanTypingSlot _) sp.graph sp.outs sp.dense sp.index sp.sets () k0 steps
       (alloc.vec.Vec.len steps) ⦃ r =>
         ∃ pos pi sets m', r = (.Ok pos,pi,sets,()) ∧ m <+: m' ∧
           SpellRep heap kg { sp with index := pi, sets := sets } m' ∧
@@ -144,9 +148,12 @@ theorem at_loop_spec (hwg : GraphWf kg) (hroom : kg.nodes.val + 2 ≤ Usize.max 
       rw [vec_index_ok hsta, bind_ok]
       have houts : OutsRep sp.graph (alloc.vec.Vec.deref sp.outs).val := by
         simpa [alloc.vec.Vec.deref] using hrep.outs
-      obtain ⟨next,follow,hnext⟩ := spec_imp_exists (follow_spec hwg hroom.1 hsg _ houts sta hNa)
+      have indexed : RowIndex sp.graph sp.outs.deref.val (some sp.dense) := by
+        simpa [alloc.vec.Vec.deref] using hrep.indexed
+      obtain ⟨next,follow,hnext⟩ := spec_imp_exists
+        (indexedFollow_spec hwg hroom.1 hsg _ houts indexed sta hNa)
       have found := direct_copy_result (call := eval.query.graph.KeyGraph.try_follow
-        QueryTable.directIds sp.graph sp.outs.deref sta sg ()) follow
+        QueryTable.directIds sp.graph sp.outs.deref (some sp.dense) sta sg ()) follow
 
       have hlen : sets.val.length = m'.length := hrep.len
       have hroomix : m'.length + 1 ≤ Usize.max := by omega
@@ -160,7 +167,7 @@ theorem at_loop_spec (hwg : GraphWf kg) (hroom : kg.nodes.val + 2 ≤ Usize.max 
 
       refine ⟨⟨by rw [hi2v]; simp; omega, m' ++ [(p, alloc.vec.Vec.len sets)],
         hpre.trans (List.prefix_append _ _), ?_, ⟨p, ?_, ?_⟩, ?_⟩, by rw [hi2v]; simp; omega⟩
-      · refine ⟨hrep.graph, hrep.outs, hix, List.mem_append_left _ hrep.root, ?_, ?_⟩
+      · refine ⟨hrep.graph, hrep.outs, hrep.indexed, hix, List.mem_append_left _ hrep.root, ?_, ?_⟩
         · intro q hq
           rcases List.mem_append.mp hq with hq | hq
           · obtain ⟨κq, stq, hκq, hstq, hNq⟩ := hrep.held q hq

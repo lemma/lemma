@@ -16,7 +16,7 @@ private def buildRecord {S : Type} (outcome : MergeCall S Rep)
     (elements families reads ways : MergeCall S IdSet) (global : Bool) : MergeCall S Record :=
   thenMerge outcome fun rep => thenMerge elements fun elems => thenMerge families fun fs =>
   thenMerge reads fun rs => thenMerge ways fun ws => fun s =>
-    ok (.Ok ⟨rep,elems,fs,rs,ws,global⟩,s)
+    ok (.Ok ⟨rep,elems,fs,rs,ws,global,false⟩,s)
 
 private theorem MergeRun.record {rep : MergeCall M Rep} {r : MergeCall Unit Rep}
     {elems families reads ways : MergeCall M IdSet} {e f p q : MergeCall Unit IdSet}
@@ -26,17 +26,17 @@ private theorem MergeRun.record {rep : MergeCall M Rep} {r : MergeCall Unit Rep}
     MergeRun m live bound (buildRecord rep elems families reads ways global)
       (buildRecord r e f p q global) :=
   result.chain fun v => elements.chain fun es => family.chain fun fs =>
-    sources.chain fun rs => paths.chain fun ws => MergeRun.pure (Record.mk v es fs rs ws global)
+    sources.chain fun rs => paths.chain fun ws => MergeRun.pure (Record.mk v es fs rs ws global false)
 
 local macro "record_calls" : tactic =>
   `(tactic| (intro s
-             simp only [Record.try_empty,Record.try_copy,Record.try_join,
+             simp only [Record.try_empty,Record.try_copy,Record.try_copy_from,Record.try_join,
                buildRecord,thenMerge]
              repeat' (congr 1; funext ⟨r,t⟩; cases r <;>
                simp only [uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok])))
 
-/-- The three representation indexes and four record indexes have separate
-    allocation requests even when each one starts out empty. -/
+/-- The empty outcome and all four dependency sets start without
+    allocating an index. -/
 theorem MergeHost.empty_record_run (b : MergeHost host m live word entry)
     (width : m.bits = Usize.numBits) :
     MergeRun m live bound (Record.try_empty (table.IndexBuffer.Blanket host))

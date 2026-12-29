@@ -166,7 +166,7 @@ theorem WalkHost.checked_unit_ways (b : WalkHost host m live word entry place fl
       (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) Lemma_irEvalPathsPathBuffer
       W heap fs ()) z ⦄ := by
   unfold ReadEnded eval.query.world.World.try_unit_ways
-  have init := (MergeWrites.start (bound := bound) b.records.merge.wordSize).layout
+  have init := (MergeWrites.empty (bound := bound)).layout
     layout.arrays.cells layout.arrays.start
   obtain ⟨s,⟨dst,new,ready,pass,direct⟩ | ⟨reason,new,stop⟩⟩ :=
     b.records.merge.empty_decision b.records.width here paid

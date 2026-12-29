@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.ShareGuard
 public import Proofs.Query.AllElementsChecked
 public import Proofs.Query.SealComputedChecked
 @[expose] public section
@@ -29,16 +30,19 @@ def assembleRecord (buf : RoundBuffer M) (W : eval.query.world.World) (h : heap.
     (id : Usize) (pi : outcome.Place) (rep : eval.query.table.Rep)
     (el : Elems) (reads ways : IdSet) (global : Bool) (state : M) :
     Result (core.result.Result eval.query.table.Record Halt × eval.query.world.World × heap.Heap × M) := do
-  let (r,t,g,d,s) ← W.elements buf.ProjectionBufferInst buf.steps_listsMapBufferInst
-    buf.plantypingSlotSelfUsizeInst buf.plantypingSlotSelfRepInst h pi rep reads el state
-  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue _ =>
-    sealComputed buf t g id pi rep d reads ways global s
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    let failed ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-      eval.query.table.Record (core.convert.FromSame Halt) residual
-    ok (failed,t,g,s)
+  let shared ← W.share_elements pi rep reads
+  if shared then sealComputed buf W h id pi rep el reads ways global shared state
+  else
+    let (r,t,g,d,s) ← W.elements buf.ProjectionBufferInst buf.steps_listsMapBufferInst
+      buf.plantypingSlotSelfUsizeInst buf.plantypingSlotSelfRepInst h pi rep reads el state
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      sealComputed buf t g id pi rep d reads ways global shared s
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let failed ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        eval.query.table.Record (core.convert.FromSame Halt) residual
+      ok (failed,t,g,s)
 
 theorem RecordHost.assemble (b : RecordHost host m live word entry place flag record row)
     (strict : StrictHost host m live)
@@ -66,6 +70,19 @@ theorem RecordHost.assemble (b : RecordHost host m live word entry place flag re
         (assembleRecord Lemma_irEvalQueryWorldRoundBuffer W h id pi rep el reads ways global ()) r ⦄ := by
   obtain ⟨B,hB,sameB⟩ := show RepOf nodes h rep D from meaning
   unfold assembleRecord ReadEnded
+  obtain ⟨shared,call,share⟩ := spec_imp_exists (share_spec A rep hr)
+  rw [call,bind_ok,bind_ok]
+  cases shared
+  case true =>
+    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,plain,_⟩ := share rfl
+    have nt : rep.is_top = ok false := by rw [plain]; rfl
+    obtain ⟨test,checked,-⟩ := spec_imp_exists (world_room_spec A.known.core)
+    cases test <;>
+      simp only [↓reduceIte,sealComputed,eval.query.world.World.add_family,nt,bind_ok,uncurry,
+        Bool.false_eq_true,checked,core.result.Result.Insts.CoreOpsTry.branch,from_halt,spec_ok] <;>
+      exact .granted (writes := []) (by simp [Addressable]) (by simpa using here)
+        (by simpa using paid) rfl
+  simp only [Bool.false_eq_true,↓reduceIte]
   refine spec_bind (b.elements strict rows slots here paid hS A fit layout items bytes budget previous
     caps hB limit hr hrd hpick hel space) ?_
   rintro ⟨result,t,g,d,s⟩ ⟨xs,ax,answer⟩
@@ -91,6 +108,6 @@ theorem RecordHost.assemble (b : RecordHost host m live word entry place flag re
     dsimp only at cost
     refine WorldEnded.after_writes ax paid ?_
     exact b.seal_computed strict active pass hS (A.next move known) fit1 layout items
-      (WorldMono.repRep_mono move.step.heap hB) collected.2 (by omega) reads ways global
+      (WorldMono.repRep_mono move.step.heap hB) collected.2 (by omega) reads ways global false
 
 end Lemma.Ir.Execution

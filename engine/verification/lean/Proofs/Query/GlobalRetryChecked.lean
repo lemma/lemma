@@ -65,7 +65,7 @@ theorem WalkHost.global_step (b : WalkHost host m live word entry place flag rec
   conv in (loop _ (W,heap,(),none)) => rw [loop.eq_1]
   simp only [eval.query.world.World.global_step_loop.body,core.option.Option.is_none,
     Option.isNone_none,↓reduceIte]
-  have a := (MergeWrites.start (bound := bound) b.records.merge.wordSize).layout
+  have a := (MergeWrites.empty (bound := bound)).layout
     layout.arrays.cells layout.arrays.start
   obtain ⟨u,⟨empty,new,active,pass,direct⟩ | ⟨reason,new,stop⟩⟩ :=
     b.records.merge.empty_decision b.records.width here paid

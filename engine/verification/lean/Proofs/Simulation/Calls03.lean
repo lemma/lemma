@@ -4,6 +4,7 @@ public import Proofs.Simulation.Calls01
 public import Proofs.Simulation.Calls02
 public import Proofs.Query.DirectWorld
 public import Proofs.Query.DirectRecords
+public import Proofs.Query.DependencyCall
 
 /-! The functions that both runs of the query and of the mandatory analysis call, part 3 of 16. -/
 
@@ -72,6 +73,7 @@ theorem operand_projection (w : query.world.World) (p : outcome.Place) {d}
     simp only [↓reduceIte,Std.bind_assoc] at tail ⊢
     obtain ⟨src,atSlot,tail⟩ := (bind_eq_ok ..).mp tail
     rw [atSlot,bind_ok]
+    obtain ⟨materialized,view,tail⟩ := (bind_eq_ok ..).mp tail
     obtain ⟨full,copy,last⟩ := (bind_eq_ok ..).mp tail
     rw [QueryTable.copy_record] at copy
     obtain ⟨rep,cp,chain⟩ := (bind_eq_ok ..).mp copy
@@ -80,6 +82,7 @@ theorem operand_projection (w : query.world.World) (p : outcome.Place) {d}
     obtain ⟨_,_,chain⟩ := (bind_eq_ok ..).mp chain
     obtain ⟨_,_,chain⟩ := (bind_eq_ok ..).mp chain
     cases ok_injective chain
+    rw [(WorldStorage.material_fields view).1] at cp
     unfold query.table.Rep.copy at cp
     obtain ⟨⟨r,⟨⟩⟩,copied,plain⟩ := (bind_eq_ok ..).mp cp
     rw [copied,copied_ok plain,bind_ok]

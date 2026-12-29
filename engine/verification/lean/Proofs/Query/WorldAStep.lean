@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.StoredRecord
 public import Proofs.Query.DirectRun
 public import Proofs.Query.DirectWorld
 public import Proofs.Query.DirectRecords
@@ -156,9 +157,9 @@ theorem rep_open_spec (K : Open nodes c w R E W heap ps) (id : Nat) {p : eval.ou
     | true =>
       simp only [↓reduceIte]
       obtain ⟨r1, hr1e, hr1⟩ := spec_imp_exists (placeTable_record_spec O.core.table hil)
-      have hrec := O.recs i.val ρ r1 hi hb1 hr1
+      obtain ⟨full,res,hrec⟩ := O.recs i.val ρ r1 hi hb1 hr1
       obtain ⟨r2, hr2e, h1, -, -⟩ := spec_imp_exists (record_copy_spec hrec.1 hrec.2.2.2)
-      simp only [hr1e, hr2e, bind_ok, Std.uncurry_apply_pair, spec_ok]
+      simp only [hr1e, res.material, hr2e, bind_ok, Std.uncurry_apply_pair, spec_ok]
       exact ⟨ps1, n, hsmall, G, O, h1.1, hrec.2.1, ρ, i.val, hp, hi, hb1⟩
 
 /-! ## The sets given -/

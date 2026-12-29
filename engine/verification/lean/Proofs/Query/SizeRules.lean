@@ -171,7 +171,7 @@ theorem eval_query_world_World_pick_rules {w : eval.query.world.World} {h : eval
       Adds C ctx w h (3 * C.elems + 1) r.1 r.2.1 r.2.2.1 ∧
         r.2.2.2.2.1.items.val.length ≤ s.items.val.length + (3 * C.elems + 1) := by
   unfold eval.query.world.World.pick_rules
-  simp only [direct_empty_parts, join_state, try_recall_eq,
+  simp only [direct_empty_parts, join_state, try_top_eq,
     eval.query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch,
     Std.bind_assoc,uncurry,bind_ok]
   world_auto
@@ -313,7 +313,7 @@ theorem eval_query_world_World_key_rules {w : eval.query.world.World} {h : eval.
       Adds C ctx w h (keyRules C + C.elems + 1) r.1 r.2.1 r.2.2.1 ∧
         r.2.2.2.1.items.val.length ≤ s.items.val.length + (keyRules C + C.elems + 1) := by
   unfold eval.query.world.World.key_rules
-  simp only [try_recall_eq,core.result.Result.Insts.CoreOpsTry.branch,
+  simp only [try_top_eq,core.result.Result.Insts.CoreOpsTry.branch,
     Std.bind_assoc,uncurry,bind_ok]
   world_auto
 

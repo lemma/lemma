@@ -28,6 +28,32 @@ pub(crate) fn is_probe(ctx: Ctx, expr: usize) -> bool {
     }
 }
 
+/// A strict answer needs exactly the keys found by following unconditional
+/// operands. The memo is already in dependency order. Only marked entries
+/// contribute keys, even when the answer includes other requested rules.
+pub(crate) fn use_scan(ctx: Ctx, memo: &Memo, expr: usize) -> bool {
+    if is_probe(ctx, expr) {
+        return true;
+    }
+    let mut i = 0;
+    let mut strict = true;
+    while strict && i < memo.entries.len() {
+        let id = memo.entries[i].place.expr;
+        strict = !matches!(
+            &ctx.program.exprs.nodes[id],
+            Node::Choose(_, _, _)
+                | Node::And(_)
+                | Node::Or(_)
+                | Node::Project(_, _, _, _)
+                | Node::Violate(_, _, _)
+                | Node::IsVeto(_)
+                | Node::Binder(_)
+        );
+        i += 1;
+    }
+    strict
+}
+
 fn mark(memo: &Memo, marks: &mut [bool], place: Place) {
     match memo.index_of(place) {
         Some(i) => marks[i] = true,

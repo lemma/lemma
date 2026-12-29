@@ -44,8 +44,11 @@ pub fn rule_room(ctx: Ctx, heap: &Heap, memo: &Memo, place: Place) -> Result<(),
     }
 }
 
-/// A finite set of ids: the ids in the order they were first added, and an index from an id
-/// `(id, 0, 0)` to its position.
+// A newly allocated key table holds eight entries before its first resize.
+const DIRECT_IDS: usize = 8;
+
+/// Ids in first encounter order. Small sets use the ordered buffer directly.
+/// Larger sets also index each id by its position.
 pub struct IdSet {
     pub items: Vec<usize>,
     pub index: KeyTable,
@@ -57,15 +60,35 @@ impl IdSet {
     }
 
     pub(super) fn try_new<M: IndexBuffer>(host: &mut M) -> Result<Self, Stop> {
+        Self::try_sized(0, host)
+    }
+
+    fn try_sized<M: IndexBuffer>(count: usize, host: &mut M) -> Result<Self, Stop> {
         Ok(IdSet {
-            items: Vec::new(),
-            index: host.index()?,
+            items: host.fresh(count)?,
+            index: KeyTable {
+                entries: Vec::new(),
+                slots: Vec::new(),
+            },
         })
     }
 
-    /// Whether the set holds an id.
     pub fn contains(&self, id: usize) -> bool {
-        self.index.get((id, 0, 0)).is_some()
+        if self.items.len() <= DIRECT_IDS {
+            crate::plan::types::contains(&self.items, id)
+        } else {
+            self.index.get((id, 0, 0)).is_some()
+        }
+    }
+
+    fn promote<M: IndexBuffer>(items: &[usize], host: &mut M) -> Result<KeyTable, Stop> {
+        let mut index = host.index()?;
+        let mut i = 0;
+        while i < items.len() {
+            host.remember(&mut index, (items[i], 0, 0), i)?;
+            i += 1;
+        }
+        Ok(index)
     }
 
     /// Add an id. Whether the set did not hold it.
@@ -79,6 +102,16 @@ impl IdSet {
         id: usize,
         host: &mut M,
     ) -> Result<bool, Stop> {
+        if self.items.len() <= DIRECT_IDS {
+            if self.contains(id) {
+                return Ok(false);
+            }
+            if self.items.len() < DIRECT_IDS {
+                host.store(&mut self.items, id)?;
+                return Ok(true);
+            }
+            self.index = Self::promote(&self.items, host)?;
+        }
         let added = host.remember(&mut self.index, (id, 0, 0), self.items.len())?;
         if added {
             host.store(&mut self.items, id)?;
@@ -124,7 +157,7 @@ impl IdSet {
     }
 
     pub(super) fn try_copy<M: IndexBuffer>(&self, host: &mut M) -> Result<Self, Stop> {
-        let mut s = Self::try_new(host)?;
+        let mut s = Self::try_sized(self.items.len(), host)?;
         s.try_insert_all(self, host)?;
         Ok(s)
     }
@@ -455,6 +488,9 @@ pub struct Record {
     /// rows on those paths share (ids of `Ways`).
     pub ways: IdSet,
     pub global: bool,
+    /// In a widening table, a reference can borrow the elements and families
+    /// of its sole read. Returned records always own both sets.
+    pub shared: bool,
 }
 
 impl Record {
@@ -471,6 +507,7 @@ impl Record {
             reads: IdSet::try_new(host)?,
             ways: IdSet::try_new(host)?,
             global: false,
+            shared: false,
         })
     }
 
@@ -479,13 +516,22 @@ impl Record {
     }
 
     pub(super) fn try_copy<M: IndexBuffer>(&self, host: &mut M) -> Result<Self, Stop> {
+        self.try_copy_from(self, host)
+    }
+
+    pub(super) fn try_copy_from<M: IndexBuffer>(
+        &self,
+        source: &Record,
+        host: &mut M,
+    ) -> Result<Self, Stop> {
         Ok(Record {
             rep: self.rep.try_copy(host)?,
-            elems: self.elems.try_copy(host)?,
-            families: self.families.try_copy(host)?,
+            elems: source.elems.try_copy(host)?,
+            families: source.families.try_copy(host)?,
             reads: self.reads.try_copy(host)?,
             ways: self.ways.try_copy(host)?,
             global: self.global,
+            shared: false,
         })
     }
 
@@ -506,6 +552,7 @@ impl Record {
             reads: IdSet::try_union(&a.reads, &b.reads, host)?,
             ways: IdSet::try_union(&a.ways, &b.ways, host)?,
             global: a.global || b.global,
+            shared: false,
         })
     }
 
@@ -518,6 +565,7 @@ impl Record {
             && IdSet::same(&a.reads, &b.reads)
             && IdSet::same(&a.ways, &b.ways)
             && a.global == b.global
+            && a.shared == b.shared
     }
 
     /// A late read takes the same from the two records: the same outcomes and the same elements.
@@ -636,6 +684,35 @@ mod tests {
         };
         let source = heap.intern(Draft::Source(subject, req));
         heap.intern(Draft::Violation(&[source]))
+    }
+
+    #[test]
+    fn small_sets_promote_only_for_a_new_id_and_keep_first_encounter_order() {
+        crate::eval::storage::Reservations::check_prefixes(|host| {
+            let mut ids = IdSet::try_new(host)?;
+            assert_eq!(host.sizes, [13]);
+            let order = [19, 3, 5, 0, 7, 37, 1, usize::MAX];
+            for id in order {
+                assert!(ids.try_insert(id, host)?);
+            }
+            assert!(ids.index.slots.is_empty());
+            let paid = host.sizes.len();
+            for id in order {
+                assert!(!ids.try_insert(id, host)?);
+            }
+            assert_eq!(host.sizes.len(), paid);
+            assert!(ids.try_insert(23, host)?);
+            assert_eq!(ids.index.entries.len(), 9);
+            assert_eq!(ids.items, [19, 3, 5, 0, 7, 37, 1, usize::MAX, 23]);
+            let copy = ids.try_copy(host)?;
+            assert_eq!(copy.items, ids.items);
+            for id in &copy.items {
+                assert!(ids.contains(*id));
+                assert!(copy.contains(*id));
+            }
+            assert!(!copy.contains(24));
+            Ok(())
+        });
     }
 
     #[test]

@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.CheckedTop
 public import Proofs.Query.KeyRulesLoopChecked
 public import Proofs.Query.ElementsKnownChecked
 
@@ -59,7 +60,7 @@ theorem RecordHost.key_core (b : RecordHost host m live word entry place flag re
     omega
   unfold keyCore
   simp only [Std.bind_assoc,uncurry]
-  refine spec_bind (b.checked_recall here paid A.known.toOpen hlp few layout
+  refine spec_bind (b.checked_top here paid A.known.toOpen hlp few layout
     (fun i => budget i _)) ?_
   rintro ⟨result,W1,s1⟩ ⟨xs,ax,answer⟩
   dsimp only at answer ⊢
@@ -67,21 +68,27 @@ theorem RecordHost.key_core (b : RecordHost host m live word entry place flag re
   case inr =>
     simp only [uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,from_halt,spec_ok]
     exact .stopped paid ax stop rfl
-  simp only [try_recall_eq,same,uncurry,bind_ok]
-  cases result with
+  have P := recall_spec A hlp (below_of_mu hnl hop .same)
+  obtain ⟨⟨answer,after⟩,directRead,P⟩ := spec_imp_exists P
+  simp only [try_top_eq,same,uncurry,bind_ok]
+  rw [directTop,top_read A hlp,directRead] at same
+  cases answer with
   | Err err =>
+    simp only [bind_ok,uncurry,ok.injEq,Prod.mk.injEq] at same
+    obtain ⟨rfl,rfl⟩ := same
     simp only [core.result.Result.Insts.CoreOpsTry.branch,from_halt,bind_ok,uncurry,spec_ok]
     exact .granted ax live1 pass1 rfl
   | Ok src =>
-  have P := recall_spec A hlp (below_of_mu hnl hop .same)
-  rw [same,spec_ok] at P
   obtain ⟨ps1,n,G,K,hlr⟩ := P
+  obtain ⟨top,test,-⟩ := spec_imp_exists (rep_is_top_spec hlr.1.1)
+  simp only [bind_ok,uncurry,test,ok.injEq,Prod.mk.injEq] at same
+  obtain ⟨rfl,eqW⟩ := same
+  subst after
   dsimp only at G K hlr
-  have cap1 := (Link_WorldStorage_directRecall caps _).out same
+  have cap1 := (Link_WorldStorage_directRecall caps _).out directRead
   have cost1 := cap1.2.2.size
   dsimp only at cost1
-  obtain ⟨top,test,-⟩ := spec_imp_exists (rep_is_top_spec hlr.1.1)
-  simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,test]
+  simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
   cases top
   case false =>
     simp only [Bool.false_eq_true,↓reduceIte,uncurry,bind_ok,spec_ok]

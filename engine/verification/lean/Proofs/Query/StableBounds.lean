@@ -139,7 +139,9 @@ theorem finished_instance_reads (hw : WfHeap nodes heap)
   | nil => rfl
   | cons h _ ih =>
     obtain ⟨j,r,member,done,record,read⟩ := h
-    have size := exact_record_instances hw (world.records j _ r member done record)
+    obtain ⟨full,res,atPlace⟩ := world.records j _ r member done record
+    have size := exact_record_instances hw atPlace
+    rw [res.fields.1] at size
     rw [read,spec_ok] at size
     simp only [List.map_cons,List.sum_cons,size,ih]
 

@@ -78,7 +78,7 @@ theorem WalkHost.lead_rows (b : WalkHost host m live word entry place flag recor
     (post_iff.mp (Link_WorldStorage_directInsert hw p mine) _ ins).1.2.size
   have len2 := K2.core.table.1.length_eq
   unfold held at grow
-  have alloc := (MergeWrites.start (bound := bound) b.records.merge.wordSize).layout
+  have alloc := (MergeWrites.empty (bound := bound)).layout
     layout.arrays.cells layout.arrays.start
   obtain ⟨u2,⟨empty,new,active2,pass2,direct⟩ | ⟨reason,new,stop⟩⟩ :=
     b.records.merge.empty_decision b.records.width active pass

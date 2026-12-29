@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.CheckedTop
 public import Proofs.Query.PickedLoopChecked
 @[expose] public section
 
@@ -62,7 +63,7 @@ theorem RecordHost.picked_elements (b : RecordHost host m live word entry place 
     unfold held at space
     omega
   simp only [Std.bind_assoc,uncurry]
-  refine spec_bind (b.checked_recall here paid A.known.toOpen hlp few layout
+  refine spec_bind (b.checked_top here paid A.known.toOpen hlp few layout
     (fun i => budget i _)) ?_
   rintro ⟨result,W1,s1⟩ ⟨xs,ax,answer⟩
   dsimp only at answer ⊢
@@ -70,21 +71,27 @@ theorem RecordHost.picked_elements (b : RecordHost host m live word entry place 
   case inr =>
     simp only [uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,from_halt,spec_ok]
     exact .stopped paid ax stop rfl
-  simp only [try_recall_eq,same,uncurry,bind_ok]
-  cases result with
+  have P := recall_spec A hlp (below_of_mu hnl hop .same)
+  obtain ⟨⟨answer,after⟩,directRead,P⟩ := spec_imp_exists P
+  simp only [try_top_eq,same,uncurry,bind_ok]
+  rw [directTop,top_read A hlp,directRead] at same
+  cases answer with
   | Err err =>
+    simp only [bind_ok,uncurry,ok.injEq,Prod.mk.injEq] at same
+    obtain ⟨rfl,rfl⟩ := same
     simp only [core.result.Result.Insts.CoreOpsTry.branch,from_halt,bind_ok,uncurry,spec_ok]
     exact .granted ax live1 pass1 rfl
   | Ok src =>
-  have P := recall_spec A hlp (below_of_mu hnl hop .same)
-  rw [same,spec_ok] at P
   obtain ⟨ps1,n,G,K,hlr⟩ := P
+  obtain ⟨top,test,-⟩ := spec_imp_exists (rep_is_top_spec hlr.1.1)
+  simp only [bind_ok,uncurry,test,ok.injEq,Prod.mk.injEq] at same
+  obtain ⟨rfl,eqW⟩ := same
+  subst after
   dsimp only at G K hlr
-  have cap1 := (Link_WorldStorage_directRecall caps _).out same
+  have cap1 := (Link_WorldStorage_directRecall caps _).out directRead
   have cost1 := cap1.2.2.size
   dsimp only at cost1
-  obtain ⟨top,test,-⟩ := spec_imp_exists (rep_is_top_spec hlr.1.1)
-  simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,test]
+  simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
   cases top
   case false =>
     simp only [Bool.false_eq_true,↓reduceIte,uncurry,bind_ok,spec_ok]
@@ -98,13 +105,13 @@ theorem RecordHost.picked_elements (b : RecordHost host m live word entry place 
   simp only [↓reduceIte,Std.bind_assoc]
   refine WorldEnded.after_writes ax paid ?_
   refine spec_bind (b.picked_loop live1 pass1 (A.next G K) fit layout
-    (budget.move A.known.core G) cap1.2.2.caps (s := src.elems) (by rw [hts.1]; exact htf)
+    (budget.move A.known.core G) cap1.2.2.caps (s := src) (by rw [hts.1]; exact htf)
     low (hel.mono (heapExtends_refl _) G.step.places) (k := 0#usize) (by simp; omega)) ?_
   rintro ⟨res,t,d,s2⟩ ⟨ys,ay,answer⟩
   dsimp only at answer ⊢
   rcases answer with ⟨active,pass,agree⟩ | ⟨reason,rfl,stop,-⟩
   · have eq := restore_three (W1.picked_elements_loop Lemma_irEvalQueryWorldRecordBuffer directIds
-      h el () src.elems 0#usize)
+      h el () src 0#usize)
     rw [agree,bind_ok] at eq
     simp only [eq,uncurry,bind_ok,spec_ok]
     exact .granted ay active pass rfl

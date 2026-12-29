@@ -138,14 +138,100 @@ impl KeyGraph {
         Ok(outs)
     }
 
+    /// Reorder a row only when it has exactly one edge per position.
+    /// The edge count is outside the range of valid edge indices.
+    fn position_row<M: Slot<usize>>(
+        &self,
+        row: &[usize],
+        host: &mut M,
+    ) -> Result<Vec<usize>, Stop> {
+        let mut indexed = Vec::new();
+        while indexed.len() < row.len() {
+            host.store(&mut indexed, self.edges.len())?;
+        }
+        let mut valid = true;
+        let mut i = 0;
+        while valid && i < row.len() {
+            let edge = row[i];
+            if let SegPat::Positions(p, hi) = self.edges[edge].1 {
+                if p == hi && p > 0 && p <= row.len() && indexed[p - 1] == self.edges.len() {
+                    indexed[p - 1] = edge;
+                } else {
+                    valid = false;
+                }
+            } else {
+                valid = false;
+            }
+            i += 1;
+        }
+        if valid {
+            Ok(indexed)
+        } else {
+            Ok(Vec::new())
+        }
+    }
+
+    /// Build the position index once for the lifetime of the request.
+    /// Mixed, sparse and overlapping rows retain their encounter order.
+    fn index_positions<M: IndexBuffer>(
+        &self,
+        outs: &mut [Vec<usize>],
+        host: &mut M,
+    ) -> Result<IdSet, Stop> {
+        let mut dense = IdSet::try_new(host)?;
+        let mut n = 0;
+        while n < outs.len() {
+            self.index_position_row(outs, n, &mut dense, host)?;
+            n += 1;
+        }
+        Ok(dense)
+    }
+
+    fn index_position_row<M: IndexBuffer>(
+        &self,
+        outs: &mut [Vec<usize>],
+        n: usize,
+        dense: &mut IdSet,
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        if outs[n].len() > 1 {
+            let row = self.position_row(&outs[n], host)?;
+            if !row.is_empty() {
+                outs[n] = row;
+                dense.try_insert(n, host)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn candidates<'a>(
+        edges: &'a [usize],
+        dense: Option<&IdSet>,
+        node: usize,
+        s: Seg,
+    ) -> &'a [usize] {
+        if let Some(rows) = dense {
+            if rows.contains(node) {
+                if let Seg::Position(p) = s {
+                    if p > 0 && p <= edges.len() {
+                        return &edges[p - 1..p];
+                    }
+                }
+                return &[];
+            }
+        }
+        edges
+    }
+
     /// The nodes that an edge spelling a part of a key leads to from some node of `from`.
     fn follow(&self, outs: &[Vec<usize>], from: &IdSet, s: Seg) -> IdSet {
-        copied(self.try_follow(outs, from, s, &mut Direct))
+        copied(self.try_follow(outs, None, from, s, &mut Direct))
     }
 
     fn try_follow<M: IndexBuffer>(
         &self,
         outs: &[Vec<usize>],
+        dense: Option<&IdSet>,
         from: &IdSet,
         s: Seg,
         host: &mut M,
@@ -153,7 +239,9 @@ impl KeyGraph {
         let mut next = IdSet::try_new(host)?;
         let mut i = 0;
         while i < from.items.len() {
-            self.try_follow_row(&outs[from.items[i]], s, &mut next, host)?;
+            let node = from.items[i];
+            let edges = Self::candidates(&outs[node], dense, node, s);
+            self.try_follow_row(edges, s, &mut next, host)?;
             i += 1;
         }
         Ok(next)
@@ -221,6 +309,7 @@ impl KeyGraph {
 pub(crate) struct Spelling {
     pub(crate) graph: KeyGraph,
     outs: Vec<Vec<usize>>,
+    dense: IdSet,
     /// A path to its position in `sets`.
     index: PathIndex,
     sets: Vec<IdSet>,
@@ -234,10 +323,12 @@ impl Spelling {
         let mut index = PathIndex::new();
         host.register(&mut index, 0, 0)?;
         let start = graph.try_start(host)?;
-        let outs = graph.try_out_edges(host)?;
+        let mut outs = graph.try_out_edges(host)?;
+        let dense = graph.index_positions(&mut outs, host)?;
         let mut spelling = Spelling {
             graph,
             outs,
+            dense,
             index,
             sets: Vec::new(),
         };
@@ -257,7 +348,9 @@ impl Spelling {
         while i > 0 {
             i -= 1;
             let (p, _, s) = steps[i];
-            let next = self.graph.try_follow(&self.outs, &self.sets[k], s, host)?;
+            let next =
+                self.graph
+                    .try_follow(&self.outs, Some(&self.dense), &self.sets[k], s, host)?;
             k = self.sets.len();
             host.register(&mut self.index, p, k)?;
             host.store(&mut self.sets, next)?;

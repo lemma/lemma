@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.TopRead
 public import Proofs.Query.DirectChildren
 public import Proofs.Query.DirectInputs
 public import Proofs.Query.WalkCalls
@@ -362,13 +363,13 @@ def keyCore {M : Type} (run : eval.query.world.RunBuffer M)
     (reads : eval.query.table.IdSet) (u : Usize) :
     Result (core.result.Result Unit eval.query.table.Halt × eval.query.world.World ×
       eval.heap.Heap × eval.query.table.IdSet × M) := do
-  let (r, self1, h1) ← eval.query.world.World.try_recall run.ReadBufferInst.RecordBufferInst W { pi with expr := u } state
+  let (r, self1, h1) ← eval.query.world.World.try_top_record run.ReadBufferInst.RecordBufferInst W { pi with expr := u } state
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue val =>
-    let b ← eval.query.table.Rep.is_top val.rep
-    if b
-    then
+    match val with
+    | none => ok (core.result.Result.Ok (), self1, heap, reads,h1)
+    | some val =>
       let (r1, self2, h2) ← eval.query.world.World.elements_known
         run self1 heap val.elems h1
       let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
@@ -380,7 +381,6 @@ def keyCore {M : Type} (run : eval.query.world.RunBuffer M)
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
             Unit (core.convert.FromSame eval.query.table.Halt) residual
         ok (r2, self2, heap, reads,h2)
-    else ok (core.result.Result.Ok (), self1, heap, reads,h1)
   | core.ops.control_flow.ControlFlow.Break residual =>
     let r1 ←
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
@@ -506,16 +506,16 @@ theorem key_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W hea
           ∀ e Ψ, Thunk.pending e Ψ ∈ (R ⟨Φ, l⟩).elems →
             Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)) ⦄ := by
     unfold keyCore
-    simp only [WorldStorage.try_recall_eq,Std.bind_assoc,uncurry,bind_ok]
+    simp only [top_read A hlp,Std.bind_assoc,uncurry]
     refine spec_bind (recall_spec A hlp (below_of_mu hnl hop .same)) ?_
     rintro ⟨r, W1⟩ hr1
     simp only
     cases r with
     | Err h =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+      simp only [uncurry, core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
       exact hr1.err
     | Ok lr =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    simp only [uncurry, Std.bind_assoc, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     obtain ⟨ps1, n1, M1, K1, hlr⟩ := hr1
     dsimp only at M1 K1 hlr
     have A1 := A.next M1 K1

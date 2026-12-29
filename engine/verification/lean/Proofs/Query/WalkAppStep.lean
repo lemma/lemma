@@ -46,7 +46,7 @@ theorem WalkHost.app_step (b : WalkHost host m live word entry place flag record
       (by simpa using paid) rfl
   rw [hst]
   dsimp only at hI hway ⊢
-  have a := (MergeWrites.start (bound := bound) b.records.merge.wordSize).layout
+  have a := (MergeWrites.empty (bound := bound)).layout
     layout.arrays.cells layout.arrays.start
   obtain ⟨u,⟨empty,new,active,pass,direct⟩ | ⟨reason,new,stop⟩⟩ :=
     b.records.merge.empty_decision b.records.width here paid

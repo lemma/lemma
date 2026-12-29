@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.StoredRecord
 public import Proofs.Query.WalkWayWrites
 public import Proofs.Query.WayPlaceWrites
 public import Proofs.Query.WorldRecordReads
@@ -79,7 +80,9 @@ theorem MergeHost.reads_of (b : MergeHost host m live word entry)
   intro state prior here paid
   obtain ⟨r,read,atRec⟩ := spec_imp_exists (placeTable_record_spec inv.table
     (List.getElem?_eq_some_iff.mp key).1)
-  obtain ⟨_,⟨-,-,-,⟨xs,ys,rx,ry,px,-⟩,-⟩,_,valid,-⟩ := inv.records _ _ _ key done atRec
+  obtain ⟨full,res,_,⟨-,-,-,⟨xs,ys,rx,ry,px,-⟩,-⟩,_,valid,-⟩ := inv.records _ _ _ key done atRec
+  rw [res.fields.2.1] at rx
+  rw [res.fields.2.2.1] at ry valid
   have py : ∀ j ∈ ys, j < W.ways.ways.val.length := fun j hj => valid j (by rw [ry.1]; exact hj)
   have nx := nodup_lt_length rx.2.1 px
   unfold eval.query.world.World.try_reads_of

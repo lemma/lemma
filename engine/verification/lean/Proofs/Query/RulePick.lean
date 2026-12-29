@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.TopRead
 
 public import Proofs.Query.WorldForce
 public import Proofs.Query.WorldStage
@@ -213,15 +214,16 @@ theorem pick_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W he
     · simp [hnone]
   · dsimp only at hsome ⊢
     have hlp : PlaceRep nodes heap { pi with expr := u } ⟨Φ, l⟩ := ⟨hp.1, hl⟩
-    simp only [WorldStorage.try_recall_eq,Std.bind_assoc,uncurry,bind_ok]
+    simp only [top_read A hlp,Std.bind_assoc,uncurry]
     refine spec_bind (recall_spec A hlp (below_operand H hgood (Or.inr (Or.inl hsome)))) ?_
     rintro ⟨r, W1⟩ hr1
+    simp only
     cases r with
     | Err h =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+      simp only [uncurry, core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
       exact ⟨trivial, hr1.err⟩
     | Ok lr =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+      simp only [uncurry, Std.bind_assoc, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
       obtain ⟨ps1, n, M, K, hlr⟩ := hr1
       dsimp only at M K hlr
       have A1 := A.next M K

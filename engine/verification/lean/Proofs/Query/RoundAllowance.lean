@@ -86,7 +86,10 @@ open Lemma.Link.WorldId
 
 theorem known_reads (K0 : Known nodes c w R E id.val wd heap ps) {bound : Nat}
     (space : 4 * held wd heap ≤ bound) : ReadBudget wd ps R bound :=
-  fun i π hi done src hs => (stored_record_space K0.core (K0.recs i π src hi done hs)).trans space
+  fun i π hi done src hs => by
+    obtain ⟨full,res,atPlace⟩ := K0.recs i π src hi done hs
+    simpa only [recSize,res.fields.2.1,res.fields.2.2.1] using
+      (stored_record_space K0.core atPlace).trans space
 
 theorem known_previous (K0 : Known nodes c w R E id.val wd heap ps) {bound : Nat}
     (space : 4 * held wd heap ≤ bound) (cut : w.cut) (allowed : Place → Prop) :

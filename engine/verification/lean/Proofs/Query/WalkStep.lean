@@ -92,8 +92,8 @@ theorem At.ways (A : At nodes c (wide c) R E id.val π pi W heap ps) {ws : eval.
       records := fun i ρ r h1 h2 h3 => ?_
       prev := fun i ρ r h1 h2 => ?_
       walks := fun hk => ?_ }
-    · obtain ⟨a, h4, h5, h6, h7⟩ := K.records i ρ r h1 h2 h3
-      exact ⟨a, recordRep_ways hwf hp h6 h4, h5, fun j hj => (h6 j hj).trans_le hp.length_le, h7⟩
+    · obtain ⟨full, resolved, a, h4, h5, h6, h7⟩ := K.records i ρ r h1 h2 h3
+      exact ⟨full, resolved, a, recordRep_ways hwf hp h6 h4, h5, fun j hj => (h6 j hj).trans_le hp.length_le, h7⟩
     · obtain ⟨a, h4, h5, h6, h7⟩ := K.prev i ρ r h1 h2
       exact ⟨a, recordRep_ways hwf hp h6 h4, h5, fun j hj => (h6 j hj).trans_le hp.length_le, h7⟩
     · obtain ⟨wps, h1, h2, h3, h4⟩ := K.walks hk

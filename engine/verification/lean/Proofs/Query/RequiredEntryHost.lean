@@ -39,8 +39,7 @@ theorem RecordHost.required_entry (b : RecordHost host m live word entry place f
     (slots : SlotsAt query.ways.Way host m live stride) (bytes : stride.val < 2 ^ (m.bits - 1))
     (entries : FreshHost outcome.Entry host m live dense)
     {i : Usize} (found : outcome.Memo.index_of memo pi = ok (some i))
-    {π : Place} (rep : PlaceRep ctx.program.exprs.nodes.val heap pi π)
-    (ordinary : QueryContract.probe π.expr = false)
+    (ordinary : query.inspection.use_scan ctx memo pi.expr = ok false)
     (init : World.new (requiredCtx ctx) .Accepting = ok W)
     (solve : ∀ {s history}, live s history → Passed m history →
       query.machine.dependencies (query.machine.RequiredBuffer.Blanket host)
@@ -56,9 +55,9 @@ theorem RecordHost.required_entry (b : RecordHost host m live word entry place f
     (b.first_world layout slots bytes entries (requiredCtx ctx) .Accepting
       (fun _ => by simp [requiredCtx, emptyRequest, alloc.vec.Vec.new]) active paid)
   simp only [init,bind_ok,Result.ok.injEq,Prod.mk.injEq] at out
-  rw [QueryContract.select_checked host state rep found,QueryContract.select_required rep found]
+  rw [QueryContract.select_checked host state ordinary found,QueryContract.select_required ordinary found]
   unfold requiredCtx at init start
-  simp only [ordinary,Bool.false_eq_true,↓reduceIte,eval.accepting,request_new_eq,bind_ok,
+  simp only [Bool.false_eq_true,↓reduceIte,eval.accepting,request_new_eq,bind_ok,
     init,start,uncurry]
   rcases out with ⟨here,pass,same⟩ | ⟨reason,err,stop,_⟩
   · have eq : a = .Ok W := same.1.symm
@@ -91,9 +90,10 @@ theorem RequiredHost.public_required_keys (b : RequiredHost host m live word ent
     (active : live state prior) (paid : Passed m prior) :
     eval.query.try_required_keys host ctx heap memo pi state ⦃ r =>
       WorldEnded m live prior id (eval.required_keys ctx heap memo pi) r ⦄ := by
-  by_cases inspects : probe π.expr = true
+  obtain ⟨scan,dispatch,_⟩ := spec_imp_exists (use_scan_spec hin)
+  by_cases inspects : scan = true
   · obtain ⟨i,e,found,get,eq⟩ := located hin
-    rw [select_checked host state hin.place found,select_required hin.place found,
+    rw [select_checked host state dispatch found,select_required dispatch found,
       ite_eq_left inspects,ite_eq_left inspects]
     have allowance := inspection_budget c π
     have count := Inspection.place_bound hin.setup hin.total hin.entry (i.val+1)
@@ -135,8 +135,8 @@ theorem RequiredHost.public_required_keys (b : RequiredHost host m live word ent
     have width := Nat.pow_le_pow_right (by decide : 0 < 2)
       (show m.bits - 1 ≤ Usize.numBits by rw [b.records.width]; omega)
     omega
-  refine b.records.required_entry b.layout slots wayBytes entries found hin.place
-    (Bool.eq_false_iff.mpr inspects) init ?_ active paid
+  refine b.records.required_entry b.layout slots wayBytes entries found
+    (by rwa [Bool.eq_false_iff.mpr inspects] at dispatch) init ?_ active paid
   intro s history here pass
   exact Conditions.checked_dependencies b runtime items layout input read (by simp [get,same])
     hc hk world ways glob prev space fit pass (run here pass)

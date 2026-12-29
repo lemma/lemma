@@ -40,7 +40,7 @@ theorem MergeHost.first_graph (b : MergeHost host m live word entry)
   subst dst
   simp only [run,uncurry,bind_ok]
   refine WorldEnded.after_writes (a.layout cells start) p1 ?_
-  have fits := (MergeWrites.start (bound := 0) b.wordSize).layout cells start
+  have fits := (MergeWrites.empty (bound := 0)).layout cells start
   obtain ⟨next,⟨dst,run,h3,p3,direct⟩ | ⟨reason,run,stop⟩⟩ :=
     b.empty_decision width h2 p2
   case inr =>

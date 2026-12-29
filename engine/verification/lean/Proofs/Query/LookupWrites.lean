@@ -184,12 +184,12 @@ theorem MergeHost.candidate_tables {state : M} {prior : List Event}
   · obtain ⟨mid,⟨a,call,active,pass,start⟩ | ⟨reason,call,stop⟩⟩ :=
       b.empty_decision width here paid
     case inr =>
-      refine ⟨_,.table (.start b.wordSize),mid,.inr ⟨reason,?_,stop⟩⟩
+      refine ⟨_,.table .empty,mid,.inr ⟨reason,?_,stop⟩⟩
       simp [done,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
     obtain ⟨next,run⟩ := b.empty_decision width active pass
-    refine ⟨_,.append (.table (.start b.wordSize)) (.table (.start b.wordSize)),next,?_⟩
+    refine ⟨_,.append (.table .empty) (.table .empty),next,?_⟩
     rw [← List.append_assoc]
     rcases run with ⟨a',call',active',pass',start'⟩ | ⟨reason,call',stop⟩
     · simp [done,direct_new_ids,start,uncurry,core.result.Result.Insts.CoreOpsTry.branch] at ordinary
@@ -272,7 +272,7 @@ theorem MergeHost.lookup_candidates_return {state : M} {prior : List Event}
   obtain ⟨mid,⟨s,call,active,pass,start⟩ | ⟨reason,call,stop⟩⟩ :=
     b.empty_decision width here paid
   case inr =>
-    refine ⟨_,.table (.start b.wordSize),mid,.inr ⟨reason,?_,stop⟩⟩
+    refine ⟨_,.table .empty,mid,.inr ⟨reason,?_,stop⟩⟩
     simp [lookup_candidates,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from]
@@ -283,7 +283,7 @@ theorem MergeHost.lookup_candidates_return {state : M} {prior : List Event}
   obtain ⟨writes,charge,next,run⟩ :=
     b.candidate_tables (k := 0#usize) (C := []) limbs width active pass hkr htabs hw room
       ⟨[],rep,.nil⟩ topR_exact (Nat.zero_le _) ordinary
-  refine ⟨_,.append (.table (.start b.wordSize)) charge,next,?_⟩
+  refine ⟨_,.append (.table .empty) charge,next,?_⟩
   rw [← List.append_assoc]
   exact run
 

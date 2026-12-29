@@ -12,10 +12,10 @@ open Lemma.Ir Lemma.Ir.Execution.Inspection Lemma.eval plan.occurrences.Direct.I
 variable {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {memo : outcome.Memo}
     {es : List Entry} {place : outcome.Place} {π : Place} {i : Usize}
 
-theorem select_required (rep : PlaceRep ctx.program.exprs.nodes.val heap place π)
+theorem select_required {scan : Bool} (dispatch : query.inspection.use_scan ctx memo place.expr = ok scan)
     (found : outcome.Memo.index_of memo place = ok (some i)) :
     eval.required_keys ctx heap memo place =
-      (if probe π.expr then do
+      (if scan then do
         let (r,h,_) ← query.inspection.try_inspection Lemma_irEvalTableIndexBuffer
           Lemma_irEvalCellsFrameBuffer Lemma_irEvalStepsApplicationBuffer
           (Lemma_irPlanPremisesTableBuffer Bool) ctx heap memo i ()
@@ -27,13 +27,13 @@ theorem select_required (rep : PlaceRep ctx.program.exprs.nodes.val heap place �
         let (r,_,h) ← query.dependencies ctx w heap memo i
         ok (r,h)) := by
   unfold eval.required_keys
-  simp only [found,bind_ok,probe_spec rep]
+  simp only [found,bind_ok,dispatch]
 
 theorem select_checked {M : Type} (host : storage.Storage M) (state : M)
-    (rep : PlaceRep ctx.program.exprs.nodes.val heap place π)
+    {scan : Bool} (dispatch : query.inspection.use_scan ctx memo place.expr = ok scan)
     (found : outcome.Memo.index_of memo place = ok (some i)) :
     eval.query.try_required_keys host ctx heap memo place state =
-      (if probe π.expr then query.inspection.try_inspection (table.IndexBuffer.Blanket host)
+      (if scan then query.inspection.try_inspection (table.IndexBuffer.Blanket host)
         (cells.FrameBuffer.Blanket host) (steps.ApplicationBuffer.Blanket host)
         (plan.premises.TableBuffer.Blanket Bool host) ctx heap memo i state
       else do
@@ -55,7 +55,7 @@ theorem select_checked {M : Type} (host : storage.Storage M) (state : M)
             query.machine.RequiredKeys (core.convert.FromSame storage.Stop) residual
           ok (r1,heap,t)) := by
   unfold eval.query.try_required_keys
-  simp only [found,bind_ok,probe_spec rep]
+  simp only [found,bind_ok,dispatch]
   rfl
 
 theorem located (hin : QueryInputs ctx heap c memo es place π) :

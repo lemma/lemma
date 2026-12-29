@@ -268,7 +268,7 @@ theorem index_of_spec (m : eval.outcome.Memo) (p : eval.outcome.Place) (hx : Mem
   unfold eval.outcome.Memo.index_of
   obtain ⟨H, hH⟩ := hash_place_ok p
   rw [hH, bind_ok]
-  obtain ⟨k, hk, hkv⟩ := usize_rem_ok (x := H) (y := alloc.vec.Vec.len m.slots)
+  obtain ⟨k, hk, hkv⟩ := hash_slot_ok (x := H) (y := alloc.vec.Vec.len m.slots)
     (by have := alloc.vec.Vec.len_val m.slots; simp only [alloc.vec.Vec.length] at this; omega)
   rw [hk, bind_ok]
   exact index_of_loop_spec m p hx hH k 0#usize (by simp) (by rw [hkv]; simp)

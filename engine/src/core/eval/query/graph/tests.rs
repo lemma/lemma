@@ -358,9 +358,9 @@ fn spelling_preserves_every_reservation_through_converging_edges() {
     let reached = Reservations::check_prefixes(|host| {
         let outs = graph.try_out_edges(host)?;
         let start = graph.try_start(host)?;
-        let rows = graph.try_follow(&outs, &start, Seg::Position(24), host)?;
+        let rows = graph.try_follow(&outs, None, &start, Seg::Position(24), host)?;
         assert_eq!(rows.len(), 24);
-        graph.try_follow(&outs, &rows, Seg::Label(0), host)
+        graph.try_follow(&outs, None, &rows, Seg::Label(0), host)
     });
     assert_eq!(reached.len(), 1);
     assert!(graph.ends_in(&reached));
@@ -1088,4 +1088,49 @@ fn recursive_components_keep_one_row_loop_and_prune_dead_cycles() {
     assert!(!graph.spells(&path));
     path[9_999] = Seg::Application(1);
     assert!(!graph.spells(&path));
+}
+
+#[test]
+fn indexed_positions_preserve_targets_and_keep_ambiguous_edges_in_order() {
+    use super::Spelling;
+    use crate::eval::storage::Reservations;
+
+    let mut heap = Heap::new();
+    let paths: Vec<_> = (0..=5)
+        .map(|p| path_of(&mut heap, &[Seg::Position(p), Seg::Label(9)]))
+        .collect();
+    for extra in [
+        None,
+        Some(SegPat::Positions(2, 2)),
+        Some(SegPat::Positions(1, 3)),
+        Some(SegPat::AnyPosition),
+        Some(SegPat::Label(4)),
+    ] {
+        let edges = || {
+            let mut builder = GraphBuilder::new();
+            let end = builder.fresh();
+            builder.end(end);
+            for p in [3, 1, 4, 2] {
+                let child = builder.fresh();
+                builder.edge(0, SegPat::Positions(p, p), child);
+                builder.edge(child, SegPat::Label(if p == 3 { 9 } else { 8 }), end);
+            }
+            if let Some(pat) = extra {
+                let child = builder.fresh();
+                builder.edge(0, pat, child);
+                builder.edge(child, SegPat::Label(9), end);
+            }
+            builder.finish()
+        };
+        let expected = edges();
+        Reservations::check_prefixes(|host| {
+            let mut spelling = Spelling::try_new(edges(), host)?;
+            assert_eq!(spelling.dense.contains(0), extra.is_none());
+            for (p, path) in paths.iter().enumerate() {
+                let wanted = expected.spells(&[Seg::Position(p), Seg::Label(9)]);
+                assert_eq!(spelling.try_spells(&heap, *path, host)?, wanted);
+            }
+            Ok(())
+        });
+    }
 }

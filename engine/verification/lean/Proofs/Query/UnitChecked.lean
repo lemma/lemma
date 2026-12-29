@@ -92,7 +92,7 @@ theorem WalkHost.checked_unit (b : WalkHost host m live word entry place flag re
   have room := layout.arrays.room
   simp only [core.result.Result.Insts.CoreOpsTry.branch,expr,bind_ok]
   refine WorldEnded.after_writes a paid ?_
-  have init := (MergeWrites.start (bound := bound) b.records.merge.wordSize).layout
+  have init := (MergeWrites.empty (bound := bound)).layout
     layout.arrays.cells layout.arrays.start
   obtain ⟨s2,⟨own,new,here2,pass2,direct⟩ | ⟨reason,new,stop⟩⟩ :=
     b.records.merge.empty_decision b.records.width here1 pass1

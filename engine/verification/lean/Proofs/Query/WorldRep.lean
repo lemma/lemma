@@ -69,6 +69,31 @@ def GlobalRead (w : World) (d l : Nat) (ρ : Place) : Prop :=
   ∃ D m rv f rs, w.ctx.prog.definitions[d]? = some D ∧ D.member l = some m ∧
     Shape w.ctx d l m.ty rv ∧ rv.Names f ∧ UnitReads w f rs ∧ ρ ∈ rs
 
+/-- A stored reference borrows only from a finished, self-contained record.
+Only widening uses this form. Late reads always have their own material. -/
+def Resolves (w : Late.World) (W : eval.query.world.World)
+    (r full : eval.query.table.Record) : Prop :=
+  (r.shared = false ∧ full = r) ∨
+  (r.shared = true ∧ ¬ w.cut ∧ ∃ (i : Usize) (p : eval.query.table.Record),
+    r.reads.items.val = [i] ∧ W.finished.val[i.val]? = some true ∧
+    W.table.records.val[i.val]? = some p ∧ p.shared = false ∧ r.rep.is_top = .ok false ∧
+    full = { r with elems := p.elems, families := p.families, shared := false })
+
+theorem Resolves.keep {w : Late.World} {W V : eval.query.world.World}
+    {r full : eval.query.table.Record} (h : Resolves w W r full)
+    (keep : ∀ (i : Nat) (p : eval.query.table.Record), W.finished.val[i]? = some true →
+      W.table.records.val[i]? = some p →
+      V.finished.val[i]? = some true ∧ V.table.records.val[i]? = some p) :
+    Resolves w V r full := by
+  rcases h with own | ⟨shared,wide,i,p,read,done,get,localCopy,eq⟩
+  · exact .inl own
+  obtain ⟨flag,stored⟩ := keep _ _ done get
+  exact .inr ⟨shared,wide,i,p,read,flag,stored,localCopy,eq⟩
+
+theorem Resolves.accepting {w : Late.World} {W : eval.query.world.World}
+    {r full : eval.query.table.Record} (h : Resolves w W r full) (cut : w.cut) :
+    full = r := h.elim And.right fun h => (h.2.1 cut).elim
+
 /-- **The exact record** `r` of a place `π` in the world `w`: it stands for the record that the
 rules of the world give (`ARec.Rep`), its ways are ways of `ws`, and it can be copied. -/
 def ExactRec (nodes : List ir.program.Node) (heap : eval.heap.Heap) (ps : List Place)
@@ -112,7 +137,7 @@ structure WorldCore (nodes : List ir.program.Node) (c : Ctx) (w : Late.World)
   wayZero : WayOf ps W.ways 0 fun _ => False
   records : ∀ (i : Nat) (π : Place) (r : eval.query.table.Record), ps[i]? = some π →
     W.finished.val[i]? = some true → W.table.records.val[i]? = some r →
-    ExactRec nodes heap ps W.ways w π r
+    ∃ full, Resolves w W r full ∧ ExactRec nodes heap ps W.ways w π full
   prev : ∀ (i : Nat) (π : Place) (r : eval.query.table.Record), ps[i]? = some π →
     W.prev.val[i]? = some r → PrevRec nodes heap ps W.ways w π r
   prevNone : w.cut → ∀ π, π ∉ ps → ∀ o, ¬ w.out π o

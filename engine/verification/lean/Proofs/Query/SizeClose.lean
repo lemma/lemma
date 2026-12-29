@@ -412,16 +412,21 @@ theorem visit_goes {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nodes c S 
         r.2.2.1 r.2.2.2.1 ps' ∧ Met c S ps' v r.2.1 := by
   have V' := V.mono (Nat.le_add_right b (walkAdds C U))
   unfold eval.query.machine.Machine.visit
-  simp only [direct_record,Std.bind_assoc,uncurry,bind_ok]
+  simp only [uncurry]
   refine post_bind (post_spec (QueryGraph.place_of_table R.rep.table hi)) fun p hp => ?_
+  obtain ⟨_,complete,_⟩ := spec_imp_exists (record_wide_spec V.setup V.rep V.step R.rep R.wf hp (Late.goodP_whole.mp hm.1))
+  simp only [dependencies_eq complete,Std.bind_assoc,uncurry,bind_ok]
   refine post_bind (post_and (post_spec (record_wide_spec V.setup V.rep V.step R.rep R.wf hp
     (Late.goodP_whole.mp hm.1))) (record_owed V' R hp hm)) ?_
   rintro ⟨r, W1, heap1⟩ ⟨h0, h1, h2⟩
   dsimp only at h0 h1 h2 ⊢
-  refine post_branch (fun rc hr => ?_) (fun e hr => ?_) <;> subst hr
-  swap
-  · exact post_residual (post_ok.mpr ⟨OnErr.mono h1 fun f => f.mono
+  cases r with
+  | Err err =>
+    simp only [dependencies,core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
+    exact post_residual (post_ok.mpr ⟨OnErr.mono h1 fun f => f.mono
       ((Nat.le_add_right _ _).trans (Nat.le_add_right _ _)), fun _ h => by cases h⟩)
+  | Ok rc =>
+  simp only [dependencies,core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
   obtain ⟨ps1, R1, hsz1, hst1⟩ := h2 rc rfl
   obtain ⟨ps1', a, hW1, -, -, hrr, ha, hwl⟩ := h0
   obtain rfl := places_unique R1.rep.table hW1.table
@@ -431,7 +436,6 @@ theorem visit_goes {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nodes c S 
   have hmade : ∀ ρ', MayRead' (c.widening c.ann) π ρ' → Late.MadeP (wide c) c.ann S ρ' := fun ρ' hr =>
     (Late.kept_of (stage_wide V.setup).fam.ranked V.table).read hm ((Late.mayRead_whole _).mpr hr)
   have s1 := g1.size
-  dsimp only
   refine post_bind (post_and (post_spec (Machine.room_spec _)) (eval_storage_room _)) ?_
   rintro r1 ⟨hr1, e1⟩
   refine post_branch (fun _ hr => ?_) (fun e hr => ?_) <;> subst hr
@@ -448,7 +452,7 @@ theorem visit_goes {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nodes c S 
   rintro ⟨status, M2, W2, heap2, ⟨⟩⟩ ⟨eq,_,g2, hM2⟩
   dsimp only at eq
   subst status
-  simp only [uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
+  simp only [uncurry,bind_ok]
   dsimp only at g2 hM2 ⊢
   have hrm : IdsMade c S ps1' (rc.reads.items.val.map (·.val)) := by
     intro i hi

@@ -27,7 +27,7 @@ open RecordJoin QueryDepthW.Family
 the family insert and the last size check, in that order. -/
 def sealComputed (buf : RoundBuffer M) (W : eval.query.world.World) (h : heap.Heap)
     (id : Usize) (pi : outcome.Place) (rep : eval.query.table.Rep)
-    (el : Elems) (reads ways : IdSet) (global : Bool) (state : M) :
+    (el : Elems) (reads ways : IdSet) (global shared : Bool) (state : M) :
     Result (core.result.Result eval.query.table.Record Halt × eval.query.world.World × heap.Heap × M) := do
   let (r,g,d,s) ← W.add_family buf.astepSupplyBufferInst.stepsApplicationBufferInst
     buf.ProjectionBufferInst.tableIndexBufferInst h id pi rep el state
@@ -38,7 +38,7 @@ def sealComputed (buf : RoundBuffer M) (W : eval.query.world.World) (h : heap.He
     let cf' ← core.result.Result.Insts.CoreOpsTry.branch room
     match cf' with
     | core.ops.control_flow.ControlFlow.Continue _ =>
-      ok (.Ok ⟨rep,d.elems,d.families,reads,ways,global⟩,W,g,s)
+      ok (.Ok ⟨rep,d.elems,d.families,reads,ways,global,shared⟩,W,g,s)
     | core.ops.control_flow.ControlFlow.Break residual =>
       let failed ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
         eval.query.table.Record (core.convert.FromSame Halt) residual
@@ -56,10 +56,10 @@ theorem RecordHost.seal_computed (b : RecordHost host m live word entry place fl
     (items : 65536 * 8 < 2 ^ (m.bits - 1))
     {rep : eval.query.table.Rep} {D : ARep} (hD : RepRep nodes h rep D)
     {el : Elems} {F : Place → Prop} (hel : PlacesOf ps el.families F)
-    (space : held W h < bound) (reads ways : IdSet) (global : Bool) :
-    sealComputed (RoundBuffer.Blanket host) W h id pi rep el reads ways global state ⦃ r =>
+    (space : held W h < bound) (reads ways : IdSet) (global shared : Bool) :
+    sealComputed (RoundBuffer.Blanket host) W h id pi rep el reads ways global shared state ⦃ r =>
       ReadEnded m live prior
-        (sealComputed Lemma_irEvalQueryWorldRoundBuffer W h id pi rep el reads ways global ()) r ⦄ := by
+        (sealComputed Lemma_irEvalQueryWorldRoundBuffer W h id pi rep el reads ways global shared ()) r ⦄ := by
   have len := hel.length
   have plen := A.known.core.table.1.length_eq
   unfold held at space

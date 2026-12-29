@@ -189,7 +189,7 @@ theorem position_spec (t : eval.table.KeyTable) (key : Usize × Usize × Usize)
   unfold eval.table.KeyTable.position
   obtain ⟨H, hH⟩ := hash_key_ok key
   rw [hH, bind_ok]
-  obtain ⟨k, hk, hkv⟩ := usize_rem_ok (x := H) (y := alloc.vec.Vec.len t.slots)
+  obtain ⟨k, hk, hkv⟩ := hash_slot_ok (x := H) (y := alloc.vec.Vec.len t.slots)
     (by have := alloc.vec.Vec.len_val t.slots; simp only [alloc.vec.Vec.length] at this; omega)
   rw [hk, bind_ok]
   exact position_loop_spec t key hw hH k 0#usize (by simp) (by rw [hkv]; simp)

@@ -103,16 +103,16 @@ theorem WalkHost.unit_places {header edge : Usize} (sites : SiteHost host m live
     Lemma_irEvalStepsApplicationBuffer.instance,made,made1,uncurry,bind_ok,Std.bind_assoc]
   refine WorldEnded.after_writes ax pass0 ?_
   obtain ⟨kt,init,empty,wfkt⟩ := spec_imp_exists TableSpec.new_spec
-  have seed := (MergeWrites.start (bound := bound) b.records.merge.wordSize).layout
+  have indexFit := (MergeWrites.start (bound := bound) b.records.merge.wordSize).layout
     layout.arrays.cells layout.arrays.start
   obtain ⟨u1,⟨idx,active1,pass1⟩ | ⟨reason,idx,bytes,denied⟩⟩ :=
     checked_new_index b.records.merge.slots active pass b.records.width init
   case inr =>
     simp only [table.IndexBuffer.Blanket.index,idx,uncurry,bind_ok,WorldId.from_err,spec_ok]
-    refine WorldEnded.stopped pass seed (reason := reason) ?_ rfl
+    refine WorldEnded.stopped pass indexFit (reason := reason) ?_ rfl
     rcases denied with ⟨rfl,fail⟩ | ⟨rfl,fail⟩ <;> exact ⟨bytes,fail⟩
   simp only [table.IndexBuffer.Blanket.index,Lemma_irEvalTableIndexBuffer.index,idx,init,uncurry,bind_ok]
-  refine WorldEnded.after_writes seed pass ?_
+  refine WorldEnded.after_writes indexFit pass ?_
   obtain ⟨ys,ay,u2,⟨v,set,push,one,active2,pass2⟩ | ⟨reason,set,stop⟩⟩ :=
     b.records.root_word layout.arrays active1 pass1 (by omega) root
   case inr =>
@@ -172,6 +172,7 @@ theorem WalkHost.unit_places {header edge : Usize} (sites : SiteHost host m live
     unfold held at low
     omega
   have members := met_length V R3.wf hm inv.index.nodup inv.insts
+  have seed := (MergeWrites.empty (bound := bound)).layout layout.arrays.cells layout.arrays.start
   obtain ⟨u5,⟨s0,new,active5,pass5,empty0⟩ | ⟨reason,new,stop⟩⟩ :=
     b.records.merge.empty_decision b.records.width active4 pass4
   case inr =>

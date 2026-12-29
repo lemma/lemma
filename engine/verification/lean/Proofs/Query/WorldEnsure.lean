@@ -678,11 +678,11 @@ theorem advance_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag
     exact err h W1 heap1 (hr.err (Q' := fun _ _ => True))
   | Ok rc =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    obtain ⟨ps1, n, M, K1, hrc, hlate, -⟩ := hr
-    dsimp only at M K1 hrc hlate
+    obtain ⟨ps1, n, M, K1, ⟨full,res,hrc⟩, hlate, -⟩ := hr
+    dsimp only at M K1 res hrc hlate
     have hπ1 := QueryWays.pre_get M.step.places hπ
     obtain ⟨pi, -, hpi, -⟩ := spec_imp_exists (placeTable_place_spec K1.core.table hπ1)
-    refine spec_bind (compare_spec hS ⟨K1, hπ1, hg, hpi⟩ (fun hc => hag hc π) hrc) ?_
+    refine spec_bind (compare_spec hS ⟨K1, hπ1, hg, hpi⟩ (fun hc => hag hc π) (r := rc) (fun hc => res.accepting hc ▸ hrc)) ?_
     rintro ⟨r1, W2, ⟨⟩⟩ hr1
     simp only [uncurry]
     cases r1 with
@@ -698,7 +698,7 @@ theorem advance_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag
     have hW2 : WorldCore nodes c w W2 heap1 ps2 := { K2.core with }
     have hch : W1.changed = W.changed := M.step.changed
     have hid2 : id.val < ps2.length := by have := hst.len; omega
-    have hrc2 : ExactRec nodes heap1 ps2 W2.ways w π rc := by
+    have hrc2 : ExactRec nodes heap1 ps2 W2.ways w π full := by
       obtain ⟨a, h⟩ := hrc
       exact ⟨a, RecAt.mono M2.step.heap M2.step.places K1.core.ways hW2.ways M2.step.ways h⟩
     have hm2 : W2.made = W.made := hst.made
@@ -744,9 +744,18 @@ theorem advance_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag
           cases hri
           rw [QueryWays.pre_get hst.places hπ] at hρ
           cases hρ
-          exact hrc2
+          have res2 : Resolves w W2 rc full := res.keep fun j t flag stored =>
+            ⟨by rw [M2.finished]; exact getElem?_padded flag,by rw [M2.records j flag]; exact stored⟩
+          refine ⟨_,res2.keep ?_,hrc2⟩
+          intro j t flag stored
+          have ne : id.val ≠ j := by rintro rfl; rw [hf2'] at flag; contradiction
+          simp only [alloc.vec.Vec.set_val_eq,hrecs,List.getElem?_set_ne ne,flag,stored,and_self]
         · rw [List.getElem?_set_ne hi] at hri hfi
-          exact hW2.records i ρ r hρ hfi hri
+          obtain ⟨out,resolve,rep⟩ := hW2.records i ρ r hρ hfi hri
+          refine ⟨_,resolve.keep ?_,rep⟩
+          intro j t flag stored
+          have ne : id.val ≠ j := by rintro rfl; rw [hf2'] at flag; contradiction
+          simp only [alloc.vec.Vec.set_val_eq,hrecs,List.getElem?_set_ne ne,flag,stored,and_self]
       · intro i v' hv' p hp
         simp only [alloc.vec.Vec.set_val_eq] at hv'
         by_cases hi : id.val = i

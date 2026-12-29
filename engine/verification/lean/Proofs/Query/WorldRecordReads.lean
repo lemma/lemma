@@ -86,17 +86,20 @@ theorem RecordHost.checked_recall (b : RecordHost host m live word entry place f
     rw [A.core.finishedLen] at old
     have pos := QueryWays.pre_get_lt pre old hi
     have saved := QueryWays.pre_get_lt records (A.core.table.2.2.1.symm ▸ old) atSlot
-    have rep := A.recs i.val ρ src pos done saved
-    have size := budget i.val pos done src saved
+    obtain ⟨shown,source,rep⟩ := A.recs i.val ρ src pos done saved
+    have res : Resolves w out src shown := source.keep fun j t flag stored =>
+      ⟨by rw [finished]; exact WorldEnsure.getElem?_padded flag, QueryWays.pre_get records stored⟩
+    have size : recSize shown (R ρ) ≤ bound := by
+      simpa only [recSize,res.fields.2.1,res.fields.2.2.1] using budget i.val pos done src saved
     obtain ⟨ys,charge,after,⟨copy,call,ready,passed,direct⟩ | ⟨reason,call,stop⟩⟩ :=
       b.merge.copy_sized b.width rep.1 size layout.room active pass
-    · have ordinary : src.copy = ok copy := by
+    · have ordinary : shown.copy = ok copy := by
         simp only [Record.copy,direct,uncurry,bind_ok,plan.types.copied]
-      simp only [↓reduceIte,read,RecordBuffer.Blanket.duplicate,call,bind_ok,uncurry,
+      simp only [↓reduceIte,res.checked host next read,read,res.material,call,bind_ok,uncurry,
         query.astep.lists.allocated,spec_ok,ordinary]
       exact WorldEnded.prepend (.granted (charge.layout layout.cells layout.start) ready passed rfl)
         space paid
-    · simp only [↓reduceIte,read,RecordBuffer.Blanket.duplicate,call,bind_ok,uncurry,
+    · simp only [↓reduceIte,res.checked host next read,read,res.material,call,bind_ok,uncurry,
         query.astep.lists.allocated,spec_ok]
       exact WorldEnded.prepend (.stopped pass (charge.layout layout.cells layout.start) stop rfl)
         space paid

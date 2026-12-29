@@ -103,7 +103,7 @@ theorem ClosureHost.pending (b : ClosureHost host m live word entry place flag r
   obtain ⟨empty,work,givens,closure⟩ := pending_empty direct
   have seen := (initial_closure (c := c) (S := S) (ps := ps1) (W := W1) direct).2
   have s1 := g1.size
-  refine spec_bind (b.records.closure_follows (mach := t) b.layout V' calls g1.rest hi hm
+  refine spec_bind (closure_follows (mach := t) V' calls g1.rest hi hm
     (by unfold pendingCost owes at space;unfold owes at s1;omega) here1 paid1) ?_
   rintro ⟨r2,W2,heap2,state2⟩ ⟨xs2,ax2,a2⟩
   dsimp only at a2 ⊢

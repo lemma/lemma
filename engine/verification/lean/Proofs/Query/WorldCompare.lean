@@ -364,7 +364,7 @@ def Judged (w : Late.World) (π : Place) (changed : Bool) (W' : eval.query.world
 table and the flag `changed` are others after it. -/
 theorem compare_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap ps)
     (hpost : w.cut → (∀ o, w.out π o → Late.MayOut w π o) ∧ ∀ t, w.elem π t → Late.ElemFrom w π t)
-    {r : eval.query.table.Record} (hr : ExactRec nodes heap ps W.ways w π r) :
+    {r : eval.query.table.Record} (hr : w.cut → ExactRec nodes heap ps W.ways w π r) :
     eval.query.world.World.compare Lemma_irEvalQueryWorldRoundBuffer W heap id r () ⦃ x => match x.1 with
       | .Ok _ => ∃ ps' n, Move nodes c w id.val W heap ps { x.2.1 with changed := W.changed } heap ps' n ∧
           Known nodes c w R E id.val { x.2.1 with changed := W.changed } heap ps' ∧
@@ -384,6 +384,7 @@ theorem compare_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap 
   rw [decide_eq_false hk]
   simp only [Bool.false_eq_true, ↓reduceIte]
   have hcut : w.cut := hC.kind.mp (by cases h : W.kind <;> simp_all)
+  have hr := hr hcut
   obtain ⟨a, ⟨-, -, -, ⟨rs, ys, hrs, hys, hrl, hrd⟩, -⟩, hex, hwl, hsz⟩ := _root_.id hr
   have hrn := nodup_lt_length hrs.2.1 hrl
   rw [WorldStorage.try_copy_eq,Std.bind_assoc]

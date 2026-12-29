@@ -25,7 +25,7 @@ def MadeCopies (nodes : List ir.program.Node) (h : heap.Heap) (ps : List Place)
 
 private theorem RecordHost.reopen (b : RecordHost host m live word entry place flag record row)
     (layout : RecordLayout m place flag record row bound)
-    (inv : WorldCore nodes c w W h ps) (made : Making c w C W ps)
+    (inv : WorldCore nodes c w W h ps) (made : Making c w C W ps) (cut : w.cut)
     (copies : MadeCopies nodes h ps w W bound) (few : ps.length < bound)
     {state : M} {prior : List Event} (here : live state prior) (paid : Passed m prior)
     {fin : alloc.vec.Vec Bool} {prev : alloc.vec.Vec Record} {later : IdSet} {xs : List Nat}
@@ -57,7 +57,9 @@ private theorem RecordHost.reopen (b : RecordHost host m live word entry place f
   obtain ⟨π,atKey,_,_,_,_⟩ := made.made i.val mem
   have index := (List.getElem?_eq_some_iff.mp atKey).1
   obtain ⟨r,read,atRec⟩ := spec_imp_exists (placeTable_record_spec inv.table index)
-  obtain ⟨a,rep⟩ := inv.records i.val π r atKey ((made.flags _ _ atKey).mpr (.inr mem)) atRec
+  obtain ⟨full,res,a,rep⟩ := inv.records i.val π r atKey ((made.flags _ _ atKey).mpr (.inr mem)) atRec
+  have eq := res.accepting cut
+  subst full
   obtain ⟨as',a1,s,⟨dst,write,active,pass,same⟩ | ⟨reason,write,stop⟩⟩ :=
     b.merge.copy_sized b.width rep.1 (copies _ mem π r a atKey atRec rep) layout.room here paid
   have ax := a1.layout layout.cells layout.start
@@ -93,7 +95,7 @@ private theorem RecordHost.reopen (b : RecordHost host m live word entry place f
   simp only [Lemma_irEvalQueryWorldRecordBuffer.schedule,direct,uncurry,bind_ok,inc]
   refine WorldEnded.after_writes ax paid ?_
   refine WorldEnded.after_writes (bill.layout layout.cells layout.start) pass ?_
-  refine b.reopen layout inv made copies few ready through ?_ ?_ repOut.2 ?_ j
+  refine b.reopen layout inv made cut copies few ready through ?_ ?_ repOut.2 ?_ j
   · simpa using flags
   · simpa using records
   · intro l hl
@@ -110,7 +112,7 @@ decreasing_by simp at step; omega
     no remaining record in this round is visited. -/
 theorem RecordHost.open_round (b : RecordHost host m live word entry place flag record row)
     (layout : RecordLayout m place flag record row bound)
-    (inv : WorldCore nodes c w W h ps) (made : Making c w C W ps)
+    (inv : WorldCore nodes c w W h ps) (made : Making c w C W ps) (cut : w.cut)
     (copies : MadeCopies nodes h ps w W bound) (few : ps.length < bound)
     {state : M} {prior : List Event} (here : live state prior) (paid : Passed m prior) :
     W.open_round (RoundBuffer.Blanket host) state ⦃ r =>
@@ -123,7 +125,7 @@ theorem RecordHost.open_round (b : RecordHost host m live word entry place flag 
     obtain ⟨_,atKey,-⟩ := good i hi
     exact (List.getElem?_eq_some_iff.mp atKey).1
   unfold eval.query.world.World.open_round
-  refine spec_bind (b.reopen layout inv made copies few here paid inv.finishedLen inv.prevLen
+  refine spec_bind (b.reopen layout inv made cut copies few here paid inv.finishedLen inv.prevLen
     ids valid 0#usize) ?_
   rintro ⟨res,fin,prev,later,next⟩ result
   simp only [uncurry,bind_ok,Std.bind_assoc,spec_ok]

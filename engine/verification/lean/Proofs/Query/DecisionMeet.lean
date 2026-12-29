@@ -91,7 +91,7 @@ theorem MergeHost.decision_meet (b : MergeHost host m live word entry)
   obtain ⟨mid,⟨s,call,active,pass,start⟩ | ⟨reason,call,stop⟩⟩ :=
     b.empty_decision width here paid
   case inr =>
-    refine ⟨_,.start b.wordSize,mid,.inr ⟨reason,?_,stop⟩⟩
+    refine ⟨_,.empty,mid,.inr ⟨reason,?_,stop⟩⟩
     simp [try_meet,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from]
@@ -99,7 +99,7 @@ theorem MergeHost.decision_meet (b : MergeHost host m live word entry)
   rw [start,spec_ok] at rep
   obtain ⟨writes,charge,next,run⟩ := b.meet_rows (x := x) width active pass rep right
     0#usize (by simpa [idSetRep_length left] using count) room
-  refine ⟨_,.append (.start b.wordSize) charge,next,?_⟩
+  refine ⟨_,.append .empty charge,next,?_⟩
   rw [← List.append_assoc]
   simp only [try_meet,call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   rcases run with ⟨dst,checked,alive,passed,ordinary⟩ | failed

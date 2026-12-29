@@ -49,14 +49,14 @@ theorem RecordHost.return_record (b : RecordHost host m live word entry place fl
     obtain ⟨w',ps',-, -,inv',-, -,ix,fin⟩ := spec
     obtain ⟨r,get,stored⟩ := spec_imp_exists (placeTable_record_spec inv'.table
       (List.getElem?_eq_some_iff.mp ix).1)
-    obtain ⟨a,rep⟩ := inv'.records i.val π r ix fin stored
+    obtain ⟨full,res,a,rep⟩ := inv'.records i.val π r ix fin stored
     obtain ⟨ys,bill,u,result⟩ := b.merge.copy_sized b.width rep.1
       ((stored_record_space inv'.toWorldCore rep).trans (budget i t g run)) layout.room active pass
     refine WorldEnded.after_writes ax paid ?_
     rcases result with ⟨dst,write,alive,through,base⟩ | ⟨reason,write,stop⟩
     all_goals
       simp only [get,core.result.Result.Insts.CoreOpsTry.branch,uncurry,bind_ok,
-        RecordBuffer.Blanket.duplicate,write,spec_ok]
+        res.checked host _ get,res.material,write,spec_ok]
     · refine .granted (bill.layout layout.cells layout.start) alive through ?_
       unfold Record.copy
       simp only [base,uncurry,bind_ok,plan.types.copied]

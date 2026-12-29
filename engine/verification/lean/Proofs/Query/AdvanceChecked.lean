@@ -72,8 +72,9 @@ theorem RecordHost.advance (b : RecordHost host m live word entry place flag rec
   | Ok rc =>
   have computed := compute_spec stage fits precision inv wf wanted asked atKey good
   rw [run,spec_ok] at computed
-  obtain ⟨R,E,ps1,n,move,know,rec1,_⟩ := computed
-  dsimp only at move know rec1
+  obtain ⟨R,E,ps1,n,move,know,⟨full,res,exactFull⟩,_⟩ := computed
+  dsimp only at move know res exactFull
+  have rec1 : w.cut → ExactRec nodes g ps1 t.ways w π rc := fun hc => res.accepting hc ▸ exactFull
   have first := QueryWays.pre_get move.step.places atKey
   obtain ⟨p,_,hp,-⟩ := spec_imp_exists (placeTable_place_spec know.core.table first)
   have length : t.table.places.val.length = ps1.length := know.core.table.1.length_eq

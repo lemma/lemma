@@ -142,6 +142,34 @@ theorem rule_eq (w : World) (p : outcome.Place) :
   congr 1; funext ⟨r,t,⟨⟩⟩
   cases r <;> simp [uncurry,query.astep.lists.allocated]
 
+/-- Materialization replaces exactly the two borrowed fields. -/
+def material (t : World) (r : Record) : Result Record := do
+  if r.shared then
+    let i ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Usize) r.reads.items 0#usize
+    let p ← t.table.record i
+    ok { r with elems := p.elems, families := p.families, shared := false }
+  else ok r
+
+theorem copy_eq (t : World) (i : Usize) :
+    t.copy_record Lemma_irEvalQueryWorldRecordBuffer i () = (do
+      let r ← t.table.record i
+      let full ← material t r
+      let copy ← full.copy
+      ok (.Ok copy,())) := by
+  unfold World.copy_record
+  congr 1
+  funext r
+  cases h : r.shared
+  · simp [material,h,Lemma_irEvalQueryWorldRecordBuffer.duplicate]
+  · simp only [material,h,↓reduceIte,Std.bind_assoc,bind_ok]
+    congr 1
+    funext j
+    congr 1
+    funext p
+    simp only [Lemma_irEvalQueryWorldRecordBuffer.materialize,Record.copy,Record.try_copy,
+      Std.bind_assoc,uncurry]
+    congr 1
+
 theorem recall_eq (w : World) (p : outcome.Place) :
     directRecall w p = (do
       let (r,t) ← w.rule_id p
@@ -151,7 +179,8 @@ theorem recall_eq (w : World) (p : outcome.Place) :
         let b ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool) t.finished val
         if b then
           let src ← t.table.record val
-          let copy ← src.copy
+          let full ← material t src
+          let copy ← full.copy
           ok (.Ok copy,t)
         else ok (.Err (Halt.Need p),t)
       | .Break residual =>
@@ -163,7 +192,7 @@ theorem recall_eq (w : World) (p : outcome.Place) :
   congr 1; funext ⟨r,t,⟨⟩⟩
   cases r <;> simp only [uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,Std.bind_assoc]
   congr 1; funext b
-  cases b <;> simp [Lemma_irEvalQueryWorldRecordBuffer.duplicate,
+  cases b <;> simp [copy_eq,
     query.astep.lists.allocated,Std.bind_assoc,uncurry]
 
 theorem late_eq (w : World) (p : outcome.Place) :

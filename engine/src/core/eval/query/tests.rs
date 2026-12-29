@@ -4264,3 +4264,44 @@ fn contradictory_guard_keeps_only_the_test_through_every_refusal_prefix() {
         checked
     );
 }
+
+#[test]
+fn strict_dependencies_follow_shared_operands_once_and_ignore_other_roots() {
+    use crate::eval::storage::Reservations;
+
+    let mut e = Exprs::new();
+    let sales = e.intern(Node::Given(0, None));
+    let rate = e.intern(Node::Given(1, None));
+    let unused = e.intern(Node::Given(2, None));
+    let one = num(&mut e, 1);
+    let factor = e.intern(Node::Given(3, Some(one)));
+    let a = e.intern(Node::Name(0));
+    let b = e.intern(Node::Name(1));
+    let f = e.intern(Node::Name(3));
+    let subtotal = e.intern(Node::Prim(Op::Mul, vec![b, a]));
+    let both = e.intern(Node::Prim(Op::Add, vec![subtotal, subtotal]));
+    let total = e.intern(Node::Prim(Op::Mul, vec![both, f]));
+    let root = def(vec![
+        member(0, num_ty(), sales),
+        member(1, num_ty(), rate),
+        member(2, num_ty(), unused),
+        member(3, num_ty(), factor),
+        member(4, num_ty(), total),
+    ]);
+    let prepared = planned(program(e, vec![root], vec![]), &[]);
+    let data = Request::new();
+    let ctx = Ctx::new(&prepared, &data);
+    let keys = Reservations::check_prefixes(|host| {
+        let mut heap = Heap::new();
+        let memo = answer(ctx, &mut heap);
+        let target = ctx.root_places(&mut heap)[4];
+        assert!(super::inspection::use_scan(ctx, &memo, target.expr));
+        let result = super::try_required(ctx, &mut heap, &memo, target, host)?;
+        let expected = vec![path_of(&mut heap, &[l(0)]), path_of(&mut heap, &[l(1)])];
+        assert_eq!(required_ks(result), Ks::Keys(expected.clone()));
+        let direct = required(ctx, &mut heap, &memo, target).unwrap();
+        assert_eq!(required_ks(direct), Ks::Keys(expected.clone()));
+        Ok(expected)
+    });
+    assert_eq!(keys.len(), 2);
+}

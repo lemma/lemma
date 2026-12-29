@@ -100,7 +100,7 @@ fn try_required_keys<M: Storage>(
         Some(i) => i,
         None => panic!("BUG: a place of `required` has an entry"),
     };
-    if inspection::is_probe(ctx, place.expr) {
+    if inspection::use_scan(ctx, memo, place.expr) {
         return inspection::try_inspection(ctx, heap, memo, root, host);
     }
     let nothing = Request::new();

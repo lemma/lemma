@@ -48,7 +48,7 @@ theorem guard_storage_rows (input : QueryInputs ctx h c memo es root π)
     exact ⟨True.intro,_,fit,.inr ⟨rfl,denied⟩⟩
   simp only [ok.injEq,Prod.mk.injEq] at ok1
   simp only [ok1.1,ok1.2,bind_ok]
-  have budget := (MergeWrites.start (bound := bound) cost.merge.wordSize).layout cost.layout cost.items
+  have budget := (MergeWrites.empty (bound := bound)).layout cost.layout cost.items
   obtain ⟨s,first⟩ := cost.merge.empty_decision cost.width here pass
   rcases first with ⟨seen,one,live₁,paid₁,empty⟩ | ⟨reason,one,stop⟩
   case inr =>

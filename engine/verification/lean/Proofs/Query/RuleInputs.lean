@@ -41,7 +41,7 @@ theorem RecordHost.checked_rule_inputs (b : RecordHost host m live word entry pl
     exact .stopped paid fit stop rfl
   have dc : a.rep.copy = ok copy := by
     simp only [Rep.copy,direct,uncurry,bind_ok,plan.types.copied]
-  have init := (MergeWrites.start (bound := bound) b.merge.wordSize).layout layout.cells layout.start
+  have init := (MergeWrites.empty (bound := bound)).layout layout.cells layout.start
   obtain ⟨s2,⟨empty,c2,h2,p2,d2⟩ | ⟨reason,c2,stop⟩⟩ := b.merge.empty_decision b.width active pass
   case inr =>
     simp only [cp,c2,uncurry,bind_ok,query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch,

@@ -168,7 +168,7 @@ theorem find_spec (heap : eval.heap.Heap) (d : eval.heap.Draft) (hx : IndexAgree
   unfold eval.heap.Heap.find
   obtain ⟨H, hH⟩ := hash_draft_ok d
   rw [hH, bind_ok]
-  obtain ⟨k, hk, hkv⟩ := usize_rem_ok (x := H) (y := alloc.vec.Vec.len heap.index.slots)
+  obtain ⟨k, hk, hkv⟩ := hash_slot_ok (x := H) (y := alloc.vec.Vec.len heap.index.slots)
     (by have := alloc.vec.Vec.len_val heap.index.slots; simp only [alloc.vec.Vec.length] at this; omega)
   rw [hk, bind_ok]
   exact find_loop_spec heap d hx hH k 0#usize (by simp) (by rw [hkv]; simp)

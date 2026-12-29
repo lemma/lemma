@@ -46,7 +46,7 @@ theorem Visits.start_scan {keys : Set Key} {ready : Nat → Scan → heap.Heap �
   simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,filled,
     Lemma_irPlanPremisesTableBuffer.fresh]
   obtain ⟨t,decision⟩ := merge.empty_decision width here pass
-  have fits := (MergeWrites.start (bound := 0) merge.wordSize).layout (by omega) start
+  have fits := (MergeWrites.empty (bound := 0)).layout (by omega) start
   rcases decision with ⟨ids,created,alive,paid',plain⟩ | ⟨reason,created,denied⟩
   case inr =>
     simp only [created,uncurry,bind_ok,WorldId.from_err,spec_ok]

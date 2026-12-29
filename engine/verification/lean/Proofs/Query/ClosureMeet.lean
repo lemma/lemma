@@ -24,8 +24,7 @@ open WorldStorage
 
 variable {mach : query.machine.Machine} {i : Usize}
 
-theorem RecordHost.closure_follows (b : RecordHost host m live word entry place flag record row)
-    (layout : RecordLayout m place flag record row bound)
+theorem closure_follows
     (V : WideEnv C ctx nodes c S P rt fee) (visit : VisitCalls host m live C ctx nodes c S P rt bound)
     (R : Rest C ctx nodes c S W heap ps) (hi : ps[i.val]? = some π)
     (made : Late.MadeP (wide c) c.ann S π)
@@ -41,8 +40,8 @@ theorem RecordHost.closure_follows (b : RecordHost host m live word entry place 
     exact .granted (writes := []) (by simp [Addressable]) (by simpa using active) (by simpa using pass) rfl
   | Pending =>
     obtain ⟨p,call,hp⟩ := spec_imp_exists (QueryGraph.place_of_table R.rep.table hi)
-    simp only [call,bind_ok,changes_eq,World.changes]
-    refine spec_bind (b.closure_record layout V visit R hp made.1 made space active pass) ?_
+    simp only [call,bind_ok,directChanges,World.changes,try_ensure_direct]
+    refine spec_bind (visit R hp made (by unfold owed at space; omega) active pass) ?_
     rintro ⟨r,t,g,next⟩ ⟨xs,fit,ans⟩
     rcases ans with ⟨here,paid,direct⟩ | ⟨reason,eq,stop,_⟩
     · simp only [direct,uncurry,bind_ok]
@@ -50,9 +49,14 @@ theorem RecordHost.closure_follows (b : RecordHost host m live word entry place 
       | Err e =>
         simp only [core.result.Result.Insts.CoreOpsTry.branch,WorldId.from_err,bind_ok,spec_ok]
         exact .granted fit here paid rfl
-      | Ok a =>
-        cases h : a.rep <;>
-          simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,h,Rep.is_top,spec_ok] <;>
+      | Ok j =>
+        have inv := ensure_spec (stage_wide V.setup) V.rep V.step R.rep wide_calm R.wf hp made.1
+        rw [direct,spec_ok] at inv
+        obtain ⟨_,_,-,-,final,-,-,ix,-⟩ := inv
+        obtain ⟨src,get,_⟩ := spec_imp_exists (placeTable_record_spec final.table
+          (List.getElem?_eq_some_iff.mp ix).1)
+        cases h : src.rep <;>
+          simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,get,h,Rep.is_top,spec_ok] <;>
           exact .granted fit here paid rfl
     · change r = .Err reason at eq
       subst r
@@ -71,7 +75,7 @@ theorem RecordHost.closure_meet (b : RecordHost host m live word entry place fla
         (r.1,(r.2.1,r.2.2.1,r.2.2.2.1),r.2.2.2.2) ⦄ := by
   rw [meet_eq]
   unfold query.machine.Machine.try_meet
-  refine spec_bind (b.closure_follows (mach := mach) layout V visit R hi made space active pass) ?_
+  refine spec_bind (closure_follows (mach := mach) V visit R hi made space active pass) ?_
   rintro ⟨r,t,g,next⟩ ⟨xs,fit,ans⟩
   rcases ans with ⟨here,paid,direct⟩ | ⟨reason,eq,stop,_⟩
   case inr =>

@@ -15,6 +15,13 @@ set_option maxRecDepth 100000
 simulate Lemma.eval.query.graph.KeyGraph.try_out_edges_loop1.body
   Lemma.eval.query.graph.KeyGraph.try_out_edges_loop1
   Lemma.eval.query.graph.KeyGraph.try_out_edges
+  Lemma.eval.query.graph.KeyGraph.position_row_loop0.body
+  Lemma.eval.query.graph.KeyGraph.position_row_loop0
+  Lemma.eval.query.graph.KeyGraph.position_row
+  Lemma.eval.query.graph.KeyGraph.index_position_row
+  Lemma.eval.query.graph.KeyGraph.index_positions_loop.body
+  Lemma.eval.query.graph.KeyGraph.index_positions_loop
+  Lemma.eval.query.graph.KeyGraph.index_positions
   Lemma.eval.query.graph.Spelling.try_new
   Lemma.eval.query.graph.KeyGraph.try_follow_row_loop.body
   Lemma.eval.query.graph.KeyGraph.try_follow_row_loop

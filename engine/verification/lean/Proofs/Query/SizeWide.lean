@@ -272,7 +272,7 @@ theorem record_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes c
   dsimp only at h1 h2 ⊢
   refine post_branch (fun id hr => ?_) (fun e hr => ?_) <;> subst hr
   · obtain ⟨ps', g1, g2, g3, -⟩ := h2 id rfl
-    exact post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ =>
+    exact post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ =>
       post_ok.mpr ⟨trivial, fun _ _ => ⟨ps', g1, g2, g3⟩⟩
   · exact post_residual (post_ok.mpr ⟨h1, fun _ h => by cases h⟩)
 
@@ -281,7 +281,8 @@ theorem changes_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes 
     Post (Lemma.Link.WorldStorage.directChanges wd heap pi) fun r => OnErr r.1 (Full (owed c S P rt b wd heap ps)) ∧
         ∀ q, r.1 = .Ok q → ∃ ps', Rest C ctx nodes c S r.2.1 r.2.2 ps' ∧
           owed c S P rt b r.2.1 r.2.2 ps' ≤ owed c S P rt b wd heap ps ∧ GStep nodes wd heap ps r.2.1 r.2.2 ps' := by
-  rw [Lemma.Link.WorldStorage.changes_eq]
+  obtain ⟨_,complete,_⟩ := spec_imp_exists (record_wide_spec V.setup V.rep V.step R.rep R.wf hp (Late.goodP_whole.mp hm.1))
+  rw [Lemma.Link.WorldStorage.changes_eq complete]
   refine post_bind (record_owed V R hp hm) ?_
   rintro ⟨r, W1, heap1⟩ ⟨h1, h2⟩
   dsimp only at h1 h2 ⊢

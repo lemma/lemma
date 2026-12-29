@@ -61,6 +61,8 @@ structure MergeHost (host : storage.Storage M) (m : Machine) (live : M → List 
 
 inductive MergeWrites (bound : Nat) : List Event → Prop where
   | empty : MergeWrites bound []
+  | reserve {word n} (small : word ≤ 8) (few : n ≤ bound) :
+      MergeWrites bound (freshEvents n word)
   | start {word} (small : word ≤ 8) : MergeWrites bound (typeStart word)
   | mark {word entry : Usize} {t : table.KeyTable} {g key}
       (ws : word.val ≤ 8) (es : entry.val ≤ 32) (few : t.entries.val.length < bound) :
@@ -76,6 +78,11 @@ theorem MergeWrites.layout {bits bound events}
     Addressable bits events := by
   induction record with
   | empty => simp [Addressable]
+  | @reserve word n small few =>
+    have room := Nat.lt_of_le_of_lt (Nat.mul_le_mul few small)
+      (show bound * 8 < 2 ^ (bits - 1) by omega)
+    unfold freshEvents
+    split <;> simp [Addressable, room]
   | start small =>
     have room := Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 16 small) start
     simpa [typeStart,freshEvents,Addressable] using room

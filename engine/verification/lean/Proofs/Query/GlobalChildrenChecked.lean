@@ -94,7 +94,7 @@ theorem WalkHost.global_children (b : WalkHost host m live word entry place flag
   have A1 := A.next M1 K1
   have cap1 := (post_iff.mp (eval_query_world_World_site_sizes hw i sd units mine) _ run1).1.2
   have g1 : held w1 h1 ≤ held W heap + units.val.length * 2 := cap1.size
-  have init := (MergeWrites.start (bound := bound) b.records.merge.wordSize).layout
+  have init := (MergeWrites.empty (bound := bound)).layout
     layout.arrays.cells layout.arrays.start
   obtain ⟨u2,⟨empty,new,live2,pass2,direct⟩ | ⟨reason,new,stop⟩⟩ :=
     b.records.merge.empty_decision b.records.width live1 pass1

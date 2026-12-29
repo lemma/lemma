@@ -157,7 +157,7 @@ theorem total_lt {U T : Nat} {w' : Late.World} {ps : List Place} (hb : Below' U 
 finished any more, and they are among the places read late. -/
 theorem open_round_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldCore nodes c w W heap ps) (K : Making c w C W ps) :
-    eval.query.world.World.open_round Lemma_irEvalQueryWorldRoundBuffer W () ⦃ r => r.1 = .Ok () ∧
+    w.cut → eval.query.world.World.open_round Lemma_irEvalQueryWorldRoundBuffer W () ⦃ r => r.1 = .Ok () ∧
       ∃ fin prev later, r.2.1 = { W with finished := fin, prev := prev, later := later } ∧
         fin.val.length = ps.length ∧ prev.val.length = ps.length ∧
         (∀ (i : Nat) (ρ : Place), ps[i]? = some ρ → (fin.val[i]? = some true ↔ C ρ)) ∧
@@ -168,6 +168,7 @@ theorem open_round_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
         (∃ xs, IdSetRep later xs ∧ ∀ i ∈ xs, ∃ ρ, ps[i]? = some ρ ∧ Late.GoodP w c.ann ρ) ∧
         ∀ i ∈ W.later.items.val.map (·.val), i ∈ later.items.val.map (·.val) ⦄ := by
   have hbig := usize_big
+  intro cut
   unfold eval.query.world.World.open_round
   refine spec_bind (Pₘ := fun x : core.result.Result Unit eval.storage.Stop × alloc.vec.Vec Bool × alloc.vec.Vec eval.query.table.Record ×
       eval.query.table.IdSet × Unit => x.1 = .Ok () ∧
@@ -246,14 +247,15 @@ theorem open_round_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
   have hnd2 := (List.nodup_cons.mp (List.nodup_append.mp hnd).2.1).1
   refine spec_bind (placeTable_record_spec hW.table hidl) ?_
   intro r0 hr0
-  obtain ⟨a, ha, hex, hwl, hsz⟩ := hW.records id.val ρ0 r0 hρ0
+  obtain ⟨full,res,a, ha, hex, hwl, hsz⟩ := hW.records id.val ρ0 r0 hρ0
     ((K.flags _ _ hρ0).mpr (Or.inr hmem)) hr0
+  obtain rfl := res.accepting cut
   simp only [Lemma_irEvalQueryWorldRecordBuffer.duplicate,Std.bind_assoc]
   refine spec_bind (record_copy_spec ha hsz) ?_
   rintro r1 ⟨h1, h2, h3⟩
   have hrec : RecAt nodes heap ps W.ways w ρ0 r1 a := by
     refine ⟨h1, hex, by rw [h3]; exact hwl, ?_⟩
-    have h4 : r1.ways.items.val.length = r0.ways.items.val.length := by
+    have h4 : r1.ways.items.val.length = full.ways.items.val.length := by
       simpa using congrArg List.length h3
     unfold QueryTable.recSize at hsz ⊢
     rw [h2, h4]
@@ -346,8 +348,10 @@ theorem next_core {O : Place → Outcome → Prop} {E : Place → Thunk → Prop
       lateElem := fun _ π t => ?_, later := h5, asked := fun i v hv p hp => ?_, paths := hW.paths
       named := fun h => absurd h hnk, walks := fun h => absurd h hnk, globals := fun h => absurd h hnk }
   · have hC := (h3 i π hi).mp hf
-    obtain ⟨a, a1, a2, a3⟩ := hW.records i π r hi ((K.flags i π hi).mpr (Or.inl hC)) hr
-    exact ⟨a, a1, T.keep hset hd hC a2, a3⟩
+    obtain ⟨full,res,a, a1, a2, a3⟩ := hW.records i π r hi ((K.flags i π hi).mpr (Or.inl hC)) hr
+    rcases res with ⟨own,rfl⟩ | impossible
+    · exact ⟨full,.inl ⟨own,rfl⟩,a, a1, T.keep hset hd hC a2, a3⟩
+    · exact (impossible.2.1 hcut).elim
   · rcases h4 i π r hi hr with ⟨hm, a, a1, a2, a3⟩ | ⟨hm, hp⟩
     · have hmπ : made π := (hmade π).mpr ⟨i, hm, hi⟩
       refine ⟨a, a1, fun _ => ⟨exact_congr (fun o => ?_) (rep_exact a2), fun t => ?_, fun t ht => ?_⟩, a3⟩
@@ -489,7 +493,7 @@ theorem ensure_round_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     simp only [↓reduceIte]
     obtain ⟨hcut, i0, hi0, ρ0, hρ0, hgrew⟩ := R1.making.grew hch
     obtain ⟨O, E, rfl, T⟩ := hC hcut
-    refine spec_bind (open_round_spec R1.core R1.making) ?_
+    refine spec_bind (open_round_spec R1.core R1.making hcut) ?_
     rintro ⟨r2,W2,⟨⟩⟩ ⟨hr2,fin,prev,later,hW2,h1,h2,h3,h4,h5,h6⟩
     dsimp only at hr2 hW2
     subst r2 W2
@@ -690,7 +694,8 @@ theorem record_eq (W : eval.query.world.World) (heap : eval.heap.Heap)
       match cf with
       | core.ops.control_flow.ControlFlow.Continue val =>
         let r1 ← eval.query.table.PlaceTable.record self1.table val
-        let r2 ← eval.query.table.Record.copy r1
+        let full ← WorldStorage.material self1 r1
+        let r2 ← eval.query.table.Record.copy full
         ok (core.result.Result.Ok r2, self1, heap1)
       | core.ops.control_flow.ControlFlow.Break residual =>
         let r1 ←
@@ -705,7 +710,7 @@ theorem record_eq (W : eval.query.world.World) (heap : eval.heap.Heap)
   funext x
   rcases x with ⟨r,t,h⟩
   cases r <;> simp only [core.result.Result.Insts.CoreOpsTry.branch,
-    Lemma_irEvalQueryWorldRecordBuffer.duplicate,Std.bind_assoc,uncurry,bind_ok]
+    WorldStorage.copy_eq,Std.bind_assoc,uncurry,bind_ok]
 
 /-- **`World::record`** of a good place: its exact record in the world `w'` after it (`ensure_spec`), or
 a stop for the indices. -/
@@ -734,7 +739,8 @@ theorem record_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     dsimp only at hW1 hC1 hst hi hf
     refine spec_bind (placeTable_record_spec hW1.table (List.getElem?_eq_some_iff.mp hi).1) ?_
     intro r1 hr1
-    obtain ⟨a, ha, hex, hwl, hsz⟩ := hW1.records id.val ρ r1 hi hf hr1
+    obtain ⟨full,res,a, ha, hex, hwl, hsz⟩ := hW1.records id.val ρ r1 hi hf hr1
+    rw [res.material,bind_ok]
     refine spec_bind (record_copy_spec ha hsz) ?_
     rintro r2 ⟨h2, -, hwe⟩
     simp only [spec_ok]

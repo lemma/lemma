@@ -1,14 +1,24 @@
 //! How time and memory grow with the size of a request or a spec.
 //!
+//! Use --contract for prepared-plan calls at 1k through 20k items. Each public call
+//! starts with fresh data and includes deferred evaluation. The 10k median must fit 500 ms.
+//!
 //! Every measurement runs in its own process. The parent stops a process that reaches the
 //! time or memory limit, reports that, and leaves out the larger sizes of that phase.
 //! Linux only: memory is read from `/proc`.
+//!
+//! The memory benchmark runs the same workloads with its counting allocator.
+//! Allocated bytes include growth on reallocation. Timing limits only apply
+//! to uninstrumented runs. The allocation contract checks the 2k to 10k
+//! and 5k to 20k intervals. Across each, per-item bytes and allocation
+//! calls can double to accommodate geometric vector capacity growth.
 //!
 //! Run on an idle machine, all workloads or the named ones:
 //!
 //! ```text
 //! nix develop -c taskset -c 2 cargo bench -p lemma-engine --bench growth
 //! nix develop -c taskset -c 2 cargo bench -p lemma-engine --bench growth -- invoice_total --max-size 1000
+//! nix develop -c cargo bench -p lemma-engine --bench memory -- --growth --contract wide_rules
 //! ```
 use lemma_engine::core::{
     eval::{heap::Seg, outcome::Outcome, query::machine::RequiredKeys},
@@ -35,6 +45,8 @@ const TIME_LIMIT: Duration = Duration::from_secs(60);
 const MEMORY_LIMIT_KIB: u64 = 16 * 1024 * 1024;
 const POLL: Duration = Duration::from_millis(20);
 
+const CONTRACT: &[usize] = &[1_000, 2_000, 5_000, 10_000, 20_000];
+const CEILING: Duration = Duration::from_millis(500);
 const ROWS: &[usize] = &[1_000, 4_000, 16_000, 64_000, 256_000, 1_000_000];
 const DEPTHS_AND_RULES: &[usize] = &[500, 1_000, 2_500, 5_000, 10_000];
 
@@ -47,7 +59,7 @@ struct Workload {
     build: fn(usize) -> Fixture,
 }
 
-const WORKLOADS: [Workload; 8] = [
+const WORKLOADS: [Workload; 15] = [
     Workload {
         name: "invoice_total",
         sizes: ROWS,
@@ -71,7 +83,42 @@ const WORKLOADS: [Workload; 8] = [
     Workload {
         name: "component_chain",
         sizes: DEPTHS_AND_RULES,
-        build: component_chain,
+        build: |size| component_tree(size, Shape::Chain, false),
+    },
+    Workload {
+        name: "component_chain_missing",
+        sizes: DEPTHS_AND_RULES,
+        build: |size| component_tree(size, Shape::Chain, true),
+    },
+    Workload {
+        name: "component_siblings",
+        sizes: DEPTHS_AND_RULES,
+        build: |size| component_tree(size, Shape::Siblings, false),
+    },
+    Workload {
+        name: "component_siblings_missing",
+        sizes: DEPTHS_AND_RULES,
+        build: |size| component_tree(size, Shape::Siblings, true),
+    },
+    Workload {
+        name: "component_balanced",
+        sizes: DEPTHS_AND_RULES,
+        build: |size| component_tree(size, Shape::Balanced, false),
+    },
+    Workload {
+        name: "component_balanced_missing",
+        sizes: DEPTHS_AND_RULES,
+        build: |size| component_tree(size, Shape::Balanced, true),
+    },
+    Workload {
+        name: "component_irregular",
+        sizes: DEPTHS_AND_RULES,
+        build: |size| component_tree(size, Shape::Irregular, false),
+    },
+    Workload {
+        name: "component_irregular_missing",
+        sizes: DEPTHS_AND_RULES,
+        build: |size| component_tree(size, Shape::Irregular, true),
     },
     Workload {
         name: "wide_rules",
@@ -233,24 +280,57 @@ data own_cost: number
 rule unit_cost: own_cost + (components -> sum(components.quantity * components.unit_cost))
 ";
 
-/// Each part has one component, `size` levels below the root.
-fn component_chain(size: usize) -> Fixture {
-    let mut part = data! {"quantity": 1, "own_cost": 1};
-    for _ in 0..size {
-        part = data! {
-            "quantity": 1,
-            "own_cost": 1,
-            "components": InputValue::Rows(vec![part])
+#[derive(Clone, Copy)]
+enum Shape {
+    Chain,
+    Siblings,
+    Balanced,
+    Irregular,
+}
+
+/// Number components from the leaves towards the root. Record the path
+/// to the missing leaf as its ancestors receive their children.
+fn component_tree(size: usize, shape: Shape, missing: bool) -> Fixture {
+    let mut children = vec![Vec::new(); size + 1];
+    let mut witness = vec![member("own_cost")];
+    let mut ancestor = size;
+    for i in (1..=size).rev() {
+        let mut part = data! {"quantity": 1};
+        if !missing || i != size {
+            part.insert("own_cost", 1);
+        }
+        let rows = std::mem::take(&mut children[i]);
+        if !rows.is_empty() {
+            part.insert("components", InputValue::Rows(rows));
+        }
+        let owner = match shape {
+            Shape::Chain => i - 1,
+            Shape::Siblings => 0,
+            Shape::Balanced => (i - 1) / 2,
+            Shape::Irregular if i % 5 == 0 => i / 3,
+            Shape::Irregular => i - 1,
         };
+        children[owner].push(part);
+        if missing && ancestor == i {
+            witness.push(Segment::Position(children[owner].len()));
+            witness.push(member("components"));
+            ancestor = owner;
+        }
     }
+    witness.reverse();
+    let rows = std::mem::take(&mut children[0]);
     Fixture {
         source: PART.to_owned(),
         spec: "part",
         terminal: "unit_cost".to_owned(),
-        data: part,
-        expected: Expected::Value(count(size) + 1),
+        data: data! {"quantity": 1, "own_cost": 1, "components": InputValue::Rows(rows)},
+        expected: if missing {
+            Expected::Missing(1)
+        } else {
+            Expected::Value(count(size) + 1)
+        },
         scalar: "own_cost".to_owned(),
-        witness: vec![member("own_cost")],
+        witness,
     }
 }
 
@@ -312,9 +392,13 @@ enum Phase {
     Query,
     /// Find the inputs the terminal rule cannot do without, already completed.
     Required,
+    PublicEvaluate,
+    PublicQuery,
+    PublicRequired,
+    PublicExplain,
 }
 
-const PHASES: [(&str, Phase); 8] = [
+const PHASES: [(&str, Phase); 12] = [
     ("plan", Phase::Plan),
     ("input", Phase::Input),
     ("evaluate", Phase::Evaluate),
@@ -323,6 +407,10 @@ const PHASES: [(&str, Phase); 8] = [
     ("complete", Phase::Complete),
     ("query", Phase::Query),
     ("required", Phase::Required),
+    ("public_evaluate", Phase::PublicEvaluate),
+    ("public_query", Phase::PublicQuery),
+    ("public_required", Phase::PublicRequired),
+    ("public_explain", Phase::PublicExplain),
 ];
 
 /// A `/proc/<pid>/status` field in KiB. A process that has ended has none.
@@ -342,11 +430,19 @@ fn measure<T>(run: impl FnOnce() -> T) -> T {
     // Writing 5 sets the recorded peak to the current size.
     fs::write("/proc/self/clear_refs", "5").expect("reset the memory peak");
     let before = status_kib("self", "VmRSS").expect("memory before the measurement");
+    let region = stats_alloc::Region::new(&stats_alloc::INSTRUMENTED_SYSTEM);
     let started = Instant::now();
     let result = black_box(run());
     let elapsed = started.elapsed();
+    let counts = region.change();
     let peak = status_kib("self", "VmHWM").expect("memory peak of the measurement");
-    println!("measured {} {before} {peak}", elapsed.as_nanos());
+    println!(
+        "measured {} {before} {peak} {} {} {}",
+        elapsed.as_nanos(),
+        counts.allocations,
+        counts.reallocations,
+        counts.bytes_allocated
+    );
     println!("checking");
     result
 }
@@ -409,16 +505,22 @@ fn runtime_input(plan: &ExecutionPlan, data: &Data) -> Input {
 /// Take one measurement and end the process, without the time to release its memory.
 fn measure_one(fixture: Fixture, phase: Phase) -> ! {
     match phase {
-        Phase::Plan | Phase::Input | Phase::Evaluate | Phase::Explain | Phase::Serialize => {
-            measure_answer(fixture, phase);
-        }
         Phase::Complete | Phase::Query | Phase::Required => measure_dependencies(&fixture, phase),
+        _ => measure_answer(fixture, phase),
     }
     println!("checked");
     std::process::exit(0)
 }
 
 fn measure_answer(mut fixture: Fixture, phase: Phase) {
+    let expected_keys = (matches!(phase, Phase::PublicRequired) && fixture.spec == "bench_wide")
+        .then(|| {
+            fixture
+                .data
+                .iter()
+                .map(|(key, _)| key.to_owned())
+                .collect::<std::collections::BTreeSet<_>>()
+        });
     let data = std::mem::take(&mut fixture.data);
     let evaluate = |plan: &Plan, data| {
         plan.evaluate("2026", "2026", data)
@@ -435,8 +537,57 @@ fn measure_answer(mut fixture: Fixture, phase: Phase) {
         check(&fixture, &answer);
         return;
     }
-    let answer = evaluate(&plan, data);
     let terminal = fixture.terminal.as_str();
+    if matches!(
+        phase,
+        Phase::PublicEvaluate | Phase::PublicQuery | Phase::PublicRequired | Phase::PublicExplain
+    ) {
+        let answer = measure(|| {
+            let answer = evaluate(&plan, data);
+            let result = &answer[terminal];
+            match phase {
+                Phase::PublicQuery => {
+                    black_box((result.open(), result.known()));
+                }
+                Phase::PublicRequired => {
+                    black_box(result.required());
+                }
+                Phase::PublicExplain => {
+                    black_box(result.explain());
+                }
+                Phase::PublicEvaluate => {
+                    black_box(result.value());
+                }
+                _ => unreachable!("BUG: expected a public call"),
+            }
+            answer
+        });
+        check(&fixture, &answer);
+        let result = &answer[terminal];
+        match phase {
+            Phase::PublicQuery => assert_eq!(
+                result.open().is_empty(),
+                matches!(fixture.expected, Expected::Value(_))
+            ),
+            Phase::PublicRequired => {
+                let paths = result.required().expect("every workload can have a value");
+                if let Some(keys) = expected_keys {
+                    assert_eq!(paths.len(), keys.len());
+                    assert_eq!(
+                        paths
+                            .iter()
+                            .cloned()
+                            .collect::<std::collections::BTreeSet<_>>(),
+                        keys
+                    );
+                }
+            }
+            Phase::PublicExplain => assert!(!result.explain().is_empty()),
+            _ => {}
+        }
+        return;
+    }
+    let answer = evaluate(&plan, data);
     match phase {
         Phase::Evaluate => {
             measure(|| &answer[terminal]);
@@ -518,6 +669,9 @@ struct Sample {
     time: Duration,
     before_kib: u64,
     peak_kib: u64,
+    allocations: u64,
+    reallocations: u64,
+    bytes: u64,
 }
 
 enum Run {
@@ -527,9 +681,13 @@ enum Run {
 }
 
 /// Start one measuring process and stop it at a limit.
-fn run(workload: &str, size: usize, phase: &str) -> Run {
+fn run(workload: &str, size: usize, phase: &str, counting: bool) -> Run {
     let program = std::env::current_exe().expect("path of this benchmark");
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    if counting {
+        command.arg("--growth");
+    }
+    let mut child = command
         .args([MEASURE, workload, &size.to_string(), phase])
         .stdout(Stdio::piped())
         .spawn()
@@ -584,13 +742,16 @@ fn sample(output: &str) -> Sample {
         .split(' ')
         .map(|number| number.parse().expect("BUG: a measurement is a number"))
         .collect();
-    let [nanos, before_kib, peak_kib] = numbers[..] else {
-        panic!("BUG: a measurement has three numbers, not {line:?}")
+    let [nanos, before_kib, peak_kib, allocations, reallocations, bytes] = numbers[..] else {
+        panic!("BUG: a measurement has six numbers, not {line:?}")
     };
     Sample {
         time: Duration::from_nanos(nanos),
         before_kib,
         peak_kib,
+        allocations,
+        reallocations,
+        bytes,
     }
 }
 
@@ -603,11 +764,20 @@ fn median<T: Ord + Copy>(samples: &[Sample], of: impl Fn(&Sample) -> T) -> T {
 }
 
 /// Print a row for every size of one phase. Gives whether every process that ended was right.
-fn report(workload: &Workload, phase: &str, max_size: usize) -> bool {
+fn report(
+    workload: &Workload,
+    phase: &str,
+    max_size: usize,
+    contract: bool,
+    counting: bool,
+) -> bool {
     let mut previous: Option<(usize, Duration)> = None;
+    let mut prior_bytes: Option<u64> = None;
+    let mut baselines = std::collections::BTreeMap::new();
     let mut stopped = false;
     let mut right = true;
-    for &size in workload.sizes.iter().filter(|&&size| size <= max_size) {
+    let sizes = if contract { CONTRACT } else { workload.sizes };
+    for &size in sizes.iter().filter(|&&size| size <= max_size) {
         let row = |cells: &str| println!("| {} | {phase} | {size} | {cells} |", workload.name);
         if stopped {
             row("not run | | | | |");
@@ -617,9 +787,10 @@ fn report(workload: &Workload, phase: &str, max_size: usize) -> bool {
         let mut problem = None;
         for _ in 0..RUNS {
             let started = Instant::now();
-            match run(workload.name, size, phase) {
+            match run(workload.name, size, phase, counting) {
                 Run::Measured(sample) => samples.push(sample),
                 Run::Stopped(reason) => {
+                    right &= !contract;
                     stopped = true;
                     problem = Some(reason);
                 }
@@ -628,16 +799,71 @@ fn report(workload: &Workload, phase: &str, max_size: usize) -> bool {
                     problem = Some(reason);
                 }
             }
-            if problem.is_some() || started.elapsed() > REPEAT_BELOW {
+            if counting || problem.is_some() || started.elapsed() > REPEAT_BELOW {
                 break;
             }
         }
         if let Some(reason) = problem {
             row(&format!("{reason} | | | | |"));
+            prior_bytes = None;
             previous = None;
             continue;
         }
+        if counting {
+            let sample = &samples[0];
+            let growth = prior_bytes
+                .filter(|&b| b > 0)
+                .map_or_else(String::new, |before| {
+                    format!("{:.2}x", sample.bytes as f64 / before as f64)
+                });
+            row(&format!(
+                "{} | {} | {} | {:.2} | {} | {}",
+                sample.allocations,
+                sample.reallocations,
+                sample.bytes,
+                sample.allocations as f64 / size as f64,
+                sample.bytes / size as u64,
+                growth
+            ));
+            if contract {
+                let current = [sample.bytes, sample.allocations + sample.reallocations];
+                baselines.insert(size, current);
+                let from = match size {
+                    10_000 => Some(2_000),
+                    20_000 => Some(5_000),
+                    _ => None,
+                };
+                if let Some(start) = from {
+                    let Some(baseline) = baselines.get(&start) else {
+                        // The failed measurement has already been reported.
+                        right = false;
+                        continue;
+                    };
+                    for ((before, after), metric) in baseline
+                        .iter()
+                        .zip(current)
+                        .zip(["bytes", "allocation calls"])
+                    {
+                        if u128::from(after) * start as u128
+                            > 2 * u128::from(*before) * size as u128
+                        {
+                            eprintln!("{} {phase}: {metric} per item more than doubled ({before} at {start}, {after} at {size})", workload.name);
+                            right = false;
+                        }
+                    }
+                }
+            }
+            prior_bytes = Some(sample.bytes);
+            continue;
+        }
         let time = median(&samples, |sample| sample.time);
+        if contract && size == 10_000 && time > CEILING {
+            eprintln!(
+                "{} {phase} at {size}: {time:?} exceeds {CEILING:?}",
+                workload.name
+            );
+            right = false;
+        }
         let before = median(&samples, |sample| sample.before_kib);
         let peak = median(&samples, |sample| sample.peak_kib);
         let growth = previous.map_or(String::from(" | "), |(old_size, old_time)| {
@@ -670,7 +896,7 @@ fn output_of(program: &str, args: &[&str]) -> String {
         .to_owned()
 }
 
-fn print_environment() {
+fn print_environment(counting: bool) {
     let cpus = fs::read_to_string("/proc/cpuinfo").expect("processor information");
     let cpu = cpus
         .lines()
@@ -685,9 +911,16 @@ fn print_environment() {
     println!("- Processor: {cpu}");
     println!("- Load average at the start: {}", load.trim());
     println!("- Compiler: {}", output_of("rustc", &["--version"]));
+    if counting {
+        println!("- Each row counts allocations in one isolated process.");
+    } else {
+        println!(
+            "- Each row is the median of {RUNS} processes, or one if it takes over {} s.",
+            REPEAT_BELOW.as_secs()
+        );
+    }
     println!(
-        "- Each row: median of {RUNS} processes, or one if it takes over {} s, each stopped at {} s or {} GiB\n",
-        REPEAT_BELOW.as_secs(),
+        "- Processes stop at {} s or {} GiB\n",
         TIME_LIMIT.as_secs(),
         MEMORY_LIMIT_KIB / 1024 / 1024
     );
@@ -703,9 +936,13 @@ fn workload(name: &str) -> &'static Workload {
         })
 }
 
-fn main() -> ExitCode {
+pub fn main() -> ExitCode {
+    suite(false)
+}
+
+pub fn suite(counting: bool) -> ExitCode {
     let args: Vec<String> = std::env::args()
-        .skip(1)
+        .skip(1 + usize::from(counting))
         // Cargo adds this flag to every benchmark.
         .filter(|arg| arg != "--bench")
         .collect();
@@ -720,28 +957,49 @@ fn main() -> ExitCode {
         }
     }
 
+    let mut contract = false;
     let mut max_size = usize::MAX;
     let mut selected = Vec::new();
     let mut args = args.iter();
     while let Some(arg) = args.next() {
-        if arg == "--max-size" {
+        if arg == "--contract" {
+            contract = true;
+        } else if arg == "--max-size" {
             let size = args.next().expect("--max-size takes a number");
             max_size = size.parse().expect("--max-size takes a number");
         } else {
             selected.push(workload(arg));
         }
     }
+    assert!(
+        !contract || max_size >= 10_000,
+        "--contract requires the 10,000-item measurement"
+    );
     if selected.is_empty() {
         selected.extend(&WORKLOADS);
     }
 
-    print_environment();
-    println!("| Workload | Phase | Size | Time | Size growth | Time growth | Before (MiB) | Peak (MiB) | Added bytes/item |");
-    println!("|----------|-------|-----:|-----:|------------:|------------:|-------------:|-----------:|-----------------:|");
+    print_environment(counting);
+    if counting {
+        println!("| Workload | Phase | Size | Allocations | Reallocations | Bytes | Allocations/item | Bytes/item | Byte growth |");
+        println!("|----------|-------|-----:|------------:|--------------:|------:|-----------------:|-----------:|------------:|");
+    } else {
+        println!("| Workload | Phase | Size | Time | Size growth | Time growth | Before (MiB) | Peak (MiB) | Added bytes/item |");
+        println!("|----------|-------|-----:|-----:|------------:|------------:|-------------:|-----------:|-----------------:|");
+    }
     let mut right = true;
     for workload in selected {
-        for (phase, _) in PHASES {
-            right &= report(workload, phase, max_size);
+        for (phase, operation) in PHASES {
+            let public = matches!(
+                operation,
+                Phase::PublicEvaluate
+                    | Phase::PublicQuery
+                    | Phase::PublicRequired
+                    | Phase::PublicExplain
+            );
+            if public == contract || (contract && matches!(operation, Phase::Input)) {
+                right &= report(workload, phase, max_size, contract, counting);
+            }
         }
     }
     if right {

@@ -28,11 +28,11 @@ theorem RecordHost.picked_loop (b : RecordHost host m live word entry place flag
     (fit : WorldEnsure.Fit h 1024) (layout : RecordLayout m place flag record row bound)
     (budget : ReadBudget W ps R bound)
     {C : Caps} {ctx : context.Ctx} (caps : Held C ctx W h)
-    {s : IdSet} {ts : List Thunk}
-    (hts : List.Forall₂ (fun i t => ThunkRep nodes h i t) (s.items.val.map (·.val)) ts)
+    {s : eval.query.table.Record} {ts : List Thunk}
+    (hts : List.Forall₂ (fun i t => ThunkRep nodes h i t) (s.elems.items.val.map (·.val)) ts)
     (below : ∀ e Ψ, Thunk.pending e Ψ ∈ ts → Below w c.ann π ⟨Ψ,e⟩)
     {el : Elems} {T : Thunk → Prop} {F : Place → Prop} (hel : ElemsOf nodes h ps el T F)
-    {k : Usize} (space : 2 * (held W h + (s.items.val.length - k.val)) ≤ bound) :
+    {k : Usize} (space : 2 * (held W h + (s.elems.items.val.length - k.val)) ≤ bound) :
     W.picked_elements_loop (RecordBuffer.Blanket host) (table.IndexBuffer.Blanket host)
         h el state s k ⦃ r =>
       ReadEnded m live prior
@@ -42,14 +42,14 @@ theorem RecordHost.picked_loop (b : RecordHost host m live word entry place flag
   rw [loop.eq_1]
   dsimp only [uncurry]
   simp only [eval.query.world.World.picked_elements_loop.body]
-  by_cases lt : k < alloc.vec.Vec.len s.items
+  by_cases lt : k < alloc.vec.Vec.len s.elems.items
   case neg =>
     simp only [lt,↓reduceIte,uncurry,bind_ok,spec_ok]
     exact .granted (writes := []) (by simp [Addressable]) (by simpa using here)
       (by simpa using paid) rfl
-  have inside : k.val < s.items.val.length := by simpa using lt
-  obtain ⟨i,hx⟩ : ∃ i, s.items.val[k.val]? = some i := ⟨_,List.getElem?_eq_getElem inside⟩
-  have get : (s.items.val.map (·.val))[k.val]? = some i.val := by rw [List.getElem?_map,hx]; rfl
+  have inside : k.val < s.elems.items.val.length := by simpa using lt
+  obtain ⟨i,hx⟩ : ∃ i, s.elems.items.val[k.val]? = some i := ⟨_,List.getElem?_eq_getElem inside⟩
+  have get : (s.elems.items.val.map (·.val))[k.val]? = some i.val := by rw [List.getElem?_map,hx]; rfl
   obtain ⟨τ,hτ,hi⟩ := Lemma.Ir.forall₂_getElem? hts get
   obtain ⟨k1,inc,atNext⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
   have succ : k1.val = k.val + 1 := by simpa using atNext
@@ -87,6 +87,6 @@ theorem RecordHost.picked_loop (b : RecordHost host m live word entry place flag
     refine WorldEnded.after_writes ax paid ?_
     exact b.picked_loop active pass (A.next move known) fit layout
       (budget.move A.known.core move) cap.2.caps hts below added (k := k1) (by omega)
-termination_by s.items.val.length - k.val
+termination_by s.elems.items.val.length - k.val
 
 end Lemma.Ir.Execution

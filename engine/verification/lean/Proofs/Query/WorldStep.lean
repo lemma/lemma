@@ -128,7 +128,7 @@ structure Open (nodes : List ir.program.Node) (c : Ctx) (w : Late.World) (R E : 
   wanted : W.wanted.val = []
   recs : ∀ (i : Nat) (π : Place) (r : eval.query.table.Record), ps[i]? = some π →
     W.finished.val[i]? = some true → W.table.records.val[i]? = some r →
-    RecAt nodes heap ps W.ways w π r (R π)
+    ∃ full, Resolves w W r full ∧ RecAt nodes heap ps W.ways w π full (R π)
   table : Record.LateTable w R E
   prev : w.cut → ∀ (i : Nat) (π : Place) (r : eval.query.table.Record), ps[i]? = some π →
     W.prev.val[i]? = some r → LateAt nodes heap ps W.ways r (E π)
@@ -362,8 +362,12 @@ theorem Open.move {R E : Place → ARec} {id n : Nat} {W W' : eval.query.world.W
     obtain ⟨hil, hf⟩ := getElem?_rep_false hf
     rw [M.records i hf] at hr
     rw [K.core.finishedLen] at hil
-    exact (K.recs i π r (QueryWays.pre_get_lt M.step.places hil hπ) hf hr).mono M.step.heap
-      M.step.places K.core.ways M.step.core.ways M.step.ways
+    obtain ⟨full,res,recAt⟩ := K.recs i π r (QueryWays.pre_get_lt M.step.places hil hπ) hf hr
+    refine ⟨full,res.keep ?_,recAt.mono M.step.heap M.step.places K.core.ways M.step.core.ways
+      M.step.ways⟩
+    intro j p flag saved
+    rw [M.finished,M.records j flag]
+    exact ⟨getElem?_padded flag,saved⟩
   · rw [M.step.prev] at hr
     by_cases hil : i < ps.length
     · rw [List.getElem?_append_left (by rw [K.core.prevLen]; exact hil)] at hr
@@ -405,19 +409,19 @@ theorem exists_known_none {W : eval.query.world.World} {heap : eval.heap.Heap} {
     (hW.table.2.1.getElem?_inj (List.getElem?_eq_some_iff.mp hi).1).mp (hi.trans hi'.symm)
   have h : ∀ π : Place, ∃ a : ARec, (∀ (i : Nat) (r : eval.query.table.Record), ps[i]? = some π →
       W.finished.val[i]? = some true → W.table.records.val[i]? = some r →
-      RecAt nodes heap ps W.ways w π r a) ∧ (a = noRec ∨ ∃ (i : Nat)
+      ∃ full, Resolves w W r full ∧ RecAt nodes heap ps W.ways w π full a) ∧ (a = noRec ∨ ∃ (i : Nat)
       (r : eval.query.table.Record), ps[i]? = some π ∧ W.finished.val[i]? = some true ∧
         W.table.records.val[i]? = some r) := by
     intro π
     by_cases h : ∃ (i : Nat) (r : eval.query.table.Record), ps[i]? = some π ∧
         W.finished.val[i]? = some true ∧ W.table.records.val[i]? = some r
     · obtain ⟨i, r, hi, hf, hr⟩ := h
-      obtain ⟨a, ha⟩ := hW.records i π r hi hf hr
+      obtain ⟨full,res,a,ha⟩ := hW.records i π r hi hf hr
       refine ⟨a, fun i' r' hi' hf' hr' => ?_, Or.inr ⟨i, r, hi, hf, hr⟩⟩
       cases inj hi hi'
       rw [hr] at hr'
       cases hr'
-      exact ha
+      exact ⟨full,res,ha⟩
     · exact ⟨noRec, fun i r hi hf hr => absurd ⟨i, r, hi, hf, hr⟩ h, Or.inl rfl⟩
   choose R hR hRn using h
   by_cases hc : w.cut

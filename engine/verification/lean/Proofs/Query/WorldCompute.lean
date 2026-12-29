@@ -1,6 +1,8 @@
 module
 
 public import Proofs.Query.DirectCompute
+public import Proofs.Query.ShareGuard
+public import Proofs.Query.WorldForce
 public import Proofs.Query.ComputeSpecs
 public import Proofs.QueryRecordSource
 
@@ -363,13 +365,13 @@ theorem compute_known (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hg : Late.GoodP w c.ann π) :
     WorldStorage.directCompute W heap id ⦃ r =>
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2 fun t ps' =>
-        SourcedRec nodes r.2.2 ps' r.2.1.ways w R E π t ∧
+        (∃ full, Resolves w r.2.1 t full ∧ (t.shared = true → t.elems.items.val = []) ∧ SourcedRec nodes r.2.2 ps' r.2.1.ways w R E π full) ∧
         (w.cut → ∀ ρ, LateRead w π ρ → InLater r.2.1 ps' ρ) ∧ Fit r.2.2 0 ⦄ := by
   have hW := K.core
   unfold WorldStorage.directCompute
   refine spec_bind (Pₘ := fun r =>
     Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun t ps' =>
-      SourcedRec nodes r.2.2.1 ps' r.2.1.ways w R E π t ∧
+      (∃ full, Resolves w r.2.1 t full ∧ (t.shared = true → t.elems.items.val = []) ∧ SourcedRec nodes r.2.2.1 ps' r.2.1.ways w R E π full) ∧
       (w.cut → ∀ ρ, LateRead w π ρ → InLater r.2.1 ps' ρ) ∧ Fit r.2.2.1 0) ?_ ?_
   swap
   · rintro ⟨r,t,g,⟨⟩⟩ h
@@ -574,6 +576,77 @@ theorem compute_known (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   have hrdMay : ∀ ρ ∈ sr ++ elemReads w R π ++ pickReads w R π ++ bodyReads R π ++
       keyReads w R π, Late.MayRead' w π ρ := by
     exact fun ρ hρ => stepReads_may hS hg hst hU hρ
+  refine spec_bind (share_spec A8 rep4 hrdR) ?_
+  rintro (_|_) share
+  case true =>
+    obtain ⟨wide,⟨label,hnamed⟩,i,ρ,p,f,g,left,right,x,one,pos,hit,done,get,localCopy,
+      plain,src,lx,rx⟩ := share rfl
+    obtain ⟨full,res,hp⟩ := K8.recs _ _ _ pos done get
+    have eq : full = p := res.elim And.right fun h => (Bool.noConfusion (h.1.symm.trans localCopy))
+    subst full
+    have uses : ElemUses w R π (sr ++ elemReads w R π ++ pickReads w R π ++ bodyReads R π ++
+        keyReads w R π) := by
+      refine ⟨fun σ mem _ => ?_,?_,?_,?_,?_,?_⟩
+      · rw [(hit σ).mp mem]; exact hp.2.1
+      all_goals simp [hnamed]
+    obtain ⟨S, H⟩ := hyp_of hS hg hst hur hrdAll hU K8.table hfb uses
+    obtain ⟨D,hD,same⟩ := hrep4.mono M8'.step.heap
+    let a := { aCompute w C sr ur R E π with rep := D }
+    have ha : Late.ARec.Rep w π a := Lemma.Ir.ARec.Rep.of_same (b := aCompute w C sr ur R E π)
+      ⟨same,fun _ => Iff.rfl,fun _ => Iff.rfl,fun _ => Iff.rfl,rfl⟩ (aRecord_rep H)
+    have onlyRead : ∀ σ, σ ∈ a.reads ↔ σ = ρ := by
+      intro σ
+      change σ ∈ readsOf w sr ur R π ↔ _
+      rw [hrdAll,hit]
+      exact or_iff_left (fun h => by obtain ⟨l,fb,hg⟩ := (supRead_given h).2; simp [hnamed] at hg)
+    have localOnly : a.global = false := by
+      apply Bool.eq_false_iff.mpr
+      intro h
+      obtain ⟨Φ,l,fb,_,_,e,-⟩ := ha.global.mp h
+      rw [e] at hnamed
+      cases hnamed
+    have copy : Late.ARec.Rep w π (fromProducer a (R ρ)) := by
+      have ha' : Late.ARec.Rep w ⟨π.frame,.name label⟩ a := by rw [← hnamed]; exact ha
+      have lrep : RepRep nodes heap7 (.Plain f left) a.rep := plain ▸ hD
+      have rrep : RepRep nodes heap7 (.Plain g right) (R ρ).rep := src ▸ hp.1.1
+      have h := name_fromProducer_id wide ha' hp.2.1 onlyRead localOnly lrep rrep lx rx
+      rw [← hnamed] at h
+      exact h
+    have empty : el1.elems.items.val = [] := by
+      obtain ⟨ids,idsRep,valid,mem⟩ := hel1.1
+      apply List.eq_nil_iff_forall_not_mem.mpr
+      intro k hk
+      have h : k.val ∈ ids := by rw [← idsRep.1]; exact List.mem_map_of_mem hk
+      obtain ⟨t,ht⟩ := valid k.val h
+      have impossible := (mem t).mpr ⟨_,h,ht⟩
+      simp [suppliedEls,givenRowsEls,mapEls,fallbackSrc,hnamed] at impossible
+    have nt : rep4.is_top = ok false := by rw [plain]; rfl
+    simp only [↓reduceIte,eval.query.world.World.add_family,nt,bind_ok,uncurry,
+      Bool.false_eq_true]
+    refine spec_bind (world_room_spec K8.core) ?_
+    intro result room
+    cases result with
+    | Err h =>
+      simp only [bind_ok,from_halt,spec_ok]
+      subst room
+      rfl
+    | Ok _ =>
+    simp only [bind_ok,spec_ok]
+    refine ⟨ps8,_,M8,K8,?_,fun hc => (wide hc).elim,room.1⟩
+    refine ⟨_,.inr ⟨rfl,wide,i,p,one,done,get,localCopy,nt,rfl⟩,fun _ => empty,?_⟩
+    have M18 := ((((((M2'.trans M3').trans M4').trans M5').trans M6').trans M7').trans M8')
+    refine exactRec_of room.1 room.2.1 room.2.2 copy (fun t ht => .inl ⟨ρ,ht⟩)
+      ⟨D,hD,ARep.Same.refl _⟩ ?_ ?_ hrdR
+      (hways.mono M18.step.places K1.core.ways K8.core.ways M18.step.ways) hrdAll ?_
+    · obtain ⟨xs,hxs,ht⟩ := hp.1.2.1
+      exact thunksOf_list hxs ht
+    · obtain ⟨fs,hfs,rel⟩ := hp.1.2.2.1
+      refine ⟨fs,hfs,fun k hk => ?_,forall₂_mem (fun _ _ _ h h' => Option.some.inj (h.symm.trans h')) rel⟩
+      obtain ⟨j,hj⟩ := List.mem_iff_getElem?.mp hk
+      obtain ⟨σ,-,h⟩ := Lemma.Ir.forall₂_getElem? rel hj
+      exact List.getElem?_eq_some_iff.mp h |>.choose
+    · exact Bool.eq_iff_iff.mpr (hglobal.trans ha.global.symm)
+  simp only [Bool.false_eq_true,↓reduceIte]
   -- `elements`
   refine spec_bind (elements_spec hS A8 hr12.1 (hrep4.mono M8'.step.heap) hex hrdR hrdMay hu4
     (hel1.mono M8'.step.heap M8'.step.places)) ?_
@@ -617,6 +690,7 @@ theorem compute_known (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   have M19 : Move nodes c w id.val W1 heap1 ps1 W9 heap9 ps9 _ :=
     (((((((M2'.trans M3').trans M4').trans M5').trans M6').trans M7').trans M8').trans M9').trans
       M10'
+  refine ⟨_,.inl ⟨rfl,rfl⟩,by simp,?_⟩
   refine exactRec_of hr14.1 hr14.2.1 hr14.2.2 hrec (aCompute_sourced H)
     ⟨D, WorldMono.repRep_mono hext9 hD, hDs⟩ ?_ (hfam.congr (mem_families hrdAll))
     (hrdR.mono M9'.step.places)
@@ -647,10 +721,10 @@ theorem compute_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hπ : ps[id.val]? = some π) (hg : Late.GoodP w c.ann π) :
     WorldStorage.directCompute W heap id ⦃ r => ∃ R E : Place → ARec,
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2 fun t ps' =>
-        ExactRec nodes r.2.2 ps' r.2.1.ways w π t ∧
+        (∃ full, Resolves w r.2.1 t full ∧ ExactRec nodes r.2.2 ps' r.2.1.ways w π full) ∧
         (w.cut → ∀ ρ, LateRead w π ρ → InLater r.2.1 ps' ρ) ∧ Fit r.2.2 0 ⦄ := by
   obtain ⟨R, E, K⟩ := exists_known hW hwf hwanted hasked
   exact spec_mono (compute_known hS hrep hδ K hπ hg) fun r h =>
-    ⟨R, E, h.mono fun _ _ h => ⟨h.1.exact, h.2⟩⟩
+    ⟨R, E, h.mono fun _ _ h => ⟨by obtain ⟨full,res,_,src⟩ := h.1; exact ⟨full,res,src.exact⟩, h.2⟩⟩
 
 end Lemma.Link.WorldEnsure

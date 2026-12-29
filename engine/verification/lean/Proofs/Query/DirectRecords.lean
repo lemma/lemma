@@ -13,7 +13,7 @@ theorem empty_record :
     Record.empty = (do
       let r ← Rep.empty
       let s ← IdSet.new
-      ok { rep := r, elems := s, families := s, reads := s, ways := s, global := false }) := by
+      ok { rep := r, elems := s, families := s, reads := s, ways := s, global := false, shared := false }) := by
   obtain ⟨s,hs,_⟩ := spec_imp_exists idSet_new_spec
   unfold Record.empty Record.try_empty
   simp only [direct_empty_rep,direct_new_ids,hs,Std.bind_assoc,uncurry,bind_ok,
@@ -36,8 +36,8 @@ theorem copy_record (r : Record) :
       let families ← r.families.copy
       let reads ← r.reads.copy
       let ways ← r.ways.copy
-      ok {r with rep,elems,families,reads,ways}) := by
-  unfold Record.copy Record.try_copy Rep.copy IdSet.copy
+      ok {r with rep,elems,families,reads,ways,shared := false}) := by
+  unfold Record.copy Record.try_copy Record.try_copy_from Rep.copy IdSet.copy
   simp only [Std.bind_assoc]
   repeat' (congr 1; funext a; rcases a with ⟨r,⟨⟩⟩; cases r <;>
     simp only [uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,

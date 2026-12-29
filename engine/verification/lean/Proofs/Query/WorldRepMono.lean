@@ -73,7 +73,8 @@ theorem worldCore_mono {c : Ctx} {w : Late.World} {W : eval.query.world.World} {
     small := hsm
     table := ⟨hW.table.1.imp fun _ _ h => heapExtends_place hext h, hW.table.2⟩
     records := fun i π r hπ hf hr =>
-      (hW.records i π r hπ hf hr).imp fun _ h => ⟨recordRep_mono hext h.1, h.2⟩
+      (hW.records i π r hπ hf hr).imp fun _ h =>
+        ⟨h.1,h.2.imp fun _ a => ⟨recordRep_mono hext a.1, a.2⟩⟩
     asked := fun i v hv p hp => (hW.asked i v hv p hp).imp fun _ h =>
       ⟨heapExtends_place hext h.1, h.2⟩
     paths := hW.paths.imp fun _ h => PathsSpec.PathsInv.mono hext h

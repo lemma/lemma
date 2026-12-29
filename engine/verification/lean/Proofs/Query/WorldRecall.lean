@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.StoredRecord
 public import Proofs.Query.DirectWorld
 
 public import Proofs.Query.WorldStep
@@ -250,12 +251,13 @@ theorem recall_spec (A : At nodes c w R E id π pi W heap ps) {p : eval.outcome.
       simp only [↓reduceIte]
       refine spec_bind (placeTable_record_spec K.core.table hil) ?_
       intro r1 hr1
-      have hrec := K.recs i.val ρ r1 hi hb1 hr1
+      obtain ⟨full,res,hrec⟩ := K.recs i.val ρ r1 hi hb1 hr1
+      rw [res.material,bind_ok]
       refine spec_bind (record_copy_spec hrec.1 hrec.2.2.2) ?_
       rintro r2 ⟨h1, h2, h3⟩
       refine (spec_ok _).mpr ⟨ps1, n, M, K, h1, hrec.2.1, ?_, ?_⟩
       · rw [h3]; exact hrec.2.2.1
-      · have h4 : r2.ways.items.val.length = r1.ways.items.val.length := by
+      · have h4 : r2.ways.items.val.length = full.ways.items.val.length := by
           simpa using congrArg List.length h3
         have := hrec.2.2.2
         unfold recSize at this ⊢

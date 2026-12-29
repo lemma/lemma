@@ -1268,22 +1268,24 @@ theorem visit_spec {roots : Place → Prop}
           ∃ ys, xs' = xs ++ ys ∧ r.2.1.work.val.map (·.val) = M.work.val.map (·.val) ++ ys
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.machine.Machine.visit
-  simp only [direct_record,Std.bind_assoc,uncurry,bind_ok]
+  simp only [uncurry]
   have hlt := hI.lt _ hid
   obtain ⟨ρ, hρ⟩ : ∃ ρ, ps[id.val]? = some ρ := ⟨_, List.getElem?_eq_getElem hlt⟩
   have hcl : FromRoots (c.widening c.ann) roots k ρ := hI.closes _ hid ρ hρ
   have hreach := hcl.reached subset
   refine spec_bind (QueryGraph.place_of_table hW.table hρ) ?_
   intro p hp
+  obtain ⟨_,complete,_⟩ := spec_imp_exists (record_spec hS hT he hrep hδ hW hwf hp hreach)
+  simp only [dependencies_eq complete,Std.bind_assoc,uncurry,bind_ok]
   refine spec_bind (record_spec hS hT he hrep hδ hW hwf hp hreach) ?_
   rintro ⟨r1, W1, heap1⟩ hr1
 
   cases r1 with
   | Err s =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_err, spec_ok]
+    simp only [dependencies,core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_err, spec_ok]
     exact hr1
   | Ok rc =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    simp only [dependencies,core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     obtain ⟨ps1, a, hst1, -, hrr, ha, hwl⟩ := hr1
     obtain ⟨-, -, -, ⟨rs, ys, hrs, hys, hrsl, hreads⟩, hglob⟩ := hrr
     rw [hys.1] at hwl

@@ -47,6 +47,7 @@ simulate Lemma.eval.context.Ctx.try_factors_dimension_loop
   Lemma.eval.query.world.try_named_loop
   Lemma.eval.query.world.try_named
   Lemma.eval.query.world.World.try_rule_id
+  Lemma.eval.query.world.World.copy_record
   Lemma.eval.query.world.World.try_recall
   Lemma.eval.query.world.try_insts_of_loop.body
   Lemma.eval.query.world.try_insts_of_loop

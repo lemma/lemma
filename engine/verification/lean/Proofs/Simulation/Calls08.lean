@@ -12,6 +12,7 @@ public import Proofs.Simulation.Calls07
 
 set_option maxRecDepth 100000
 
+simulate Lemma.eval.query.world.World.try_top_record
 simulate Lemma.eval.query.world.World.pick_rules
   Lemma.eval.query.world.World.body_rules
   Lemma.eval.query.world.World.pending_read

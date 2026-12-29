@@ -63,7 +63,7 @@ theorem MergeHost.start_run (b : MergeHost host m live word entry)
       (IdSet.try_new directIds) := by
   intro state prior here paid
   obtain ⟨s,res⟩ := b.empty_decision width here paid
-  refine ⟨_,.start b.wordSize,s,?_⟩
+  refine ⟨_,.empty,s,?_⟩
   rcases res with ⟨a,ca,sa,pa,da⟩ | stop
   · exact .inl ⟨a,ca,sa,pa,by simp only [direct_new_ids,da,bind_ok]⟩
   · exact .inr stop

@@ -291,7 +291,12 @@ theorem sourced_caps (F : FamWorld w c.ann) (hs : Seen w w₀ c.ann S) (B : Boun
       exact (elems_le hs B hwf hm h2 h4 h5 he).trans hC.elems
   · rcases hRn ρ with h | ⟨i, r, h4, h5, h6⟩
     · rw [h] at ht; cases ht
-    · exact (hE.2.1 i r h5 h6).all (K0.recs i ρ r h4 h5 h6).1 t ht
+    · obtain ⟨full,res,rep⟩ := K0.recs i ρ r h4 h5 h6
+      have valid : ElemsOk nodes w₀ c.ann S heap full := by
+        rcases res with ⟨_,rfl⟩ | ⟨_,_,j,p,_,done,get,_,_,rfl⟩
+        · exact hE.2.1 i _ h5 h6
+        · exact hE.2.1 j.val p done get
+      exact valid.all rep.1 t ht
   · by_cases h : ρ ∈ ps
     · obtain ⟨i, hi⟩ := List.getElem?_of_mem h
       have hil : i < wd.prev.val.length := by
@@ -415,11 +420,17 @@ theorem advance_size_priced (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRus
       (by omega) fun h => a1 fun s e => h s (by cases e; rfl)
     exact post_residual (post_ok.mpr ⟨g, d, hg0, hd0, f1, m1, f2⟩)
   replace a1 := a1 fun s h => by cases h
-  obtain ⟨ps1, n, M, K1, hrc, -, -⟩ := hr
-  obtain ⟨hcap, hok⟩ := sourced_caps hS.fam hs B hC K0 hRn hE hm K1.wf hrc
+  obtain ⟨ps1, n, M, K1, ⟨full,res,empty,hrc⟩, -, -⟩ := hr
+  obtain ⟨hcap, hok⟩ : RecCap C heap1.cells.val rc ∧ ElemsOk nodes w₀ c.ann S heap1 rc := by
+    obtain ⟨cap,valid⟩ := sourced_caps hS.fam hs B hC K0 hRn hE hm K1.wf hrc
+    have fields := res.fields
+    rcases res with ⟨_,rfl⟩ | shared
+    · exact ⟨cap,valid⟩
+    · refine ⟨⟨fields.1 ▸ cap.rep,by simp [empty shared.1]⟩,?_⟩
+      simp [ElemsOk,empty shared.1]
   have hπ1 := QueryWays.pre_get M.step.places hπ
   obtain ⟨pi, -, hpi, -⟩ := spec_imp_exists (placeTable_place_spec K1.core.table hπ1)
-  refine post_bind (post_and (post_spec (compare_spec hS ⟨K1, hπ1, hg, hpi⟩ (fun hc => hag hc π) hrc.exact))
+  refine post_bind (post_and (post_spec (compare_spec hS ⟨K1, hπ1, hg, hpi⟩ (fun hc => hag hc π) (r := rc) (fun hc => res.accepting hc ▸ hrc.exact)))
     (eval_query_world_World_compare z1.caps id rc)) ?_
   rintro ⟨r1, W2, ⟨⟩⟩ ⟨hr1, e2, z2⟩
   dsimp only at hr1

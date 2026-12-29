@@ -8,7 +8,34 @@ nav_order: 65
 
 These measurements cover shipping, pricing and order processing. Each evaluation starts with a loaded plan, builds the request from inline inputs and reads the terminal rule. Planning and explanation costs are reported separately.
 
-## Evaluation latency
+## Prepared evaluation on 29 December 2026
+
+On these three exact-rational workloads, Lemma and hand-written Python had comparable latency. Lemma took about 5% less time for pricing, 13% more for shipping and 18% more for order processing. All 60 rule outputs agreed.
+
+| Workload | Lemma | Python |
+| --- | ---: | ---: |
+| Shipping | 7.40 µs | 6.54 µs |
+| Pricing | 19.71 µs | 20.77 µs |
+| Order processing | 43.34 µs | 36.60 µs |
+
+Each figure is the median of seven run medians on logical CPU 6, with 100 warmups and 10,000 individually timed calls per run. The two implementations alternated which ran first. Lemma used the optimized benchmark build of the working tree based on `17fcd63a`. Both sides constructed inputs inside the timed call. Lemma evaluated all root members and read the terminal result. Python computed the terminal rule’s dependencies.
+
+### Public dependency queries
+
+These timings include evaluation with a prepared plan and reading both `open()` and `known()` on the terminal result. The growth benchmark checks the result after timing. The 10,000-item column gives the median of three runs. The smaller sizes each had one run.
+
+| Workload | 1,000 items | 2,000 items | 10,000 items |
+| --- | ---: | ---: | ---: |
+| Invoice total | 32 ms | 60 ms | 363 ms |
+| Recursive component chain | 55 ms | 112 ms | 580 ms |
+| Rate lookup | 67 ms | 139 ms | 741 ms |
+| Missing rate key | 63 ms | 131 ms | 778 ms |
+
+## Detailed measurements from 14 December 2026
+
+The remaining sections describe the earlier run, including its own latency baseline for the explanation comparison.
+
+### Evaluation latency
 
 Times are in microseconds per request. Core evaluates all root members. Python computes the dependencies of the terminal rule. Both use exact rational arithmetic for these fixtures. A Python / Core ratio below 1 means Python took less time.
 

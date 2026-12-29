@@ -49,6 +49,7 @@ simulate Lemma.eval.query.world.World.late_pending
   Lemma.eval.query.world.World.try_ensure_loop
   Lemma.eval.query.world.World.try_ensure
   Lemma.eval.query.world.World.try_record
+  Lemma.eval.query.world.World.try_dependencies
   Lemma.eval.query.world.World.changes
   Lemma.eval.query.machine.Machine.try_follows
   Lemma.eval.query.machine.Requireds.try_hold_loop.body

@@ -725,11 +725,21 @@ pub struct Index {
     pub slots: Vec<usize>,
 }
 
+#[inline]
+/// Power-of-two tables use the low bits. Saturated and other table sizes use the remainder.
+pub fn hash_slot(h: usize, n: usize) -> usize {
+    if n & (n - 1) == 0 {
+        h & (n - 1)
+    } else {
+        h % n
+    }
+}
+
 /// The slot where a run of slots from the slot of a hash has its first empty slot.
 #[inline]
 pub fn empty_slot(slots: &[usize], h: usize) -> usize {
     let n = slots.len();
-    let mut k = h % n;
+    let mut k = hash_slot(h, n);
     let mut steps = 0;
     while steps < n && slots[k] != 0 {
         k = if k + 1 == n { 0 } else { k + 1 };
@@ -940,7 +950,7 @@ impl Heap {
     /// The id of a cell that the heap has equal to a draft.
     pub fn find(&self, d: Draft) -> Option<usize> {
         let n = self.index.slots.len();
-        let mut k = hash_draft(d) % n;
+        let mut k = hash_slot(hash_draft(d), n);
         let mut found = None;
         let mut steps = 0;
         while found.is_none() && steps < n && self.index.slots[k] != 0 {
@@ -1506,6 +1516,15 @@ mod tests {
     use crate::ir::syntax::Ty;
     use crate::math::rationals::Rational;
     use std::mem::size_of;
+
+    #[test]
+    fn probe_starts_at_the_hash_residue_for_doubled_and_saturated_tables() {
+        for size in [1, 2, 15, 16, 17, 128, 1 << (usize::BITS - 1), usize::MAX] {
+            for hash in [0, 1, size - 1, size, usize::MAX - 1, usize::MAX] {
+                assert_eq!(super::hash_slot(hash, size), hash % size);
+            }
+        }
+    }
 
     #[test]
     fn measured_values_publish_both_ranges_and_the_id_together() {

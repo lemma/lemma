@@ -19,6 +19,7 @@ import all Proofs.Query.StableWideSolve
 import all Proofs.Query.QueryWork
 import all Proofs.Query.RustWorldNew
 import all Proofs.Query.PendingSolution
+import all Proofs.Query.DependencyCall
 import all Proofs.Query.ClosureFollow
 import all Proofs.Query.ClosureDirect
 import all Proofs.Query.WorldRounds

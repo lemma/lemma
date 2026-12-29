@@ -218,8 +218,8 @@ impl KeyGraph {
 /// The nodes of a key graph that are reached from its start along a key, per key asked about and
 /// per key above it: the nodes of a key are those that its last part leads to from the nodes of
 /// the key above it, so the keys of many rows share the work for the path to their list.
-struct Spelling {
-    graph: KeyGraph,
+pub(crate) struct Spelling {
+    pub(crate) graph: KeyGraph,
     outs: Vec<Vec<usize>>,
     /// A path to its position in `sets`.
     index: PathIndex,
@@ -227,7 +227,7 @@ struct Spelling {
 }
 
 impl Spelling {
-    fn try_new<M: IndexBuffer + PathBuffer + TableBuffer<Vec<usize>> + Slot<IdSet>>(
+    pub(crate) fn try_new<M: IndexBuffer + PathBuffer + TableBuffer<Vec<usize>> + Slot<IdSet>>(
         graph: KeyGraph,
         host: &mut M,
     ) -> Result<Spelling, Stop> {
@@ -266,7 +266,7 @@ impl Spelling {
     }
 
     /// The graph spells a key, given as a path.
-    fn try_spells<M: IndexBuffer + PathBuffer + Slot<IdSet>>(
+    pub(crate) fn try_spells<M: IndexBuffer + PathBuffer + Slot<IdSet>>(
         &mut self,
         heap: &Heap,
         path: usize,

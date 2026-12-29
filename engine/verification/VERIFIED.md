@@ -78,6 +78,14 @@ serialized bytes to these Rust values is not proven.
   that makes these calls and builds their inputs stays trusted, with the host
   and its history at each call, the places and instances that it passes, and
   the state that it keeps after a call that stops.
+* [Nested units](../src/runtime/unit_paths.rs) can use a separate total memo
+  for root dependency requests. A path through supplied rows can use the
+  root's positive literal size when both sites have the same definition.
+  The runtime accepts a query using that memo only if Core's graph matcher
+  finds every consulted list key in the known graph. Otherwise it queries
+  the original request. Evaluation and explanations use the supplied paths.
+  The Lean theorems apply to each Core call under its own request premises.
+  Equivalence of the runtime's two request representations is outside extraction.
 
 The full `cargo run -p xtask -- verified` gate passed on 25 December 2026,
 including graph pruning, the public query output and veto inspection.

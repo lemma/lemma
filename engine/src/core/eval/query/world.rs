@@ -125,10 +125,15 @@ impl<M: Storage> RecordBuffer for M {
 
 /// The outcome table and missing operands belong to the same run as the records they read.
 pub(super) trait ReadBuffer: RecordBuffer + Slot<Place> {
+    fn operand(&mut self, world: &mut World, p: Place) -> Result<Rep, Halt>;
     fn provide(&mut self, reps: &mut ReadReps, p: Place, rep: Rep) -> Result<(), Stop>;
 }
 
 impl ReadBuffer for Direct {
+    fn operand(&mut self, world: &mut World, p: Place) -> Result<Rep, Halt> {
+        world.rep(p, self)
+    }
+
     fn provide(&mut self, reps: &mut ReadReps, p: Place, rep: Rep) -> Result<(), Stop> {
         reps.give(p, rep);
         Ok(())
@@ -136,6 +141,14 @@ impl ReadBuffer for Direct {
 }
 
 impl<M: Storage> ReadBuffer for M {
+    fn operand(&mut self, world: &mut World, p: Place) -> Result<Rep, Halt> {
+        let id = world.try_rule_id(p, self)?;
+        if !world.finished[id] {
+            return Err(Halt::Need(p));
+        }
+        allocated(world.table.record(id).rep.try_copy(self))
+    }
+
     fn provide(&mut self, reps: &mut ReadReps, p: Place, rep: Rep) -> Result<(), Stop> {
         reps.try_give(p, rep, self)
     }
@@ -2175,9 +2188,9 @@ impl<'c> World<'c> {
         reps: &mut ReadReps,
         host: &mut M,
     ) -> Result<bool, Halt> {
-        match self.try_recall(p, host) {
-            Ok(r) => {
-                allocated(host.provide(reps, p, r.rep))?;
+        match host.operand(self, p) {
+            Ok(rep) => {
+                allocated(host.provide(reps, p, rep))?;
                 self.gives = self.gives.saturating_add(1);
                 Ok(true)
             }

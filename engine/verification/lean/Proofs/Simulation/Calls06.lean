@@ -17,6 +17,9 @@ simulate Lemma.eval.query.astep.lists.keys_of_lists_loop.body
   Lemma.eval.query.astep.lists.first_outcomes_loop.body
   Lemma.eval.query.astep.lists.first_outcomes_loop
   Lemma.eval.query.astep.lists.first_outcomes
+  Lemma.eval.query.astep.lists.request_row_keys_loop.body
+  Lemma.eval.query.astep.lists.request_row_keys_loop
+  Lemma.eval.query.astep.lists.request_row_keys
   Lemma.eval.query.astep.lists.try_keyed
   Lemma.eval.query.astep.lists.lookup_keys_loop0.body
   Lemma.eval.query.astep.lists.lookup_keys_loop0

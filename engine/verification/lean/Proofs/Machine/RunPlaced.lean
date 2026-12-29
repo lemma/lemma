@@ -38,7 +38,7 @@ def PlacedInv (named : NamedModel) (ctx : eval.context.Ctx) (c : Ctx) (E : List 
     (∀ π ∈ pL, HasEntry es π ∧
       (∀ l b, π.expr.bodyOp? = some (l, b) → HasEntry es ⟨π.frame, l⟩) ∧ π ∈ qL) ∧
     (∀ (k : Nat) (π : Place), k < st.2.2.2.2.2.val → qL[k]? = some π → π ∈ pL) ∧
-    (∀ π ∈ pL, ∀ π', PlacedStep c es π π' → π' ∈ qL) ∧
+    (∀ π ∈ pL, ∀ π', PlacedStep c es π π' → SweepEdge c es qL π π') ∧
     (∀ π ∈ psR, π ∈ qL) ∧ st.2.2.1.val.length ≤ psR.length + pL.length * E.length ∧
     pL.length ≤ st.2.2.2.2.2.val ∧
     st.2.2.2.1.keep = true ∧ st.2.2.2.1.key.val = c.prog.maxKey ∧
@@ -274,7 +274,7 @@ theorem run_placed_loop_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : 
           rcases List.mem_append.mp hx with hx | hx
           · rw [hnew]; exact (hpl x hx).append
           · have hπ' : PlacedIn c es' π := by rw [hnew]; exact hπP.append
-            exact placedIn_of_step hπ' hhas1 ((hiff x).mp (hasub x hx))
+            exact placedIn_of_step hπ' hhas1 (hiff.sound x (hasub x hx))
         · intro x hx
           rcases List.mem_append.mp hx with hx | hx
           · obtain ⟨h1, h2, h3⟩ := hpE x hx
@@ -291,13 +291,16 @@ theorem run_placed_loop_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : 
         · intro x hx x' hstep
           rcases List.mem_append.mp hx with hx | hx
           · obtain ⟨h1, h2, -⟩ := hpE x hx
-            rw [hnew] at hstep
-            exact List.mem_append_left _ (hclos x hx x' (PlacedStep.antimono hA h1 h2 hstep))
+            rw [hnew] at hstep ⊢
+            exact ((hclos x hx x' (PlacedStep.antimono hA h1 h2 hstep)).append new).enlarge
+              (fun _ m => List.mem_append_left _ m)
           · simp only [List.mem_singleton] at hx; subst hx
-            rcases hacl x' ((hiff x').mpr hstep) with h | h
+            refine (hiff.cover x' hstep).enlarge ?_
+            intro y hy
+            rcases hacl y hy with h | h
             · exact List.mem_append_right _ h
             · rcases List.mem_append.mp h with h | h
-              · exact List.mem_append_left _ (hpE x' h).2.2
+              · exact List.mem_append_left _ (hpE y h).2.2
               · simp only [List.mem_singleton] at h; subst h
                 exact List.mem_append_left _ hπq
         · intro x hx; exact List.mem_append_left _ (hroot x hx)
@@ -321,7 +324,7 @@ theorem run_placed_loop_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : 
         intro π hπ
         refine placed_least hA (S := fun x => x ∈ qL) (fun x hx => hroot x (hroots x hx)) ?_ ?_ hπ
         · intro x x' hx _ hst
-          exact hclos x (hdone x hx) x' hst
+          exact sweep_closed hA (fun y hy => hclos y (hdone y hy)) hx hst
         · intro x ts t e Φ hx _ _ _
           exact (hpE x (hdone x hx)).1
       refine ⟨active, es, hext, ?_, henv, hsub, hcl, fun π hπ => ?_⟩

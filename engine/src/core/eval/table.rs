@@ -9,7 +9,7 @@ use crate::plan::occurrences::Direct;
 use crate::plan::typing::Slot;
 
 /// Index entries and their ordered positions share the caller's storage.
-pub(super) trait IndexBuffer: Slot<usize> {
+pub(crate) trait IndexBuffer: Slot<usize> {
     fn index(&mut self) -> Result<KeyTable, Stop>;
     fn remember(
         &mut self,

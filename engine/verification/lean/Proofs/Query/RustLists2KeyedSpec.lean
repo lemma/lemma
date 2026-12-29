@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.DirectOperators
 
-public import Proofs.Query.KeyDirectSpec
+public import Proofs.Query.KeyBatch
 
 /-! **`keyed_spec`**, the whole `keyed` of `astep/lists.rs` (`unique` and `index`).
 
@@ -89,7 +89,7 @@ theorem keyed_with_storage {M : Type} {buf : SearchBuffer M} {step : SearchStep 
     (Q : PlaceAt w A look.ctx.program.exprs.nodes.val heap place ⟨Φ, x⟩)
     (hl : ExprRep look.ctx.program.exprs.nodes.val lI.val l)
     (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
-    (hcap : heap.cells.val.length ≤ heapRoom) :
+    (hcap : heap.cells.val.length ≤ heapRoom) (hmore : more.val.length ≤ heapRoom) :
     lists.try_keyed buf step rows frames reps entries heap look place lI more state ⦃ r =>
       (live r.2.2.2 ∧ directKeyed heap look place lI more = ok (r.1,r.2.1,r.2.2.1) ∧
         KeyedPost look.ctx.program.exprs.nodes.val w A heap gv ⟨Φ,x⟩ ⟨Φ,l⟩ more
@@ -123,28 +123,50 @@ theorem keyed_with_storage {M : Type} {buf : SearchBuffer M} {step : SearchStep 
     rw [hte, bind_ok, hls, bind_ok]
     refine spec_bind (collect_with_storage (more := more) F0 P Q hx' hρl hcap
       hlv (repLists_nodup hw hval) ht cost budget calls.fits calls.bound calls.row start) ?_
-    rintro ⟨r1,heap1,run,mid⟩ (⟨active,collect,hK,limit,herr,hev,hno⟩ | ⟨reason,no,stop⟩)
+    rintro ⟨r1,heap1,run,mid⟩ (⟨active,collect,hK,suspended,limit,herr,hev,hno⟩ | ⟨reason,no,stop⟩)
     case inr =>
       dsimp only at no
       subst r1
-      simp only [uncurry,QueryWorld.branch_err',bind_ok,QueryWorld.from_residual_err',spec_ok]
+      simp only [uncurry,spec_ok]
       exact .inr ⟨reason,rfl,stop⟩
     dsimp only at collect
     simp only [QueryWorld.branch_ok',bind_ok,hte,hls] at eq
     erw [collect,bind_ok] at eq
     simp only [uncurry] at eq
-    dsimp only at hK herr hev hno
+    dsimp only at hK suspended herr hev hno
     simp only [Std.uncurry_apply_pair]
     cases r1 with
     | Err e' =>
-      simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
-      simp only [QueryWorld.branch_err',bind_ok,QueryWorld.from_residual_err',uncurry] at eq
-      exact .inl ⟨active,eq.symm,hK, fun e'' he => by cases he; exact herr e' rfl, fun res hres => by cases hres⟩
+      cases e' with
+      | Stop reason =>
+        simp only [bind_ok,uncurry] at eq
+        exact (spec_ok _).mpr (.inl ⟨active,eq.symm,hK,
+          fun e he => by cases he; exact herr _ rfl, fun res hres => by cases hres⟩)
+      | Need first =>
+        obtain ⟨id,v,ts,one,fixed,may,rep,list,added⟩ := suspended first rfl
+        have len : lists.len = 1#usize := by
+          have : lists.val.length = 1 := by rw [one]; rfl
+          scalar_tac
+        have pick : Slice.index_usize lists 0#usize = ok id := by simp [Slice.index_usize,one]
+        simp only [bind_ok,len,↓reduceIte,pick] at eq ⊢
+        refine spec_bind (calls.suspend F0 P Q hx' hρl fixed may rep list hK added
+          active hmore (herr (.Need first) rfl)) ?_
+        rintro ⟨r,dst,out,next⟩ (⟨alive,call,kept,post⟩ | ⟨reason,no,stop⟩)
+        case inr =>
+          dsimp only at no
+          subst r
+          simp only [uncurry,QueryWorld.branch_err',bind_ok,QueryWorld.from_residual_err',spec_ok]
+          exact .inr ⟨reason,rfl,stop⟩
+        dsimp only at call post
+        erw [call,bind_ok] at eq
+        cases r <;>
+          simp only [uncurry,QueryWorld.branch_err',QueryWorld.branch_ok',bind_ok,
+            QueryWorld.from_residual_err',spec_ok] at eq ⊢ <;>
+          exact .inl ⟨alive,eq.symm,kept,fun e he => by cases he; exact post,fun res hres => by cases hres⟩
     | Ok u =>
-      simp only [QueryWorld.branch_ok', bind_ok]
       have hlr := alloc.vec.Vec.len_val run.reads
       obtain ⟨r2,room,hr2⟩ := spec_imp_exists (table_step_room_spec (alloc.vec.Vec.len run.reads))
-      simp only [QueryWorld.branch_ok',bind_ok,room] at eq
+      simp only [bind_ok,room] at eq
       rw [room,bind_ok]
       cases r2 with
       | Err e' =>
@@ -371,7 +393,7 @@ theorem keyed_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
       KeyedPost look.ctx.program.exprs.nodes.val w A heap gv ⟨Φ, x⟩ ⟨Φ, l⟩ more r ⦄ := by
   obtain ⟨cost,budget,flow⟩ := direct_keys P hcap hmore place Φ x l
   unfold Lemma.Link.QueryLists.directKeyed
-  refine spec_bind (keyed_with_storage flow trivial F0 P Q hl hx hcap) ?_
+  refine spec_bind (keyed_with_storage flow trivial F0 P Q hl hx hcap hmore) ?_
   rintro ⟨res,h,m,s⟩ (⟨_,_,post⟩ | ⟨_,_,fail⟩)
   · exact (spec_ok _).mpr post
   · exact fail.elim

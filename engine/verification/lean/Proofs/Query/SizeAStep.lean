@@ -108,19 +108,6 @@ theorem eval_query_astep_strict_fold {c : eval.context.Ctx} {rs : eval.query.ast
 
 open Lemma.Link.QueryTable eval.query.astep plan.occurrences.Direct.Insts
 
-theorem eval_query_astep_need_all (rs : ReadReps)
-    (ps : Slice eval.outcome.Place) (more : alloc.vec.Vec eval.outcome.Place) :
-    Post (eval.query.astep.try_need_all
-      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place) rs ps more ()) fun r =>
-      OnStop r.1 False ∧ r.2.1.val.length ≤ more.val.length + ps.val.length := by
-    unfold eval.query.astep.try_need_all eval.query.astep.try_need_all_loop
-    refine post_loop (fun x => x.2.2.2.val ≤ ps.val.length ∧
-      x.1.val.length ≤ more.val.length + x.2.2.2.val) ⟨by simp,by simp⟩ ?_
-    rintro ⟨dst,⟨⟩,first,k⟩ ⟨a1,a2⟩
-    cases first <;> simp only [eval.query.astep.try_need_all_loop.body,core.option.Option.is_none,
-      plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,Std.bind_assoc,uncurry,bind_ok,
-      eval.query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch] <;> size_auto
-
 theorem projection_places_size (c : eval.context.Ctx) (h : eval.heap.Heap)
     (l : Usize) (js : Slice Usize) :
     Post (project_places Lemma_irEvalCellsFrameBuffer

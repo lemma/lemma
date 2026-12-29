@@ -58,7 +58,7 @@ theorem MergeHost.required_union (b : MergeHost host m live word entry)
     cases d with
     | All => exact MergeRun.pure _
     | Keys y =>
-      exact (b.tracked_union_run width left right few room).keys.transfer (by key_calls) (by key_calls)
+      exact b.tracked_union_run width left right few room
 
 theorem MergeHost.required_inter (b : MergeHost host m live word entry)
     (width : m.bits = Usize.numBits) (left : Tracks collect h a S)

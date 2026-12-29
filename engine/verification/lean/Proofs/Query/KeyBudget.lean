@@ -30,6 +30,7 @@ theorem StepAt.checked_keyed {M : Type} {host : storage.Storage M}
     (hl : ExprRep ctx.program.exprs.nodes.val lI.val t)
     (cap : h.cells.val.length ≤ heapRoom) (hmore : more.val.length ≤ heapRoom)
     (layout : KeyRoom m place stride dense witness w ⟨ctx,rr⟩ h gv R Φ t cost budget bound)
+    (pending : more.val.length + budget + 1 ≤ bound)
     (limits : SearchLimits w.ctx ⟨Φ,x⟩ m.bits word place dense witness
       (h.cells.val.length + 6 * budget) budget more.val.length N L U)
     (b : MergeHost host m live word entry)
@@ -53,8 +54,8 @@ theorem StepAt.checked_keyed {M : Type} {host : storage.Storage M}
           reason = .Refused ∧ ∃ before bytes after, xs = before ++ .allocate bytes :: after ∧
             m.grants (prior ++ before) bytes = false) ⦄ := by
   refine spec_mono (keyed_with_storage
-    (b.key_calls strict slots reps rows outcomes entries width H.reps layout ?_)
-    (ScanActive.start here paid) H.reps.env.fam H.reps H.place hl hx cap) ?_
+    (b.key_calls strict slots reps rows outcomes entries width H.reps layout pending ?_)
+    (ScanActive.start here paid) H.reps.env.fam H.reps H.place hl hx cap hmore) ?_
   · intro dst ds F added len given q state xs active grants
     have seen : Searched w w₀ A S ⟨Φ,x⟩ (modeOf' .Pass) gv F :=
       ⟨H.seen,(fun h => nomatch h),H.sets,fun e mem => H.sets _ (given e mem)⟩

@@ -57,6 +57,7 @@ theorem element_with_storage {M : Type} {rows : eval.cells.RowBuffer M}
          heap look v k run () = ok (r.1,r.2.1,r.2.2.1,()) ∧
        Kept look.ctx.program.exprs.nodes.val heap r.2.1 ∧ CellsTo heap r.2.1 2 ∧
        r.2.1.cells.val.length ≤ heap.cells.val.length + 2 + (elemVals (repOf R) t).length * c.prog.maxKey ∧
+       (r.2.1.cells.val.length ≤ heap.cells.val.length + 2 ∨ (∀ ρ ∈ t.reads, ρ ∈ gv)) ∧
        (∀ e, r.1 = .Err e →
         HaltOf look.ctx.program.exprs.nodes.val r.2.1 (KeyMiss gv R c.prog t) e) ∧
        (r.1 = .Ok () → r.2.2.1.every = (run.every && elemOk c.prog (repOf R) t) ∧
@@ -86,7 +87,7 @@ theorem element_with_storage {M : Type} {rows : eval.cells.RowBuffer M}
   cases r0 with
   | Err e =>
     simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
-    exact .inl ⟨active,trivial,hg1,hc1,by omega,(fun _ he => by cases he; cases hr0; rfl),fun h => by cases h⟩
+    exact .inl ⟨active,trivial,hg1,hc1,by omega,.inl size,(fun _ he => by cases he; cases hr0; rfl),fun h => by cases h⟩
   | Ok _ =>
   have hrl : run.reads.val.length ≤ heapRoom := by simpa using hr0
   have hbig : 4294967295 ≤ Usize.max := by scalar_tac
@@ -118,7 +119,7 @@ theorem element_with_storage {M : Type} {rows : eval.cells.RowBuffer M}
     refine spec_mono (finish mid active hgiv xs hxs run (by simpa [Thunk.reads] using hrun1) false) ?_
     rintro ⟨res,dst,rn,next⟩ ⟨ext,hc,le,⟨valid,ordinary,err,done⟩ | stop⟩
     · dsimp only at *
-      refine .inl ⟨valid,ordinary,hg1.trans ext,by unfold CellsTo at *; omega,by omega,?_,?_⟩
+      refine .inl ⟨valid,ordinary,hg1.trans ext,by unfold CellsTo at *; omega,by omega,.inr hgiv,?_,?_⟩
       · intro e he
         exact (err e he).mono (heapExtends_refl _) (fun σ h => ⟨h.1,.inr ⟨hgiv,h.2⟩⟩)
       · intro ok
@@ -135,7 +136,7 @@ theorem element_with_storage {M : Type} {rows : eval.cells.RowBuffer M}
     | Err q =>
       obtain ⟨rfl, hq⟩ := (herr2 q).mp rfl
       simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
-      refine .inl ⟨active,trivial,hg1,hc1,by omega,(fun e' he' => ?_), fun h => by cases h⟩
+      refine .inl ⟨active,trivial,hg1,hc1,by omega,.inl size,(fun e' he' => ?_), fun h => by cases h⟩
       cases he'
       exact ⟨_, hp, hq, Or.inl (by simp [Thunk.reads])⟩
     | Ok val =>
@@ -168,7 +169,7 @@ theorem element_with_storage {M : Type} {rows : eval.cells.RowBuffer M}
     refine spec_mono (finish last paid hgiv xs (List.forall₂_map_right_iff.mpr hxs) _ hrun2 b) ?_
     rintro ⟨res,dst,rn,next⟩ ⟨ext,hc,le,⟨valid,ordinary,err,done⟩ | stop⟩
     · dsimp only at *
-      refine .inl ⟨valid,ordinary,hg1.trans ext,by unfold CellsTo at *; omega,by omega,?_,?_⟩
+      refine .inl ⟨valid,ordinary,hg1.trans ext,by unfold CellsTo at *; omega,by omega,.inr hgiv,?_,?_⟩
       · intro e he
         exact (err e he).mono (heapExtends_refl _) (fun σ h => ⟨h.1,.inr ⟨hgiv,h.2⟩⟩)
       · intro ok

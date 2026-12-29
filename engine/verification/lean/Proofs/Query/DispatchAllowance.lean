@@ -147,7 +147,7 @@ theorem StepAt.dispatch_space (H : StepAt w w₀ A S ctx rr h gv R loc π N W L 
     · intro t eq
       exact ⟨_,budget,bound,H.key_room B enough rows start (by omega) (by omega)
         space.count cell space.places (lt_of_le_of_lt (Nat.mul_le_mul_right _ (le_max_right _ _)) space.reps),
-        enough.smaller_search start (by omega)⟩
+        by simp [alloc.vec.Vec.new]; omega, enough.smaller_search start (by omega)⟩
     · intro t ks eq
       exact lt_of_le_of_lt (Nat.mul_le_mul_right _ (by omega)) stride
     · intro es eq

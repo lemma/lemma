@@ -56,6 +56,7 @@ theorem list_with_storage {M : Type} {rows : eval.cells.RowBuffer M}
         plan.occurrences.Direct.Insts.Lemma_irEvalCellsFrameBuffer directIds
         (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place) directReps heap look v run () =
           ok (r.1,r.2.1,r.2.2.1,()) ∧ Kept look.ctx.program.exprs.nodes.val heap r.2.1 ∧
+      (2 ≤ cost → r.2.1.cells.val.length ≤ heap.cells.val.length + ts.length * cost) ∧
       (r.1 = .Ok () → r.2.2.1.every = true →
         r.2.1.cells.val.length ≤ heap.cells.val.length + ts.length * cost ∧
         r.2.2.1.reads.val.length ≤ ts.length * cost) ∧
@@ -107,13 +108,13 @@ theorem list_with_storage {M : Type} {rows : eval.cells.RowBuffer M}
           (readRepsRep_mono hg.1 hrr) (valueRep_mono (nodesMono_refl _) hg.1 hv) hts ht hrn
           (by omega) (hKP t (List.mem_of_getElem? ht))
           (calls k t h _ ht hg added (read hev1)) active) ?_
-        rintro ⟨r, heap1, run1,next⟩ (⟨valid,ordinary,hg1,hc1,le,herr,hok⟩ | ⟨reason,no,stop⟩)
+        rintro ⟨r, heap1, run1,next⟩ (⟨valid,ordinary,hg1,hc1,le,picked,herr,hok⟩ | ⟨reason,no,stop⟩)
         case inr =>
           dsimp only at no
           subst r
           simp only [uncurry,QueryWorld.branch_err',bind_ok,QueryWorld.from_residual_err',spec_ok]
           exact .inr ⟨reason,rfl,stop⟩
-        dsimp only at valid ordinary hg1 hc1 le herr hok
+        dsimp only at valid ordinary hg1 hc1 le picked herr hok
         simp only [Std.uncurry_apply_pair]
         have hg' := hg.trans hg1
         simp only [hev1,hlt,↓reduceIte,hat,ordinary,uncurry,bind_ok] at same
@@ -121,7 +122,14 @@ theorem list_with_storage {M : Type} {rows : eval.cells.RowBuffer M}
         | Err e =>
           simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
           simp only [QueryWorld.branch_err',bind_ok,QueryWorld.from_residual_err'] at same
-          refine .inl ⟨valid,same.symm,hg',(fun bad => by cases bad),(fun e' he' => ?_), fun h => by cases h⟩
+          refine .inl ⟨valid,same.symm,hg',?_,(fun bad => by cases bad),(fun e' he' => ?_), fun h => by cases h⟩
+          · intro two
+            have step := Nat.mul_le_mul_right cost hlt'
+            rw [Nat.succ_mul] at step
+            rcases picked with early | given
+            · omega
+            have := bound t (List.mem_of_getElem? ht) given
+            omega
           cases he'
           exact (herr e rfl).mono (heapExtends_refl _) fun σ hσ =>
             ⟨t, List.mem_of_getElem? ht, hσ⟩
@@ -160,11 +168,11 @@ theorem list_with_storage {M : Type} {rows : eval.cells.RowBuffer M}
         have hkn : k.val = ts.length := by scalar_tac
         rw [hkn, List.take_length] at hrn hall
         simp only [hev1,hlt,↓reduceIte,bind_ok] at same
-        exact .inl ⟨active,same.symm,hg,(fun _ e => by rw [← hkn]; exact ⟨added,read e⟩),
+        exact .inl ⟨active,same.symm,hg,(fun _ => by rwa [← hkn]),(fun _ e => by rw [← hkn]; exact ⟨added,read e⟩),
           fun e h => (by cases h), fun _ => Or.inl ⟨hev1, hrn, hall⟩⟩
     · simp only [hev1, Bool.false_eq_true, ↓reduceIte, spec_ok]
       simp only [hev1,Bool.false_eq_true,↓reduceIte,bind_ok] at same
-      exact .inl ⟨active,same.symm,hg,(fun _ bad => bad.elim),
+      exact .inl ⟨active,same.symm,hg,(fun _ => added.trans (Nat.add_le_add_left (Nat.mul_le_mul_right _ (by omega)) _)),(fun _ bad => bad.elim),
         fun e h => (by cases h), fun _ => Or.inr ⟨hev1, t, List.mem_of_mem_take ht, hlk,
         hno⟩⟩
   · refine ⟨first,by simp, Kept.refl hpe.2.2.1 hpe.2.2.2.2.1, by dsimp only; omega, start, by simp, by simp [hrun.1.length_eq], Or.inl ⟨hev, ?_, ?_⟩⟩

@@ -16,6 +16,7 @@ mod row_index;
 mod rows;
 mod source;
 mod storage;
+mod unit_paths;
 pub(crate) mod value;
 pub use value::{RangeEndpoints, Requirement, ResultValue, Value, Violation};
 
@@ -407,6 +408,7 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
             heap,
             memo,
             total: false,
+            unit_paths: unit_paths::UnitPaths::Unchecked,
             roots,
         };
         if !deferred {
@@ -454,6 +456,7 @@ pub struct Response<P> {
     heap: Heap,
     memo: Memo,
     total: bool,
+    unit_paths: unit_paths::UnitPaths,
     roots: Vec<Place>,
     // Compiler-only demand mode interns member frames individually. Fully
     // evaluated runtime answers keep their ordered vector for direct lookup.
@@ -821,6 +824,9 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
         root: Place,
         host: &mut impl eval::storage::Storage,
     ) -> Result<(KeyGraph, KeyGraph), RequestError> {
+        if let Some(graphs) = self.shared_query(root, host)? {
+            return Ok(graphs);
+        }
         self.ensure_total_on(host)?;
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
         Ok(eval::query::try_query(
@@ -864,6 +870,13 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
         root: Place,
         host: &mut impl eval::storage::Storage,
     ) -> Result<RequiredKeys, RequestError> {
+        // Required keys concern every accepting request, independent of
+        // which supplied lists an amount in this request consults.
+        if let Some(keys) = self.shared_units(root, host, |ctx, heap, memo, _, host| {
+            eval::query::try_required(ctx, heap, memo, root, host)
+        })? {
+            return Ok(keys);
+        }
         self.ensure_total_on(host)?;
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
         Ok(eval::query::try_required(

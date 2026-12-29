@@ -45,8 +45,14 @@ theorem direct_key_union_writes (a b : KeySet) : Post (KeySet.try_union directId
     | All => exact post_ok.mpr ⟨_,rfl⟩
     | Keys y =>
       unfold KeySet.try_union
-      refine written (direct_union_writes x y) fun _ => ?_
-      simp [uncurry,core.result.Result.Insts.CoreOpsTry.branch,post_ok,Writes]
+      refine post_bind (post_true _) fun empty _ => ?_
+      cases empty
+      · refine post_bind (direct_insert_writes x y) ?_
+        rintro ⟨r,s,⟨⟩⟩ ⟨flag,eq⟩
+        change r = _ at eq
+        subst r
+        simp [uncurry,core.result.Result.Insts.CoreOpsTry.branch,post_ok,Writes]
+      · exact post_ok.mpr ⟨_,rfl⟩
 
 theorem direct_key_inter_writes (a b : KeySet) : Post (KeySet.try_inter directIds a b ()) Writes := by
   cases a with

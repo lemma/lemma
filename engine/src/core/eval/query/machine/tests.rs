@@ -1155,6 +1155,53 @@ fn decision_sets_preserve_order_and_stop_at_each_refused_growth() {
 }
 
 #[test]
+fn required_union_keeps_the_prefix_buffer_and_only_reserves_new_members() {
+    use super::KeySet;
+    use crate::eval::query::table::IdSet;
+    use crate::eval::storage::Reservations;
+
+    let mut prefix = IdSet::new();
+    let mut suffix = IdSet::new();
+    for id in (0..32).rev() {
+        prefix.insert(id);
+    }
+    for id in 16..96 {
+        suffix.insert(id);
+    }
+    let merged = Reservations::check_prefixes(|host| {
+        KeySet::try_union(
+            KeySet::Keys(prefix.copy()),
+            KeySet::Keys(suffix.copy()),
+            host,
+        )
+    });
+    let KeySet::Keys(keys) = merged else {
+        panic!("union of finite keys must be finite")
+    };
+    assert_eq!(keys.items, (0..32).rev().chain(32..96).collect::<Vec<_>>());
+
+    let mut host = Reservations {
+        sizes: vec![13],
+        grants: 1,
+    };
+    let original = keys.items.as_ptr();
+    let first =
+        KeySet::try_union(KeySet::Keys(IdSet::new()), KeySet::Keys(keys), &mut host).unwrap();
+    let KeySet::Keys(same) = KeySet::try_union(first, KeySet::Keys(prefix), &mut host).unwrap()
+    else {
+        panic!("adding a subset keeps the finite keys")
+    };
+    assert_eq!(same.items.as_ptr(), original);
+    assert_eq!(host.sizes, [13]);
+    assert!(
+        KeySet::try_union(KeySet::Keys(same), KeySet::All, &mut host)
+            .unwrap()
+            .is_all()
+    );
+    assert_eq!(host.sizes, [13]);
+}
+
+#[test]
 fn selection_uses_value_viability_without_dropping_inspection_or_shared_inputs() {
     // When the guard selects the product, its missing factor and final
     // cause coexist. The same factor can still change a different arm.

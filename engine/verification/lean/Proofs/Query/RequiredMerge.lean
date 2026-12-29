@@ -38,11 +38,30 @@ theorem MergeHost.tracked_union_run (b : MergeHost host m live word entry)
     (width : m.bits = Usize.numBits) (left : Tracks collect h (.Keys x) S)
     (right : Tracks collect h (.Keys y) T)
     (few : 2 * h.cells.val.length ≤ bound) (room : bound + 2 ≤ Usize.max) :
-    MergeRun m live bound (IdSet.try_union (table.IndexBuffer.Blanket host) x y)
-      (IdSet.try_union QueryTable.directIds x y) := by
+    MergeRun m live bound
+      (query.machine.KeySet.try_union (table.IndexBuffer.Blanket host) (.Keys x) (.Keys y))
+      (query.machine.KeySet.try_union QueryTable.directIds (.Keys x) (.Keys y)) := by
   obtain ⟨xs,hx,cx⟩ := tracked_ids left
   obtain ⟨ys,hy,cy⟩ := tracked_ids right
-  exact b.union_run width hx hy (by omega) room
+  obtain ⟨empty,test,_⟩ := spec_imp_exists (idSet_is_empty_spec hx)
+  cases empty
+  swap
+  · intro state prior active paid
+    refine ⟨[],.empty,state,.inl ⟨.Keys y,?_,by simpa using active,by simpa using paid,?_⟩⟩ <;>
+      simp [query.machine.KeySet.try_union,test]
+  intro state prior active paid
+  obtain ⟨writes,bill,next,run⟩ := b.decision_rows (other := y) width active paid hx
+    0#usize false (by simp [idSetRep_length hy]; omega) room
+  refine ⟨writes,bill,next,?_⟩
+  rcases run with ⟨changed,dst,checked,alive,passed,ordinary⟩ | ⟨reason,dst,checked,stop⟩
+  · refine .inl ⟨.Keys dst,?_,alive,passed,?_⟩ <;>
+      simp [query.machine.KeySet.try_union,test,IdSet.try_insert_all,checked,ordinary,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch]
+  · refine .inr ⟨reason,?_,stop⟩
+    simp [query.machine.KeySet.try_union,test,IdSet.try_insert_all,checked,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from]
 
 theorem MergeHost.tracked_meet_run (b : MergeHost host m live word entry)
     (width : m.bits = Usize.numBits) (left : Tracks collect h (.Keys x) S)

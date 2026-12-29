@@ -3188,6 +3188,59 @@ fn list_body_violations_keep_their_kind_and_pay_for_each_intermediate_index() {
 }
 
 #[test]
+fn ready_rows_request_distinct_missing_keys_in_one_suspension() {
+    use crate::eval::storage::Reservations;
+
+    let ko = keyed_ops();
+    let request = Request::new();
+    let ctx = Ctx::new(&ko.p, &request);
+    for expr in [ko.unique, ko.index] {
+        Reservations::check_prefixes(|host| {
+            let mut heap = Heap::new();
+            let root = make_instance(&mut heap, 0, 0, Vec::new());
+            let frame = make_frame(&mut heap, root, Some(0));
+            let at = |expr| Place { frame, expr };
+            let (i1, j1) = inst(&mut heap, 2, 1);
+            let (i2, j2) = inst(&mut heap, 2, 2);
+            let r1 = thunk_ready(&mut heap, value_of(j1));
+            let r2 = thunk_ready(&mut heap, value_of(j2));
+            let pending = thunk_pending(&mut heap, ko.x[0], frame);
+            let rows = value_list(&mut heap, vec![r1, r2, r1, pending]);
+            let mut world = World::new();
+            world.set(at(ko.l), vec![Outcome::Val(rows)]);
+            let supplied = key_place(ctx, &mut heap, i1, 0);
+            world.set(supplied, vec![num(&mut heap, 42)]);
+            let reps = world.reps(&heap);
+            let mut more = vec![at(expr)];
+            let first = match super::lists::try_keyed(
+                &mut heap,
+                super::Look { ctx, reps: &reps },
+                at(expr),
+                ko.l,
+                &mut more,
+                host,
+            ) {
+                Err(Halt::Stop(reason)) => return Err(reason),
+                Err(Halt::Need(p)) => p,
+                Ok(_) => panic!("BUG: three row keys are still missing"),
+            };
+            let position = |p: Place| (p.frame, p.expr);
+            assert_eq!(position(first), position(key_place(ctx, &mut heap, i1, 1)));
+            assert_eq!(
+                more.into_iter().map(position).collect::<Vec<_>>(),
+                [
+                    at(expr),
+                    key_place(ctx, &mut heap, i2, 0),
+                    key_place(ctx, &mut heap, i2, 1),
+                ]
+                .map(position)
+            );
+            Ok(())
+        });
+    }
+}
+
+#[test]
 fn keyed_rows_keep_candidate_order_and_share_one_reservation_history() {
     use crate::eval::storage::Reservations;
 

@@ -708,7 +708,17 @@ pub(super) fn try_keyed<
         any_top: rep.is_top(),
         every: true,
     };
-    keys_of_lists(heap, look, rep.lists(), &mut run, host)?;
+    match keys_of_lists(heap, look, rep.lists(), &mut run, host) {
+        Ok(()) => (),
+        Err(Halt::Stop(reason)) => return Err(Halt::Stop(reason)),
+        Err(Halt::Need(first)) => {
+            let lists = rep.lists();
+            if lists.len() == 1 {
+                request_row_keys(heap, look, lists[0], first, more, host)?;
+            }
+            return Err(Halt::Need(first));
+        }
+    }
     step_room(run.reads.len())?;
     if !run.every {
         return Ok(allocated(Gathered::try_new(host))?.into_result());
@@ -778,6 +788,47 @@ fn first_outcomes<M: super::WitnessBuffer + Slot<Entry>>(
         i += 1;
     }
     Ok(entries)
+}
+
+/// Collect missing keys of ready rows in order. A pending element can
+/// change which instances are possible, so leave it to the ordinary walk.
+fn request_row_keys<M: FrameBuffer + IndexBuffer + Slot<Place>>(
+    heap: &mut Heap,
+    look: Look,
+    v: usize,
+    first: Place,
+    more: &mut Vec<Place>,
+    host: &mut M,
+) -> Result<(), Halt> {
+    let span = match heap.cells[v] {
+        Cell::List(span) => span,
+        _ => return Ok(()),
+    };
+    let mut keys = allocated(Gathered::try_new(host))?;
+    allocated(keys.try_read(first, host))?;
+    // A suspension can enqueue one additional place per list element.
+    // Remaining keys are discovered when the ordinary walk resumes.
+    let mut remaining = span.len;
+    let mut i = 0;
+    while i < span.len {
+        let thunk = heap.ids_of(span)[i];
+        let value = match thunk_read(heap, thunk) {
+            Ok(x) => x,
+            Err(_) => break,
+        };
+        let instance = match instance_of_value(heap, value) {
+            Some(x) => x,
+            None => break,
+        };
+        let places = key_places(look.ctx, heap, instance, host)?;
+        if places.len() > remaining {
+            break;
+        }
+        remaining -= places.len();
+        allocated(try_read_places(&mut keys, &places, host))?;
+        i += 1;
+    }
+    super::try_need_all(look.reps, &keys.reads, more, host)
 }
 
 /// The elements and the keys of each list.

@@ -979,6 +979,31 @@ fn add_sizes<M: FrameBuffer + IndexBuffer + Slot<Place>>(
     }
 }
 
+/// A forwarded value is swept at its producer. The producer must already
+/// be in the outgoing queue and precede this entry in the memo, so repeated
+/// forwarding always reaches a place that performs the sweep.
+fn forwards_value(memo: &Memo, p: Place, outgoing: &[Place]) -> bool {
+    if outgoing.is_empty() {
+        return false;
+    }
+    let Some(after) = memo.index_of(p) else {
+        panic!("BUG: a visited place has a memo entry");
+    };
+    let Outcome::Val(value) = memo.entries[after].outcome else {
+        return false;
+    };
+    let Some(before) = memo.index_of(outgoing[0]) else {
+        return false;
+    };
+    if before >= after {
+        return false;
+    }
+    match memo.entries[before].outcome {
+        Outcome::Val(other) => value == other,
+        Outcome::Violation(_) => false,
+    }
+}
+
 /// Run the machine from a place of the request, and give the places of the request that it gives
 /// (Lean `PlacedStep`): the places its rule may read (`rule_places`, `add_element_places`), and
 /// the places its value gives (`add_value_places`).
@@ -993,6 +1018,9 @@ fn placed_from<M: TotalHost>(
     let mut next = host.visit(ctx, heap, memo, trail, p)?;
     let mut places = try_rule_places(ctx, memo, trail, p, &mut next)?;
     let mut last = add_element_places(ctx, heap, memo, trail, &mut places, p, next)?;
+    if forwards_value(memo, p, &places.places) {
+        return Ok((places.places, last));
+    }
     let places = add_value_places(ctx, heap, memo, places, p, &mut last)?;
     Ok((places.places, last))
 }
@@ -1104,6 +1132,34 @@ mod tests {
             assert_eq!(frame_positions(&heap, p.frame), [i + 1]);
             assert_eq!(frame_binder(&heap, p.frame, 0), Some(rows[i]));
         }
+    }
+
+    #[test]
+    fn only_a_queued_earlier_producer_can_take_over_a_value_sweep() {
+        use super::{forwards_value, Entry, Memo, Outcome};
+        let mut memo = Memo::new();
+        let at = |frame| Place { frame, expr: 0 };
+        for (frame, outcome) in [
+            Outcome::Val(7),
+            Outcome::Violation(7),
+            Outcome::Val(8),
+            Outcome::Val(7),
+            Outcome::Val(7),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            memo.push(Entry {
+                place: at(frame),
+                outcome,
+            });
+        }
+        assert!(forwards_value(&memo, at(3), &[at(0)]));
+        for other in [1, 2, 3, 4, 5] {
+            assert!(!forwards_value(&memo, at(3), &[at(other)]));
+        }
+        assert!(!forwards_value(&memo, at(3), &[]));
+        assert!(!forwards_value(&memo, at(1), &[at(0)]));
     }
 
     #[test]

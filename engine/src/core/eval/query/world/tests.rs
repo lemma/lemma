@@ -1686,6 +1686,40 @@ fn a_new_place_pads_once_and_record_reads_preserve_the_reservation_prefix() {
 }
 
 #[test]
+fn a_finished_scalar_operand_does_not_allocate_for_its_dependencies() {
+    use super::ReadBuffer;
+    use crate::eval::storage::Reservations;
+
+    let mut exprs = Exprs::new();
+    let price = num(&mut exprs, 18);
+    let qty = num(&mut exprs, 3);
+    let total = exprs.intern(Node::Prim(Op::Mul, vec![price, qty]));
+    let program = prepared(
+        exprs,
+        vec![def(vec![member(0, num_ty(), total)])],
+        no_annotations(),
+    );
+    let request = Request::new();
+    let ctx = Ctx::new(&program, &request);
+    for kind in [Kind::Widening, Kind::Accepting] {
+        let mut heap = Heap::new();
+        let root = ctx.root_places(&mut heap)[0];
+        let mut world = World::new(ctx, kind);
+        let id = world.ensure(&mut heap, root).unwrap();
+        assert_eq!(world.table.record(id).reads.len(), 2);
+        let mut host = Reservations {
+            sizes: vec![13],
+            grants: 1,
+        };
+        let Ok(rep) = host.operand(&mut world, root) else {
+            panic!("reading a finished scalar must not request storage");
+        };
+        assert!(Rep::same(&rep, &world.table.record(id).rep));
+        assert_eq!(host.sizes, [13]);
+    }
+}
+
+#[test]
 fn operand_reservations_follow_missing_and_cached_reads_in_order() {
     use crate::eval::outcome::same_place;
     use crate::eval::paths::Followed;

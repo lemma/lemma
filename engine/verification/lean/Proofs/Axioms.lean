@@ -522,6 +522,11 @@ missing report. -/
 #print axioms Lemma.Ir.Execution.MergeHost.read_bodies
 #print axioms Lemma.Ir.Execution.MergeHost.checked_elementwise
 #print axioms Lemma.Size.StepAt.checked_keyed
+#print axioms Lemma.Size.key_batch
+#print axioms Lemma.Link.QueryLists.BatchCalls.scan
+#print axioms Lemma.Link.QueryLists.KeyCalls.suspend
+#print axioms Lemma.Ir.sweep_closed
+#print axioms Lemma.Machine.forwards_value_spec
 #print axioms Lemma.Ir.Execution.MergeHost.list_violation
 #print axioms Lemma.Ir.Execution.MergeHost.checked_body_row
 #print axioms Lemma.Ir.Execution.checked_body_batch
@@ -562,6 +567,7 @@ missing report. -/
 #print axioms Lemma.Link.WorldEnsure.run_body_using
 #print axioms Lemma.Link.WorldEnsure.run_astep_using
 #print axioms Lemma.Link.WorldEnsure.world_astep_spec
+#print axioms Lemma.Ir.Execution.RecordHost.checked_operand
 #print axioms Lemma.Ir.Execution.RecordHost.checked_give
 #print axioms Lemma.Ir.Execution.RecordHost.checked_give_loop
 #print axioms Lemma.Ir.Execution.checked_snapshot

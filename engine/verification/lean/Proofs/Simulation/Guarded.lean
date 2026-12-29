@@ -51,6 +51,10 @@ import all Proofs.Query.RustAStepGiven
 import all Proofs.Query.RustSearchProject
 import all Proofs.Query.RustLists1EndSpec
 import all Proofs.Query.KeyFlow
+import all Proofs.Query.KeyBatchQueue
+import all Proofs.Query.KeyBatchScan
+import all Proofs.Query.KeyBatch
+import all Proofs.Query.SizeKeyBatch
 import all Proofs.Query.KeyDirectSpec
 import all Proofs.Query.RustLists2KeyedSpec
 import all Proofs.Query.RustLists2LookupSpec

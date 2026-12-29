@@ -111,7 +111,23 @@ theorem direct_keys (P : RepsAt w A look heap gv R) (hcap : heap.cells.val.lengt
   have size : ∀ ρ ∈ gv, (R ρ).rep.size + 2 ≤ Usize.max := fun ρ h => by
     have := given_size P.reps ρ h
     omega
-  refine ⟨cost,stepRoom * cost,?_,bound,?_,?_,?_,?_,?_,?_⟩
+  refine ⟨cost,stepRoom * cost,?_,?_,bound,?_,?_,?_,?_,?_,?_⟩
+  · constructor
+    · exact fun _ _ _ _ _ => direct_fields _ _ _ _
+    · rintro ⟨⟩ h g p π _ hw hg hp
+      obtain ⟨dst,read,_⟩ := spec_imp_exists (gathered_read_spec hn hw hg hp (by simp; scalar_tac))
+      refine ⟨(),.inl ⟨dst,?_,trivial,read⟩⟩
+      change eval.query.astep.Gathered.try_read directIds (Lemma_irPlanTypingSlot eval.outcome.Place) g p () = _
+      rw [direct_read,read,bind_ok]
+    · rintro ⟨⟩ h g rs ps πs _ hw hg hp _ room
+      obtain ⟨_,call,dst,rfl,_⟩ := spec_imp_exists (try_read_places_spec hn hw hp hg room)
+      refine ⟨(),.inl ⟨dst,call,trivial,?_⟩⟩
+      simp only [directReadPlaces,call,uncurry,bind_ok,plan.types.copied]
+    · intro s ps active _ v p dst len push
+      obtain ⟨t,⟨store,valid⟩ | ⟨_,_,_,bad⟩⟩ :=
+        direct_store _ s active (keys := v) (p := p) (dst := dst) len push
+      · exact ⟨t,.inl ⟨store,valid⟩⟩
+      · exact bad.elim
   · intro v ts id _ _ _ hv ht
     exact Nat.mul_le_mul_right _ (asList_len_of_small P.env.small hv ht)
   · intro vI v ts k t h n _ _ _ _ _ _ kept _ _
@@ -165,7 +181,7 @@ theorem keyed_collect_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
   refine spec_mono (collect_with_storage (more := more) (live := fun _ => True)
     (denied := fun _ _ => False) F P Q hx hρl hcap hs hnd hb cost budget flow.fits
       flow.bound flow.row trivial) ?_
-  rintro r (⟨_,_,kept,_,post⟩ | ⟨_,_,fail⟩)
+  rintro r (⟨_,_,kept,_,_,post⟩ | ⟨_,_,fail⟩)
   · exact ⟨kept,post⟩
   · exact fail.elim
 

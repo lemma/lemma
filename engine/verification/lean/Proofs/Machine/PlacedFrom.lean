@@ -2,6 +2,7 @@ module
 public import Proofs.Machine.PlacedAdd
 public import Proofs.Machine.TotalModel
 public import Proofs.Machine.PlacedSem
+public import Proofs.Machine.ForwardValue
 public import Proofs.Machine.TypedFacts
 public import Proofs.Machine.SweepPlace
 public import Proofs.Machine.ScanCore
@@ -15,7 +16,8 @@ public import Proofs.CommonRust
 it gives (`PlacedStep`): the places its rule reads, which the machine kept when it made the entry,
 and the parts of its expression in its frame (`rule_places`), the body of a list operator in the
 frame of each element of its list (`add_element_places`), and the places that its value gives and
-the sizes of the units of the instances inside it (`add_value_places`). -/
+the sizes of the units of the instances inside it (`add_value_places`). An earlier queued
+producer can supply the value edges. The closed queue contains every `PlacedStep` edge. -/
 
 @[expose] public section
 
@@ -753,8 +755,8 @@ theorem mayRead_iff {c : Ctx} {es1 es2 : List Entry} {π0 π : Place} (hA2 : IsA
       exact .read hs' hr
     · exact .part hx
     · exact .element hb hl hv ht
-/-- `placed_from`: the run from a place of the request and the places that it gives
-(`PlacedStep`). It stops only for the work. -/
+/-- `placed_from`: the run from a place of the request and the queue covering its
+`PlacedStep` edges directly or through an earlier producer. It stops only for the work. -/
 theorem placed_from_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
     {E es0 : List Entry} {π0 : Place} {heap : eval.heap.Heap} {memo : eval.outcome.Memo}
     {p : eval.outcome.Place} (hdet : Determinism c) (hE : IsAnswer c E)
@@ -795,7 +797,7 @@ theorem placed_from_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
         (∀ l b, π0.expr.bodyOp? = some (l, b) → HasEntry es ⟨π0.frame, l⟩) ∧
         ∃ ps, List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.1) pair.1.val ps ∧
           ps.Nodup ∧ (∀ π ∈ ps, ∃ e ∈ E, e.place = π) ∧ ps.length ≤ 3 * (Usize.max / 4) ∧
-          ∀ π, π ∈ ps ↔ PlacedStep c es π0 π ⦄ := by
+          SweepEdges c es ps π0 ⦄ := by
   have hA0 : IsAnswer c es0 := henv.2.2.2.2.2.2.1
   have hle0 := ofEntries_le_ref hdet hA0 hE hsub
   have hπE : ∃ (i : Nat) (e : Entry), E[i]? = some e ∧ e.place = π0 := by
@@ -961,6 +963,20 @@ theorem placed_from_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       (FoundBy c w π ∨ SizedBy c w π) → ∃ e ∈ E, e.place = π :=
     fun w π hw h => hstep π (Or.inr ⟨w, hw, h⟩)
   have hp2 := Lemma.Link.HeapSpec.heapExtends_place hext2 hp1
+  obtain ⟨forward,decision,src⟩ := spec_imp_exists
+    (forwards_value_spec hn henv2.2.1.2.2.1 hm2 hA2.1 hp2 he2
+      (outgoing := alloc.vec.Vec.deref places1.places) (ps := ps2) (by rw [deref_val]; exact hps2.1))
+  simp only [decision, bind_ok]
+  cases forward
+  swap
+  · simp only [↓reduceIte, spec_ok]
+    refine ⟨alive, es2, ⟨new1 ++ new2, by rw [hnew2, hnew1, List.append_assoc]⟩,
+      HeapSpec.heapExtends_trans hext1 hext2, ⟨el, helnd, helE, helO, by omega⟩,
+      henv2, hk2,
+      ⟨htk2.1.trans htk1.1, htk2.2.1.trans htk1.2.1, named.ext_trans htk1.2.2 htk2.2.2⟩,
+      hinv2, hsub2, hcl2, he2, hop2, ps2, hps2.1, hnd2, hps2E, by omega, ?_⟩
+    exact SweepEdges.forward (fun π => by rw [hmem2 π, hmem1 π, hmr π]) (src rfl)
+  simp only [Bool.false_eq_true, ↓reduceIte]
   obtain ⟨reader,link,frames,search⟩ := model.values alive
   obtain ⟨⟨res3, heap3, last⟩, call3, post⟩ := spec_imp_exists
     (add_value_places_spec reader u2 link.start (W := W) henv2.2.1 henv2.1 henv2.2.2.2.2.2.2.2.1
@@ -998,7 +1014,8 @@ theorem placed_from_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
     · exact hps2E π h
     · obtain ⟨w, hw, h⟩ := h
       exact hin2 w π hw h
-  · intro π
+  · apply SweepEdges.direct
+    intro π
     rw [hmem π, hmem2 π, hmem1 π, PlacedStep, hmr π]
 
 /-- A value of an answer each entry of which is for a place of the request, or read by a later one,

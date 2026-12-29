@@ -14,16 +14,16 @@ impl From<Stop> for RequestError {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::verified::eval::{
         request::Request,
         storage::{self, Storage},
     };
 
-    struct RefuseAfter {
-        remaining: usize,
-        calls: usize,
+    pub(in crate::runtime) struct RefuseAfter {
+        pub(in crate::runtime) remaining: usize,
+        pub(in crate::runtime) calls: usize,
     }
 
     impl Storage for RefuseAfter {

@@ -21,13 +21,12 @@ theorem provide_eq (w : World) (p : outcome.Place) (rs : query.astep.ReadReps) :
         ok (.Ok true,{t with gives := n},next,())
       | .Err (.Need _) => ok (.Ok false,t,rs,())
       | .Err (.Stop s) => ok (.Err (.Stop s),t,rs,())) := by
-  unfold World.try_give_rep directRep directRecall
-  simp only [Std.bind_assoc]
+  unfold World.try_give_rep
+  simp only [Lemma_irEvalQueryWorldReadBuffer.operand, rep_eq, Std.bind_assoc]
   congr 1
-  funext ⟨r,t,⟨⟩⟩
+  funext ⟨r,t⟩
   cases r with
-  | Err e => cases e <;> simp only [uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch,
-      WorldEnsure.from_halt]
+  | Err e => cases e <;> simp only [uncurry, bind_ok]
   | Ok v =>
     simp only [uncurry, Lemma_irEvalQueryWorldReadBuffer.provide, Std.bind_assoc, bind_ok,
       query.astep.lists.allocated, core.result.Result.Insts.CoreOpsTry.branch]

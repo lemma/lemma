@@ -427,9 +427,16 @@ impl KeySet {
         }
     }
 
-    fn try_union<M: IndexBuffer>(a: &KeySet, b: &KeySet, host: &mut M) -> Result<KeySet, Stop> {
+    fn try_union<M: IndexBuffer>(a: KeySet, b: KeySet, host: &mut M) -> Result<KeySet, Stop> {
         match (a, b) {
-            (KeySet::Keys(x), KeySet::Keys(y)) => Ok(KeySet::Keys(IdSet::try_union(x, y, host)?)),
+            (KeySet::Keys(mut x), KeySet::Keys(y)) => {
+                // Both inputs are temporary. Keep the first nonempty prefix in place.
+                if x.is_empty() {
+                    return Ok(KeySet::Keys(y));
+                }
+                x.try_insert_all(&y, host)?;
+                Ok(KeySet::Keys(x))
+            }
             _ => Ok(KeySet::All),
         }
     }
@@ -712,7 +719,7 @@ impl Requireds {
         let space = allocated(host.fresh(parts.len()))?;
         let places = fill_places(p.frame, &parts, space);
         let strict = self.try_union_of(world, &places, host)?;
-        allocated(KeySet::try_union(&own, &strict, host))
+        allocated(KeySet::try_union(own, strict, host))
     }
 
     /// The set by the rule of the form of a place: `given`, `bound`, `name`, `binder`, `and`, `or`,
@@ -810,7 +817,7 @@ impl Requireds {
         let mut i = 0;
         while need.is_none() && i < ps.len() {
             match self.try_get(world, ps[i], host) {
-                Ok(s) => acc = allocated(KeySet::try_union(&acc, &s, host))?,
+                Ok(s) => acc = allocated(KeySet::try_union(acc, s, host))?,
                 Err(x) => need = Some(x),
             }
             i += 1;
@@ -897,7 +904,7 @@ impl Requireds {
             host,
         )?;
         let common = allocated(KeySet::try_inter(&body, rest, host))?;
-        allocated(KeySet::try_union(&cond, &common, host))
+        allocated(KeySet::try_union(cond, common, host))
     }
 
     /// The places of some whose set is not computed yet.
@@ -948,7 +955,7 @@ impl Requireds {
             return Err(Halt::Need(first));
         }
         let all = self.try_inter_of(world, &ps, host)?;
-        allocated(KeySet::try_union(&operand, &all, host))
+        allocated(KeySet::try_union(operand, all, host))
     }
 }
 

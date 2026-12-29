@@ -143,6 +143,10 @@ theorem collect_with_storage {M : Type} {rows : eval.cells.RowBuffer M}
           (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place) directReps heap look s
           { reads := alloc.vec.Vec.new eval.outcome.Place, any_top := b, every := true } () =
           ok (r.1,r.2.1,r.2.2.1,()) ∧ Kept look.ctx.program.exprs.nodes.val heap r.2.1 ∧
+      (∀ first, r.1 = .Err (.Need first) →
+        ∃ (id : Usize) (v : Value) (ts : List Thunk), s.val = [id] ∧ ¬ Late.MayBePresent w ⟨Φ,l⟩ ∧
+          Late.MayOut w ⟨Φ,l⟩ (.val v) ∧ ValueRep look.ctx.program.exprs.nodes.val heap id.val v ∧
+          v.asList? = some ts ∧ r.2.1.cells.val.length ≤ heap.cells.val.length + budget) ∧
       (r.1 = .Ok () → r.2.2.1.every = true →
         r.2.1.cells.val.length ≤ heap.cells.val.length + budget ∧
         r.2.2.1.reads.val.length ≤ budget) ∧
@@ -182,7 +186,7 @@ theorem collect_with_storage {M : Type} {rows : eval.cells.RowBuffer M}
   · -- the list place may be present: no list
     have hbt : b = true := hb.mpr (hA.top.mpr hm)
     subst hbt
-    refine keys_of_lists_spec state heap look s _ (Or.inl ⟨?_, .inl ⟨start,empty _ ?_,Kept.refl hw P.env.small,by simp,
+    refine keys_of_lists_spec state heap look s _ (Or.inl ⟨?_, .inl ⟨start,empty _ ?_,Kept.refl hw P.env.small,by simp,by simp,
       fun e he => (by cases he), fun u _ _ => ⟨[], .nil, .topList hm rfl⟩,
       fun u _ h => (by cases h)⟩⟩)
     all_goals rw [repLists_top hA hm] at hs; exact List.forall₂_nil_right_iff.mp hs
@@ -194,7 +198,7 @@ theorem collect_with_storage {M : Type} {rows : eval.cells.RowBuffer M}
   have hpu : ∀ o o', Late.MayOut w ⟨Φ, l⟩ o → Late.MayOut w ⟨Φ, l⟩ o' → o = o' := fun _ _ => pinned F hgl hm
   rcases pinned_lists hA hm hpu hnd with hnil | ⟨v, ts, hv1, hts, hpin, -⟩
   · -- no list
-    refine keys_of_lists_spec state heap look s _ (Or.inl ⟨?_, .inl ⟨start,empty _ ?_,Kept.refl hw P.env.small,by simp,
+    refine keys_of_lists_spec state heap look s _ (Or.inl ⟨?_, .inl ⟨start,empty _ ?_,Kept.refl hw P.env.small,by simp,by simp,
       fun e he => (by cases he), fun u _ _ => ⟨[], .nil, .fixed hm (by simp) fun v ts h1 h2 => ?_⟩,
       fun u _ h => (by cases h)⟩⟩)
     iterate 2
@@ -213,7 +217,7 @@ theorem collect_with_storage {M : Type} {rows : eval.cells.RowBuffer M}
         (fun t ht hrd j hj =>
           keyed_inst_keys F hx Q.good hl hts ht ((mem_elemVals P.recs hrd).mp hj))
         cost (fun t _ => bound t) (fun k t h n => calls vI v ts k t h n hρl hm hl hvI hts) start) ?_⟩)
-    rintro ⟨r1, heap1, run, next⟩ (⟨valid,ordinary,hK,size,herr,hok⟩ | stop)
+    rintro ⟨r1, heap1, run, next⟩ (⟨valid,ordinary,hK,grew,size,herr,hok⟩ | stop)
     case inr => exact .inr stop
     refine .inl ⟨valid,?_,?_⟩
     · obtain ⟨_,call,rfl⟩ := spec_imp_exists (keys_of_lists_spec
@@ -227,7 +231,11 @@ theorem collect_with_storage {M : Type} {rows : eval.cells.RowBuffer M}
       exact call
     dsimp only at hK herr hok ⊢
     have hlt : ts.length ≤ stepRoom := asList_len_of_small P.env.small hvI hts
-    refine ⟨hK,?_,fun e he => ?_, fun u hu hev => ?_, fun u hu hev => ?_⟩
+    refine ⟨hK,?_,?_,fun e he => ?_, fun u hu hev => ?_, fun u hu hev => ?_⟩
+    · intro first missing
+      have two := bound (.ready (.bool true)) (by simp [Thunk.reads])
+      exact ⟨vI,v,ts,hs',hm,hl,hvI,hts,(grew (by omega)).trans
+        (Nat.add_le_add_left (fits v ts vI hρl hm hl hvI hts) _)⟩
     · intro ok every
       obtain ⟨hc,hr⟩ := size ok every
       have := fits v ts vI hρl hm hl hvI hts

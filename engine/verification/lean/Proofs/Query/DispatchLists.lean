@@ -66,6 +66,7 @@ structure ListLayout (b : ListHost host m live word place dense witness)
     (bound + 1) * 96 < 2 ^ (m.bits - 1) ∧ bound * place.val < 2 ^ (m.bits - 1)
   keyed : ∀ t, x = .unique t ∨ x = .index t → ∃ cost budget bound,
     KeyRoom m place b.stride dense witness w ⟨ctx,rr⟩ h gv R Φ t cost budget bound ∧
+    more.val.length + budget + 1 ≤ bound ∧
     SearchLimits w.ctx ⟨Φ,x⟩ m.bits word place dense witness
       (h.cells.val.length + 6 * budget) budget more.val.length N L U
   lookup : ∀ t ks, x = .lookup t ks → (3 * U + 4) * b.stride.val < 2 ^ (m.bits - 1)
@@ -125,10 +126,10 @@ theorem StepAt.keyed_dispatch (hl : ExprRep ctx.program.exprs.nodes.val lI.val l
       h ⟨ctx,rr⟩ loc lI more state ⦃ OperatorEnded m live prior
         (fun z => directKeyed h ⟨ctx,rr⟩ loc lI more = ok z ∧
           AStepPost ctx.program.exprs.nodes.val w A h gv ⟨Φ,x⟩ more z) ⦄ := by
-  obtain ⟨_,_,_,room,search⟩ := layout.keyed l hx
+  obtain ⟨_,_,_,room,pending,search⟩ := layout.keyed l hx
   obtain ⟨flag,choice⟩ : ∃ flag : Bool, (x = .unique l ∧ flag = false) ∨ (x = .index l ∧ flag = true) :=
     hx.elim (fun h => ⟨false,.inl ⟨h,rfl⟩⟩) (fun h => ⟨true,.inr ⟨h,rfl⟩⟩)
-  refine spec_mono (H.checked_keyed choice hl cap hmore room search b.merge b.strict a.slots
+  refine spec_mono (H.checked_keyed choice hl cap hmore room pending search b.merge b.strict a.slots
     a.reps a.rows a.outcomes a.entries b.choices b.entries b.width here paid b.physical) ?_
   rintro ⟨r,dst,out,next⟩ ⟨xs,ax,⟨alive,grants,done⟩ | stop⟩
   · exact ⟨xs,ax,.inl ⟨alive,grants,done.1,astepPost_keyed hx done.2⟩⟩

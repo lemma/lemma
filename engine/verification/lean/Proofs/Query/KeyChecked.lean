@@ -58,6 +58,7 @@ theorem MergeHost.key_calls {cell item header size dense witness : Usize}
     (entries : SlotsAt outcome.Entry host m live dense)
     (width : m.bits = Usize.numBits) (P : RepsAt w A look h gv R)
     (layout : KeyRoom m place stride dense witness w look h gv R Φ t cost budget bound)
+    (pending : more.val.length + budget + 1 ≤ bound)
     (search : ∀ (dst : heap.Heap) (ds : alloc.vec.Vec outcome.Entry) (F : List Entry),
       dst.cells.val.length ≤ h.cells.val.length + 6 * budget → ds.val.length ≤ budget →
       (∀ e ∈ F, e.place ∈ gv) →
@@ -73,7 +74,27 @@ theorem MergeHost.key_calls {cell item header size dense witness : Usize}
   have base := layout.base
   have start : 16 * 8 < 2 ^ (m.bits - 1) := lt_of_le_of_lt (by decide) layout.items
   have hn := P.env.wf.1.1
-  refine ⟨layout.fits,layout.charge,?_,?_,?_,?_,?_,?_⟩
+  refine ⟨?_,layout.fits,layout.charge,?_,?_,?_,?_,?_,?_⟩
+  · constructor
+    · intro dst inst count total few
+      exact strict.key_fields slots width _ _ (by omega)
+        (lt_of_le_of_lt (Nat.mul_le_mul_right _ (by omega)) layout.cells)
+        (lt_of_le_of_lt (by decide) layout.items)
+        (lt_of_le_of_lt (Nat.mul_le_mul_right _ (by omega)) layout.places)
+    · rintro s dst g p π ⟨xs,ax,active,grants⟩ hw hg hp
+      obtain ⟨ys,ay,next,run⟩ := b.gather_read slots width active grants hn hw hg hp
+        (by simp; omega) room layout.cells start layout.places
+      rcases run with ⟨out,save,ready,paid,read⟩ | ⟨reason,discard,no,stop⟩
+      · exact ⟨next,.inl ⟨out,save,ScanActive.extend ax ⟨ys,ay,ready,paid⟩,read⟩⟩
+      · exact ⟨next,.inr ⟨reason,discard,no,ScanDenied.extend ax ⟨ys,ay,stop⟩⟩⟩
+    · rintro s dst g rs ps πs ⟨xs,ax,active,grants⟩ hw hg hp few _
+      obtain ⟨ys,ay,next,run⟩ := b.read_bodies slots width active grants hn hw hp hg
+        (by omega) room layout.cells start layout.places
+      rcases run with ⟨out,save,ready,paid,read⟩ | ⟨reason,discard,no,stop⟩
+      · exact ⟨next,.inl ⟨out,save,ScanActive.extend ax ⟨ys,ay,ready,paid⟩,read⟩⟩
+      · exact ⟨next,.inr ⟨reason,discard,no,ScanDenied.extend ax ⟨ys,ay,stop⟩⟩⟩
+    · intro s ps active few v p dst len push
+      exact slots.append_place width prior (by omega) layout.places s v p dst active (by omega) push
   · intro vI v ts k u dst n mem fixed may hv list get kept added reads
     have lt := List.getElem?_eq_some_iff.mp get
     have next := Nat.mul_le_mul_right cost (Nat.succ_le_of_lt lt.choose)

@@ -124,9 +124,22 @@ theorem ks_union_spec {heap : eval.heap.Heap} {a b : eval.query.machine.KeySet} 
       obtain ⟨ys, hy, hky, hSy⟩ := hb
       have hlx := ids_length_le hx.2.1 hkx
       have hly := ids_length_le hy.2.1 hky
-      obtain ⟨r, hr, hrr⟩ := spec_imp_exists (idSet_union_spec hx hy (by omega))
-      have call := direct_copy_result (call := eval.query.table.IdSet.try_union QueryTable.directIds x y ()) hr
-      simp only [directKeyUnion,eval.query.machine.KeySet.try_union,call,uncurry,
+      obtain ⟨empty, test, eq⟩ := spec_imp_exists (idSet_is_empty_spec hx)
+      cases empty
+      swap
+      · have nil : xs = [] := by simpa using eq.symm
+        subst xs
+        have none : S = ∅ := by ext k; simp [hSx k]
+        simp only [directKeyUnion,eval.query.machine.KeySet.try_union,test,bind_ok,↓reduceIte,
+          uncurry,plan.types.copied,spec_ok,none,Set.empty_union]
+        exact ⟨ys,hy,hky,hSy⟩
+      obtain ⟨⟨r,t,⟨⟩⟩,call,flag,hrr⟩ := spec_imp_exists (idSet_insert_all_loop_spec
+        (self := x) (xs := xs) (i := 0#usize) (by simpa [idUnion] using hx) hy
+        (by omega) (by simp) false (by simp))
+      change r = _ at flag
+      subst r
+      simp only [directKeyUnion,eval.query.machine.KeySet.try_union,test,Bool.false_eq_true,
+        ↓reduceIte,eval.query.table.IdSet.try_insert_all,call,uncurry,
         bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
       refine ⟨idUnion xs ys, hrr, fun i hi => ?_, fun k => ?_⟩
       · rcases mem_idUnion.mp hi with hi | hi

@@ -8,141 +8,112 @@ nav_order: 65
 
 These measurements cover shipping, pricing and order processing. Each evaluation starts with a loaded plan, builds the request from inline inputs and reads the terminal rule. Planning and explanation costs are reported separately.
 
-## Prepared evaluation on 29 December 2026
+## Prepared evaluation
 
-On these three exact-rational workloads, Lemma and hand-written Python had comparable latency. Lemma took about 5% less time for pricing, 13% more for shipping and 18% more for order processing. All 60 rule outputs agreed.
+Both sides construct inputs inside the timed call. Lemma evaluates all root members and reads the terminal rule. Python computes the dependencies of that rule. Both use exact rational arithmetic for these fixtures. A Python / Lemma ratio below 1 means Python took less time.
 
-| Workload | Lemma | Python |
-| --- | ---: | ---: |
-| Shipping | 7.40 µs | 6.54 µs |
-| Pricing | 19.71 µs | 20.77 µs |
-| Order processing | 43.34 µs | 36.60 µs |
+| Spec | Terminal rule | Lemma median | Lemma std dev | Python median | Python iter | Python std dev | Python / Lemma |
+|------|---------------|-------------:|--------------:|--------------:|------------:|---------------:|---------------:|
+| `bench_shipping` | `total` | 7.21 µs | 169 ns | 6.33 µs | 10000 | 1.01 µs | 0.8774 |
+| `bench_pricing` | `total` | 19.27 µs | 432 ns | 20.00 µs | 10000 | 1.70 µs | 1.038 |
+| `bench_order_pipeline` | `grand_total` | 41.96 µs | 811 ns | 35.48 µs | 10000 | 3.70 µs | 0.8454 |
 
-Each figure is the median of seven run medians on logical CPU 6, with 100 warmups and 10,000 individually timed calls per run. The two implementations alternated which ran first. Lemma used the optimized benchmark build of the working tree based on `17fcd63a`. Both sides constructed inputs inside the timed call. Lemma evaluated all root members and read the terminal result. Python computed the terminal rule’s dependencies.
-
-### Public dependency queries
-
-These timings include evaluation with a prepared plan and reading both `open()` and `known()` on the terminal result. The growth benchmark checks the result after timing. The 10,000-item column gives the median of three runs. The smaller sizes each had one run.
-
-| Workload | 1,000 items | 2,000 items | 10,000 items |
-| --- | ---: | ---: | ---: |
-| Invoice total | 32 ms | 60 ms | 363 ms |
-| Recursive component chain | 55 ms | 112 ms | 580 ms |
-| Rate lookup | 67 ms | 139 ms | 741 ms |
-| Missing rate key | 63 ms | 131 ms | 778 ms |
-
-## Detailed measurements from 14 December 2026
-
-The remaining sections describe the earlier run, including its own latency baseline for the explanation comparison.
-
-### Evaluation latency
-
-Times are in microseconds per request. Core evaluates all root members. Python computes the dependencies of the terminal rule. Both use exact rational arithmetic for these fixtures. A Python / Core ratio below 1 means Python took less time.
-
-| Spec | Terminal rule | Core median (µs) | Core std dev (µs) | Python median (µs) | Python std dev (µs) | Python / Core |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bench_shipping` | `total` | 8.52 | 0.16 | 6.61 | 4.15 | 0.776 |
-| `bench_pricing` | `total` | 22.43 | 0.29 | 20.26 | 8.20 | 0.903 |
-| `bench_order_pipeline` | `grand_total` | 49.88 | 1.19 | 35.87 | 12.25 | 0.719 |
+All 60 rule outputs matched the [Python implementations](https://github.com/lemma/lemma/tree/adae559ceb5b3b5b94be0e7e4c2111ef62d0abf0/engine/benches/python/business_rules) in a separate comparison of the reported values.
 
 ## Explanation latency
 
-The `evaluate_explain` benchmark calls `evaluate` and then `answer.explain` for the terminal rule. The multiplier compares the combined median with evaluation alone.
+Same fixtures and terminal rules as the latency table, with `Answer::explain` on the terminal rule. Ratio is explain median divided by `evaluate` median on the same machine run.
 
-| Spec | Evaluate (µs) | Evaluate and explain (µs) | Multiplier |
+| Spec | Terminal rule | `evaluate` median | `evaluate_explain` median | Explain / `evaluate` |
+|------|---------------|------------------:|--------------------------:|---------------------:|
+| `bench_shipping` | `total` | 7.21 µs | 15.93 µs | 2.210 |
+| `bench_pricing` | `total` | 19.27 µs | 43.23 µs | 2.243 |
+| `bench_order_pipeline` | `grand_total` | 41.96 µs | 100.34 µs | 2.391 |
+
+## Public dependency queries
+
+Each measurement includes evaluation with a prepared plan and reading both `open()` and `known()` on the terminal result. The growth benchmark checks the result after timing. Each cell gives the median of three separate processes.
+
+| Workload | 1,000 items | 2,000 items | 10,000 items |
 | --- | ---: | ---: | ---: |
-| `bench_shipping` | 8.52 | 19.64 | 2.31× |
-| `bench_pricing` | 22.43 | 53.14 | 2.37× |
-| `bench_order_pipeline` | 49.88 | 122.90 | 2.46× |
+| Invoice total | 27.3 ms | 54.4 ms | 313.2 ms |
+| Recursive component chain | 46.4 ms | 92.3 ms | 516.1 ms |
+| Rate lookup | 53.9 ms | 110.5 ms | 637.7 ms |
+| Missing rate key | 55.2 ms | 112.9 ms | 682.9 ms |
 
-## Bytes allocated per evaluation
+## Compilation
 
-Each row gives the mean per call over 1,000 iterations after 100 warmups. Bytes measure cumulative heap allocation, including growth. Peak live memory and stack space are separate metrics.
+Compile and load creates a portable artifact and loads it. Direct planning uses `compile_plan` to prepare an execution plan in one call. Times are in microseconds.
+
+| Spec | Compile and load | Std dev | Direct plan | Std dev |
+| --- | ---: | ---: | ---: | ---: |
+| `bench_shipping` | 244.75 | 6.79 | 206.10 | 5.04 |
+| `bench_pricing` | 541.65 | 6.92 | 453.16 | 7.43 |
+| `bench_order_pipeline` | 1191.81 | 14.91 | 1004.52 | 42.72 |
+
+## Planning across imports
+
+The [radio network](https://github.com/lemma/lemma/blob/adae559ceb5b3b5b94be0e7e4c2111ef62d0abf0/engine/benches/specs/radio_network.lemma) imports standard units and uses a seven-row catalog with a two-field key. Cold measurements use freshly parsed sources. Warm measurements reuse a validated engine. Both exclude parsing and file I/O. The workspace case validates all four specs.
+
+| Case | Cold median | Warm median |
+| --- | ---: | ---: |
+| `standard_import` | 2299.222 µs | 0.091 µs |
+| `keyed_catalog` | 4900.910 µs | 0.085 µs |
+| `nested_imports` | 5277.872 µs | 0.094 µs |
+| `workspace` | 17335.211 µs | 0.010 µs |
+
+## Heap allocations
+
+The tables show mean counts and cumulative allocated bytes per call, including growth. Evaluation uses 100 warmups and 1,000 measured iterations. Compilation uses 5 warmups and 50 measured iterations.
+
+### Evaluation
 
 | Spec | Iterations | Allocations/eval | Bytes allocated/eval | Reallocations/eval |
 |------|-----------:|-----------------:|---------------------:|-------------------:|
-| bench_shipping | 1000 | 78.00 | 10954 | 16.00 |
-| bench_pricing | 1000 | 170.00 | 26953 | 26.00 |
-| bench_order_pipeline | 1000 | 349.00 | 55425 | 48.00 |
+| `bench_shipping` | 1000 | 35.00 | 9234 | 10.00 |
+| `bench_pricing` | 1000 | 72.00 | 22033 | 18.00 |
+| `bench_order_pipeline` | 1000 | 118.00 | 44329 | 25.00 |
 
 ### Evaluation and explanation
 
 | Spec | Iterations | Allocations/evaluate_explain | Bytes allocated/evaluate_explain | Reallocations/evaluate_explain |
 |------|-----------:|-----------------:|---------------------:|-------------------:|
-| bench_shipping | 1000 | 165.00 | 28762 | 72.00 |
-| bench_pricing | 1000 | 371.00 | 65833 | 101.00 |
-| bench_order_pipeline | 1000 | 712.00 | 133425 | 158.00 |
+| `bench_shipping` | 1000 | 80.00 | 20578 | 23.00 |
+| `bench_pricing` | 1000 | 178.00 | 47929 | 35.00 |
+| `bench_order_pipeline` | 1000 | 297.00 | 94209 | 47.00 |
 
-## Compilation
-
-The default path compiles the source into an artifact and loads it. The direct path uses `compile_plan` to prepare an execution plan in one call. Median times are in milliseconds and standard deviations are in microseconds.
-
-| Spec | Compile and load (ms) | Std dev (µs) | Direct plan (ms) | Std dev (µs) |
-| --- | ---: | ---: | ---: | ---: |
-| `bench_shipping` | 0.573 | 52.19 | 0.347 | 4.33 |
-| `bench_pricing` | 1.317 | 17.47 | 0.793 | 19.20 |
-| `bench_order_pipeline` | 3.272 | 52.34 | 1.944 | 58.62 |
-
-### Bytes allocated per compile and load
-
-The allocation benchmark measures 50 fresh compiles per spec after five warmups.
+### Compile and load
 
 | Spec | Iterations | Allocations/plan | Bytes allocated/plan | Reallocations/plan |
 |------|-----------:|-----------------:|---------------------:|-------------------:|
-| bench_shipping | 50 | 5741.00 | 1144203 | 1427.00 |
-| bench_pricing | 50 | 14407.00 | 3000303 | 3069.00 |
-| bench_order_pipeline | 50 | 30988.00 | 8122751 | 7640.00 |
-
-## Planning across imports
-
-Run `nix develop -c cargo bench -p lemma-engine --bench planning` to measure planning from parsed sources. Each iteration builds fresh plans, including Core's resource checks. Parsing, file I/O and evaluation are outside the timed loop.
-
-| Case | Work timed |
-| --- | --- |
-| `standard_import` | Plan a radio spec that imports `lemma std` for frequency units. |
-| `keyed_catalog` | Plan a seven-row catalog with a two-field key and a lookup. |
-| `nested_imports` | Plan a subscription that reads the selected radio through a network and its catalog. |
-| `workspace` | Run `Engine::validate` across all four specs, as `lemma specs` does before listing dependencies. |
-
-For a local comparison, append `-- --save-baseline before` to the command before changing the planner, then append `-- --baseline before` after the change.
-
-## Numerical accuracy
-
-All 60 rule outputs matched the [Python reference implementations](https://github.com/lemma/lemma/tree/8ac8fa88aee0d5f49a07a465ac948307cf486c06/engine/benches/python/business_rules). The untimed check compared rule names and values, using exact signed numerators and denominators for numbers and ratios.
+| `bench_shipping` | 50 | 1343.00 | 217052 | 192.00 |
+| `bench_pricing` | 50 | 3111.00 | 526240 | 388.00 |
+| `bench_order_pipeline` | 50 | 7081.00 | 1179312 | 827.00 |
 
 ## Methodology
 
-- The selection instant is `2026-01-01T00:00:00Z`. The plan allows 5,000 steps and five rows.
-- Core constructs typed inputs and resolves their keys inside each timed iteration. The terminal label is resolved once before timing.
-- Criterion measured 50 samples per operation with a one-second warmup and a five-second measurement target. The tables report medians and sample standard deviations.
-- The Python harness imports each module once and times inline inputs, `build_inputs` and `compute_terminal` with garbage collection disabled. It uses 100 warmups and 10,000 measured iterations.
-- The allocation benchmark uses `stats_alloc` in a separate run. Source and input file I/O are outside the timed loops.
+The [Engine report](engine.md) records the machine, commit, toolchain and Python harness for this run. Criterion used 100 samples with a 3-second warmup and a 30-second measurement target for each evaluation and compilation case. Planning across imports used 10 samples with a 1-second warmup and a 20-second target.
 
-## Environment
-
-- Generated 2026-12-14 11:02 UTC
-- Linux 7.2.15-1-omarchy x86_64
-- Intel Core i9-9900K at 3.60 GHz, pinned to logical CPU 2
-- Workspace based on `8ac8fa88aee0d5f49a07a465ac948307cf486c06` with uncommitted evaluation optimizations
-- Rust 1.92.0 (ded5c06cf), LLVM 21.1.3, optimized bench profile
-- Python 3.14.10
-
-## Reproduce the measurements
-
-Run from the repository root with the same working tree.
+Run from the repository root. Repeat each growth case three times.
 
 ```sh
 nix develop
-taskset -c 2 cargo bench -p lemma-engine --bench evaluate -- --noplot --sample-size 50 --measurement-time 5 --warm-up-time 1 --nresamples 10000
-taskset -c 2 cargo bench -p lemma-engine --bench memory
-taskset -c 2 python3 -B engine/benches/python/benchmark.py
+cargo benchmarks engine
+cargo bench -p lemma-engine --bench planning -- '^planning/(warm_)?(standard_import|keyed_catalog|nested_imports|workspace)$'
+for n in 1000 2000 10000; do
+  for workload in invoice_total component_chain rate_lookup missing_rate_key; do
+    for trial in 1 2 3; do
+      cargo bench -p lemma-engine --bench growth -- --measure-one "$workload" "$n" public_query
+    done
+  done
+done
 ```
 
 ## Inputs
 
 ### `bench_shipping`
 
-[Spec source](https://github.com/lemma/lemma/blob/8ac8fa88aee0d5f49a07a465ac948307cf486c06/compiler/benches/specs/shipping.lemma)
+[Spec source](https://github.com/lemma/lemma/blob/adae559ceb5b3b5b94be0e7e4c2111ef62d0abf0/engine/benches/specs/shipping.lemma)
 
 | Field | Value |
 |---|---|
@@ -152,7 +123,7 @@ taskset -c 2 python3 -B engine/benches/python/benchmark.py
 
 ### `bench_pricing`
 
-[Spec source](https://github.com/lemma/lemma/blob/8ac8fa88aee0d5f49a07a465ac948307cf486c06/compiler/benches/specs/pricing.lemma)
+[Spec source](https://github.com/lemma/lemma/blob/adae559ceb5b3b5b94be0e7e4c2111ef62d0abf0/engine/benches/specs/pricing.lemma)
 
 | Field | Value |
 |---|---|
@@ -167,7 +138,7 @@ taskset -c 2 python3 -B engine/benches/python/benchmark.py
 
 ### `bench_order_pipeline`
 
-[Spec source](https://github.com/lemma/lemma/blob/8ac8fa88aee0d5f49a07a465ac948307cf486c06/compiler/benches/specs/order_pipeline.lemma)
+[Spec source](https://github.com/lemma/lemma/blob/adae559ceb5b3b5b94be0e7e4c2111ef62d0abf0/engine/benches/specs/order_pipeline.lemma)
 
 | Field | Value |
 |---|---|

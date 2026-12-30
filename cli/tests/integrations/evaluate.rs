@@ -1353,7 +1353,7 @@ fn evaluate_stdin_data_boolean_on_text_is_request_error() {
 fn evaluate_stdin_data_array_on_scalar_is_request_error() {
     evaluate_with_stdin_json(r#"{"note": ["a"]}"#, &[])
         .failure()
-        .stderr(predicate::str::contains("Only a list can accept an array."));
+        .stderr("[invalid_argument] Error: note: Expected text. Received a list.\n");
 }
 
 #[test]

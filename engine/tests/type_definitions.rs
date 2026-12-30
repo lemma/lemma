@@ -301,7 +301,7 @@ fn child_measure_cannot_change_inherited_unit_factor() {
             "#,
             "units.lemma"
         ),
-        "units.lemma:169..186: cannot redefine inherited unit usd"
+        "units.lemma:169..186: The unit 'usd' is inherited. Choose a different unit name."
     );
 }
 

@@ -142,8 +142,8 @@ uses inner
     assert_eq!(
         errors.iter().map(ToString::to_string).collect::<Vec<_>>(),
         [
-        "source-1.lemma:77..93: This binding requires a number.",
-        "source-1.lemma:99..119: This binding requires a number."
+            "source-1.lemma:77..93: This binding requires a number.",
+            "source-1.lemma:99..119: This binding requires a number."
         ]
     );
 }

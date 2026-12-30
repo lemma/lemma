@@ -547,7 +547,7 @@ fn suggestions_require_the_declared_range_type() -> Result<(), Error> {
         };
         let at = issue.source.unwrap();
         let message = issue.message;
-        assert_eq!(message, format!("suggestion data type mismatch: {reason}"));
+        assert_eq!(message, format!("Invalid suggestion because {reason}."));
         assert_eq!(&code[at.start..at.end], format!("-> suggest {suggestion}"));
     }
     Ok(())

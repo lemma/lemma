@@ -256,7 +256,7 @@ data custom: ratio
 rule out: margin
 "#
         ),
-        "source-1.lemma:48..67: cannot redefine inherited unit percent"
+        "source-1.lemma:48..67: The unit 'percent' is inherited. Choose a different unit name."
     );
 }
 

@@ -297,8 +297,12 @@ fn report_json_error(error: anyhow::Error, test: bool) {
     match error.downcast::<crate::workspace::CompilationFailure>() {
         Ok(failure) => write_json_diagnostics(failure.located().0.diagnostics, test),
         Err(error) => match error.downcast::<lemma_engine::Error>() {
-            Ok(issue) => write_json_diagnostics(crate::diagnostics::unique(issue.diagnostics()), test),
-            Err(error) => write_json_diagnostics(vec![error_formatter::command_error(&error)], test),
+            Ok(issue) => {
+                write_json_diagnostics(crate::diagnostics::unique(issue.diagnostics()), test)
+            }
+            Err(error) => {
+                write_json_diagnostics(vec![error_formatter::command_error(&error)], test)
+            }
         },
     }
 }
@@ -337,7 +341,8 @@ pub fn run() -> ExitCode {
             let message = match error.kind() {
                 ErrorKind::UnknownArgument => "Unknown argument.".to_owned(),
                 ErrorKind::InvalidSubcommand => "Unknown command.".to_owned(),
-                ErrorKind::MissingSubcommand | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
+                ErrorKind::MissingSubcommand
+                | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
                     "Expected a command.".to_owned()
                 }
                 ErrorKind::MissingRequiredArgument => "Required argument missing.".to_owned(),

@@ -54,9 +54,9 @@ fn lsp_rejects_removed_stdio_flag() {
         "lemma lsp --stdio must be rejected"
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("unexpected argument '--stdio'"),
-        "expected clap unexpected-argument error, got: {stderr}"
+    assert_eq!(
+        stderr,
+        "[invalid_argument] Error: --stdio: Unknown argument.\n"
     );
 }
 

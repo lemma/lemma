@@ -316,7 +316,7 @@ rule r: currency
 "#
             )
         ]),
-        "pricing.lemma:59..76: cannot redefine inherited unit usd"
+        "pricing.lemma:59..76: The unit 'usd' is inherited. Choose a different unit name."
     );
 }
 

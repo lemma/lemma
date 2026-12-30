@@ -517,7 +517,7 @@ uses other: item
     );
     assert_eq!(
         message,
-        "source-1.lemma:70..82: binding data type mismatch: expected a number"
+        "source-1.lemma:70..82: This binding requires a number."
     );
 }
 

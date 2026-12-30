@@ -55,5 +55,5 @@ rule r: i.slot
     let at = issue.source.unwrap();
     let message = issue.message;
     assert_eq!(&code[at.start..at.end], "with slot: src.computed");
-    assert_eq!(message, "binding data type mismatch: expected a number");
+    assert_eq!(message, "This binding requires a number.");
 }

@@ -702,7 +702,9 @@ impl Graph {
                         return Err(error(
                             Code::DuplicateUnit,
                             &site,
-                            format!("The unit '{unit}' is inherited. Choose a different unit name."),
+                            format!(
+                                "The unit '{unit}' is inherited. Choose a different unit name."
+                            ),
                         ));
                     }
                     rows.push(Unit {
@@ -1514,7 +1516,11 @@ impl Graph {
                     dim(program, measure)
                         .filter(|v| !v.is_empty())
                         .ok_or_else(|| {
-                            error(Code::IncompatibleUnits, at, "The factor has an incompatible dimension.")
+                            error(
+                                Code::IncompatibleUnits,
+                                at,
+                                "The factor has an incompatible dimension.",
+                            )
                         })?;
                 let terms = self.unit_basis(d, receivers, &dimension);
                 let basis = self.compound(at, measure, terms);
@@ -3775,10 +3781,10 @@ impl Graph {
                             input_mismatch("suggestion", ty, temporal)
                         );
                         if matches!(ty, Elem::Text) {
-                            message.push_str(". Use double quotes for a text suggestion.");
+                            message.push_str(" Use double quotes for a text suggestion.");
                         } else if temporal == Temporal::Plain {
                             if let Some(hint) = self.unit_hint(scopes, path) {
-                                message.push_str(". ");
+                                message.push(' ');
                                 message.push_str(&hint);
                             }
                         }

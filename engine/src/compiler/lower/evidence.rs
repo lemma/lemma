@@ -662,7 +662,10 @@ pub(super) fn input_mismatch(context: &str, elem: &Elem, temporal: Temporal) -> 
         Elem::Measure(_) if temporal == Temporal::Time => "a time",
         Elem::Measure(_) => "a compatible measure unit",
         Elem::Range(kind) => {
-            return format!("Invalid {context} because {}.", range_requirement(kind, temporal));
+            return format!(
+                "Invalid {context} because {}.",
+                range_requirement(kind, temporal)
+            );
         }
         Elem::Inst(_) | Elem::Row(_) => "a compatible instance",
     };
@@ -2035,7 +2038,11 @@ impl Emission<'_> {
             Form::Unique(..) => (Node::Unique(children[0]), Elem::Boolean),
             Form::Index(..) => {
                 let Ty::List(elem) = callee(&get(o.parts[0]).ty()) else {
-                    return Err(error(Code::InvalidList, &o.at, "Only a list can be indexed."));
+                    return Err(error(
+                        Code::InvalidList,
+                        &o.at,
+                        "Only a list can be indexed.",
+                    ));
                 };
                 (Node::Index(children[0]), elem)
             }

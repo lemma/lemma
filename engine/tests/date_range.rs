@@ -485,7 +485,12 @@ fn j6_duration_slot_rejects_calendar() {
 uses lemma units
 data duration: units.duration
 data x: duration -> suggest 1 month"#;
-    assert_eq!(document::load_planning_err(code),"source-1.lemma:74..92: Unit 'month' is for calendar data. suggestion data type mismatch: expected a compatible measure unit. Valid 'duration' units are second, millisecond, microsecond, nanosecond, minute, hour, day, week.");
+    assert_eq!(
+        document::load_planning_err(code),
+        "source-1.lemma:74..92: Unit 'month' is for calendar data. \
+         This suggestion requires a compatible measure unit. \
+         Valid 'duration' units are second, millisecond, microsecond, nanosecond, minute, hour, day, week."
+    );
 }
 
 // =============================================================================

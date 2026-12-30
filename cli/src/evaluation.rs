@@ -287,7 +287,10 @@ fn input_literal(
     let value = match value {
         Value::Object(map) if matches!(kind, PrimitiveKind::Measure | PrimitiveKind::Ratio) => {
             if map.len() != 1 {
-                bail!(Error::invalid_argument("Expected one unit and its value.", Some(path)));
+                bail!(Error::invalid_argument(
+                    "Expected one unit and its value.",
+                    Some(path)
+                ));
             }
             let (unit, magnitude) = map.into_iter().next().expect("BUG: single unit");
             let Value::String(number) = magnitude else {

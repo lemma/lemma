@@ -935,12 +935,10 @@ rule high:
     );
     let error = load_planning_err(&code);
     let start = code.find(body).expect("rule body");
-    let located = error
-        .strip_prefix(&format!("source-1.lemma:{start}.."))
-        .unwrap_or_else(|| panic!("expected the error at `ordered`: {error}"));
-    assert!(
-        located.ends_with(": expected a list operand"),
-        "got: {error}"
+    let end = start + "ordered".len();
+    assert_eq!(
+        error,
+        format!("source-1.lemma:{start}..{end}: Expected a list operand.")
     );
 }
 

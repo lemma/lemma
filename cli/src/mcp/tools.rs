@@ -47,7 +47,8 @@ pub fn evaluate(engine: &Engine, args: &Value) -> Result<String, ToolError> {
         None | Some(Value::Null) => None,
         Some(Value::String(name)) => Some(vec![name.clone()]),
         Some(value) => Some(
-            serde_json::from_value(value.clone()).map_err(|_| ToolError::invalid_option("rules"))?,
+            serde_json::from_value(value.clone())
+                .map_err(|_| ToolError::invalid_option("rules"))?,
         ),
     };
     let names = crate::evaluation::selected_rules(rules)
@@ -130,7 +131,9 @@ pub fn check(args: &Value) -> Result<String, ToolError> {
         .and_then(Value::as_array)
         .filter(|sources| !sources.is_empty())
         .ok_or_else(|| {
-            ToolError::invalid_arguments("sources: Expected a non-empty list of [label, code] pairs.")
+            ToolError::invalid_arguments(
+                "sources: Expected a non-empty list of [label, code] pairs.",
+            )
         })?;
 
     let mut sources: Vec<(SourceType, String)> = Vec::with_capacity(sources_arr.len());
@@ -219,7 +222,9 @@ fn require_object(args: &Value) -> Result<(), ToolError> {
     if args.is_object() || args.is_null() {
         Ok(())
     } else {
-        Err(ToolError::invalid_arguments("Expected an object containing tool arguments."))
+        Err(ToolError::invalid_arguments(
+            "Expected an object containing tool arguments.",
+        ))
     }
 }
 

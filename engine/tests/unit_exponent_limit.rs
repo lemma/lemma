@@ -138,6 +138,6 @@ rule r: a
     let joined = document::load_err(source(3));
     assert_eq!(
         joined,
-        "source-1.lemma:107..175: invalid or circular measure dimension"
+        "source-1.lemma:107..175: The measure has an invalid dimension or depends on itself."
     );
 }

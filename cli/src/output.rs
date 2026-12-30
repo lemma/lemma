@@ -11,7 +11,7 @@ pub fn print(text: fmt::Arguments<'_>) -> Result<()> {
     match stdout.write_fmt(text).and_then(|()| stdout.flush()) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == ErrorKind::BrokenPipe => std::process::exit(0),
-        Err(error) => Err(anyhow::anyhow!("Error writing output: {error}")),
+        Err(error) => Err(anyhow::anyhow!("Could not write output: {error}")),
     }
 }
 

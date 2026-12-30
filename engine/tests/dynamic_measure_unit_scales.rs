@@ -1675,7 +1675,7 @@ data money_b: money
         .to_string();
     assert_eq!(
         msg,
-        "source-1.lemma:199..218: cannot redefine inherited unit gbp"
+        "source-1.lemma:199..218: The unit 'gbp' is inherited. Choose a different unit name."
     );
 }
 
@@ -1955,15 +1955,9 @@ data pay: measure
     let msg = document::plan_all(&mut engine, code)
         .expect_err("expected failure")
         .to_string();
-    assert!(
-        msg.contains("cannot use a single unit from another measure")
-            && msg.contains("hour")
-            && msg.contains("duration"),
-        "qualified unit path must stay a compound unit, got: {msg}"
-    );
-    assert!(
-        !msg.contains("nested uses hops"),
-        "must not treat units.duration.hour as a scale reference, got: {msg}"
+    assert_eq!(
+        msg,
+        "source-1.lemma:47..83: To define 'my_hour' using a single unit from 'duration', extend 'duration'."
     );
 }
 

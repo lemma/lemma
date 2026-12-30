@@ -164,5 +164,8 @@ uses lib: lib
   -> with money_band: lib.temp_band
 "#,
     );
-    assert_eq!(msg,"unless_dims.lemma:187..217: binding data type mismatch: a measure range requires compatible units on both endpoints");
+    assert_eq!(
+        msg,
+        "unless_dims.lemma:187..217: Invalid binding because a measure range requires compatible units on both endpoints."
+    );
 }

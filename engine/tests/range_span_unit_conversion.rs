@@ -122,7 +122,7 @@ rule bad: 2024-01-01...2024-01-11 as stone as number"#
 rule bad: 2024-01-01...2024-01-11 as percent as number"#;
         assert_eq!(
             document::load_err(code),
-            "source-1.lemma:20..54: cannot convert this range to a ratio"
+            "source-1.lemma:20..54: This range cannot be converted to a ratio."
         );
     }
 }
@@ -177,7 +177,7 @@ rule bad: (0...100) as stone"#
         );
         assert_eq!(
             document::load_err(&code),
-            "source-1.lemma:94..112: cannot convert this range to a measure unit"
+            "source-1.lemma:94..112: This range cannot be converted to a measure unit."
         );
     }
 
@@ -187,7 +187,7 @@ rule bad: (0...100) as stone"#
 rule bad: (0...100) as percent"#;
         assert_eq!(
             document::load_err(code),
-            "source-1.lemma:20..40: cannot convert this range to a ratio"
+            "source-1.lemma:20..40: This range cannot be converted to a ratio."
         );
     }
 }
@@ -270,7 +270,7 @@ rule bad: (7 day...14 day) as percent as number"#
         );
         assert_eq!(
             document::load_err(&code),
-            "source-1.lemma:37..64: cannot convert this range to a ratio"
+            "source-1.lemma:37..64: This range cannot be converted to a ratio."
         );
     }
 }
@@ -404,7 +404,7 @@ rule bad: (10%...50%) as day as number"#
         );
         assert_eq!(
             document::load_err(&code),
-            "source-1.lemma:37..55: cannot convert this range to a measure unit"
+            "source-1.lemma:37..55: This range cannot be converted to a measure unit."
         );
     }
 
@@ -418,7 +418,7 @@ rule bad: (10%...50%) as stone as number"#
         );
         assert_eq!(
             document::load_err(&code),
-            "source-1.lemma:94..114: cannot convert this range to a measure unit"
+            "source-1.lemma:94..114: This range cannot be converted to a measure unit."
         );
     }
 }

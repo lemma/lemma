@@ -292,7 +292,7 @@ impl Graph {
                     return Err(error(
                         Code::InvalidBookInput,
                         at,
-                        "Expected a list of input values."
+                        "Expected a list of input values.",
                     ));
                 };
                 parts = vec![self.push(at, Form::Items(clone_elem(ty)), vec![])];

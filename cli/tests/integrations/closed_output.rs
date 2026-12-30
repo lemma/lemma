@@ -115,6 +115,7 @@ fn closed_stderr_keeps_the_exit_code_of_an_error() {
 #[cfg(target_os = "linux")]
 #[test]
 fn full_disk_is_an_error() {
+    use std::io::Write;
     let workspace = shop();
     for args in [
         &["show", "shop"][..],
@@ -122,16 +123,19 @@ fn full_disk_is_an_error() {
         &["evaluate", "shop", "price=2", "now=2026-03-15T12:00:00Z"],
         &["format", "--stdout", "shop.lemma"],
     ] {
-        let full = std::fs::OpenOptions::new()
+        let mut full = std::fs::OpenOptions::new()
             .write(true)
             .open("/dev/full")
             .expect("/dev/full");
+        let error = full.write_all(b"x").expect_err("writing to /dev/full");
+        assert_eq!(error.kind(), std::io::ErrorKind::StorageFull);
         let output = run(lemma(workspace.path(), args).stdout(full));
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(1), "{args:?}: {stderr}");
-        assert!(
-            stderr.starts_with("Error writing output: "),
-            "{args:?}: {stderr}"
+        assert_eq!(
+            stderr,
+            format!("[command_error] Error: Could not write output: {error}\n"),
+            "{args:?}"
         );
     }
 }

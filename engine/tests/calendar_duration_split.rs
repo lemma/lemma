@@ -67,6 +67,8 @@ fn text_calendar_default_suggests_quoted_text() {
     let code = r#"spec s
 uses lemma units
 data notes: text -> suggest 1 month"#;
-    document::expect_plan_error(code, "Unit 'month' is for calendar data");
-    document::expect_plan_error(code, "double quotes");
+    assert_eq!(
+        document::load_planning_err(code),
+        "source-1.lemma:41..59: Unit 'month' is for calendar data. This suggestion requires text. Use double quotes for a text suggestion."
+    );
 }

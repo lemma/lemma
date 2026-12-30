@@ -481,12 +481,10 @@ rule smoke: true
 "#,
         "deel_qualified.lemma",
     );
-    assert!(
-        message.contains("cannot use a single unit from another measure"),
-        "{message}"
+    assert_eq!(
+        message,
+        "deel_qualified.lemma:54..102: To define 'hundredth_hour' using a single unit from 'duration', extend 'duration'."
     );
-    assert!(message.contains("hour"), "{message}");
-    assert!(message.contains("duration"), "{message}");
 }
 
 #[test]
@@ -502,12 +500,10 @@ rule smoke: true
 "#,
         "deel_bare_scale.lemma",
     );
-    assert!(
-        message.contains("cannot use a single unit from another measure"),
-        "{message}"
+    assert_eq!(
+        message,
+        "deel_bare_scale.lemma:54..87: To define 'hundredth_hour' using a single unit from 'duration', extend 'duration'."
     );
-    assert!(message.contains("hour"), "{message}");
-    assert!(message.contains("duration"), "{message}");
 }
 
 #[test]
@@ -523,12 +519,10 @@ rule smoke: true
 "#,
         "deel_hour_alias.lemma",
     );
-    assert!(
-        hour_message.contains("cannot use a single unit from another measure"),
-        "{hour_message}"
+    assert_eq!(
+        hour_message,
+        "deel_hour_alias.lemma:54..75: To define 'my_hour' using a single unit from 'duration', extend 'duration'."
     );
-    assert!(hour_message.contains("hour"), "{hour_message}");
-    assert!(hour_message.contains("duration"), "{hour_message}");
 
     let second_message = document::file_error(
         r#"spec deel_spec
@@ -541,12 +535,10 @@ rule smoke: true
 "#,
         "deel_second_alias.lemma",
     );
-    assert!(
-        second_message.contains("cannot use a single unit from another measure"),
-        "{second_message}"
+    assert_eq!(
+        second_message,
+        "deel_second_alias.lemma:54..81: To define 'my_second' using a single unit from 'duration', extend 'duration'."
     );
-    assert!(second_message.contains("second"), "{second_message}");
-    assert!(second_message.contains("duration"), "{second_message}");
 }
 
 #[test]

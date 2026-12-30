@@ -753,9 +753,9 @@ data shifts: shift list
 "#,
         hours = hours_type_block()
     ));
-    assert!(
-        joined.contains("type mismatch") || joined.contains("mismatch"),
-        "number → measure row ref must type-mismatch, got: {joined}"
+    assert_eq!(
+        joined,
+        "source-1.lemma:243..260: This binding requires a compatible measure unit."
     );
 }
 
@@ -781,11 +781,9 @@ data shifts: shift list
   -> add duration: pay
 "#,
     );
-    assert!(
-        joined.contains("family")
-            || joined.contains("type mismatch")
-            || joined.contains("mismatch"),
-        "cross-family measure row ref must Err, got: {joined}"
+    assert_eq!(
+        joined,
+        "source-1.lemma:223..240: This binding requires a compatible measure unit."
     );
 }
 
@@ -828,10 +826,7 @@ data shifts: shift list
 "#,
         hours = hours_type_block()
     ));
-    assert!(
-        joined.contains("type mismatch") || joined.contains("mismatch"),
-        "number → hours range row ref must Err, got: {joined}"
-    );
+    assert_eq!(joined, "source-1.lemma:245..258: Invalid binding because a measure range requires compatible units on both endpoints.");
 }
 
 #[test]
@@ -856,12 +851,7 @@ data shifts: shift list
   -> add band: pay_band
 "#,
     );
-    assert!(
-        joined.contains("family")
-            || joined.contains("type mismatch")
-            || joined.contains("mismatch"),
-        "money range → hours range row ref must Err, got: {joined}"
-    );
+    assert_eq!(joined, "source-1.lemma:236..254: Invalid binding because a measure range requires compatible units on both endpoints.");
 }
 
 #[test]
@@ -902,9 +892,9 @@ data items: item list
   -> add qty: label
 "#,
     );
-    assert!(
-        joined.contains("type mismatch") || joined.contains("mismatch"),
-        "text → number row ref must Err, got: {joined}"
+    assert_eq!(
+        joined,
+        "source-1.lemma:94..108: This binding requires a number."
     );
 }
 
@@ -922,8 +912,8 @@ data items: item list
   -> add label: qty
 "#,
     );
-    assert!(
-        joined.contains("type mismatch") || joined.contains("mismatch"),
-        "number → text row ref must Err, got: {joined}"
+    assert_eq!(
+        joined,
+        "source-1.lemma:94..108: This binding requires text."
     );
 }

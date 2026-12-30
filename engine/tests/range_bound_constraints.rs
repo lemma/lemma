@@ -372,9 +372,9 @@ data window: date range
 rule out: window
 "#;
     let err = document::load_err(code);
-    assert!(
-        err.to_lowercase().contains("minimum") || err.to_lowercase().contains("invalid"),
-        "expected reject date as width, got: {err}"
+    assert_eq!(
+        err,
+        "source-1.lemma:34..55: A range span requires a duration or calendar period. The supplied value is a date or time."
     );
 }
 

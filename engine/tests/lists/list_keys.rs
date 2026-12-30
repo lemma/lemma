@@ -268,7 +268,7 @@ rule extended: menu -> add drink: house, price: 2 -> count
     );
     assert_eq!(
         &message,
-        "source-1.lemma:209..214: binding data type mismatch: expected text"
+        "source-1.lemma:209..214: This binding requires text."
     );
 }
 
@@ -288,7 +288,7 @@ data menu: menu_item list
     );
     assert_eq!(
         &message,
-        "source-1.lemma:171..192: binding data type mismatch: expected text"
+        "source-1.lemma:171..192: This binding requires text."
     );
 }
 

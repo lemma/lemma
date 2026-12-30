@@ -26,7 +26,7 @@ Aliases are in [`.cargo/config.toml`](../.cargo/config.toml) (`-q` on bump/verif
 
 `cargo precommit` and `cargo run -p xtask -- verified` share a local cache in `target/verified/success/`. A hit skips extraction, translation, the Lean build, the axiom audits and kernel replay. Other precommit checks still run. To force a full local run, use `cargo run -p xtask -- verified --fresh`.
 
-The [cache key](src/verified/cache.rs) hashes working-tree contents, including new Core and Lean files, the extraction harness, verification tools and configuration, dependency pins, tool versions and relevant environment settings. Editing a spec, the compiler, CLI code or documentation alone leaves the key unchanged. Changes to shared manifests or lockfiles can trigger a full run. The two generated Lean files must still match the successful translation, and Lake dependency checkouts must be clean at the pinned revisions.
+The [cache key](src/verified/cache.rs) hashes working-tree contents, including new Core and Lean files, the extraction harness, verification tools and configuration, dependency pins, tool versions and relevant environment settings. Editing a spec, the compiler, CLI code or documentation alone leaves the key unchanged. While the extraction harness has no dependencies, local verification ignores Cargo.lock and the workspace dependency table. Changes to inherited workspace settings still invalidate the cache. The two generated Lean files must still match the successful translation, and Lake dependency checkouts must be clean at the pinned revisions.
 
 A failed or interrupted verification cannot publish a success. The cache trusts the local workspace and build directory. Do not copy receipts between machines or use them as proof artifacts.
 

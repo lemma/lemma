@@ -174,7 +174,7 @@ pub fn run_translate(workspace: &Path) -> Result<(), String> {
 }
 
 /// Keep the extractor on the exact module included by the published engine.
-fn check_ir_source(workspace: &Path) -> Result<(), String> {
+fn check_ir_source(workspace: &Path) -> Result<toml_edit::DocumentMut, String> {
     let harness = workspace.join(CORE_REL);
     let manifest = fs::read_to_string(harness.join("Cargo.toml"))
         .map_err(|e| format!("read the IR extraction manifest: {e}"))?
@@ -200,7 +200,7 @@ fn check_ir_source(workspace: &Path) -> Result<(), String> {
             expected.display()
         ));
     }
-    Ok(())
+    Ok(manifest)
 }
 
 /// Charon on the crate at `crate_rel`; returns the path of the LLBC it wrote.

@@ -40,32 +40,70 @@ impl Fingerprint {
     }
 }
 
+const FILES: &[&str] = &[
+    "Cargo.toml",
+    "Cargo.lock",
+    ".cargo/config.toml",
+    ".github/workflows/quality.yml",
+    "rust-toolchain.toml",
+    "flake.nix",
+    "flake.lock",
+    "engine/Cargo.toml",
+    "engine/src/lib.rs",
+    "engine/src/borrowed.rs",
+    "engine/verification/extraction/Cargo.toml",
+    "engine/verification/lean/lakefile.lean",
+    "engine/verification/lean/lean-toolchain",
+    "engine/verification/lean/lake-manifest.json",
+    "xtask/Cargo.toml",
+    "xtask/src/main.rs",
+    "xtask/src/verified.rs",
+    "xtask/src/warnings.rs",
+    "xtask/src/benchmarks/common.rs",
+    "xtask/src/check_axioms.lean",
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    Local,
+    Portable,
+}
+
 // Read the working tree, including new files, rather than relying on HEAD or timestamps.
-fn sources(root: &Path) -> Result<Fingerprint, String> {
+fn sources(root: &Path, scope: Scope) -> Result<Fingerprint, String> {
     let mut hash = Fingerprint::new();
-    for path in [
-        "Cargo.toml",
-        "Cargo.lock",
-        ".cargo/config.toml",
-        ".github/workflows/quality.yml",
-        "rust-toolchain.toml",
-        "flake.nix",
-        "flake.lock",
-        "engine/Cargo.toml",
-        "engine/src/lib.rs",
-        "engine/src/borrowed.rs",
-        "engine/verification/extraction/Cargo.toml",
-        "engine/verification/lean/lakefile.lean",
-        "engine/verification/lean/lean-toolchain",
-        "engine/verification/lean/lake-manifest.json",
-        "xtask/Cargo.toml",
-        "xtask/src/main.rs",
-        "xtask/src/verified.rs",
-        "xtask/src/warnings.rs",
-        "xtask/src/benchmarks/common.rs",
-        "xtask/src/check_axioms.lean",
-    ] {
-        hash.file(root, &root.join(path))?;
+    let local = scope == Scope::Local;
+    // A new manifest section may introduce dependencies, including target-specific ones.
+    let standalone = local
+        && super::check_ir_source(root)?
+            .iter()
+            .all(|(key, _)| matches!(key, "package" | "lib" | "lints"));
+    for &path in FILES {
+        match path {
+            ".github/workflows/quality.yml"
+            | "engine/Cargo.toml"
+            | "xtask/Cargo.toml"
+            | "xtask/src/main.rs"
+            | "xtask/src/benchmarks/common.rs"
+                if local =>
+            {
+                continue
+            }
+            "Cargo.lock" if standalone => continue,
+            "Cargo.toml" if standalone => {
+                let text = fs::read_to_string(root.join(path)).map_err(|e| e.to_string())?;
+                let mut doc = text
+                    .parse::<toml_edit::DocumentMut>()
+                    .map_err(|e| e.to_string())?;
+                doc["workspace"]
+                    .as_table_mut()
+                    .ok_or("missing workspace")?
+                    .remove("dependencies");
+                hash.add(path.as_bytes());
+                hash.add(doc.to_string().as_bytes());
+            }
+            _ => hash.file(root, &root.join(path))?,
+        }
     }
     for (dir, extension) in [
         ("engine/src/core", "rs"),
@@ -84,11 +122,11 @@ fn sources(root: &Path) -> Result<Fingerprint, String> {
 // Source paths are workspace-relative. Toolchain and dependency pins are part of
 // the source digest. Installed tools and overrides belong to the local cache.
 pub(super) fn portable(root: &Path) -> Result<String, String> {
-    Ok(sources(root)?.finish())
+    Ok(sources(root, Scope::Portable)?.finish())
 }
 
 fn inputs(root: &Path) -> Result<String, String> {
-    let mut hash = sources(root)?;
+    let mut hash = sources(root, Scope::Local)?;
     for (program, args, dir) in [
         ("rustc", &["-Vv"][..], CORE_REL),
         ("cargo", &["-Vv"], CORE_REL),
@@ -258,6 +296,66 @@ fn cached(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_key_tracks_core_and_proofs_but_ignores_workspace_lock_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let repo = crate::versions::workspace_root();
+        for &path in FILES {
+            fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+            fs::copy(repo.join(path), root.join(path)).unwrap();
+        }
+        let core = "engine/src/core/lib.rs";
+        fs::create_dir_all(root.join("engine/src/core")).unwrap();
+        fs::copy(repo.join(core), root.join(core)).unwrap();
+        fs::create_dir_all(root.join("xtask/src/verified")).unwrap();
+        for library in ["Proofs", "Specification"] {
+            fs::create_dir_all(root.join(LEAN_REL).join(library)).unwrap();
+        }
+
+        let local = || sources(root, Scope::Local).unwrap().finish();
+        let original = local();
+        let ci = portable(root).unwrap();
+        fs::write(root.join("Cargo.lock"), "version = 4\n").unwrap();
+        assert_eq!(local(), original);
+        assert_ne!(portable(root).unwrap(), ci);
+
+        let workspace = root.join("Cargo.toml");
+        let mut manifest = fs::read_to_string(&workspace)
+            .unwrap()
+            .parse::<toml_edit::DocumentMut>()
+            .unwrap();
+        manifest["workspace"]["dependencies"]["serde"] = toml_edit::value("1.0.200");
+        fs::write(&workspace, manifest.to_string()).unwrap();
+        assert_eq!(local(), original);
+        manifest["workspace"]["package"]["edition"] = toml_edit::value("2018");
+        fs::write(&workspace, manifest.to_string()).unwrap();
+        assert_ne!(local(), original);
+        fs::copy(repo.join("Cargo.toml"), workspace).unwrap();
+
+        let harness = root.join(CORE_REL).join("Cargo.toml");
+        let source = fs::read_to_string(&harness).unwrap();
+        fs::write(
+            &harness,
+            format!("{source}\n[dependencies]\nserde = \"1\"\n"),
+        )
+        .unwrap();
+        let with_dependency = local();
+        fs::copy(repo.join("Cargo.lock"), root.join("Cargo.lock")).unwrap();
+        assert_ne!(local(), with_dependency);
+        fs::write(harness, source).unwrap();
+        assert_eq!(local(), original);
+
+        let extra = root.join("engine/src/core/ir.rs");
+        fs::copy(repo.join(core), &extra).unwrap();
+        assert_ne!(local(), original);
+        fs::remove_file(extra).unwrap();
+        assert_eq!(local(), original);
+        let proof = Path::new(LEAN_REL).join("Proofs/FinalIsFinal.lean");
+        fs::copy(repo.join(&proof), root.join(&proof)).unwrap();
+        assert_ne!(local(), original);
+    }
 
     #[test]
     fn portable_record_matches_only_the_exact_source_digest() {

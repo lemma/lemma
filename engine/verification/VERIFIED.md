@@ -100,9 +100,11 @@ their hypotheses, including the host contracts above.
 
 Local precommit can reuse a [previously successful full run](../../xtask/README.md#local-core-verification)
 when the verification inputs and generated Lean match. [CI](../../xtask/README.md#github-actions)
-can reuse an exact verification fingerprint from a successful Quality push to
-`main`. Without that evidence it runs `cargo run -p xtask -- verified --fresh`,
-which performs every step including kernel replay.
+compares the verification inputs and toolchain pins with the reviewed
+[fingerprint](core.sha256). A missing or mismatched fingerprint triggers
+full verification. A match establishes input equality and relies on maintainer
+review of the recorded result. To check the proofs independently, run
+`cargo run --locked -p xtask -- verified --fresh` in the Nix shell.
 
 ### Mandatory inputs and allocation
 

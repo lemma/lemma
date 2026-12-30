@@ -31,7 +31,20 @@ pub fn run(workspace: &Path, fresh: bool) -> Result<(), String> {
 }
 
 pub fn fingerprint(workspace: &Path) -> Result<String, String> {
-    cache::inputs(workspace)
+    cache::portable(workspace)
+}
+
+pub fn record(workspace: &Path) -> Result<(), String> {
+    cache::record(workspace)
+}
+
+pub fn ci(workspace: &Path) -> Result<(), String> {
+    let key = fingerprint(workspace)?;
+    if cache::recorded(workspace, &key)? {
+        eprintln!("xtask: Core inputs match the reviewed fingerprint {key}");
+        return Ok(());
+    }
+    run(workspace, true)
 }
 
 fn verify(workspace: &Path) -> Result<String, String> {

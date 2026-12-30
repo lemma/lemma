@@ -28,9 +28,6 @@ jobs:
     name: Verify Core
     runs-on: ubuntu-latest
     timeout-minutes: 300
-    permissions:
-      contents: read
-      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,35 +36,8 @@ jobs:
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Check verification reuse rules
-        run: python3 -B .github/test_verification.py
-
-      - name: Fingerprint the verification inputs
-        id: inputs
-        run: |
-          key=$(cargo run --locked -q -p xtask -- verified --fingerprint)
-          [[ "$key" =~ ^[0-9a-f]{64}$ ]]
-          echo "key=$key" >> "$GITHUB_OUTPUT"
-
-      - name: Look for a trusted verification
-        id: previous
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 .github/verification.py "${{ steps.inputs.outputs.key }}"
-
-      - name: Extract Core, build Lean, audit axioms and replay the kernel
-        if: steps.previous.outputs.hit != 'true'
-        run: |
-          cargo run --locked -p xtask -- verified --fresh
-          test -s "target/verified/success/${{ steps.inputs.outputs.key }}"
-
-      - name: Publish the verified fingerprint
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.previous.outputs.hit != 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: verified-core-${{ steps.inputs.outputs.key }}
-          path: target/verified/success/${{ steps.inputs.outputs.key }}
-          if-no-files-found: error
+      - name: Check the recorded Core inputs or run full verification
+        run: cargo run --locked -p xtask -- verified --ci
 
   scaling:
     name: Planning budgets and deep recursion

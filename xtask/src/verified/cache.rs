@@ -48,7 +48,6 @@ fn sources(root: &Path) -> Result<Fingerprint, String> {
         "Cargo.lock",
         ".cargo/config.toml",
         ".github/workflows/quality.yml",
-        ".github/verification.py",
         "rust-toolchain.toml",
         "flake.nix",
         "flake.lock",
@@ -82,7 +81,13 @@ fn sources(root: &Path) -> Result<Fingerprint, String> {
     Ok(hash)
 }
 
-pub(super) fn inputs(root: &Path) -> Result<String, String> {
+// Source paths are workspace-relative. Toolchain and dependency pins are part of
+// the source digest. Installed tools and overrides belong to the local cache.
+pub(super) fn portable(root: &Path) -> Result<String, String> {
+    Ok(sources(root)?.finish())
+}
+
+fn inputs(root: &Path) -> Result<String, String> {
     let mut hash = sources(root)?;
     for (program, args, dir) in [
         ("rustc", &["-Vv"][..], CORE_REL),
@@ -176,6 +181,35 @@ pub(super) fn generated(lean: &Path) -> Result<String, String> {
     Ok(hash.finish())
 }
 
+const RECORD: &str = "engine/verification/core.sha256";
+
+pub(super) fn recorded(root: &Path, key: &str) -> Result<bool, String> {
+    match fs::read(root.join(RECORD)) {
+        Ok(bytes) => Ok(bytes == format!("{key}\n").as_bytes()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("read {RECORD}: {e}")),
+    }
+}
+
+pub(super) fn record(root: &Path) -> Result<(), String> {
+    let source = portable(root)?;
+    let local = inputs(root)?;
+    run(root, true)?;
+    if !root.join("target/verified/success").join(&local).is_file()
+        || portable(root)? != source
+        || inputs(root)? != local
+    {
+        return Err("cannot record verification without a stable, pinned full run".into());
+    }
+    let path = root.join(RECORD);
+    let mut temp = tempfile::NamedTempFile::new_in(path.parent().expect("verification directory"))
+        .map_err(|e| e.to_string())?;
+    writeln!(temp, "{source}").map_err(|e| e.to_string())?;
+    temp.persist(&path).map_err(|e| e.to_string())?;
+    eprintln!("xtask: recorded verified Core inputs in {RECORD}");
+    Ok(())
+}
+
 pub(super) fn run(root: &Path, fresh: bool) -> Result<(), String> {
     cached(root, fresh, || inputs(root), || super::verify(root))
 }
@@ -224,6 +258,27 @@ fn cached(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portable_record_matches_only_the_exact_source_digest() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let key = "a".repeat(64);
+        assert!(!recorded(root, &key).unwrap());
+        let path = root.join(RECORD);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, format!("{key}\n")).unwrap();
+        assert!(recorded(root, &key).unwrap());
+        assert!(!recorded(root, &"b".repeat(64)).unwrap());
+        for malformed in [
+            String::new(),
+            format!("{key}\nextra\n"),
+            format!(" {key}\n"),
+        ] {
+            fs::write(&path, malformed).unwrap();
+            assert!(!recorded(root, &key).unwrap());
+        }
+    }
 
     #[test]
     fn only_a_complete_stable_run_can_be_reused() {

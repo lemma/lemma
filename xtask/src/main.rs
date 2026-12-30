@@ -787,7 +787,7 @@ fn precommit(flags: PrecommitFlags, verify_core: bool) {
 
 fn usage() {
     eprintln!(
-        "usage:\n  cargo precommit [--coverage] [--fuzz] | cargo run -p xtask -- [precommit] [--coverage] [--fuzz]\n  cargo fuzzing [--seconds <n>] | cargo run -p xtask -- fuzzing [--seconds <n>]\n  cargo verify   | cargo run -p xtask -- versions-verify\n  cargo bump <version> | cargo run -p xtask -- versions-bump <version>\n  cargo changelog | cargo run -p xtask -- versions-diff [semver]\n  cargo lsp | cargo run -p xtask -- lsp [vsix|prepare|package|publish-marketplace|publish-openvsx|--help]\n  cargo run -p xtask -- zed <check|grammar-rev|verify-grammar-rev>\n  cargo run -p xtask -- hex-standalone\n  cargo benchmarks <engine|logistics|cli|all> | cargo run -p xtask -- benchmarks <engine|logistics|cli|all>\n  cargo coverage <engine|cli|all> [--check] | cargo run -p xtask -- coverage <engine|cli|all> [--check]\n  cargo run -p xtask -- schema [--check]\n  cargo run -p xtask -- llms\n  cargo run -p xtask -- recursion-check\n  cargo run -p xtask -- todo-check\n  cargo run -p xtask -- verified [--fresh|--fingerprint]\n  cargo run -p xtask -- translate\n\n  --coverage  after the gate, generate both coverage reports\n  --fuzz      after the gate, run engine/fuzz for 5 minutes total (split across targets; CI runs this on pull requests)\n  cargo run -p xtask -- scaling  run load bounds and deep recursive lists\n  cargo fuzzing  run engine/fuzz only (default 1 hour total; fuzz_parser gets half, the other targets share the rest; optional --seconds <n>)"
+        "usage:\n  cargo precommit [--coverage] [--fuzz] | cargo run -p xtask -- [precommit] [--coverage] [--fuzz]\n  cargo fuzzing [--seconds <n>] | cargo run -p xtask -- fuzzing [--seconds <n>]\n  cargo verify   | cargo run -p xtask -- versions-verify\n  cargo bump <version> | cargo run -p xtask -- versions-bump <version>\n  cargo changelog | cargo run -p xtask -- versions-diff [semver]\n  cargo lsp | cargo run -p xtask -- lsp [vsix|prepare|package|publish-marketplace|publish-openvsx|--help]\n  cargo run -p xtask -- zed <check|grammar-rev|verify-grammar-rev>\n  cargo run -p xtask -- hex-standalone\n  cargo benchmarks <engine|logistics|cli|all> | cargo run -p xtask -- benchmarks <engine|logistics|cli|all>\n  cargo coverage <engine|cli|all> [--check] | cargo run -p xtask -- coverage <engine|cli|all> [--check]\n  cargo run -p xtask -- schema [--check]\n  cargo run -p xtask -- llms\n  cargo run -p xtask -- recursion-check\n  cargo run -p xtask -- todo-check\n  cargo run -p xtask -- verified [--fresh|--fingerprint|--record|--ci]\n  cargo run -p xtask -- translate\n\n  --coverage  after the gate, generate both coverage reports\n  --fuzz      after the gate, run engine/fuzz for 5 minutes total (split across targets; CI runs this on pull requests)\n  cargo run -p xtask -- scaling  run load bounds and deep recursive lists\n  cargo fuzzing  run engine/fuzz only (default 1 hour total; fuzz_parser gets half, the other targets share the rest; optional --seconds <n>)"
     );
 }
 
@@ -938,9 +938,12 @@ fn main() {
             }
         }
         Some("verified") => {
-            let fresh = match (args.next().as_deref(), args.next()) {
-                (None, None) => false,
-                (Some("--fresh"), None) => true,
+            let root = versions::workspace_root();
+            let result = match (args.next().as_deref(), args.next()) {
+                (None, None) => verified::run(&root, false),
+                (Some("--fresh"), None) => verified::run(&root, true),
+                (Some("--record"), None) => verified::record(&root),
+                (Some("--ci"), None) => verified::ci(&root),
                 (Some("--fingerprint"), None) => {
                     match verified::fingerprint(&versions::workspace_root()) {
                         Ok(key) => println!("{key}"),
@@ -956,8 +959,7 @@ fn main() {
                     std::process::exit(1);
                 }
             };
-            let root = versions::workspace_root();
-            if let Err(e) = verified::run(&root, fresh) {
+            if let Err(e) = result {
                 eprintln!("verified: {e}");
                 std::process::exit(1);
             }

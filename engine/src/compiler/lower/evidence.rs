@@ -654,17 +654,19 @@ fn range_requirement(kind: &RangeOf, temporal: Temporal) -> &'static str {
 
 pub(super) fn input_mismatch(context: &str, elem: &Elem, temporal: Temporal) -> String {
     let requirement = match elem {
-        Elem::Boolean => "expected a boolean",
-        Elem::Text => "expected text",
-        Elem::Number => "expected a number",
-        Elem::Measure(Meas::Ratio) => "expected a ratio",
-        Elem::Measure(_) if temporal == Temporal::Date => "expected a date",
-        Elem::Measure(_) if temporal == Temporal::Time => "expected a time",
-        Elem::Measure(_) => "expected a compatible measure unit",
-        Elem::Range(kind) => range_requirement(kind, temporal),
-        Elem::Inst(_) | Elem::Row(_) => "expected a compatible instance",
+        Elem::Boolean => "a boolean",
+        Elem::Text => "text",
+        Elem::Number => "a number",
+        Elem::Measure(Meas::Ratio) => "a ratio",
+        Elem::Measure(_) if temporal == Temporal::Date => "a date",
+        Elem::Measure(_) if temporal == Temporal::Time => "a time",
+        Elem::Measure(_) => "a compatible measure unit",
+        Elem::Range(kind) => {
+            return format!("Invalid {context} because {}.", range_requirement(kind, temporal));
+        }
+        Elem::Inst(_) | Elem::Row(_) => "a compatible instance",
     };
-    format!("{context} data type mismatch: {requirement}")
+    format!("This {context} requires {requirement}.")
 }
 
 pub(super) fn temporal_type(elem: &Elem, time: bool, duration: bool) -> Temporal {
@@ -809,7 +811,7 @@ impl Graph {
                 return Err(error(
                     Code::IncompatibleDataTypes,
                     &at,
-                    "expected scalar operands",
+                    "Expected a single value on each side of the operator.",
                 ));
             }
             if !comparison
@@ -828,7 +830,7 @@ impl Graph {
             if scalar.temporal != Temporal::Plain && !matches!(scalar.elem, Elem::Range(_)) {
                 return Err(error(Code::InvalidRange,
                     &at,
-                    "invalid range span operand: expected a duration or calendar period, found a date or time instant",
+                    "A range span requires a duration or calendar period. The supplied value is a date or time.",
                 ));
             }
             if matches!(scalar.elem, Elem::Number) && !matches!(kind, RangeOf::Number) {
@@ -1083,7 +1085,7 @@ fn emit_nodes<'s>(
                     return Err(error(
                         Code::InvalidConversion,
                         &at,
-                        "cannot convert this range to a measure unit",
+                        "This range cannot be converted to a measure unit.",
                     ));
                 }
                 let span = if g.calendar_amount(get(g.nodes[i].parts[1]))
@@ -1093,7 +1095,7 @@ fn emit_nodes<'s>(
                         return Err(error(
                             Code::InvalidConversion,
                             &at,
-                            "cannot convert a time range to a calendar unit",
+                            "A time range cannot be converted to a calendar unit.",
                         ));
                     }
                     super::calendar::Calendar::range_span(g, d, i, scopes, calendar_spec, value)?
@@ -1125,7 +1127,7 @@ fn emit_nodes<'s>(
             if let Elem::Range(kind) = &get(range).elem {
                 let at = g.nodes[i].at.clone();
                 if get(range).list {
-                    return Err(error(Code::InvalidRange, &at, "expected a scalar range"));
+                    return Err(error(Code::InvalidRange, &at, "Expected a single range."));
                 }
                 match (kind, op) {
                     (RangeOf::Measure(Meas::Ratio), _) | (RangeOf::Number, Op::ToNumber) => {
@@ -1137,7 +1139,7 @@ fn emit_nodes<'s>(
                             "Cannot use 'as number' on a measure range, date range or time range without an explicit unit",
                         ))
                     }
-                    _ => return Err(error(Code::InvalidConversion, &at, "cannot convert this range to a ratio")),
+                    _ => return Err(error(Code::InvalidConversion, &at, "This range cannot be converted to a ratio.")),
                 }
             }
         }
@@ -1604,7 +1606,7 @@ impl Emission<'_> {
                 &o.at,
                 match op {
                     Op::Sqrt => "sqrt requires a number",
-                    Op::ToRatio | Op::ToNumber => "expected a number or ratio",
+                    Op::ToRatio | Op::ToNumber => "Expected a number or ratio.",
                     _ => "incompatible operand",
                 },
             );
@@ -1815,7 +1817,7 @@ impl Emission<'_> {
                     return Err(error(
                         Code::IncompatibleDataTypes,
                         &o.at,
-                        "expected a number or an amount",
+                        "Expected a number or an amount.",
                     ));
                 }
                 let node = if matches!(x.elem, Elem::Number) {
@@ -2025,7 +2027,7 @@ impl Emission<'_> {
                     return Err(error(
                         Code::InvalidList,
                         &g.nodes[*operand].at,
-                        "expected a list operand",
+                        "Expected a list operand.",
                     ));
                 }
                 (Node::Binder(*depth), clone_elem(&list.elem))
@@ -2033,7 +2035,7 @@ impl Emission<'_> {
             Form::Unique(..) => (Node::Unique(children[0]), Elem::Boolean),
             Form::Index(..) => {
                 let Ty::List(elem) = callee(&get(o.parts[0]).ty()) else {
-                    return Err(error(Code::InvalidList, &o.at, "expected a list to index"));
+                    return Err(error(Code::InvalidList, &o.at, "Only a list can be indexed."));
                 };
                 (Node::Index(children[0]), elem)
             }
@@ -2051,7 +2053,7 @@ impl Emission<'_> {
                         error(
                             Code::InvalidListKey,
                             &o.at,
-                            "invalid data type for the key field",
+                            "This field cannot serve as a list key.",
                         )
                     })?;
                     let actual = get(arg);
@@ -2083,7 +2085,7 @@ impl Emission<'_> {
             | Form::Filter => {
                 let list = get(o.parts[0]);
                 if !list.list {
-                    return Err(error(Code::InvalidList, &o.at, "expected a list"));
+                    return Err(error(Code::InvalidList, &o.at, "Expected a list."));
                 }
                 let operand = children[0];
                 let item = || clone_elem(&list.elem);
@@ -2096,7 +2098,7 @@ impl Emission<'_> {
                             return Err(error(
                                 Code::InvalidList,
                                 &o.at,
-                                "expected a scalar row expression",
+                                "The expression must give one value per row.",
                             ));
                         }
                         let arg = children[1];
@@ -2213,7 +2215,7 @@ impl Emission<'_> {
                     return Err(error(
                         Code::InvalidSelection,
                         &o.at,
-                        "expected a date for the effective selection",
+                        "Expected a date to select the effective version.",
                     ));
                 }
                 let branches = children[1..]
@@ -3078,7 +3080,7 @@ pub(crate) fn build(
                                 error(
                                     Code::InvalidListKey,
                                     &graph.nodes[id].at,
-                                    "invalid data type for the key field",
+                                    "This field cannot serve as a list key.",
                                 )
                             })
                         })
@@ -3087,7 +3089,7 @@ pub(crate) fn build(
                         return Err(error(
                             Code::InvalidList,
                             &graph.nodes[id].at,
-                            "expected a list of instances for an index",
+                            "Expected a list of instances to index.",
                         ));
                     };
                     Ty::Keyed(defs.clone(), parts)

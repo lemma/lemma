@@ -753,7 +753,7 @@ impl Graph {
                             return Err(error(
                                 Code::InvalidConstraint,
                                 &site,
-                                "expected a literal constraint argument",
+                                "Supply a literal value for this constraint.",
                             ));
                         };
                         if matches!(command, Command::Option | Command::Options)
@@ -871,7 +871,7 @@ impl Graph {
                                 return Err(error(
                                     Code::InvalidConstraint,
                                     &site,
-                                    "expected a whole nonnegative number",
+                                    "Expected a whole number greater than or equal to zero.",
                                 ));
                             };
                             crate::runtime::math::rationals::small_integer(q)
@@ -880,7 +880,7 @@ impl Graph {
                                     error(
                                         Code::InvalidConstraint,
                                         &site,
-                                        "expected a whole nonnegative number",
+                                        "Expected a whole number greater than or equal to zero.",
                                     )
                                 })?;
                             if selection.is_none() {

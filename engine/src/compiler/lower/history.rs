@@ -892,7 +892,7 @@ pub(crate) fn compile(
             error(
                 Code::InvalidHistory,
                 &program,
-                format!("unknown shared input {name}"),
+                format!("Unknown shared input '{name}'."),
             )
         })?;
         let Form::Given(_, Some(ref elem)) = g.nodes[g.roots[&(d, l)]].form else {
@@ -1024,7 +1024,7 @@ pub(crate) fn compile(
                 return Err(error(
                     Code::InvalidHistory,
                     &program,
-                    format!("invalid or duplicate history output {name}"),
+                    format!("History output '{name}' is invalid or declared more than once."),
                 ));
             }
         }

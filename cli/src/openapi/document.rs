@@ -87,10 +87,26 @@ pub(super) fn render(
                 "diagnostics": {
                     "type": "array",
                     "minItems": 1,
-                    "items": {"oneOf":[{"$ref":"#/components/schemas/Error"}, {
-                        "type":"object","required":["code","message"],"additionalProperties":false,
-                        "properties":{"code":{"const":"http_error"},"message":{"type":"string"}}
-                    }]}
+                    "items": {
+                        "oneOf": [
+                            {"$ref": "#/components/schemas/Error"},
+                            {
+                                "type": "object",
+                                "required": ["code", "message", "details"],
+                                "additionalProperties": false,
+                                "properties": {
+                                    "code": {"const": "http_error"},
+                                    "message": {"type": "string"},
+                                    "details": {
+                                        "type": "object",
+                                        "required": ["path"],
+                                        "additionalProperties": false,
+                                        "properties": {"path": {"type": ["string", "null"]}}
+                                    }
+                                }
+                            }
+                        ]
+                    }
                 }
             }
         }),

@@ -21,8 +21,8 @@ The primary `source` and each `related` location use `file` and a UTF-8 byte ran
 
 | Client | Change |
 | --- | --- |
-| CLI | With `--json`, read `diagnostics` on standard output. For failed test assertions, read `tests`. |
-| HTTP | Read `diagnostics` for all errors. Transport failures have code `http_error`. |
+| CLI | With `--json`, read `diagnostics` on standard output. Argument errors use `invalid_argument` and operational failures use `command_error`. For failed test assertions, read `tests`. |
+| HTTP | Read `diagnostics` for all errors. For `http_error`, check `details.path` for the affected part of the request. A timeout has no input path. |
 | MCP | Read `result.structuredContent.diagnostics`. The text in `result.content` is for display. |
 | Elixir MCP | Match `{:error, :diagnostics, diagnostics}` directly. The list is already decoded. |
 | LSP | Read `relatedInformation` for other locations of the same error. Request quick fixes with `textDocument/codeAction`. |

@@ -13,6 +13,10 @@ impl ToolError {
         Self::InvalidArguments(message.into())
     }
 
+    pub fn invalid_option(field: &str) -> Self {
+        Self::invalid_arguments(crate::evaluation::invalid_option(field).to_string())
+    }
+
     pub fn compilation(failure: crate::workspace::CompilationFailure) -> Self {
         let (report, text) = failure.located();
         Self::Diagnostics { report, text }

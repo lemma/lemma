@@ -130,7 +130,9 @@ The server already ships authoring and evaluate guidance for the model. For lear
 
 ## Handling errors
 
-When a tool reports a Lemma error, `result.isError` is true. Show the text in `result.content` or read `result.structuredContent.diagnostics` to handle each problem by code. Malformed tool arguments produce a JSON-RPC error.
+When a tool reports a Lemma error, `result.isError` is true. Show the text in `result.content` or read `result.structuredContent.diagnostics` to handle each problem by code. Display each problem once.
+
+Malformed tool arguments produce a JSON-RPC error. In a `check` request, `sources.2.1` identifies the label of the second document and `sources.2.2` identifies its source text. List positions start at one.
 
 For `duplicate_document`, `details.path` identifies the repeated document label.
 

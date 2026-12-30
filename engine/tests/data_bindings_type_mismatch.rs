@@ -19,7 +19,7 @@ uses product_structure
     let err = document::load_err(code);
     assert_eq!(
         err,
-        "source-1.lemma:140..163: binding data type mismatch: expected a compatible measure unit"
+        "source-1.lemma:140..163: This binding requires a compatible measure unit."
     );
 }
 
@@ -35,7 +35,7 @@ uses product_structure
     let err = document::load_err(code);
     assert_eq!(
         err,
-        "source-1.lemma:140..168: binding data type mismatch: expected a compatible measure unit"
+        "source-1.lemma:140..168: This binding requires a compatible measure unit."
     );
 }
 
@@ -51,7 +51,7 @@ uses inner
     let err = document::load_err(code);
     assert_eq!(
         err,
-        "source-1.lemma:58..71: binding data type mismatch: expected a boolean"
+        "source-1.lemma:58..71: This binding requires a boolean."
     );
 }
 
@@ -83,7 +83,7 @@ uses inner
     let err = document::load_err(code);
     assert_eq!(
         err,
-        "source-1.lemma:98..113: binding data type mismatch: expected a compatible measure unit"
+        "source-1.lemma:98..113: This binding requires a compatible measure unit."
     );
 }
 
@@ -100,7 +100,7 @@ uses inner
     let err = document::load_err(code);
     assert_eq!(
         err,
-        "source-1.lemma:53..70: binding data type mismatch: expected a number"
+        "source-1.lemma:53..70: This binding requires a number."
     );
 }
 
@@ -142,8 +142,8 @@ uses inner
     assert_eq!(
         errors.iter().map(ToString::to_string).collect::<Vec<_>>(),
         [
-            "source-1.lemma:77..93: binding data type mismatch: expected a number",
-            "source-1.lemma:99..119: binding data type mismatch: expected a number"
+        "source-1.lemma:77..93: This binding requires a number.",
+        "source-1.lemma:99..119: This binding requires a number."
         ]
     );
 }

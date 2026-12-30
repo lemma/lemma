@@ -409,7 +409,7 @@ impl Graph {
                         return Err(error(
                             Code::InvalidMeasure,
                             &at,
-                            "expected trait duration or calendar",
+                            "Expected either the duration trait or the calendar trait.",
                         ))
                     }
                 };
@@ -633,7 +633,7 @@ impl Graph {
                         return Err(error(
                             Code::InvalidUnit,
                             &site,
-                            "expected a unit name and a size",
+                            "Specify a unit name and its size.",
                         ));
                     };
                     if !seen.insert(unit) {
@@ -663,7 +663,7 @@ impl Graph {
                                 return Err(error(
                                     Code::DuplicateUnit,
                                     &site,
-                                    format!("cannot redefine inherited unit {unit}"),
+                                    format!("The unit '{unit}' is inherited. Choose a different unit name."),
                                 ));
                             }
                             continue;
@@ -702,7 +702,7 @@ impl Graph {
                         return Err(error(
                             Code::DuplicateUnit,
                             &site,
-                            format!("cannot redefine inherited unit {unit}"),
+                            format!("The unit '{unit}' is inherited. Choose a different unit name."),
                         ));
                     }
                     rows.push(Unit {
@@ -744,7 +744,7 @@ impl Graph {
                     return Err(error(
                         Code::DuplicateUnit,
                         declared_at,
-                        format!("cannot redefine inherited unit {unit}"),
+                        format!("The unit '{unit}' is inherited. Choose a different unit name."),
                     ));
                 }
                 rows.push(Unit {
@@ -1062,7 +1062,11 @@ impl Graph {
                             .get(&(*source, *target, *unit))
                             .unwrap_or(source);
                         let owner = &self.measures.declarers[&(*source, *target, *unit)];
-                        return Err(error(Code::InvalidUnit, site,format!("cannot use a single unit from another measure to define {name}; extend {owner} instead")));
+                        return Err(error(
+                            Code::InvalidUnit,
+                            site,
+                            format!("To define '{name}' using a single unit from '{owner}', extend '{owner}'."),
+                        ));
                     }
                 }
                 if own.contains(&measure) {
@@ -1243,7 +1247,7 @@ impl Graph {
                 return Err(error(
                     Code::InvalidUnit,
                     self.measures.span(m),
-                    "invalid or circular measure dimension",
+                    "The measure has an invalid dimension or depends on itself.",
                 ));
             }
             let v = dimension.expect("BUG: checked dimension");
@@ -1425,7 +1429,7 @@ impl Graph {
                     error(
                         Code::IncompatibleUnits,
                         first,
-                        "invalid derived unit dimension",
+                        "The derived unit has an invalid dimension.",
                     )
                 })?;
             let mut conflict = false;
@@ -1510,7 +1514,7 @@ impl Graph {
                     dim(program, measure)
                         .filter(|v| !v.is_empty())
                         .ok_or_else(|| {
-                            error(Code::IncompatibleUnits, at, "invalid factor dimension")
+                            error(Code::IncompatibleUnits, at, "The factor has an incompatible dimension.")
                         })?;
                 let terms = self.unit_basis(d, receivers, &dimension);
                 let basis = self.compound(at, measure, terms);
@@ -2060,7 +2064,7 @@ impl Graph {
             } => {
                 let member = path
                     .member
-                    .ok_or_else(|| error(Code::InvalidMeasure, at, "expected a named measure"))?;
+                    .ok_or_else(|| error(Code::InvalidMeasure, at, "Expected a named measure."))?;
                 let declaration = &scopes[path.owner].spec.data[member];
                 let name = &declaration.reference.name;
                 let Some(&m) = self.measures.names.get(&(path.owner, name.clone())) else {
@@ -2088,7 +2092,7 @@ impl Graph {
                             }
                         }
                     }
-                    return Err(error(Code::InvalidMeasure, at, "expected a named measure"));
+                    return Err(error(Code::InvalidMeasure, at, "Expected a named measure."));
                 };
                 self.measures.element(m)
             }
@@ -2105,7 +2109,7 @@ impl Graph {
             _ => Err(error(
                 Code::InvalidRange,
                 at,
-                "expected a data type that supports ranges (number, ratio, measure, date or time)",
+                "A range requires numbers, ratios, measures, dates or times.",
             )),
         }
     }
@@ -2132,7 +2136,7 @@ impl Graph {
                 .iter()
                 .any(|&((owner, label), _)| owner != d || scopes[owner].rows.contains_key(&label))
         {
-            return Err(error(Code::InvalidList, at, "expected a local value list"));
+            return Err(error(Code::InvalidList, at, "Expected a local value list."));
         }
         Ok(Some((
             inner,
@@ -2379,7 +2383,7 @@ impl Graph {
             }
             let parent = scopes[owner]
                 .parent
-                .ok_or_else(|| error(Code::InvalidImport, at, "expected a static import"))?;
+                .ok_or_else(|| error(Code::InvalidImport, at, "Expected a static import."))?;
             let label = scopes[parent]
                 .children
                 .iter()
@@ -2394,7 +2398,7 @@ impl Graph {
                     error(
                         Code::InvalidDataExtension,
                         at,
-                        "expected a statically selected data type",
+                        "The data declaration must be known before evaluation.",
                     )
                 })?;
             path.push((parent, label));
@@ -2487,7 +2491,7 @@ impl Graph {
                 return Err(error(
                     Code::InvalidMeasure,
                     at,
-                    format!("expected a measure of the selected instance at {part}"),
+                    format!("Expected a measure of the selected instance at '{part}'."),
                 ));
             }
             let scope = &scopes[owner];

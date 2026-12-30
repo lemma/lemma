@@ -105,7 +105,9 @@ fn validate(engine: &Engine) -> Result<(), Vec<Diagnostic>> {
 }
 ```
 
-`Answer::rule` returns a result. An unknown rule gives `DiagnosticKind::UnknownRule` with the requested path and an optional correction. For a list row, the correction keeps the row number.
+`Answer::rule` returns `Result<Outcome, Error>`. An unknown rule gives `DiagnosticKind::UnknownRule` with the requested path and an optional correction. For a list row, the correction keeps the row number.
+
+For a rejected input, use `details.path` to locate the value. In `staff.2.salary.eur`, the number selects the second row and `eur` selects the amount in the unit map. Supply amounts as decimal strings. A duplicate document label gives `duplicate_document` with the label in `details.path` and no source location.
 
 Match on `DiagnosticKind` in Rust. Serializing a diagnostic gives a snake_case `code` and, for variants with associated data, a `details` object. Consumers can display the message for any code they do not recognize.
 

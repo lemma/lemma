@@ -20,16 +20,26 @@ pub fn format_error(error: &anyhow::Error) -> String {
     if let Some(error) = error.downcast_ref::<Error>() {
         return render_all(error, &std::collections::BTreeMap::new());
     }
-    error.to_string()
+    format!("[command_error] Error: {error}")
+}
+
+pub fn command_error(error: &anyhow::Error) -> serde_json::Value {
+    serde_json::json!({"code": "command_error", "message": error.to_string()})
 }
 
 fn render_all(
     error: &Error,
     sources: &std::collections::BTreeMap<String, std::sync::Arc<str>>,
 ) -> String {
+    render_diagnostics(crate::diagnostics::unique(error.diagnostics()), sources)
+}
+
+pub(crate) fn render_diagnostics(
+    diagnostics: Vec<Diagnostic>,
+    sources: &std::collections::BTreeMap<String, std::sync::Arc<str>>,
+) -> String {
     let mut cache =
         FnCache::new(|id: &String| sources.get(id).cloned().ok_or("source unavailable"));
-    let diagnostics = crate::diagnostics::unique(error.diagnostics());
     let color = color_enabled();
     diagnostics
         .into_iter()

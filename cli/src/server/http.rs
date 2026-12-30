@@ -25,12 +25,19 @@ type SharedEngine = Arc<RwLock<Engine>>;
 type HttpError = (StatusCode, Json<serde_json::Value>);
 
 fn http_error(status: StatusCode, message: impl std::fmt::Display) -> HttpError {
-    (
-        status,
-        Json(
-            serde_json::json!({"diagnostics":[{"code":"http_error","message":message.to_string()}]}),
-        ),
-    )
+    let path = match status {
+        StatusCode::UNSUPPORTED_MEDIA_TYPE => Some("Content-Type"),
+        StatusCode::PAYLOAD_TOO_LARGE => Some("body"),
+        StatusCode::METHOD_NOT_ALLOWED => Some("method"),
+        StatusCode::NOT_FOUND => Some("path"),
+        _ => None,
+    };
+    let issue = serde_json::json!({
+        "code": "http_error",
+        "message": message.to_string(),
+        "details": { "path": path }
+    });
+    (status, Json(serde_json::json!({ "diagnostics": [issue] })))
 }
 
 fn bad_request(message: impl std::fmt::Display) -> HttpError {
@@ -70,13 +77,20 @@ fn plan(
     crate::evaluation::Target::new(engine, name, &effective.to_string()).map_err(engine_error)
 }
 
+fn invalid_header(name: &str) -> HttpError {
+    engine_error(lemma_engine::Error::invalid_argument(
+        "Expected a header value containing visible ASCII characters.",
+        Some(name),
+    ))
+}
+
 /// Read Accept-Datetime (RFC 7089) from headers; fallback to now.
 fn accept_datetime_from_headers(headers: &HeaderMap) -> Result<DateTimeValue, HttpError> {
     let raw = headers
         .get("Accept-Datetime")
         .map(|v| v.to_str())
         .transpose()
-        .map_err(bad_request)?
+        .map_err(|_| invalid_header("Accept-Datetime"))?
         .map(|s| s.trim());
     resolve_effective(raw, "Accept-Datetime")
 }
@@ -634,7 +648,7 @@ fn want_explain(state: &AppState, headers: &HeaderMap) -> Result<Explain, HttpEr
         value
             .to_str()
             .map(str::trim)
-            .map_err(|_| bad_request(format!("{name} header must be visible ASCII.")))
+            .map_err(|_| invalid_header(name))
     };
     let explain = !text("x-explain")?.is_empty();
     let levels = text("x-explain-levels")?;

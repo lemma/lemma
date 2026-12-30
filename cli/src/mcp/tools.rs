@@ -14,10 +14,8 @@ use lemma_engine::{
 use serde_json::Value;
 
 fn target(args: &Value) -> Result<SpecName<'_>, ToolError> {
-    let name = required_string(args, "spec")?;
-    if name.is_empty() {
-        return Err(ToolError::invalid_arguments("Expected a spec name."));
-    }
+    let name =
+        optional_nonempty_string(args, "spec")?.ok_or_else(|| ToolError::invalid_option("spec"))?;
     Ok(match optional_nonempty_string(args, "book")? {
         Some(book) => (book, name).into(),
         None => name.into(),
@@ -28,11 +26,7 @@ pub fn resolve_effective(args: &Value) -> Result<DateTimeValue, ToolError> {
     let raw = match args.get("effective") {
         None | Some(Value::Null) => None,
         Some(Value::String(raw)) => Some(raw.as_str()),
-        Some(_) => {
-            return Err(ToolError::invalid_arguments(
-                "Expected a selection date as text.",
-            ))
-        }
+        Some(_) => return Err(ToolError::invalid_option("effective")),
     };
     crate::evaluation::effective_date(raw).map_err(|error| ToolError::diagnostics(error, &[]))
 }
@@ -46,17 +40,15 @@ pub fn evaluate(engine: &Engine, args: &Value) -> Result<String, ToolError> {
     require_object(args)?;
     reject_explain_arg(args)?;
     if args.get("rule").is_some() {
-        return Err(ToolError::invalid_arguments(
-            "Unknown field 'rule'. Use 'rules' (string or string array).",
-        ));
+        return Err(ToolError::invalid_option("rule"));
     }
 
     let rules = match args.get("rules") {
         None | Some(Value::Null) => None,
         Some(Value::String(name)) => Some(vec![name.clone()]),
-        Some(value) => Some(serde_json::from_value(value.clone()).map_err(|_| {
-            ToolError::invalid_arguments("Expected a rule name or a list of rule names.")
-        })?),
+        Some(value) => Some(
+            serde_json::from_value(value.clone()).map_err(|_| ToolError::invalid_option("rules"))?,
+        ),
     };
     let names = crate::evaluation::selected_rules(rules)
         .map_err(|error| ToolError::diagnostics(error, &[]))?;
@@ -68,7 +60,7 @@ pub fn evaluate(engine: &Engine, args: &Value) -> Result<String, ToolError> {
         .unwrap_or_else(|| serde_json::json!({}));
     // A model does not know the time, so this tool reads the clock for it.
     let Value::Object(fields) = &mut data else {
-        return Err(ToolError::invalid_arguments("'data' must be an object"));
+        return Err(ToolError::invalid_option("data"));
     };
     if fields.get("now").is_none_or(Value::is_null) {
         fields.insert("now".into(), crate::openapi::now().to_string().into());
@@ -133,36 +125,31 @@ pub fn source(engine: &Engine, args: &Value) -> Result<String, ToolError> {
 
 pub fn check(args: &Value) -> Result<String, ToolError> {
     let text = optional_bool(args, "text")?;
-    let sources_value = args
+    let sources_arr = args
         .get("sources")
-        .ok_or_else(|| ToolError::invalid_arguments("Missing 'sources' array field"))?;
-    let sources_arr = sources_value
-        .as_array()
-        .ok_or_else(|| ToolError::invalid_arguments("Missing 'sources' array field"))?;
-    if sources_arr.is_empty() {
-        return Err(ToolError::invalid_arguments(
-            "'sources' must be a non-empty array of [label, code] pairs",
-        ));
-    }
+        .and_then(Value::as_array)
+        .filter(|sources| !sources.is_empty())
+        .ok_or_else(|| {
+            ToolError::invalid_arguments("sources: Expected a non-empty list of [label, code] pairs.")
+        })?;
 
     let mut sources: Vec<(SourceType, String)> = Vec::with_capacity(sources_arr.len());
     for (i, entry) in sources_arr.iter().enumerate() {
-        let pair = entry.as_array().ok_or_else(|| {
-            ToolError::invalid_arguments(format!("sources[{i}] must be a [label, code] array"))
-        })?;
-        if pair.len() != 2 {
+        let row = i + 1;
+        let Some([label, code]) = entry.as_array().map(Vec::as_slice) else {
             return Err(ToolError::invalid_arguments(format!(
-                "sources[{i}] must have exactly 2 elements [label, code]"
+                "sources.{row}: Expected a [label, code] pair."
             )));
-        }
-        let label = pair[0].as_str().ok_or_else(|| {
-            ToolError::invalid_arguments(format!("sources[{i}][0] (label) must be a string"))
+        };
+        let label = label.as_str().ok_or_else(|| {
+            ToolError::invalid_arguments(format!("sources.{row}.1: Expected a document label."))
         })?;
-        let code = pair[1].as_str().ok_or_else(|| {
-            ToolError::invalid_arguments(format!("sources[{i}][1] (code) must be a string"))
+        let source_type = SourceType::from_binding_label(label).map_err(|message| {
+            ToolError::invalid_arguments(format!("sources.{row}.1: {message}"))
         })?;
-        let source_type =
-            SourceType::from_binding_label(label).map_err(ToolError::invalid_arguments)?;
+        let code = code.as_str().ok_or_else(|| {
+            ToolError::invalid_arguments(format!("sources.{row}.2: Expected source text."))
+        })?;
         sources.push((source_type, code.to_string()));
     }
 
@@ -232,19 +219,7 @@ fn require_object(args: &Value) -> Result<(), ToolError> {
     if args.is_object() || args.is_null() {
         Ok(())
     } else {
-        Err(ToolError::invalid_arguments("arguments must be an object"))
-    }
-}
-
-fn required_string<'a>(args: &'a Value, field: &str) -> Result<&'a str, ToolError> {
-    match args.get(field) {
-        Some(Value::String(value)) => Ok(value.trim()),
-        Some(_) => Err(ToolError::invalid_arguments(format!(
-            "'{field}' must be a string"
-        ))),
-        None => Err(ToolError::invalid_arguments(format!(
-            "Missing '{field}' field"
-        ))),
+        Err(ToolError::invalid_arguments("Expected an object containing tool arguments."))
     }
 }
 
@@ -263,9 +238,7 @@ fn optional_nonempty_string<'a>(
                 Ok(Some(trimmed))
             }
         }
-        Some(_) => Err(ToolError::invalid_arguments(format!(
-            "'{field}' must be a string"
-        ))),
+        Some(_) => Err(ToolError::invalid_option(field)),
     }
 }
 

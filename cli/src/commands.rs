@@ -296,10 +296,10 @@ pub fn dispatch(command: &mut Command, mut matches: ArgMatches) -> ExitCode {
 fn report_json_error(error: anyhow::Error, test: bool) {
     match error.downcast::<crate::workspace::CompilationFailure>() {
         Ok(failure) => write_json_diagnostics(failure.located().0.diagnostics, test),
-        Err(error) => write_json_diagnostics(
-            crate::diagnostics::unique(crate::evaluation::request_error(error).diagnostics()),
-            test,
-        ),
+        Err(error) => match error.downcast::<lemma_engine::Error>() {
+            Ok(issue) => write_json_diagnostics(crate::diagnostics::unique(issue.diagnostics()), test),
+            Err(error) => write_json_diagnostics(vec![error_formatter::command_error(&error)], test),
+        },
     }
 }
 
@@ -320,15 +320,16 @@ pub fn run() -> ExitCode {
     let args: Vec<_> = std::env::args_os().collect();
     match command.try_get_matches_from_mut(&args) {
         Ok(matches) => dispatch(&mut command, matches),
-        Err(error)
-            if error.use_stderr()
-                && args
-                    .iter()
-                    .skip(1)
-                    .take_while(|arg| *arg != "--")
-                    .any(|arg| arg == "--json") =>
-        {
-            use clap::error::{ContextKind, ErrorKind};
+        Err(error) if error.use_stderr() => {
+            use clap::error::{ContextKind, ContextValue, ErrorKind};
+            let json = args
+                .iter()
+                .skip(1)
+                .take_while(|arg| *arg != "--")
+                .any(|arg| arg == "--json");
+            if !json && error.kind().as_str().is_none() {
+                error.exit();
+            }
             let argument = error
                 .get(ContextKind::InvalidArg)
                 .or_else(|| error.get(ContextKind::InvalidSubcommand))
@@ -336,6 +337,9 @@ pub fn run() -> ExitCode {
             let message = match error.kind() {
                 ErrorKind::UnknownArgument => "Unknown argument.".to_owned(),
                 ErrorKind::InvalidSubcommand => "Unknown command.".to_owned(),
+                ErrorKind::MissingSubcommand | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
+                    "Expected a command.".to_owned()
+                }
                 ErrorKind::MissingRequiredArgument => "Required argument missing.".to_owned(),
                 ErrorKind::ArgumentConflict => {
                     let prior = error
@@ -363,10 +367,23 @@ pub fn run() -> ExitCode {
             };
             let mut diagnostics =
                 lemma_engine::Error::invalid_argument(message, argument.as_deref()).diagnostics();
-            if let Some(name) = error.get(ContextKind::SuggestedArg) {
+            let suggestion = match error
+                .get(ContextKind::SuggestedArg)
+                .or_else(|| error.get(ContextKind::SuggestedSubcommand))
+            {
+                Some(ContextValue::String(name)) => Some(name),
+                Some(ContextValue::Strings(names)) if names.len() == 1 => names.first(),
+                _ => None,
+            };
+            if let Some(name) = suggestion {
                 diagnostics[0].help = Some(format!("Did you mean `{name}`?"));
             }
-            write_json_diagnostics(diagnostics, args.get(1).is_some_and(|arg| arg == "test"));
+            if json {
+                write_json_diagnostics(diagnostics, args.get(1).is_some_and(|arg| arg == "test"));
+            } else {
+                let report = error_formatter::render_diagnostics(diagnostics, &Default::default());
+                output::note(format_args!("{report}"));
+            }
             ExitCode::from(2)
         }
         Err(error) => error.exit(),

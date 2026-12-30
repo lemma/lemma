@@ -482,6 +482,7 @@ fn evaluation_timeout_returns_503() {
         "zero timeout must yield 503, got {status}: {body:?}"
     );
     assert_eq!(body["diagnostics"][0]["code"], "http_error");
+    assert!(body["diagnostics"][0]["details"]["path"].is_null());
     assert!(
         body["diagnostics"][0]["message"]
             .as_str()
@@ -1121,6 +1122,8 @@ fn evaluation_requires_now_and_the_api_document_fills_it_in() {
         invalid_clock.1
     );
     assert_eq!(media.0, 415);
+    assert_eq!(media.1["diagnostics"][0]["code"], "http_error");
+    assert_eq!(media.1["diagnostics"][0]["details"]["path"], "Content-Type");
     for response in [&typo, &empty, &decimal] {
         assert_eq!(response.0, 400, "{}", response.1);
     }

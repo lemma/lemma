@@ -121,6 +121,7 @@ const pay = hours => engine.evaluate({ spec, effective, rules: 'pay', data: { no
 for (const [options, code, path, suggestion] of [
   [{ rules: [] }, 'invalid_argument', 'rules'],
   [{ rules: ['pay', ' '] }, 'invalid_argument', 'rules.2'],
+  [{ rule: 'pay' }, 'invalid_argument', 'rule'],
   [{ rules: 'pax' }, 'unknown_rule', 'pax', 'pay'],
   [{ data: { now, hourz: '3' } }, 'unknown_input', 'hourz', 'hours'],
   [{ data: { now, hours: '3', hourz: '3' } }, 'unknown_input', 'hourz'],
@@ -129,6 +130,9 @@ for (const [options, code, path, suggestion] of [
     issue.code === code && issue.details.path === path && (issue.details.suggestion ?? undefined) === suggestion);
 }
 assert.equal(pay('7.5').number, '150');
+assert.throws(() => pay(true), ([issue]) =>
+  issue.code === 'invalid_argument' && issue.details.path === 'hours'
+    && issue.message.includes('number') && issue.message.includes('boolean `true`'));
 assert.equal(pay(0n).number, '0');
 assert.equal(pay(9007199254740993n).number, '180143985094819860');
 assert.equal(pay('0.0000000000000000000000000001').number, '0.000000000000000000000000002');

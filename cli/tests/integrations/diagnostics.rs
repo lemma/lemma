@@ -201,6 +201,16 @@ fn json_commands_preserve_source_edits_and_argument_errors() {
     assert_eq!(issue["message"], "Unknown argument.");
     let typo = json_failure(&dir, &["evaluate", "pricing", "--ruls", "total"]);
     assert_eq!(typo["help"], "Did you mean `--rules`?");
+    let output = cargo_bin_cmd!("lemma")
+        .current_dir(dir.path())
+        .args(["evaluate", "pricing", "--ruls", "total"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(text.matches("[invalid_argument]").count(), 1, "{text}");
+    assert_eq!(text.matches("Did you mean `--rules`?").count(), 1, "{text}");
     let repeated = json_failure(&dir, &["evaluate", "pricing", "--json"]);
     assert_eq!(repeated["message"], "Supply this argument only once.");
 }

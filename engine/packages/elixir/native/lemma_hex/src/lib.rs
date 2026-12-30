@@ -248,12 +248,7 @@ fn decode_evaluate_target(term: Term) -> Result<(Option<String>, String, Option<
             "spec" => spec = decoded()?,
             "book" => book = decoded()?,
             "effective" => effective = decoded()?,
-            _ => {
-                return Err(Error::invalid_argument(
-                    "Unknown evaluation option.",
-                    Some(&field),
-                ))
-            }
+            _ => return Err(evaluation::unknown_option(&field)),
         }
     }
     let spec = spec
@@ -296,12 +291,7 @@ fn decode_evaluate_options(term: Term) -> Result<EvaluateOptions, Error> {
                         .unwrap_or(false)
                 }
                 "explain_levels" => levels = value.decode().map_err(invalid)?,
-                _ => {
-                    return Err(Error::invalid_argument(
-                        "Unknown evaluation option.",
-                        Some(&field),
-                    ))
-                }
+                _ => return Err(evaluation::unknown_option(&field)),
             }
         }
     }

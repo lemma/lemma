@@ -558,7 +558,7 @@ fn s4b_text_type_range() {
     let code = r#"spec test
 data label: text
 data bad: label range"#;
-    document::expect_plan_error(code, "expected a data type that supports ranges");
+    document::expect_plan_error(code, "A range requires numbers, ratios, measures, dates or times.");
 }
 
 #[test]

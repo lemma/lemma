@@ -636,6 +636,7 @@ defmodule LemmaTest do
 
       for {options, code, path, suggestion} <- [
             {%{rules: []}, "invalid_argument", "rules", nil},
+            {%{rule: "total"}, "invalid_argument", "rule", nil},
             {%{rules: ["total", " "]}, "invalid_argument", "rules.2", nil},
             {%{rules: "totl"}, "unknown_rule", "totl", "total"},
             {%{data: Map.put(now, "quanity", "3")}, "unknown_input", "quanity", "quantity"},
@@ -648,6 +649,18 @@ defmodule LemmaTest do
         assert issue["details"]["path"] == path
         assert issue["details"]["suggestion"] == suggestion
       end
+    end
+
+    test "a mismatched input identifies the expected and supplied values" do
+      {:ok, engine} = Lemma.new()
+      :ok = Lemma.load(engine, %{"pricing.lemma" => @simple_spec})
+      data = %{"now" => "2026-03-15", "quantity" => true}
+
+      assert {:error, [issue]} = Lemma.evaluate(engine, %{spec: "pricing"}, %{data: data})
+      assert issue["code"] == "invalid_argument"
+      assert issue["details"]["path"] == "quantity"
+      assert issue["message"] =~ "number"
+      assert issue["message"] =~ "boolean `true`"
     end
 
     test "runs spec with provided data" do

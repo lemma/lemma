@@ -282,7 +282,7 @@ impl Graph {
                 return Err(error(
                     Code::InvalidBookInput,
                     at,
-                    "expected an external data declaration",
+                    "Expected an external data declaration.",
                 ))
             }
         };
@@ -292,7 +292,7 @@ impl Graph {
                     return Err(error(
                         Code::InvalidBookInput,
                         at,
-                        "expected a list of input values",
+                        "Expected a list of input values."
                     ));
                 };
                 parts = vec![self.push(at, Form::Items(clone_elem(ty)), vec![])];

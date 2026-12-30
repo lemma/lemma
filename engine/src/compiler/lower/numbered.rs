@@ -85,7 +85,7 @@ impl Graph {
                     error(
                         Code::InvalidImport,
                         at,
-                        format!("expected an imported instance at {segment}"),
+                        format!("Expected an imported instance at '{segment}'."),
                     )
                 })?;
                 continue;
@@ -158,7 +158,7 @@ impl Graph {
                         error(
                             Code::InvalidImport,
                             at,
-                            format!("expected a row import at {step}"),
+                            format!("Expected a row import at '{step}'."),
                         )
                     })?;
             }
@@ -175,7 +175,7 @@ impl Graph {
                     error(
                         Code::UnknownRowField,
                         at,
-                        format!("unknown row field {}", path.name),
+                        format!("Unknown row field '{}'.", path.name),
                     )
                 })?;
             if scopes[target]
@@ -220,7 +220,7 @@ impl Graph {
         Err(error(
             Code::InvalidRow,
             at,
-            format!("expected a written list in {path}"),
+            format!("Expected a list declared in '{path}'."),
         ))
     }
 

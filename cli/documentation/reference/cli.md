@@ -13,7 +13,15 @@ The CLI prints engine errors on stderr. The code in brackets identifies the prob
 
 A duplicate declaration has one report showing both locations. For Lemma inside Markdown, `lemma format` uses the line numbers of the Markdown file. Redirected diagnostics keep the underlines without terminal colors. Set `NO_COLOR=1` to turn colors off in a terminal.
 
-With `--json`, read the `diagnostics` array on standard output when a command fails. Each entry has a `code` and a `message`. For an unknown input or rule, `details.path` identifies the name you supplied. If Lemma finds one close match, `details.suggestion` gives its name.
+With `--json`, read the `diagnostics` array on standard output when a command fails. Each entry has a `code` and a `message`. Use `help` for advice when present.
+
+| Code | What to check |
+| --- | --- |
+| `invalid_argument` | Check the argument or input named in `details.path`. A misspelt flag can have a correction in `help`. |
+| `unknown_input`, `unknown_rule` | Check the name in `details.path`. If Lemma finds one close match, `details.suggestion` gives its name. |
+| `command_error` | Read `message` for the operation that failed, such as reading a file. |
+
+For source errors, `source` identifies the location in the document. Use `related` to find other relevant declarations and `suggestions` for edits. An argument or document label can be wrong without a location in the source.
 
 ## Commands
 
@@ -79,7 +87,13 @@ Shows declared data slots with types and constraints (minimum, maximum, units, p
 
 With `--json`, the output is a [JSON Schema](https://json-schema.org/draft/2020-12) (Draft 2020-12) for the inputs needed to evaluate the full spec. For partial HTTP evaluations, validate the request against the POST schema in `/openapi.json`. Only `now` is mandatory at the top level. Each result lists unresolved inputs in `open`. `title` is the spec name, `description` its commentary, `properties` one entry per input (an empty `x-lemma-needed-by-rules` means that no rule needs it), `required` the inputs a rule needs that have no value, and `$defs` the row schemas of instance lists (`LemmaRow_*`). Each property states its JSON shape with standard keywords: `type`, `enum` for an inline options set, `minLength` / `maxLength`, `format` (`time` on time inputs; date inputs are `oneOf` `date` | `date-time`), `description` for help, `default` for a value the spec sets, `examples` for a `-> suggest` hint, and `items` / `maxItems` for lists. Number, ratio and range literals are plain strings without a pattern; an amount has a `pattern` with its units. The engine still validates them on `evaluate`. Lemma metadata sits under `x-lemma-*`: per property `x-lemma-type` (the type without what standard keywords state), `x-lemma-path`, `x-lemma-needed-by-rules`, `x-lemma-bounds` (its `minimum`, `maximum`, `precision` and other limits as `command`, `value` and `exclusive`; left out when versions have different limits), and `x-lemma-row-field-needed-by-rules` for the fields of list rows; per document `x-lemma-effective-from` / `-to` (the shown version only; `lemma specs` lists all versions) and `x-lemma-rules`.
 
-`show` lists local Types (all data declarations) and Data (inputs rules need: non-empty `needed_by_rules`). Text has a `Types:` section after Meta. Slots bound by `uses -> with` (literal or reference) are sealed and omitted from Data: evaluate data for them is a request error. An instance list with source rows has a value whose `list` items, in row order, carry the `fields` each row sets; a row field bound to data (`income: income`) leaves the list without a value. `x-lemma-needed-by-rules` names `x-lemma-rules` keys that still need the slot after normalize. Parent rules that need a `$defs` row field through an instance list are under document-level `x-lemma-row-field-needed-by-rules` (keyed by `LemmaRow_*` then field); `$defs` row properties keep an empty `x-lemma-needed-by-rules` so row schemas stay identical across Show documents. `show` doesn't depend on an evaluation. The data that a concrete `evaluate` can still use is in `results.*.open`. Unbound list cells may be supplied as dotted keys (`staff.2.salary`) as well as by replacing the whole list array.
+`lemma show` lists the data declared in a spec and identifies the inputs its rules need. A property bound by `uses -> with` is sealed. Lemma rejects attempts to supply it again during evaluation.
+
+For a list declared in the spec, each item in `list` contains the `fields` set by that row, in source order. If a row field refers to data, as in `income: income`, the list has no fixed value. You can supply an unbound field by its path, such as `staff.2.salary`, or supply the whole list.
+
+In the JSON schema, `x-lemma-needed-by-rules` names the rules that need each property. For list rows, look up the row schema name (`LemmaRow_*`) and then the field in `x-lemma-row-field-needed-by-rules`. This keeps the row schemas in `$defs` reusable across specs.
+
+To see which inputs could still affect a particular calculation, run `lemma evaluate --json` and read `results.*.open`.
 
 ```bash
 lemma show [[book] spec] [--path PATH] [--effective <datetime>] [--json]
@@ -181,7 +195,18 @@ SIGINT/SIGTERM stop accepting new connections, drain in-flight requests up to `-
 | GET | `/docs` | Interactive API documentation (Scalar) |
 | GET | `/health` | Health check |
 
-For an unknown spec (404) or invalid evaluation data (400), read the response's `diagnostics` array. Each entry has a `code` and `message`. For instance, if you omit `now`, the code is `invalid_argument` and `details.path` is `now`. For transport failures such as an unsupported content type or a timeout, the code is `http_error`. Read the HTTP status from the response. The schemas are in `/openapi.json`.
+Read the HTTP status from the response and each problem from its `diagnostics` array. The schemas are in `/openapi.json`.
+
+| Problem | Status | Code | `details.path` |
+| --- | --- | --- | --- |
+| Missing calculation date | 400 | `invalid_argument` | `now` |
+| Invalid explanation depth | 400 | `invalid_argument` | `x-explain-levels` |
+| Unknown rule | 400 | `unknown_rule` | Requested rule name |
+| Request body too large | 413 | `http_error` | `body` |
+| Unsupported content type | 415 | `http_error` | `Content-Type` |
+| Evaluation timed out | 503 | `http_error` | `null` |
+
+An unknown spec returns 404 with `unknown_spec`. Read the requested name from `details.spec`.
 
 **Example:**
 

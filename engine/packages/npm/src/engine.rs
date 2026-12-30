@@ -164,10 +164,7 @@ impl Engine {
                 field.as_str(),
                 "spec" | "book" | "effective" | "rules" | "data" | "explain" | "explain_levels"
             ) {
-                return Err(diagnostic(Error::invalid_argument(
-                    "Unknown evaluation option.",
-                    Some(&field),
-                )));
+                return Err(diagnostic(evaluation::unknown_option(&field)));
             }
         }
         let explain = evaluation::Explain::from_options(

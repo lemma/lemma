@@ -1170,7 +1170,7 @@ fn test_mcp_evaluate_empty_spec_name() {
         error.is_object(),
         "Should return an error for empty spec name"
     );
-    assert_eq!(error["message"], "Expected a spec name.");
+    assert_eq!(error["message"], "spec: Expected a spec name.");
 }
 
 #[test]

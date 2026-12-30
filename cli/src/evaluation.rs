@@ -53,6 +53,14 @@ pub fn invalid_option(field: &str) -> Error {
         "explain_levels" | "x-explain-levels" => "Expected a positive whole number.",
         "data" => "Expected an object containing input values.",
         "sources" => "Expected source text or labelled documents.",
+        _ => return unknown_option(field),
+    };
+    Error::invalid_argument(message, Some(field))
+}
+
+pub fn unknown_option(field: &str) -> Error {
+    let message = match field {
+        "rule" => "Use 'rules' to select a rule or a list of rules.",
         _ => "Unknown evaluation option.",
     };
     Error::invalid_argument(message, Some(field))
@@ -276,35 +284,43 @@ fn input_literal(
     direct: bool,
     path: &str,
 ) -> Result<InputValue> {
-    if let Value::Object(map) = &value {
-        if map.len() == 1 {
-            let (unit, magnitude) = map.iter().next().expect("BUG: single unit");
-            if magnitude.is_number() {
+    let value = match value {
+        Value::Object(map) if matches!(kind, PrimitiveKind::Measure | PrimitiveKind::Ratio) => {
+            if map.len() != 1 {
+                bail!(Error::invalid_argument("Expected one unit and its value.", Some(path)));
+            }
+            let (unit, magnitude) = map.into_iter().next().expect("BUG: single unit");
+            let Value::String(number) = magnitude else {
+                let message = if magnitude.is_number() {
+                    DECIMAL_INPUT
+                } else {
+                    "Supply the amount as a decimal string."
+                };
                 bail!(Error::invalid_argument(
-                    DECIMAL_INPUT,
+                    message,
                     Some(&format!("{path}.{unit}"))
                 ));
-            }
+            };
+            Value::String(format!("{number} {unit}"))
         }
-    }
+        other => other,
+    };
     literal(kind, value, direct).map_err(|error| Error::invalid_argument(error, Some(path)).into())
 }
 
 fn literal(kind: PrimitiveKind, value: Value, direct: bool) -> Result<InputValue> {
+    let mismatch = |received: &str| {
+        let expected = kind.to_string().to_ascii_lowercase();
+        anyhow!("Expected {expected}. Received {received}.")
+    };
     let text = match value {
         Value::Bool(v) if kind == PrimitiveKind::Boolean => return Ok(v.into()),
         Value::String(s) => s,
         Value::Number(_) => bail!(DECIMAL_INPUT),
-        Value::Array(_) => bail!("Only a list can accept an array."),
-        Value::Object(map) if matches!(kind, PrimitiveKind::Measure | PrimitiveKind::Ratio) => {
-            ensure!(map.len() == 1, "Expected one unit and its value.");
-            let (unit, magnitude) = map.into_iter().next().expect("BUG: single unit");
-            match magnitude {
-                Value::String(n) => format!("{n} {unit}"),
-                _ => bail!("Supply the amount as a string."),
-            }
-        }
-        _ => bail!("Expected a value of kind {kind}."),
+        Value::Array(_) => return Err(mismatch("a list")),
+        Value::Bool(value) => return Err(mismatch(&format!("the boolean `{value}`"))),
+        Value::Object(_) => return Err(mismatch("an object")),
+        Value::Null => return Err(mismatch("null")),
     };
     let endpoint = match kind {
         PrimitiveKind::NumberRange => Some(PrimitiveKind::Number),

@@ -1164,7 +1164,7 @@ rule picked:
     );
     assert_eq!(
         scalar.split_once(": ").unwrap().1,
-        "expected a list operand"
+        "Expected a list operand."
     );
     let other = document::load_err(
         r#"

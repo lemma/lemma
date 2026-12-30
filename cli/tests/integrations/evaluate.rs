@@ -126,7 +126,7 @@ fn test_cli_run_nonexistent_spec() {
 
     cmd.assert()
         .failure()
-        .stderr(predicate::str::contains("not found").and(predicate::str::contains("nonexistent")));
+        .stderr("[unknown_spec] Error: Unknown spec 'nonexistent'.\n");
 }
 
 #[test]
@@ -1330,14 +1330,16 @@ fn evaluate_stdin_data_null_is_omitted() {
 fn evaluate_stdin_data_number_is_request_error() {
     evaluate_with_stdin_json(r#"{"weight": {"kilogram": 12}}"#, &[])
         .failure()
-        .stderr(predicate::str::contains("pass as string: \"12\""));
+        .stderr(predicate::str::contains(
+            "weight.kilogram: Supply the number as a decimal string to preserve its exact value.",
+        ));
 }
 
 #[test]
 fn evaluate_stdin_data_multi_key_unit_map_is_request_error() {
     evaluate_with_stdin_json(r#"{"weight": {"kilogram": "12", "gram": "1"}}"#, &[])
         .failure()
-        .stderr(predicate::str::contains("single-unit"));
+        .stderr(predicate::str::contains("Expected one unit and its value."));
 }
 
 #[test]
@@ -1351,21 +1353,25 @@ fn evaluate_stdin_data_boolean_on_text_is_request_error() {
 fn evaluate_stdin_data_array_on_scalar_is_request_error() {
     evaluate_with_stdin_json(r#"{"note": ["a"]}"#, &[])
         .failure()
-        .stderr(predicate::str::contains("array overlay"));
+        .stderr(predicate::str::contains("Only a list can accept an array."));
 }
 
 #[test]
 fn evaluate_stdin_data_non_object_is_error() {
     evaluate_with_stdin_json(r#"["weight"]"#, &[])
         .failure()
-        .stderr(predicate::str::contains("must contain a JSON object"));
+        .stderr(predicate::str::contains(
+            "data: Expected an object containing input values.",
+        ));
 }
 
 #[test]
 fn evaluate_stdin_data_and_name_value_same_key_is_error() {
     evaluate_with_stdin_json(r#"{"express": true}"#, &["Express=false"])
         .failure()
-        .stderr(predicate::str::contains("Duplicate data key 'express'"));
+        .stderr(predicate::str::contains(
+            "express: This input was supplied more than once.",
+        ));
 }
 
 #[test]
@@ -1401,14 +1407,18 @@ fn evaluate_stdin_data_dash_twice_is_error() {
         .write_stdin(r#"{"express": true}"#)
         .assert()
         .failure()
-        .stderr(predicate::str::contains("`-` given more than once"));
+        .stderr(predicate::str::contains(
+            "data: Use `-` only once to read standard input.",
+        ));
 }
 
 #[test]
 fn evaluate_stdin_data_empty_is_error() {
     evaluate_with_stdin_json("", &[])
         .failure()
-        .stderr(predicate::str::contains("stdin is empty"));
+        .stderr(predicate::str::contains(
+            "data: Standard input is empty. Supply a JSON object or omit `-`.",
+        ));
 }
 
 #[test]
@@ -1943,7 +1953,7 @@ fn a_nested_name_that_is_no_rule_is_not_found() {
         let result = evaluate_parts(&["--rules", name]).failure();
         let error = String::from_utf8(result.get_output().stderr.clone()).unwrap();
         assert!(
-            error.contains(&format!("Rule '{name}' not found")),
+            error.contains(&format!("Unknown rule '{name}'.")),
             "{error}"
         );
     }
@@ -1970,15 +1980,15 @@ fn evaluation_uses_the_system_clock_unless_now_is_supplied() {
             .args(arguments)
             .assert()
     };
-    let before = chrono::Utc::now().timestamp_micros();
+    let before = jiff::Timestamp::now().as_microsecond();
     let result = evaluate(&["--json", "--effective=2025"])
         .success()
         .stderr("");
-    let after = chrono::Utc::now().timestamp_micros();
+    let after = jiff::Timestamp::now().as_microsecond();
     let json: serde_json::Value = serde_json::from_slice(&result.get_output().stdout).unwrap();
     let instant = json["results"]["instant"]["result"].as_str().unwrap();
-    let actual = chrono::DateTime::parse_from_rfc3339(instant).unwrap();
-    assert!((before..=after).contains(&actual.timestamp_micros()));
+    let actual = instant.parse::<jiff::Timestamp>().unwrap();
+    assert!((before..=after).contains(&actual.as_microsecond()));
     evaluate(&["now=invalid"]).failure();
     evaluate(&["now=2025-01-10"])
         .success()

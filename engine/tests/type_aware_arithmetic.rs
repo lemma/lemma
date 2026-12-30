@@ -110,7 +110,7 @@ data b: 5 kg
 rule heavier: a > b
 "#
         ),
-        "source-1.lemma:124..129: Cannot compare unrelated measure types a and b."
+        "source-1.lemma:124..129: Cannot compare unrelated measures a and b."
     );
 }
 

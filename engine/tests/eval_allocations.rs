@@ -14,7 +14,7 @@ const SHIPPING_EVAL_BUDGET: usize = 46;
 const SHIPPING_EVAL_ALLOCATIONS: usize = 37;
 const _: () = assert!(SHIPPING_EVAL_ALLOCATIONS <= SHIPPING_EVAL_BUDGET);
 
-fn evaluate_once(plan: &Plan, instant: chrono::DateTime<chrono::Utc>) {
+fn evaluate_once(plan: &Plan, instant: jiff::Timestamp) {
     let answer = plan
         .evaluate(
             instant,
@@ -30,7 +30,7 @@ fn shipping_evaluate_allocation_count() {
     let mut engine = Engine::new();
     engine.load(("shipping.lemma", SHIPPING)).unwrap();
     let plan = engine.plan("bench_shipping").unwrap();
-    let instant = chrono::DateTime::try_from(lemma_engine::Effective::Literal("2026")).unwrap();
+    let instant = jiff::Timestamp::try_from(lemma_engine::Effective::Literal("2026")).unwrap();
     for _ in 0..100 {
         evaluate_once(&plan, instant);
     }

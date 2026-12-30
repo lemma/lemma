@@ -1,4 +1,5 @@
 mod closed_output;
+mod diagnostics;
 mod documentation_examples;
 mod documentation_fences;
 mod documentation_formatting;

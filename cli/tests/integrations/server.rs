@@ -365,8 +365,8 @@ rule result: y
     let body: serde_json::Value = serde_json::from_str(&body_text)
         .unwrap_or_else(|e| panic!("invalid JSON: {e}; {body_text}"));
     assert!(
-        body.get("error").is_some(),
-        "show failure must carry error field: {body}"
+        body["diagnostics"][0]["details"]["request_kind"] == "selection",
+        "show failure must carry selection error: {body}"
     );
 }
 
@@ -481,8 +481,9 @@ fn evaluation_timeout_returns_503() {
         503,
         "zero timeout must yield 503, got {status}: {body:?}"
     );
+    assert_eq!(body["diagnostics"][0]["code"], "http_error");
     assert!(
-        body["error"]
+        body["diagnostics"][0]["message"]
             .as_str()
             .expect("error message present")
             .contains("timed out"),
@@ -1004,6 +1005,12 @@ rule unit_cost: own_cost + (components -> sum components.unit_cost)
     assert_eq!(next.0, 200, "{}", next.1);
     let steps = steps(&next.1, "components.1.unit_cost");
     assert_eq!(steps.last().unwrap()["path"], "components.1.unit_cost");
+    for (_, body) in &refused[..3] {
+        assert_eq!(
+            body["diagnostics"][0]["details"]["path"], "x-explain-levels",
+            "{body}"
+        );
+    }
     for (status, body) in refused {
         assert_eq!(status, 400, "{body}");
     }
@@ -1041,16 +1048,39 @@ fn evaluation_requires_now_and_the_api_document_fills_it_in() {
         read(request.header("Content-Type", "application/json"))
     };
     let missing = json("{}");
+    let malformed = json("{");
+    let bad_header = read(client.get(url("fee")).header("Accept-Datetime", "missing"));
+    let unknown = read(client.get(url("absent")));
+    let invalid_clock = json(r#"{"now":"missing"}"#);
+    let media = read(
+        client
+            .post(url("fee"))
+            .header("Content-Type", "text/plain")
+            .body("quantity=3"),
+    );
+    let select = |names: &str| {
+        read(
+            client
+                .post(url(&format!("fee?rules={names}")))
+                .header("Content-Type", "application/json")
+                .body(r#"{"now":"2026-03-15"}"#),
+        )
+    };
+    let typo = select("amont");
+    let empty = select("");
+    let decimal = json(r#"{"now":"2026-03-15","quantity":1.5}"#);
     let supplied = json(r#"{"now":"2026-03-15"}"#);
     let show = read(client.get(url("fee")));
     let document = read(client.get(url("openapi.json")));
     stop_child(&mut child);
 
     assert_eq!(missing.0, 400, "{}", missing.1);
-    assert!(missing.1["error"]
+    assert_eq!(missing.1["diagnostics"][0]["code"], "invalid_argument");
+    assert_eq!(missing.1["diagnostics"][0]["details"]["path"], "now");
+    assert!(missing.1["diagnostics"][0]["message"]
         .as_str()
         .unwrap()
-        .starts_with("now: required"));
+        .starts_with("A calculation date is required."));
     assert_eq!(supplied.0, 200, "{}", supplied.1);
     assert_eq!(
         supplied.1["results"]["amount"]["open"],
@@ -1071,6 +1101,49 @@ fn evaluation_requires_now_and_the_api_document_fills_it_in() {
         &paths["get"]["responses"]["200"]["content"]["application/json"]["schema"],
         &show.1,
     );
+    assert_eq!(bad_header.0, 400);
+    assert_eq!(
+        bad_header.1["diagnostics"][0]["details"]["path"],
+        "Accept-Datetime"
+    );
+    assert_eq!(malformed.0, 400);
+    assert_eq!(malformed.1["diagnostics"][0]["code"], "invalid_argument");
+    assert_eq!(malformed.1["diagnostics"][0]["details"]["path"], "data");
+    assert_eq!(unknown.0, 404);
+    assert_eq!(
+        unknown.1["diagnostics"][0]["code"], "unknown_spec",
+        "{}",
+        unknown.1
+    );
+    assert_eq!(
+        invalid_clock.1["diagnostics"][0]["details"]["path"], "now",
+        "{}",
+        invalid_clock.1
+    );
+    assert_eq!(media.0, 415);
+    for response in [&typo, &empty, &decimal] {
+        assert_eq!(response.0, 400, "{}", response.1);
+    }
+    assert_eq!(typo.1["diagnostics"][0]["code"], "unknown_rule");
+    assert_eq!(typo.1["diagnostics"][0]["details"]["suggestion"], "amount");
+    assert_eq!(empty.1["diagnostics"][0]["details"]["path"], "rules.1");
+    assert_eq!(decimal.1["diagnostics"][0]["details"]["path"], "quantity");
+    for (method, response) in [
+        ("post", &typo),
+        ("post", &empty),
+        ("post", &decimal),
+        ("post", &missing),
+        ("post", &malformed),
+        ("post", &invalid_clock),
+        ("post", &media),
+        ("get", &unknown),
+    ] {
+        check(
+            &paths[method]["responses"][response.0.to_string()]["content"]["application/json"]
+                ["schema"],
+            &response.1,
+        );
+    }
     for mime in ["application/json", "application/x-www-form-urlencoded"] {
         check(
             &paths["post"]["requestBody"]["content"][mime]["schema"],

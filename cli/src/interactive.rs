@@ -1,8 +1,11 @@
 use crate::evaluation::{bind, Evaluation, Target};
 use crate::output;
 use anyhow::{Context, Result};
-use chrono::NaiveDate;
-use inquire::{validator::Validation, Confirm, DateSelect, MultiSelect, Select, Text};
+use inquire::{validator::Validation, Confirm, MultiSelect, Select, Text};
+use jiff::{
+    civil::Date,
+    tz::{AmbiguousOffset, TimeZone},
+};
 use lemma_engine::DecimalNumber;
 use lemma_engine::{
     parsing::{
@@ -27,10 +30,7 @@ fn spec_picker_label(spec: &Spec) -> String {
 }
 
 pub fn select_plan(engine: &Engine, args: &[String], effective: Option<&String>) -> Result<Target> {
-    let date = match effective {
-        Some(raw) => lemma_engine::parsing::parser::selection_date(raw)?,
-        None => crate::openapi::now(),
-    };
+    let date = crate::evaluation::effective_date(effective.map(String::as_str))?;
     let (book, name) = match args {
         [] => (None, None),
         [arg] => {
@@ -39,7 +39,7 @@ pub fn select_plan(engine: &Engine, args: &[String], effective: Option<&String>)
                 .specs()
                 .any(|s| s.book.is_none() && s.declaration.name.eq_ignore_ascii_case(arg));
             if book && local {
-                anyhow::bail!("'{arg}' resolves to both a book and a specification. Please specify both [book] [spec] to disambiguate.");
+                anyhow::bail!(lemma_engine::Error::invalid_argument(format!("'{arg}' names both a book and a spec. Supply the book name followed by the spec name."),Some("spec")));
             }
             if book {
                 (Some(arg.as_str()), None)
@@ -61,7 +61,7 @@ pub fn select_plan(engine: &Engine, args: &[String], effective: Option<&String>)
             specs.extend(engine.specs_in(lemma_engine::STANDARD_BOOK));
         }
         let selected = match specs.as_slice() {
-            [] => anyhow::bail!("No specs found. Add .lemma files to get started."),
+            [] => anyhow::bail!(crate::commands::no_specs()),
             [only] => only,
             _ => {
                 let labels = specs.iter().map(|s| spec_picker_label(s)).collect();
@@ -90,9 +90,10 @@ pub fn select_rules(target: &Target) -> Result<Vec<String>> {
         return Ok(names);
     }
     let indices = (0..names.len()).collect::<Vec<_>>();
-    Ok(MultiSelect::new("Select rules to evaluate:", names)
+    let selected = MultiSelect::new("Select rules to evaluate:", names)
         .with_default(&indices)
-        .prompt()?)
+        .prompt()?;
+    Ok(crate::evaluation::selected_rules(Some(selected))?)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -279,7 +280,7 @@ pub fn prompt_data(target: &Target, rules: &[String], input: &mut Value) -> Resu
                     .with_default(true)
                     .prompt()?
                     {
-                        anyhow::bail!("data '{key}' is a field of a default item of {list}");
+                        anyhow::bail!(lemma_engine::Error::invalid_argument(format!("This field belongs to a default row of '{list}'. Supply the full list to change it."),Some(&key)));
                     }
                     write_at(input, &list, json!([]));
                     tasks.push(Task::Add(list));
@@ -635,31 +636,49 @@ fn prompt_date_data(
     data_name: &str,
     suggestion: Option<&ParsedValue>,
 ) -> Result<String> {
-    let help_message = if suggestion.is_some() {
-        "Use arrow keys to navigate, Enter to select (or accept suggestion)"
-    } else {
-        "Use arrow keys to navigate, Enter to select"
-    };
-
     let suggested = suggestion.map(|lit| match lit {
         ParsedValue::Date(d) => d,
         other => panic!("BUG: suggestion for date data '{data_name}' is not a date: {other:?}"),
     });
 
-    let mut ds = DateSelect::new(prompt_title).with_help_message(help_message);
-    if let Some(d) = suggested {
-        let naive = NaiveDate::from_ymd_opt(d.year, d.month, d.day)
-            .expect("BUG: suggested date literal is a valid calendar date");
-        ds = ds.with_default(naive);
+    let zone = TimeZone::try_system().ok();
+    let default_date = suggested
+        .map(|d| {
+            Date::new(
+                d.year.try_into().expect("BUG: suggested year"),
+                d.month as i8,
+                d.day as i8,
+            )
+            .expect("BUG: suggested date literal is a valid calendar date")
+        })
+        .or_else(|| {
+            zone.as_ref()
+                .map(|tz| tz.to_datetime(crate::evaluation::now()).date())
+        });
+    let default_text = default_date.map(|date| date.to_string());
+    let mut prompt = Text::new(prompt_title)
+        .with_help_message("Type YYYY-MM-DD or enter YYYY-MM and select a day with the arrow keys")
+        .with_autocomplete(move |input: &str| Ok(date_choices(input, default_date)))
+        .with_validator(|input: &str| {
+            Ok(match calendar_date(input) {
+                Some(_) => Validation::Valid,
+                None => Validation::Invalid("Enter a valid calendar date (YYYY-MM-DD)".into()),
+            })
+        });
+    if let Some(text) = default_text.as_deref() {
+        prompt = prompt.with_default(text);
     }
-
-    let date = ds
+    let text = prompt
         .prompt()
-        .context(format!("Failed to get date for {}", data_name))?;
+        .context(format!("Failed to get date for {data_name}"))?;
+    let date = calendar_date(&text).expect("BUG: calendar date validated by the prompt");
 
     let default_timezone = match suggested.and_then(|d| d.timezone.as_ref()) {
         Some(timezone) => Some(timezone.to_string()),
-        None => local_timezone_at_midnight(date).map(|timezone| timezone.to_string()),
+        None => zone
+            .as_ref()
+            .and_then(|tz| local_timezone_at_midnight(tz, date))
+            .map(|timezone| timezone.to_string()),
     };
     let tz_title = format!("{prompt_title} (UTC offset)");
     let mut tz_prompt = Text::new(&tz_title)
@@ -677,15 +696,37 @@ fn prompt_date_data(
     Ok(date_literal(date, &timezone))
 }
 
-/// The local UTC offset at midnight on `date`, as a prompt suggestion. `None` when the
-/// local zone has no such midnight or its offset is not whole minutes.
-fn local_timezone_at_midnight(date: NaiveDate) -> Option<TimezoneValue> {
-    use chrono::{Offset, TimeZone};
-    let midnight = date
-        .and_hms_opt(0, 0, 0)
-        .expect("BUG: 00:00:00 is a valid time");
-    let local = chrono::Local.from_local_datetime(&midnight).earliest()?;
-    TimezoneValue::from_offset_seconds(local.offset().fix().local_minus_utc())
+fn calendar_date(input: &str) -> Option<Date> {
+    Date::strptime("%Y-%m-%d", input)
+        .ok()
+        .filter(|date| date.year() > 0)
+}
+
+fn date_choices(input: &str, default: Option<Date>) -> Vec<String> {
+    let month = if input.is_empty() {
+        default
+    } else {
+        input
+            .get(..7)
+            .and_then(|text| calendar_date(&format!("{text}-01")))
+    };
+    let Some(month) = month else {
+        return Vec::new();
+    };
+    (1..=month.days_in_month())
+        .map(|day| format!("{:04}-{:02}-{day:02}", month.year(), month.month()))
+        .filter(|date| date.starts_with(input))
+        .collect()
+}
+
+/// Midnight can occur twice or be skipped when a local offset changes.
+fn local_timezone_at_midnight(zone: &TimeZone, date: Date) -> Option<TimezoneValue> {
+    let offset = match zone.to_ambiguous_timestamp(date.at(0, 0, 0, 0)).offset() {
+        AmbiguousOffset::Gap { .. } => return None,
+        AmbiguousOffset::Fold { before, .. } => before,
+        AmbiguousOffset::Unambiguous { offset } => offset,
+    };
+    TimezoneValue::from_offset_seconds(offset.seconds())
 }
 
 fn validate_timezone_input(input: &str) -> Validation {
@@ -696,8 +737,8 @@ fn validate_timezone_input(input: &str) -> Validation {
 }
 
 /// Date literal for a date picked in the prompt: midnight in `timezone`.
-fn date_literal(date: NaiveDate, timezone: &TimezoneValue) -> String {
-    format!("{}T00:00:00{}", date.format("%Y-%m-%d"), timezone)
+fn date_literal(date: Date, timezone: &TimezoneValue) -> String {
+    format!("{}T00:00:00{}", date, timezone)
 }
 
 fn prompt_boolean_data(
@@ -1509,8 +1550,25 @@ rule main: expensive unless flag then 0
     }
 
     #[test]
+    fn date_prompt_offers_valid_days_and_respects_fixed_offsets() {
+        let february = Date::new(2024, 2, 1).unwrap();
+        assert_eq!(date_choices("", Some(february)).len(), 29);
+        assert_eq!(date_choices("2025-02", None).len(), 28);
+        assert_eq!(date_choices("2024-02-29", None), ["2024-02-29"]);
+        assert!(date_choices("2025-02-29", None).is_empty());
+        assert!(calendar_date("2025-02-29").is_none());
+        let zone = TimeZone::fixed(jiff::tz::Offset::from_seconds(20700).unwrap());
+        assert_eq!(
+            local_timezone_at_midnight(&zone, february)
+                .unwrap()
+                .to_string(),
+            "+05:45"
+        );
+    }
+
+    #[test]
     fn date_literal_is_midnight_in_the_entered_offset() {
-        let date = chrono::NaiveDate::from_ymd_opt(2026, 11, 18).expect("test date");
+        let date = Date::new(2026, 11, 18).expect("test date");
         for (offset, minutes) in [("Z", 0), ("+02:00", 120), ("-05:30", -330)] {
             let timezone = TimezoneValue::from_str(offset).expect("test offset");
             let literal = date_literal(date, &timezone);

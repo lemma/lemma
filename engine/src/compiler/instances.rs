@@ -5,6 +5,7 @@ use super::parsing::arena::{ExprId, ExprTable};
 use super::parsing::{ExpressionKind, ListAddRows, ListCommand, ParentType, Reference};
 use super::resolve::Scope;
 use super::{Error, Span};
+use crate::DiagnosticKind as Code;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Default)]
@@ -179,6 +180,7 @@ pub(super) fn member(
                     return Ok(None);
                 }
                 return Err(super::error(
+                    Code::InvalidImport,
                     at,
                     format!("expected an imported instance at {name}"),
                 ));
@@ -361,6 +363,7 @@ pub(super) fn typed_list(element: &ParentType) -> Option<&str> {
 /// An error for a key on rows that do not have the same fields.
 pub(super) fn mixed_key(scopes: &[Scope], rows: &[usize], at: &Span) -> Error {
     super::error(
+        Code::InvalidListKey,
         at,
         format!(
             "a list with a key holds instances of one spec. This list holds instances of {}",

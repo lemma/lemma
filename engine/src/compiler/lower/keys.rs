@@ -8,6 +8,7 @@ use crate::runtime::eval::{
 };
 use crate::runtime::math::orders::Order;
 use crate::runtime::math::rationals::{multiply, Exact};
+use crate::DiagnosticKind as Code;
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,6 +31,7 @@ fn literal(graph: &Graph, heap: &mut Heap, expr: usize) -> Result<Option<Part>, 
     };
     if a.size != b.size {
         return Err(error(
+            Code::InvalidListKey,
             &node.at,
             "key endpoints require comparable unit sizes",
         ));
@@ -72,6 +74,7 @@ fn key_endpoint(graph: &Graph, heap: &mut Heap, expr: usize) -> Result<Option<Pa
             }) {
                 let Exact::Value(amount) = multiply(n, scale) else {
                     return Err(error(
+                        Code::ExactLimit,
                         &node.at,
                         "literal exceeds the exact arithmetic limit",
                     ));
@@ -176,7 +179,11 @@ impl WrittenKey {
                 continue;
             };
             if empty_part(heap, part.id) {
-                return Err(error(&self.at, "a literal key range must contain a value"));
+                return Err(error(
+                    Code::InvalidListKey,
+                    &self.at,
+                    "a literal key range must contain a value",
+                ));
             }
             if let Some(options) = graph.key_options.get(&field) {
                 let mut excluded = true;
@@ -190,6 +197,7 @@ impl WrittenKey {
                 }
                 if excluded {
                     return Err(error(
+                        Code::InvalidListKey,
                         &graph.nodes[id].at,
                         "literal key is outside the declared options",
                     ));
@@ -242,6 +250,7 @@ fn distinct(heap: &Heap, keys: &[(&WrittenKey, Vec<Part>)]) -> Result<(), Error>
                 }
             }) {
                 return Err(error(
+                    Code::ConflictingKeys,
                     &row.at,
                     if uncertain {
                         "literal keys may overlap for some unit sizes"
@@ -332,7 +341,11 @@ pub(super) fn fixed(graph: &Graph, heap: &mut Heap, expr: usize) -> Result<Optio
             return Ok(None);
         };
         let Exact::Value(size) = multiply(scale, &unit_size) else {
-            return Err(error(&node.at, "unit exceeds the exact arithmetic limit"));
+            return Err(error(
+                Code::ExactLimit,
+                &node.at,
+                "unit exceeds the exact arithmetic limit",
+            ));
         };
         multiply(amount, &size)
     } else {
@@ -340,6 +353,7 @@ pub(super) fn fixed(graph: &Graph, heap: &mut Heap, expr: usize) -> Result<Optio
     };
     let Exact::Value(amount) = value else {
         return Err(error(
+            Code::ExactLimit,
             &node.at,
             "literal exceeds the exact arithmetic limit",
         ));

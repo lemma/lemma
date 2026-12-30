@@ -10,7 +10,7 @@
 //! crate_gap 1, half_unit 50, discount_gap 5, rounded_ratio 2, geometry_check 0,
 //! so `3 * 105 + 10 - 1 + 50 - 5 + 2 + 0 = 371`.
 //! Compare the numerical results with independent decimal functions and closed forms.
-use chrono::SubsecRound;
+use jiff::Timestamp;
 #[path = "support/document.rs"]
 pub mod document;
 use document::{assert_close_decimal, tol};
@@ -157,13 +157,9 @@ fn main_calc_cross_book_operator_chain() {
     engine
         .load(("main_calc_integration.lemma", MAIN_CALC))
         .unwrap();
+    let now = Timestamp::from_microsecond(Timestamp::now().as_microsecond()).unwrap();
     let response = engine
-        .evaluate(
-            ("commerce", "invoice"),
-            chrono::Utc::now().trunc_subsecs(6),
-            chrono::Utc::now().trunc_subsecs(6),
-            lemma_engine::data! {},
-        )
+        .evaluate(("commerce", "invoice"), now, now, lemma_engine::data! {})
         .unwrap();
     assert_eq!(response["crate_count"], 3);
     assert_eq!(response["net_unit_price"], 105);

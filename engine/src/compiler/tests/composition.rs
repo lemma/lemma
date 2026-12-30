@@ -235,10 +235,12 @@ rule charge: (payments -> find 20).amount";
         }
     }
     let missing = source.replace("rule amount: income", "rule gross: income");
-    let Err(Error::Source { at, message }) = artifact(&missing) else {
+    let Err(Error::Source(issue)) = artifact(&missing) else {
         panic!("missing amount in one reachable version")
     };
-    assert!(message.contains("lacks amount"));
+    let at = issue.source.unwrap();
+    let message = issue.message;
+    assert!(message.contains("has no property 'amount'"));
     assert!(missing[at.start..at.end].contains("amount"));
 }
 
@@ -251,8 +253,9 @@ spec annual_return
 uses wage: payment -> with code: 20
 data payments: wage list -> key code -> add wage
 rule charge: (payments -> find 20).amount";
-    assert!(matches!(artifact(source),Err(Error::Source{at,message})
-        if source[at.start..at.end].contains("code: 20") && message.contains("cannot bind a key field")));
+    assert!(
+        matches!(artifact(source),Err(Error::Source(issue)) if issue.source.as_ref().is_some_and(|at| source[at.start..at.end].contains("code: 20")) && issue.message.contains("cannot bind a key field"))
+    );
 }
 
 #[test]
@@ -831,9 +834,11 @@ rule total: staff -> sum (payments -> sum (payments.amount * staff.amount))";
         150
     );
     let ambiguous = source.replace("payments.amount", "amount");
-    let Err(Error::Source { at, message }) = artifact(&ambiguous) else {
+    let Err(Error::Source(issue)) = artifact(&ambiguous) else {
         panic!("expected ambiguous amount")
     };
+    let at = issue.source.unwrap();
+    let message = issue.message;
     assert_eq!(message, "qualify ambiguous row field amount");
     assert_eq!(&ambiguous[at.start..at.end], "amount");
 }
@@ -1128,9 +1133,11 @@ data rate: number
 rule wage: rate * hours
 spec employee 2023",
     );
-    let Err(Error::Source { at, message }) = artifact(&source) else {
+    let Err(Error::Source(issue)) = artifact(&source) else {
         panic!("invalid literal default")
     };
+    let at = issue.source.unwrap();
+    let message = issue.message;
     assert!(message.contains("literal fallback violates"));
     assert!(source[at.start..at.end].contains("hours: number -> minimum 6"));
     let source = source.replace("minimum 6 -> default 4", "minimum 6 -> default 6");
@@ -1246,9 +1253,11 @@ fn self_list_rejects_written_rows_at_the_member() {
     let source = "spec annual_return
 data cost: number
 data components: annual_return list -> add cost: 50";
-    let Err(Error::Source { at, message }) = artifact(source) else {
+    let Err(Error::Source(issue)) = artifact(source) else {
         panic!("written rows would reproduce the same list")
     };
+    let at = issue.source.unwrap();
+    let message = issue.message;
     assert!(message.contains("components"), "{at:?} {message}");
     assert!(source[at.start..at.end].contains("components"));
 }
@@ -1381,10 +1390,15 @@ fn self_list_recursion_requires_an_inferable_result_type() {
     let source = "spec annual_return
 data components: annual_return list
 rule total: components -> sum components.total";
-    let Err(Error::Source { at, message }) = artifact(source) else {
+    let Err(Error::Source(issue)) = artifact(source) else {
         panic!("no independent result type")
     };
-    assert!(message.contains("cannot infer"), "{at:?} {message}");
+    let at = issue.source.unwrap();
+    let message = issue.message;
+    assert!(
+        message == "Cannot determine the data type of this recursive property.",
+        "{at:?} {message}"
+    );
 }
 
 #[test]
@@ -1986,10 +2000,15 @@ data filed: date
 uses band: tariff -> effective filed
 data rates: band list
 rule total: rates -> sum charge";
-    let Err(Error::Source { at, message }) = artifact(source) else {
+    let Err(Error::Source(issue)) = artifact(source) else {
         panic!("one caller key cannot supply two element types")
     };
-    assert!(message.contains("list type"), "{at:?} {message}");
+    let at = issue.source.unwrap();
+    let message = issue.message;
+    assert!(
+        message.contains("The supplied list has an incompatible data type."),
+        "{at:?} {message}"
+    );
 }
 
 #[test]
@@ -2010,9 +2029,11 @@ data filed: date
 uses band: tariff -> effective filed
 data rates: band list
 rule total: rates -> sum charge";
-    let Err(Error::Source { at, message }) = artifact(source) else {
+    let Err(Error::Source(issue)) = artifact(source) else {
         panic!("the open positions cannot share a fallback")
     };
+    let at = issue.source.unwrap();
+    let message = issue.message;
     assert!(message.contains("payments"), "{at:?} {message}");
     assert!(source[at.start..at.end].contains("code: 10"));
 }
@@ -2035,9 +2056,11 @@ data filed: date
 uses band: tariff -> effective filed
 data rates: band list
 rule total: rates -> sum charge";
-    let Err(Error::Source { at, message }) = artifact(source) else {
+    let Err(Error::Source(issue)) = artifact(source) else {
         panic!("one caller key cannot be a list and an instance")
     };
+    let at = issue.source.unwrap();
+    let message = issue.message;
     assert!(message.contains("payments"), "{at:?} {message}");
     assert!(source[at.start..at.end].contains("payments: payment list"));
 }

@@ -533,7 +533,7 @@ rule price: cheapest.total
 
 #[test]
 fn a_member_that_is_read_must_be_in_every_spec() {
-    let missing = "alpha lacks free_returns required by purchase";
+    let missing = "Spec 'alpha' has no property 'free_returns' required by 'purchase'.";
     for rules in [
         "rule suppliers: spec list -> add alpha, beta\nrule free: suppliers -> where free_returns\n",
         "rule free: spec list -> add alpha, beta -> where free_returns\n",
@@ -553,7 +553,7 @@ fn a_member_that_is_read_has_one_type() {
     );
     assert!(
         error.contains(
-            "code is a number in alpha and a text in beta. Reading it from both needs one type"
+            "code is a number in alpha and a text in beta. Reading it from both requires a common data type"
         ),
         "{error}"
     );
@@ -651,7 +651,7 @@ fn values_and_instances_do_not_share_a_list() {
     ] {
         let error = planning_error(rules);
         assert!(
-            error.contains("list item has the wrong type"),
+            error.contains("list item has the wrong data type"),
             "{rules}: {error}"
         );
     }
@@ -714,7 +714,9 @@ fn a_typed_constructor_rejects_an_instance_of_another_spec() {
 fn a_bare_list_needs_an_element_type() {
     let error = crate::document::load_parse_err(&with("rule suppliers: list -> add alpha, beta"));
     assert!(
-        error.ends_with("Write `spec list` for named instances or give the list an element type"),
+        error.ends_with(
+            "Write `spec list` for named instances or specify the data type of its elements"
+        ),
         "{error}"
     );
 }
@@ -876,7 +878,7 @@ fn caller_supplied_rows_reject_repeated_unknown_and_non_import_options() {
         ("-> option \"alpha\"", "Expected a local import name"),
         (
             "-> option alpha -> key boxes",
-            "Use named import options for a spec list. Keys and field rows require one row type.",
+            "Use named import options for a spec list. Keys and field rows require a single row spec.",
         ),
     ] {
         let error = planning_error(&format!("data suppliers: spec list {options}"));
@@ -889,11 +891,11 @@ fn caller_supplied_rows_check_all_options_before_execution() {
     for (rule, reason) in [
         (
             "suppliers -> any free_returns",
-            "alpha lacks free_returns required by purchase",
+            "Spec 'alpha' has no property 'free_returns' required by 'purchase'.",
         ),
         (
             "suppliers -> max code",
-            "code is a number in alpha and a text in beta. Reading it from both needs one type",
+            "code is a number in alpha and a text in beta. Reading it from both requires a common data type",
         ),
     ] {
         let error = planning_error(&format!(

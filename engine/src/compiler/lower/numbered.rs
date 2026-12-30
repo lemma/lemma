@@ -2,6 +2,7 @@
 //! A nested list's definition is shared by all its parent rows. Forward
 //! both the value and its presence through the selected parent only.
 use super::{error, DataValue, Elem, Error, Form, Graph, MemberId, Reference, Scope, Span};
+use crate::DiagnosticKind as Code;
 use std::collections::{BTreeMap, BTreeSet};
 
 type RowWrites = BTreeMap<usize, Vec<(usize, usize, Span)>>;
@@ -56,10 +57,16 @@ impl Graph {
         let mut routes = Vec::new();
         while let Some(segment) = parts.next() {
             let scope = &scopes[owner];
-            let &field = scope
-                .labels
-                .get(segment.as_str())
-                .ok_or_else(|| error(at, format!("unknown member {segment}")))?;
+            let &field = scope.labels.get(segment.as_str()).ok_or_else(|| {
+                error(
+                    Code::UnknownProperty {
+                        spec: scope.spec.name.clone(),
+                        property: segment.clone(),
+                    },
+                    at,
+                    format!("Unknown property '{segment}'."),
+                )
+            })?;
             if let Some(site) = incoming {
                 if let Some(flag) = active {
                     active = Some(self.port(scope, owner, site, flag, at));
@@ -75,12 +82,20 @@ impl Graph {
             let Some(&definition) = scope.rows.get(&field) else {
                 incoming = Some(site);
                 owner = *scope.children.get(&field).ok_or_else(|| {
-                    error(at, format!("expected an imported instance at {segment}"))
+                    error(
+                        Code::InvalidImport,
+                        at,
+                        format!("expected an imported instance at {segment}"),
+                    )
                 })?;
                 continue;
             };
             if self.bindings.contains_key(&site) || self.copied_lists.contains_key(&site) {
-                return Err(error(at, format!("{segment} is already filled")));
+                return Err(error(
+                    Code::DuplicateBinding,
+                    at,
+                    format!("{segment} is already filled"),
+                ));
             }
             let count = scope.fallback.get(&field).map_or(0, Vec::len);
             let index = parts
@@ -88,7 +103,13 @@ impl Graph {
                 .and_then(|s| s.parse::<usize>().ok())
                 .and_then(|n| n.checked_sub(1))
                 .filter(|&i| i < count)
-                .ok_or_else(|| error(at, format!("{segment} has {count} spec-written row(s)")))?;
+                .ok_or_else(|| {
+                    error(
+                        Code::InvalidRow,
+                        at,
+                        format!("{segment} has {count} spec-written row(s)"),
+                    )
+                })?;
             if active.is_none() {
                 self.numbered.fixed.insert(site);
             }
@@ -133,7 +154,13 @@ impl Graph {
                     .labels
                     .get(step.as_str())
                     .and_then(|l| scopes[target].children.get(l))
-                    .ok_or_else(|| error(at, format!("expected a row import at {step}")))?;
+                    .ok_or_else(|| {
+                        error(
+                            Code::InvalidImport,
+                            at,
+                            format!("expected a row import at {step}"),
+                        )
+                    })?;
             }
             let &label = scopes[target]
                 .labels
@@ -144,13 +171,23 @@ impl Graph {
                         Some(DataValue::Definition { .. })
                     )
                 })
-                .ok_or_else(|| error(at, format!("unknown row field {}", path.name)))?;
+                .ok_or_else(|| {
+                    error(
+                        Code::UnknownRowField,
+                        at,
+                        format!("unknown row field {}", path.name),
+                    )
+                })?;
             if scopes[target]
                 .open_fields
                 .as_ref()
                 .is_some_and(|open| !open.contains(&label))
             {
-                return Err(error(at, format!("{path} is already filled")));
+                return Err(error(
+                    Code::DuplicateBinding,
+                    at,
+                    format!("{path} is already filled"),
+                ));
             }
             if remaining.segments.is_empty() && active.is_none() {
                 self.numbered
@@ -180,7 +217,11 @@ impl Graph {
             }
             return Ok((target, label));
         }
-        Err(error(at, format!("expected a written list in {path}")))
+        Err(error(
+            Code::InvalidRow,
+            at,
+            format!("expected a written list in {path}"),
+        ))
     }
 
     pub(super) fn add_writes(
@@ -202,7 +243,11 @@ impl Graph {
                 if let Some(i) = labels.iter().position(|&label| label == field) {
                     let Some(written) = defaults.iter().position(|&(position, _)| position == i)
                     else {
-                        return Err(error(&at, "row field is already filled"));
+                        return Err(error(
+                            Code::DuplicateBinding,
+                            &at,
+                            "row field is already filled",
+                        ));
                     };
                     let (_, argument) = defaults.swap_remove(written);
                     args[i] = arg;

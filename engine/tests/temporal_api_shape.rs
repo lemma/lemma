@@ -81,7 +81,15 @@ fn show_effective_fields_are_json_strings() {
 #[test]
 fn latest_version_has_no_end_boundary() {
     let engine = load(TWO_VERSION_SPEC, "policy.lemma");
-    for instant in ["2025-07-01", "9999-12-31"] {
+    let plan = engine.plan("policy").unwrap();
+    for instant in ["9999-12-30T22:00:01Z", "9999-12-31"] {
+        assert!(plan.show(instant).is_err(), "{instant}");
+    }
+    for instant in [
+        "2025-07-01",
+        "9999-12-30T22:00:00.999999Z",
+        "9999-12-31T00:00:00+02:00",
+    ] {
         let plan = engine.plan("policy").unwrap();
         let last = engine.specs().last().unwrap();
         assert_eq!(plan.show(instant).unwrap().location, last.location);

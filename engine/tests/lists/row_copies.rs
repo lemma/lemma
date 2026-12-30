@@ -58,7 +58,7 @@ fn spec_row_copied_binding_cannot_be_set() {
         "b",
         data([("staff.1.name", InputValue::Text("\"Linus\"".into()))]),
     );
-    assert_eq!(&error.to_string(), "invalid request: Intake");
+    assert_eq!(&error.to_string(), "The request could not be processed.");
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn appended_instance_binding_cannot_be_set() {
         "c",
         data([("kim.name", InputValue::Text("\"Linus\"".into()))]),
     );
-    assert_eq!(error.to_string(), "invalid request: Intake");
+    assert_eq!(error.to_string(), "The request could not be processed.");
 }
 
 const STEP_IN_A_LIST: &str = r#"
@@ -246,7 +246,7 @@ fn row_value_replaces_the_instance_value_in_the_list_only() {
 fn row_of_an_instance_a_consumer_binds_cannot_be_supplied() {
     let engine = load_ok(instance_in_a_list(NO_DEFAULT, BINDS_FIVE));
     let error = evaluate_err(&engine, "probe", data([(ROW_KEY, InputValue::Integer(7))]));
-    assert_eq!(error.to_string(), "invalid request: Intake");
+    assert_eq!(error.to_string(), "The request could not be processed.");
 }
 
 #[test]
@@ -257,7 +257,7 @@ fn instance_a_consumer_binds_cannot_be_supplied() {
         "probe",
         data([(INSTANCE_KEY, InputValue::Integer(9))]),
     );
-    assert_eq!(error.to_string(), "invalid request: Intake");
+    assert_eq!(error.to_string(), "The request could not be processed.");
 }
 
 #[test]
@@ -346,7 +346,7 @@ fn binding_below_an_instance_reaches_the_row_and_seals_its_key() {
         "probe",
         data([(NESTED_ROW_KEY, InputValue::Integer(7))]),
     );
-    assert_eq!(error.to_string(), "invalid request: InvalidPath(0)");
+    assert_eq!(error.to_string(), "Invalid input path at index 0.");
 }
 
 /// A spec whose only rule reads the instance through the list.
@@ -717,7 +717,10 @@ fn written_row_takes_the_binding_on_the_uses_its_list_names() {
         "probe",
         data([("t.stappen.1.bedrag", InputValue::Integer(7))]),
     );
-    assert_eq!(error.to_string(), "unknown input path t.stappen.1.bedrag");
+    assert_eq!(
+        error.to_string(),
+        "Unknown input path 't.stappen.1.bedrag'."
+    );
 }
 
 #[test]
@@ -725,7 +728,10 @@ fn supplied_row_cannot_hold_a_field_bound_on_the_uses_its_list_names() {
     let engine = load_ok(list_naming_a_uses("", BINDS_STAP));
     let rows = InputValue::Rows(vec![data([("bedrag", InputValue::Integer(7))])]);
     let error = evaluate_err(&engine, "probe", data([("t.stappen", rows)]));
-    assert_eq!(error.to_string(), "unknown input path t.stappen.1.bedrag");
+    assert_eq!(
+        error.to_string(),
+        "Unknown input path 't.stappen.1.bedrag'."
+    );
 }
 
 #[test]

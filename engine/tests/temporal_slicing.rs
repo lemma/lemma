@@ -1042,7 +1042,7 @@ rule rate: cfg.base_rate
     let errors = engine
         .validate()
         .expect_err("incompatible dependency across selection boundaries");
-    assert_eq!(errors.iter().map(ToString::to_string).collect::<Vec<_>>(),["pricing.lemma:53..66: config effective 2025-04-01T00:00:00Z lacks base_rate required by pricing effective 2025-01-01T00:00:00Z"]);
+    assert_eq!(errors.iter().map(ToString::to_string).collect::<Vec<_>>(),["pricing.lemma:53..66: Spec 'config effective 2025-04-01T00:00:00Z' has no property 'base_rate' required by 'pricing effective 2025-01-01T00:00:00Z'."]);
 }
 
 #[test]
@@ -1450,7 +1450,7 @@ rule sx: d.x
     let errors = engine
         .validate()
         .expect_err("incompatible dependency across selection boundaries");
-    assert_eq!(errors.iter().map(ToString::to_string).collect::<Vec<_>>(),["consumer.lemma:56..59: skipping_dep effective 2025-06-01T00:00:00Z lacks x required by consumer effective 2025-01-01T00:00:00Z"]);
+    assert_eq!(errors.iter().map(ToString::to_string).collect::<Vec<_>>(),["consumer.lemma:56..59: Spec 'skipping_dep effective 2025-06-01T00:00:00Z' has no property 'x' required by 'consumer effective 2025-01-01T00:00:00Z'."]);
 }
 
 #[test]
@@ -1492,7 +1492,7 @@ rule sy: b.y
 "#,
         ))
         .unwrap();
-    assert_incompatible(&engine, "consumer", "one common result type");
+    assert_incompatible(&engine, "consumer", "a common data type for the result");
 }
 
 // ============================================================================
@@ -1528,7 +1528,7 @@ rule result: d.main_val
 "#,
         ))
         .unwrap();
-    assert_incompatible(&engine, "caller", "one common result type");
+    assert_incompatible(&engine, "caller", "a common data type for the result");
 }
 
 #[test]
@@ -1593,7 +1593,7 @@ rule val: s.compute
     let errors = engine
         .validate()
         .expect_err("incompatible dependency across selection boundaries");
-    assert_eq!(errors.iter().map(ToString::to_string).collect::<Vec<_>>(),["caller.lemma:46..55: svc effective 2025-06-01T00:00:00Z lacks compute required by caller effective 2025-01-01T00:00:00Z"]);
+    assert_eq!(errors.iter().map(ToString::to_string).collect::<Vec<_>>(),["caller.lemma:46..55: Spec 'svc effective 2025-06-01T00:00:00Z' has no property 'compute' required by 'caller effective 2025-01-01T00:00:00Z'."]);
 }
 
 #[test]
@@ -1621,7 +1621,7 @@ rule total: a.amount
 "#,
         ))
         .unwrap();
-    assert_incompatible(&engine, "shop", "one common result type");
+    assert_incompatible(&engine, "shop", "a common data type for the result");
 }
 
 #[test]
@@ -1649,7 +1649,7 @@ rule total: c.fee
 "#,
         ))
         .unwrap();
-    assert_incompatible(&engine, "invoice", "one common result type");
+    assert_incompatible(&engine, "invoice", "a common data type for the result");
 }
 
 #[test]
@@ -1689,7 +1689,7 @@ rule total: m.s.fee
 "#,
         ))
         .unwrap();
-    assert_incompatible(&engine, "invoice", "one common result type");
+    assert_incompatible(&engine, "invoice", "a common data type for the result");
 }
 
 #[test]
@@ -1856,7 +1856,7 @@ data v: 1
     let errors = engine
         .validate()
         .expect_err("incompatible dependency across selection boundaries");
-    assert_eq!(errors.iter().map(ToString::to_string).collect::<Vec<_>>(),["adv.lemma:26..37: 'consumer' starts at 2025-01-01, but no version of 'dep' is active until 2025-06-01"]);
+    assert_eq!(errors.iter().map(ToString::to_string).collect::<Vec<_>>(),["adv.lemma:26..37: 'consumer' starts at 2025-01-01, but no version of 'dep' is active until 2025-06-01. Give 'consumer' an effective_from on or after 2025-06-01, or add a 'dep' without effective_from."]);
 }
 
 // Consumer starts before any dep body exists (half-open coverage).
@@ -1879,7 +1879,7 @@ data v: 1
     let errors = engine
         .validate()
         .expect_err("incompatible dependency across selection boundaries");
-    assert_eq!(errors.iter().map(ToString::to_string).collect::<Vec<_>>(),["adv2.lemma:26..37: 'consumer' starts at 2025-03-01, but no version of 'dep' is active until 2025-08-01"]);
+    assert_eq!(errors.iter().map(ToString::to_string).collect::<Vec<_>>(),["adv2.lemma:26..37: 'consumer' starts at 2025-03-01, but no version of 'dep' is active until 2025-08-01. Give 'consumer' an effective_from on or after 2025-08-01, or add a 'dep' without effective_from."]);
 }
 
 // ============================================================================
@@ -1911,7 +1911,7 @@ rule r: d.rate
 "#,
         ))
         .unwrap();
-    assert_incompatible(&engine, "app", "one common result type");
+    assert_incompatible(&engine, "app", "a common data type for the result");
 }
 
 #[test]
@@ -1939,7 +1939,7 @@ rule out: d.discount
 "#,
         ))
         .unwrap();
-    assert_incompatible(&engine, "app", "one common result type");
+    assert_incompatible(&engine, "app", "a common data type for the result");
 }
 
 #[test]
@@ -2002,7 +2002,7 @@ rule r: d.rate
 "#,
         ))
         .unwrap();
-    assert_incompatible(&engine, "app", "one common result type");
+    assert_incompatible(&engine, "app", "a common data type for the result");
 }
 
 #[test]
@@ -2235,8 +2235,11 @@ rule total: items -> sum amount
 #[test]
 fn written_catalog_checks_each_reachable_row_interface() {
     for (change, message) in [
-        ("rule renamed: price * 3", "lacks amount"),
-        ("rule amount: \"waived\"", "one common result type"),
+        ("rule renamed: price * 3", "has no property 'amount'"),
+        (
+            "rule amount: \"waived\"",
+            "a common data type for the result",
+        ),
     ] {
         let mut engine = Engine::new();
         engine

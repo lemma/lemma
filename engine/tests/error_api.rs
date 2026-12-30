@@ -18,11 +18,11 @@ fn resource_limit_carries_structured_limit_fields() {
     let Err(error) = parse(&large, SourceType::Volatile, &limits) else {
         panic!("source limit");
     };
-    let json = to_value(Error::Parse(Box::new(error))).unwrap();
-    assert_eq!(json["kind"], "resource_limit");
-    assert_eq!(json["limit_name"], "max_source_size_bytes");
-    assert_eq!(json["limit_value"], "100 bytes (0 MB)");
-    assert_eq!(json["actual_value"], "200 bytes (0.00 MB)");
+    let json = &to_value(Error::Parse(Box::new(error))).unwrap()[0];
+    assert_eq!(json["code"], "resource_limit");
+    assert_eq!(json["details"]["limit_name"], "max_source_size_bytes");
+    assert_eq!(json["details"]["limit_value"], "100 bytes (0 MB)");
+    assert_eq!(json["details"]["actual_value"], "200 bytes (0.00 MB)");
 }
 
 #[test]
@@ -32,23 +32,21 @@ fn request_error_carries_sub_kind() {
         .err()
         .expect("unknown selection");
     assert!(matches!(&err, Error::SpecNotFound { name, book: None } if name=="no spec"));
-    let json = to_value(err).unwrap();
-    assert_eq!(json["kind"], "request");
-    assert_eq!(json["request_kind"], "spec_not_found");
-    assert_eq!(json["spec"], "no spec");
+    let json = &to_value(err).unwrap()[0];
+    assert_eq!(json["code"], "unknown_spec");
+    assert_eq!(json["details"]["spec"], "no spec");
 }
 
 #[test]
-fn source_location_uses_source_key_with_attribute_and_length() {
+fn source_location_uses_document_byte_range() {
     let error = Engine::new()
         .load(("bad.lemma", "this is not lemma"))
         .unwrap_err();
-    let json = to_value(error).unwrap();
+    let json = &to_value(error).unwrap()[0];
     let source = &json["source"];
-    assert_eq!(source["attribute"], "bad.lemma");
-    assert_eq!(source["line"], 1);
-    assert_eq!(source["column"], 1);
-    assert_eq!(source["length"], 4);
+    assert_eq!(source["file"], "bad.lemma");
+    assert_eq!(source["start"], 0);
+    assert_eq!(source["end"], 4);
     assert!(json.get("location").is_none());
 }
 
@@ -57,10 +55,10 @@ fn parse_error_carries_source() {
     let error = Engine::new()
         .load(("parse.lemma", "spec x\ndata :"))
         .unwrap_err();
-    let json = to_value(error).unwrap();
-    assert_eq!(json["kind"], "parsing");
-    assert_eq!(json["source"]["attribute"], "parse.lemma");
-    assert_eq!(json["source"]["line"], 2);
+    let json = &to_value(error).unwrap()[0];
+    assert_eq!(json["code"], "parsing");
+    assert_eq!(json["source"]["file"], "parse.lemma");
+    assert_eq!(json["source"]["start"], 12);
 }
 
 #[test]
@@ -74,8 +72,8 @@ rule r: y
     engine.load(("val.lemma", code)).unwrap();
     let errors = engine.validate().unwrap_err();
     assert_eq!(errors.len(), 1);
-    let json = to_value(&errors[0]).unwrap();
-    assert_eq!(json["kind"], "validation");
+    let json = &to_value(&errors[0]).unwrap()[0];
+    assert_eq!(json["code"], "unknown_property");
     assert_eq!(json["source"]["file"], "val.lemma");
     let start = json["source"]["start"].as_u64().unwrap() as usize;
     let end = json["source"]["end"].as_u64().unwrap() as usize;
@@ -88,10 +86,9 @@ fn evaluate_missing_spec_is_request_error_on_api() {
         .evaluate("absent", "2026", "2026", data! {})
         .err()
         .expect("missing spec");
-    let json = to_value(err).unwrap();
-    assert_eq!(json["kind"], "request");
-    assert_eq!(json["request_kind"], "spec_not_found");
-    assert_eq!(json["spec"], "absent");
+    let json = &to_value(err).unwrap()[0];
+    assert_eq!(json["code"], "unknown_spec");
+    assert_eq!(json["details"]["spec"], "absent");
 }
 
 #[test]
@@ -127,10 +124,10 @@ fn registry_error_carries_sub_kind() {
         };
         assert_eq!(
             to_value(error).unwrap(),
-            serde_json::json!({
-                "kind":"registry","registry_kind":spelling,"book":"@iso/missing",
-                "message":format!("reg.lemma:0..4: {message}"),"source":{"file":"reg.lemma","start":0,"end":4}
-            })
+            serde_json::json!([{
+                "code":"registry","details":{"registry_kind":spelling,"book":"@iso/missing"},"label":null,"related":[],"help":null,"suggestions":[],
+                "message":message,"source":{"file":"reg.lemma","start":0,"end":4}
+            }])
         );
     }
 }
@@ -182,7 +179,7 @@ fn all_six_error_kind_snake_case_spellings_appear() {
         Error::Parse(Box::new(limit)),
     ]
     .map(|error| {
-        to_value(error).unwrap()["kind"]
+        to_value(error).unwrap()[0]["code"]
             .as_str()
             .unwrap()
             .to_owned()
@@ -191,10 +188,10 @@ fn all_six_error_kind_snake_case_spellings_appear() {
         actual,
         [
             "parsing",
-            "validation",
+            "unknown_property",
             "registry",
             "missing_book",
-            "request",
+            "unknown_spec",
             "resource_limit"
         ]
     );
@@ -207,10 +204,10 @@ fn unloaded_book_and_missing_spec_are_distinct() {
     let missing = engine.plan(target).err().expect("unloaded book");
     assert_eq!(
         to_value(missing).unwrap(),
-        serde_json::json!({
-            "kind":"missing_book","message":"unknown spec country in @iso/countries",
-            "book":"@iso/countries","spec":"country"
-        })
+        serde_json::json!([{
+            "code":"missing_book","label":null,"related":[],"help":null,"source":null,"suggestions":[],"message":"Book '@iso/countries' is not loaded. Load it to use spec 'country'.",
+            "details":{"book":"@iso/countries","spec":"country"}
+        }])
     );
     engine
         .load_in(target.0, ("regions.lemma", "spec region\ndata code: text"))
@@ -224,7 +221,7 @@ fn unloaded_book_and_missing_spec_are_distinct() {
         .unwrap();
     let unknown = engine.plan("sample").err().expect("unknown import");
     assert!(
-        matches!(unknown,Error::Source{at,message} if at.file=="consumer.lemma" && at.start==12 && at.end==39 && message=="unknown spec country required by sample")
+        matches!(unknown,Error::Source(issue) if issue.source.as_ref().is_some_and(|at|at.file=="consumer.lemma" && at.start==12 && at.end==39) && issue.message=="Spec 'sample' requires the unknown spec 'country'.")
     );
 }
 
@@ -248,7 +245,10 @@ fn missing_book_is_reported_at_fixed_and_dynamic_imports() {
         };
         assert_eq!(book, "@iso/countries");
         assert_eq!(name, "country");
-        assert_eq!(message, "unknown spec country");
+        assert_eq!(
+            message,
+            "Book '@iso/countries' is not loaded. Load it to use spec 'country'."
+        );
         assert_eq!(at.file, "sample.lemma");
         assert_eq!(&code[at.start..at.end], import);
     }

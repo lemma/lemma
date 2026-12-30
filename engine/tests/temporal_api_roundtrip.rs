@@ -12,7 +12,7 @@ use std::str::FromStr;
 
 #[path = "support/document.rs"]
 pub mod document;
-use chrono::{Datelike, NaiveDate, Weekday};
+use jiff::civil::{ISOWeekDate, Weekday};
 use lemma_engine::parsing::DateGranularity;
 
 fn assert_granularity(dt: &DateTimeValue, expected: DateGranularity) {
@@ -52,11 +52,28 @@ fn assert_iso_week_calendar_agrees(dt: &DateTimeValue, iso_year: i32, week: u32)
     };
     assert_eq!(g_y, iso_year);
     assert_eq!(g_w, week);
-    let recomputed = NaiveDate::from_isoywd_opt(iso_year, week, Weekday::Mon)
-        .unwrap_or_else(|| panic!("from_isoywd_opt({iso_year}, {week})"));
-    assert_eq!(dt.year, recomputed.year(), "calendar year vs recomputed");
-    assert_eq!(dt.month, recomputed.month(), "calendar month vs recomputed");
-    assert_eq!(dt.day, recomputed.day(), "calendar day vs recomputed");
+    let recomputed = ISOWeekDate::new(
+        iso_year.try_into().unwrap(),
+        week.try_into().unwrap(),
+        Weekday::Monday,
+    )
+    .unwrap()
+    .date();
+    assert_eq!(
+        dt.year,
+        i32::from(recomputed.year()),
+        "calendar year vs recomputed"
+    );
+    assert_eq!(
+        dt.month,
+        recomputed.month() as u32,
+        "calendar month vs recomputed"
+    );
+    assert_eq!(
+        dt.day,
+        recomputed.day() as u32,
+        "calendar day vs recomputed"
+    );
 }
 
 fn assert_serde_string_roundtrip<T>(value: &T, expected: &str)
@@ -542,4 +559,17 @@ rule opening: start_time",
         "23:59:59.999999".parse::<TimeValue>().unwrap().microsecond,
         999999
     );
+}
+
+#[test]
+fn every_temporal_parser_requires_whole_microseconds() {
+    for suffix in ["Z", "+02:00", ""] {
+        let time = format!("12:34:56.123456001{suffix}");
+        assert!(time.parse::<TimeValue>().is_err());
+        assert!(format!("2026-03-01T{time}")
+            .parse::<DateTimeValue>()
+            .is_err());
+        let exact = format!("12:34:56.123456000{suffix}");
+        assert_eq!(exact.parse::<TimeValue>().unwrap().microsecond, 123456);
+    }
 }

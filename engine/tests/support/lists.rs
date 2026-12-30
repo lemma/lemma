@@ -34,7 +34,10 @@ pub fn evaluate_err(engine: &Engine, spec: &str, data: Data) -> lemma_engine::Er
 pub fn assert_sealed(error: &lemma_engine::Error, key: &str) {
     use lemma_engine::{runtime::RequestError, Error};
     let sealed = match error {
-        Error::InvalidPath(path) => path == key,
+        Error::UnknownInput {
+            path,
+            suggestion: None,
+        } => path == key,
         Error::Input(RequestError::Intake) => true,
         _ => false,
     };
@@ -94,9 +97,11 @@ pub fn assert_list_type_error(code: &str, expression: &str) {
 pub fn assert_open_rule_row(code: &str, rule: &str, field: &str) {
     let error =
         crate::document::plan_all(&mut Engine::new(), code).expect_err("open constructed row");
-    let lemma_engine::Error::Source { at, message } = error else {
+    let lemma_engine::Error::Source(issue) = error else {
         panic!("{error}")
     };
+    let at = issue.source.unwrap();
+    let message = issue.message;
     assert_eq!(message, format!("{rule} row 1 leaves {field} open"));
     let declaration = code.find(&format!("rule {rule}:")).expect("offending rule");
     let next = code[declaration..]

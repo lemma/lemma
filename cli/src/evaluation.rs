@@ -1,13 +1,89 @@
 //! Request binding and response presentation shared by command-line clients.
 use anyhow::{anyhow, bail, ensure, Result};
-use lemma_engine::DecimalNumber;
 use lemma_engine::{parsing::PrimitiveKind, Data, InputKind, InputValue, Plan};
+use lemma_engine::{DecimalNumber, Error};
 use serde_json::Value;
 use std::num::NonZeroUsize;
 
+/// Decode a selection supplied by a package caller.
+pub fn effective_date(date: Option<&str>) -> Result<lemma_engine::parsing::DateTimeValue, Error> {
+    match date {
+        Some(at) => lemma_engine::parsing::parser::selection_date(at)
+            .map_err(|error| Error::invalid_argument(error.message(), Some("effective"))),
+        None => Ok(crate::openapi::now()),
+    }
+}
+
+pub const DECIMAL_INPUT: &str =
+    "Supply the number as a decimal string to preserve its exact value.";
+
+pub fn selected_rules(rules: Option<Vec<String>>) -> Result<Vec<String>, Error> {
+    let Some(mut names) = rules else {
+        return Ok(Vec::new());
+    };
+    if names.is_empty() {
+        return Err(Error::invalid_argument(
+            "Select at least one rule or omit the selection to evaluate all rules.",
+            Some("rules"),
+        ));
+    }
+    for (index, name) in names.iter_mut().enumerate() {
+        *name = name.trim().to_owned();
+        if name.is_empty() {
+            return Err(Error::invalid_argument(
+                "Expected a rule name.",
+                Some(&format!("rules.{}", index + 1)),
+            ));
+        }
+    }
+    Ok(names)
+}
+
+pub fn comma_separated_rules(names: Option<&str>) -> Result<Vec<String>, Error> {
+    selected_rules(names.map(|names| names.split(',').map(str::to_owned).collect()))
+}
+
+pub fn invalid_option(field: &str) -> Error {
+    let message = match field {
+        "spec" => "Expected a spec name.",
+        "book" => "Expected a book name.",
+        "effective" => "Expected a selection date.",
+        "rules" => "Expected a rule name or a list of rule names.",
+        "explain" => "Expected true or false.",
+        "explain_levels" | "x-explain-levels" => "Expected a positive whole number.",
+        "data" => "Expected an object containing input values.",
+        "sources" => "Expected source text or labelled documents.",
+        _ => "Unknown evaluation option.",
+    };
+    Error::invalid_argument(message, Some(field))
+}
+
+/// Attribute a date literal to the argument that supplied it.
+fn date_error(error: lemma_engine::Error, argument: &str) -> lemma_engine::Error {
+    use lemma_engine::{DiagnosticKind, Error};
+    match error {
+        Error::Parse(parse) => Error::invalid_argument(parse.message(), Some(argument)),
+        Error::Source(issue) if matches!(issue.kind, DiagnosticKind::InvalidSelection) => {
+            Error::invalid_argument(&issue.message, Some(argument))
+        }
+        _ => error,
+    }
+}
+
+pub fn duplicate_input(path: &str) -> Error {
+    Error::invalid_argument(
+        "This input was supplied more than once.",
+        Some(&path.to_ascii_lowercase()),
+    )
+}
+
+pub fn unknown_book(book: &str) -> Error {
+    Error::invalid_argument(format!("Unknown book '{book}'."), Some("book"))
+}
+
 pub fn merge_arguments(payload: &mut Value, arguments: &[String]) -> Result<()> {
     let Value::Object(fields) = payload else {
-        bail!("stdin must contain a JSON object");
+        bail!(invalid_option("data"));
     };
     fields.retain(|_, value| !value.is_null());
     for pair in arguments {
@@ -18,17 +94,22 @@ pub fn merge_arguments(payload: &mut Value, arguments: &[String]) -> Result<()> 
             fields
                 .insert(key.into(), Value::String(value.into()))
                 .is_none(),
-            "Duplicate data key '{}'",
-            key.to_ascii_lowercase()
+            duplicate_input(key)
         );
     }
     Ok(())
 }
 
+/// Capture the host clock once at Lemma's microsecond resolution.
+pub fn now() -> jiff::Timestamp {
+    jiff::Timestamp::from_microsecond(jiff::Timestamp::now().as_microsecond())
+        .expect("BUG: the current timestamp is representable in microseconds")
+}
+
 /// The host request selects a date. The compiled plan itself is reusable.
 pub struct Target {
     pub plan: Plan,
-    pub effective_at: chrono::DateTime<chrono::Utc>,
+    pub effective_at: jiff::Timestamp,
 }
 
 impl Target {
@@ -37,7 +118,8 @@ impl Target {
         spec: impl Into<lemma_engine::SpecName<'a>>,
         effective_at: impl Into<lemma_engine::Effective<'b>>,
     ) -> Result<Self, lemma_engine::Error> {
-        let effective_at = chrono::DateTime::try_from(effective_at.into())?;
+        let effective_at = jiff::Timestamp::try_from(effective_at.into())
+            .map_err(|error| date_error(error, "effective"))?;
         let plan = engine.plan(spec)?;
         plan.show(effective_at)?;
         Ok(Self { plan, effective_at })
@@ -54,6 +136,13 @@ pub struct Inputs {
     pub evaluation_at: String,
 }
 
+/// Keep the request path and cause separate for structured clients.
+pub fn request_error(error: anyhow::Error) -> Error {
+    error
+        .downcast::<Error>()
+        .unwrap_or_else(|error| Error::invalid_argument(error, None))
+}
+
 pub fn bind(target: &Target, mut payload: Value, arguments: &[String]) -> Result<Inputs> {
     merge_arguments(&mut payload, arguments)?;
     let Value::Object(mut fields) = payload else {
@@ -62,10 +151,11 @@ pub fn bind(target: &Target, mut payload: Value, arguments: &[String]) -> Result
     // The caller names the moment of the calculation. It never becomes a business field.
     let evaluation_at = match fields.remove("now") {
         Some(Value::String(date)) => date,
-        Some(_) => bail!("now: expected a date"),
-        None => bail!(
-            "now: required, supply the moment of the calculation, such as 2026-03-15T12:00:00Z"
-        ),
+        Some(_) => bail!(Error::invalid_argument("Expected a date.", Some("now"))),
+        None => bail!(Error::invalid_argument(
+            "A calculation date is required. Supply a date such as 2026-03-15.",
+            Some("now")
+        )),
     };
     if fields.is_empty() {
         return Ok(Inputs {
@@ -77,7 +167,7 @@ pub fn bind(target: &Target, mut payload: Value, arguments: &[String]) -> Result
     let mut objects = vec![Data::new()];
     let mut groups = Vec::new();
     while let Some((fields, prefix, parent, supplied_lists)) = pending.pop() {
-        let mut names = std::collections::BTreeSet::new();
+        let mut supplied = std::collections::BTreeSet::new();
         let mut children = Vec::new();
         // Resolve types through the selected import, regardless of JSON field order.
         // Data itself retains the caller's row shape for engine intake.
@@ -86,25 +176,41 @@ pub fn bind(target: &Target, mut payload: Value, arguments: &[String]) -> Result
             .find(|(key, _)| key.eq_ignore_ascii_case("spec"))
             .and_then(|(_, value)| value.as_str())
             .map(|tag| format!("{prefix}{tag}."));
+        for (key, value) in &fields {
+            if !value.is_null() && !supplied.insert(key.to_ascii_lowercase()) {
+                return Err(duplicate_input(&format!("{prefix}{key}")).into());
+            }
+        }
         for (field, value) in fields {
             if value.is_null() {
                 continue;
             }
             let name = field.to_ascii_lowercase();
-            ensure!(names.insert(name.clone()), "Duplicate data key '{name}'");
             let base = if name == "spec" {
                 &prefix
             } else {
                 selected.as_ref().unwrap_or(&prefix)
             };
             let path = format!("{base}{name}");
+            let invalid = |message: String| Error::invalid_argument(message, Some(&path));
             match target
                 .plan
-                .input_kind_in_rows(target.effective_at, &path, &supplied_lists)?
-            {
+                .input_kind_in_rows(target.effective_at, &path, &supplied_lists)
+                .map_err(|mut error| {
+                    if let Error::UnknownInput { suggestion, .. } = &mut error {
+                        if suggestion
+                            .as_deref()
+                            .and_then(|name| name.strip_prefix(base))
+                            .is_some_and(|name| supplied.contains(name))
+                        {
+                            *suggestion = None;
+                        }
+                    }
+                    error
+                })? {
                 InputKind::Rows => {
                     let Value::Array(rows) = value else {
-                        bail!("{path}: expected an array of rows");
+                        bail!(invalid("Expected an array of rows.".into()));
                     };
                     let start = objects.len();
                     objects.resize_with(start + rows.len(), Data::new);
@@ -113,7 +219,10 @@ pub fn bind(target: &Target, mut payload: Value, arguments: &[String]) -> Result
                     nested.push(path.split('.').count());
                     for (i, row) in rows.into_iter().enumerate() {
                         let Value::Object(row) = row else {
-                            bail!("{path}: expected an object at row {}", i + 1);
+                            bail!(Error::invalid_argument(
+                                "Expected a row of named fields.",
+                                Some(&format!("{path}.{}", i + 1))
+                            ));
                         };
                         children.push((
                             row,
@@ -125,21 +234,24 @@ pub fn bind(target: &Target, mut payload: Value, arguments: &[String]) -> Result
                 }
                 InputKind::List(kind) => {
                     let Value::Array(values) = value else {
-                        bail!("Request error: data '{path}': literal overlay is not valid for list data ({kind} list) (suggestion: fix the overlay for '{path}')");
+                        bail!(invalid(format!("Expected an array for the {kind} list.")));
                     };
                     let items = values
                         .into_iter()
                         .enumerate()
                         .map(|(index, value)| {
-                            ensure!(!value.is_null(), "{path}: list item {} is null", index + 1);
-                            literal(kind, value, false)
-                                .map_err(|e| anyhow!("{path}: list item {}: {e}", index + 1))
+                            let item = format!("{path}.{}", index + 1);
+                            ensure!(
+                                !value.is_null(),
+                                Error::invalid_argument("Expected a list item.", Some(&item))
+                            );
+                            input_literal(kind, value, false, &item)
                         })
                         .collect::<Result<_>>()?;
                     objects[parent].insert(name, InputValue::List(items));
                 }
                 InputKind::Scalar(kind) => {
-                    let item = literal(kind, value, true).map_err(|e| anyhow!("{path}: {e}"))?;
+                    let item = input_literal(kind, value, true, &path)?;
                     objects[parent].insert(name, item);
                 }
             }
@@ -158,22 +270,41 @@ pub fn bind(target: &Target, mut payload: Value, arguments: &[String]) -> Result
     })
 }
 
+fn input_literal(
+    kind: PrimitiveKind,
+    value: Value,
+    direct: bool,
+    path: &str,
+) -> Result<InputValue> {
+    if let Value::Object(map) = &value {
+        if map.len() == 1 {
+            let (unit, magnitude) = map.iter().next().expect("BUG: single unit");
+            if magnitude.is_number() {
+                bail!(Error::invalid_argument(
+                    DECIMAL_INPUT,
+                    Some(&format!("{path}.{unit}"))
+                ));
+            }
+        }
+    }
+    literal(kind, value, direct).map_err(|error| Error::invalid_argument(error, Some(path)).into())
+}
+
 fn literal(kind: PrimitiveKind, value: Value, direct: bool) -> Result<InputValue> {
     let text = match value {
         Value::Bool(v) if kind == PrimitiveKind::Boolean => return Ok(v.into()),
         Value::String(s) => s,
-        Value::Number(n) => bail!("pass as string: \"{n}\""),
-        Value::Array(_) => bail!("array overlay requires a list"),
+        Value::Number(_) => bail!(DECIMAL_INPUT),
+        Value::Array(_) => bail!("Only a list can accept an array."),
         Value::Object(map) if matches!(kind, PrimitiveKind::Measure | PrimitiveKind::Ratio) => {
-            ensure!(map.len() == 1, "expected a single-unit map");
+            ensure!(map.len() == 1, "Expected one unit and its value.");
             let (unit, magnitude) = map.into_iter().next().expect("BUG: single unit");
             match magnitude {
-                Value::Number(n) => bail!("pass as string: \"{n}\""),
                 Value::String(n) => format!("{n} {unit}"),
-                _ => bail!("expected a string magnitude"),
+                _ => bail!("Supply the amount as a string."),
             }
         }
-        _ => bail!("expected {kind}"),
+        _ => bail!("Expected a value of kind {kind}."),
     };
     let endpoint = match kind {
         PrimitiveKind::NumberRange => Some(PrimitiveKind::Number),
@@ -186,7 +317,7 @@ fn literal(kind: PrimitiveKind, value: Value, direct: bool) -> Result<InputValue
     if let Some(element) = endpoint {
         let (lo, hi) = text
             .split_once("...")
-            .ok_or_else(|| anyhow!("expected a range"))?;
+            .ok_or_else(|| anyhow!("Expected a range with two endpoints separated by `...`."))?;
         return Ok((scalar(element, lo.trim())?..scalar(element, hi.trim())?).into());
     }
     if direct && matches!(kind, PrimitiveKind::Measure | PrimitiveKind::Ratio) {
@@ -195,33 +326,38 @@ fn literal(kind: PrimitiveKind, value: Value, direct: bool) -> Result<InputValue
     scalar(kind, &text)
 }
 
+fn decimal(text: &str) -> Result<DecimalNumber> {
+    text.parse::<DecimalNumber>()
+        .map_err(|error| anyhow!("Invalid number: {error}."))
+}
+
 fn scalar(kind: PrimitiveKind, text: &str) -> Result<InputValue> {
     let raw = text.trim();
     Ok(match kind {
         PrimitiveKind::Text => text.into(),
-        PrimitiveKind::Number => raw.parse::<DecimalNumber>()?.into(),
-        PrimitiveKind::Boolean => raw.parse::<bool>()?.into(),
+        PrimitiveKind::Number => decimal(raw)?.into(),
+        PrimitiveKind::Boolean => raw
+            .parse::<bool>()
+            .map_err(|_| anyhow!("Expected true or false."))?
+            .into(),
         PrimitiveKind::Time => InputValue::Time(raw.into()),
         PrimitiveKind::Date => InputValue::Date(raw.into()),
         PrimitiveKind::Measure => {
             let (magnitude, unit) = raw
                 .split_once(char::is_whitespace)
-                .ok_or_else(|| anyhow!("expected a measure unit"))?;
-            InputValue::Amount(
-                magnitude.parse::<DecimalNumber>()?.into(),
-                unit.trim().into(),
-            )
+                .ok_or_else(|| anyhow!("Include the unit after the amount."))?;
+            InputValue::Amount(decimal(magnitude)?.into(), unit.trim().into())
         }
         PrimitiveKind::Ratio => {
             if let Some(value) = raw.strip_suffix("%%") {
-                InputValue::Permille(value.parse::<DecimalNumber>()?)
+                InputValue::Permille(decimal(value)?)
             } else if let Some(value) = raw.strip_suffix('%') {
-                InputValue::Percent(value.parse::<DecimalNumber>()?)
+                InputValue::Percent(decimal(value)?)
             } else {
-                bail!("expected a ratio");
+                bail!("Expected a ratio.");
             }
         }
-        _ => bail!("expected {kind}"),
+        _ => bail!("Expected a value of kind {kind}."),
     })
 }
 
@@ -242,13 +378,31 @@ pub enum Explain {
 
 impl Explain {
     /// Read the options of a request.
-    pub fn new(explain: bool, levels: Option<NonZeroUsize>) -> Result<Self> {
-        Ok(match (explain, levels) {
-            (false, None) => Self::Nothing,
-            (false, Some(_)) => bail!("explain levels need explanations to be on"),
-            (true, None) => Self::Everything,
-            (true, Some(levels)) => Self::Levels(levels),
-        })
+    pub fn from_options(explain: bool, levels: Option<usize>) -> Result<Self, Error> {
+        Self::validate(explain, levels, "explain_levels")
+    }
+
+    pub fn from_text(explain: bool, levels: Option<&str>, field: &str) -> Result<Self, Error> {
+        let levels = levels
+            .map(str::parse)
+            .transpose()
+            .map_err(|_| invalid_option(field))?;
+        Self::validate(explain, levels, field)
+    }
+
+    fn validate(explain: bool, levels: Option<usize>, field: &str) -> Result<Self, Error> {
+        let levels = levels
+            .map(|n| NonZeroUsize::new(n).ok_or_else(|| invalid_option(field)))
+            .transpose()?;
+        match (explain, levels) {
+            (false, None) => Ok(Self::Nothing),
+            (false, Some(_)) => Err(Error::invalid_argument(
+                "Enable explanations before setting the number of levels.",
+                Some(field),
+            )),
+            (true, None) => Ok(Self::Everything),
+            (true, Some(levels)) => Ok(Self::Levels(levels)),
+        }
     }
 
     fn with<T>(self, outcome: &Outcome, read: impl FnOnce(&ExplanationGraph) -> T) -> Option<T> {
@@ -272,29 +426,20 @@ impl<'a> Evaluation<'a> {
     /// the spec by its path, such as `staff.2.salary`.
     pub fn run(target: &'a Target, inputs: Inputs, selected: &[String]) -> Result<Self> {
         let declared = &target.spec().declaration.rules;
-        let missing = |name: &str| anyhow!("Rule '{name}' not found");
         let mut names = indexmap::IndexSet::new();
-        for name in selected {
-            let rule = declared
-                .iter()
-                .find(|rule| rule.name.eq_ignore_ascii_case(name));
-            names.insert(match rule {
-                Some(rule) => rule.name.clone(),
-                None if name.contains('.') => name.to_ascii_lowercase(),
-                None => return Err(missing(name)),
-            });
-        }
         if selected.is_empty() {
             names.extend(declared.iter().map(|rule| rule.name.clone()));
+        } else {
+            names.extend(selected.iter().map(|name| name.to_ascii_lowercase()));
         }
-        let answer =
-            target
-                .plan
-                .evaluate(target.effective_at, &inputs.evaluation_at, inputs.data)?;
+        let answer = target
+            .plan
+            .evaluate(target.effective_at, &inputs.evaluation_at, inputs.data)
+            .map_err(|error| date_error(error, "now"))?;
         let rules = names
             .into_iter()
             .map(|name| {
-                let outcome = answer.rule(&name).ok_or_else(|| missing(&name))?;
+                let outcome = answer.rule(&name)?;
                 Ok((name, outcome))
             })
             .collect::<Result<_>>()?;

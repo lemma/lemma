@@ -53,7 +53,7 @@ rule r: late.price
             .expect("early leaf has no usd");
         assert_eq!(
             err.to_string(),
-            "invalid input at early.price: unknown or ambiguous unit"
+            "Invalid input at early.price: unknown or ambiguous unit."
         );
     }
 }

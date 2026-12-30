@@ -103,7 +103,7 @@ rule r: "a"
     .expect("a key that reads its own list must fail planning")
     .to_string();
     assert!(
-        error.starts_with("Circular dependency (rules: r)"),
+        error.starts_with("source-1.lemma:108..119: Circular dependency (rules: r)"),
         "got: {error}"
     );
 }

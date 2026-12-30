@@ -130,12 +130,16 @@ data price: number
 rule total: price * 1.1
 "#,
     );
-    let Err(lemma_engine::Error::InvalidPath(path)) = engine.evaluate(
+    let Err(lemma_engine::Error::UnknownInput {
+        path,
+        suggestion: None,
+    }) = engine.evaluate(
         "test",
         "2026",
         "2026",
         lemma_engine::data! {"price":100,"unknown_data":42},
-    ) else {
+    )
+    else {
         panic!("expected invalid path")
     };
     assert_eq!(path, "unknown_data");

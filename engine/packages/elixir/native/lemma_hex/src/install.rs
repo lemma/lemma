@@ -1,6 +1,6 @@
 use super::{failure, LemmaEngineResource};
 use lemma_cli::deps::{check_bundle, registry_id, registry_url, BundleError};
-use lemma_engine::{Error, RegistryErrorKind};
+use lemma_engine::RegistryErrorKind;
 use rustler::types::atom;
 use rustler::{Atom, Binary, Encoder, Env, NifResult, ResourceArc, Term};
 use serde_json::{json, Value};
@@ -8,7 +8,12 @@ use serde_json::{json, Value};
 rustler::atoms! { fetch, finished }
 
 fn registry_error(name: &str, kind: RegistryErrorKind, message: String) -> Value {
-    json!({"kind":"registry","registry_kind":kind,"book":name.trim(),"message":message})
+    json!(lemma_engine::Diagnostic::registry(
+        name.trim(),
+        kind,
+        message,
+        None
+    ))
 }
 
 fn book_id(name: &str) -> Result<String, Value> {
@@ -37,7 +42,7 @@ fn bundle(id: &str, status: u16, body: &[u8]) -> Result<Value, Value> {
         )
     })?;
     check_bundle(id, source).map_err(|error| match error {
-        BundleError::Parse(parse) => json!(Error::Parse(Box::new(parse))),
+        BundleError::Parse(parse) => json!(parse.diagnostic()),
         BundleError::Book(message) => registry_error(id, RegistryErrorKind::Other, message),
     })?;
     Ok(json!({"id":id,"source":source}))
@@ -102,8 +107,8 @@ mod tests {
     #[test]
     fn install_rejects_empty_id() {
         let error = book_id("   ").expect_err("empty id");
-        assert_eq!(error["kind"], "registry");
-        assert_eq!(error["registry_kind"], "other");
+        assert_eq!(error["code"], "registry");
+        assert_eq!(error["details"]["registry_kind"], "other");
     }
 
     #[test]

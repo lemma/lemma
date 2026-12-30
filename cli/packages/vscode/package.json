@@ -118,7 +118,7 @@
         "lemma.lspServerPath": {
           "type": "string",
           "default": "lemma",
-          "description": "Path to the lemma binary. If not absolute, the binary is looked up on $PATH."
+          "description": "Path to the Lemma CLI. By default VS Code looks for lemma on PATH. Install it with npm install -g lemma or cargo install lemma."
         }
       }
     },

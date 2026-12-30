@@ -5,6 +5,7 @@ use crate::compiler::parsing::{LemmaSpec, ParseResult};
 use crate::compiler::ResourceLimits;
 use crate::compiler::{resolve, History};
 use crate::runtime::math::rationals::from_i64;
+use crate::DiagnosticKind as Code;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Graph {
@@ -460,7 +461,11 @@ fn boundaries(
     for i in order.nodes.into_iter().filter(|i| needed.contains(i)) {
         let at = g.nodes[i].at.clone();
         if g.nodes.len() > resources.max_expression_count {
-            return Err(error(&at, "history discovery exceeds the expression limit"));
+            return Err(error(
+                Code::PlanningLimit,
+                &at,
+                "history discovery exceeds the expression limit",
+            ));
         }
         let parts = g.nodes[i].parts.clone();
         until[i] = match &g.nodes[i].form {
@@ -812,6 +817,7 @@ pub(crate) fn compile(
 ) -> Result<Artifact, Error> {
     if h.selection.instant >= h.end || h.end > resolve::END {
         return Err(error(
+            Code::InvalidHistory,
             &program,
             "history needs a nonempty interval within the supported dates",
         ));
@@ -849,7 +855,11 @@ pub(crate) fn compile(
         )?;
         let offset = scopes.len();
         if batch.len() + offset > resources.max_dag_specs {
-            return Err(error(&program, "expanded history exceeds the spec limit"));
+            return Err(error(
+                Code::PlanningLimit,
+                &program,
+                "expanded history exceeds the spec limit",
+            ));
         }
         let mut next = h.end;
         // A root change is unconditional. No descendant change at or
@@ -859,7 +869,11 @@ pub(crate) fn compile(
         for (index, scope) in batch.iter_mut().enumerate() {
             count += scope.labels.len();
             if count > resources.max_expression_count {
-                return Err(error(&scope.at, "history exceeds the expression limit"));
+                return Err(error(
+                    Code::PlanningLimit,
+                    &scope.at,
+                    "history exceeds the expression limit",
+                ));
             }
             scope.shift(offset);
             let limit = if index == 0 { h.end } else { root_end };
@@ -874,14 +888,18 @@ pub(crate) fn compile(
     let mut shared = BTreeMap::new();
     for &name in h.shared {
         let d = roots[0].1;
-        let l = *scopes[d]
-            .labels
-            .get(name)
-            .ok_or_else(|| error(&program, format!("unknown shared input {name}")))?;
+        let l = *scopes[d].labels.get(name).ok_or_else(|| {
+            error(
+                Code::InvalidHistory,
+                &program,
+                format!("unknown shared input {name}"),
+            )
+        })?;
         let Form::Given(_, Some(ref elem)) = g.nodes[g.roots[&(d, l)]].form else {
             return Err(error(
+                Code::InvalidHistory,
                 &program,
-                "shared inputs require declared scalar types",
+                "Shared inputs require declared scalar data types.",
             ));
         };
         let m = shared.len();
@@ -897,7 +915,11 @@ pub(crate) fn compile(
             vec![],
         );
         if shared.insert(name, m).is_some() || matches!(name, "periods" | "total") {
-            return Err(error(&program, format!("duplicate history field {name}")));
+            return Err(error(
+                Code::InvalidHistory,
+                &program,
+                format!("duplicate history field {name}"),
+            ));
         }
         g.member(0, m, name.to_owned(), given);
     }
@@ -907,13 +929,17 @@ pub(crate) fn compile(
         let mut labels = Vec::new();
         let mut args = Vec::new();
         for (&name, &m) in &shared {
-            let &l = s
-                .labels
-                .get(name)
-                .ok_or_else(|| error(&s.at, format!("missing shared input {name}")))?;
+            let &l = s.labels.get(name).ok_or_else(|| {
+                error(
+                    Code::InvalidHistory,
+                    &s.at,
+                    format!("missing shared input {name}"),
+                )
+            })?;
             let o = &g.nodes[g.roots[&(d, l)]];
             if !matches!(o.form, Form::Given(..)) || !o.parts.is_empty() {
                 return Err(error(
+                    Code::InvalidHistory,
                     &o.at,
                     "shared inputs must be open without a fallback",
                 ));
@@ -956,15 +982,22 @@ pub(crate) fn compile(
     let outputs = std::iter::once(primary).chain(additional.iter().copied());
     let mut contributions = Vec::new();
     if snapshots.len() > resources.max_expression_count / (additional.len() + 1) {
-        return Err(error(&program, "history exceeds the expression limit"));
+        return Err(error(
+            Code::PlanningLimit,
+            &program,
+            "history exceeds the expression limit",
+        ));
     }
     for output in outputs.clone() {
         for &(start, root, application) in &snapshots {
             let scope = &scopes[root];
-            let amount = *scope
-                .labels
-                .get(output.rule)
-                .ok_or_else(|| error(&scope.at, format!("missing contribution {}", output.rule)))?;
+            let amount = *scope.labels.get(output.rule).ok_or_else(|| {
+                error(
+                    Code::InvalidHistory,
+                    &scope.at,
+                    format!("missing contribution {}", output.rule),
+                )
+            })?;
             contributions.push(Snapshot {
                 start,
                 root,
@@ -989,6 +1022,7 @@ pub(crate) fn compile(
                 || output.periods == output.total
             {
                 return Err(error(
+                    Code::InvalidHistory,
                     &program,
                     format!("invalid or duplicate history output {name}"),
                 ));
@@ -998,7 +1032,11 @@ pub(crate) fn compile(
             1
         } else {
             if scopes.len() >= resources.max_dag_specs {
-                return Err(error(&program, "expanded history exceeds the spec limit"));
+                return Err(error(
+                    Code::PlanningLimit,
+                    &program,
+                    "expanded history exceeds the spec limit",
+                ));
             }
             let i = scopes.len();
             scopes.push(Scope::new(
@@ -1069,6 +1107,7 @@ pub(crate) fn compile(
                     let mut branches = vec![g.push(at, Form::Items(Elem::Inst(vec![row])), vec![])];
                     if g.nodes.len() + tails.len() > resources.max_expression_count {
                         return Err(error(
+                            Code::PlanningLimit,
                             at,
                             "history continuations exceed the expression limit",
                         ));
@@ -1134,6 +1173,7 @@ pub(crate) fn compile(
         let spec = consumer[0].spec;
         if !spec.data.is_empty() || spec.rules.is_empty() {
             return Err(error(
+                Code::InvalidHistory,
                 &consumer[0].at,
                 "a history consumer contains only rules",
             ));
@@ -1143,6 +1183,7 @@ pub(crate) fn compile(
             let l = first + i;
             if scopes[0].labels.insert(&r.name, l).is_some() {
                 return Err(error(
+                    Code::InvalidHistory,
                     &resolve::span(&r.source_location),
                     format!("duplicate history field {}", r.name),
                 ));

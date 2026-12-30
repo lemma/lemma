@@ -41,24 +41,15 @@ function runEx(engine, spec, rules, data, effective, explain = false) {
   }
 }
 
-const ERROR_KINDS = new Set([
-  'parsing',
-  'validation',
-  'registry',
-  'request',
-  'resource_limit',
-  'admission',
-  'missing_book',
-  'duplicate_spec',
-  'cycle',
-]);
+const errorVariants = JSON.parse(readFileSync(join(__dirname, '../../schemas/api.v1.json'), 'utf8')).$defs.Error.allOf[1].oneOf;
+const ERROR_CODES = new Set(errorVariants.flatMap(({ properties: { code } }) => code.enum ?? [code.const]));
 
 function assertEngineError(e) {
   assert(e && typeof e === 'object' && !Array.isArray(e), 'EngineError must be plain object');
-  assert(ERROR_KINDS.has(e.kind), `kind must be known, got: ${e.kind}`);
+  assert(ERROR_CODES.has(e.code), `code must be known, got: ${e.code}`);
   assert(typeof e.message === 'string', 'message must be string');
-  assert(e.related_data === null || typeof e.related_data === 'string', 'related_data string|null');
-  assert(e.spec === null || typeof e.spec === 'string', 'spec string|null');
+  assert(Array.isArray(e.related) && Array.isArray(e.suggestions));
+  assert(e.help === null || typeof e.help === 'string');
   assert(e.source === null || (e.source && typeof e.source === 'object'), 'source object|null');
 }
 
@@ -192,11 +183,11 @@ export async function test() {
         assert(Array.isArray(errors) && errors.length === 1);
         const [error] = errors;
         assertEngineError(error);
-        assert(error.kind === 'resource_limit');
-        assert(error.limit_name === 'max_spec_name_length');
-        assert(error.limit_value === '256 characters');
-        assert(error.actual_value === '257 characters');
-        deepStrictEqual(error.source, { attribute: 'rate.lemma', line: 1, column: 6, start: 5, length: 257 });
+        assert(error.code === 'resource_limit');
+        assert(error.details.limit_name === 'max_spec_name_length');
+        assert(error.details.limit_value === '256 characters');
+        assert(error.details.actual_value === '257 characters');
+        deepStrictEqual(error.source, { file: 'rate.lemma', start: 5, end: 262 });
         return true;
       });
       assert(fresh.evaluate({ spec: name, data: { now } }).results.rate.number === '3');
@@ -342,7 +333,7 @@ rule r: 1
         threw = true;
         assert(Array.isArray(e), 'load throw must be array of EngineError');
         const attrs = e
-          .map((err) => err.source && err.source.attribute)
+          .map((err) => err.source && err.source.file)
           .filter(Boolean);
         assert(
           JSON.stringify(attrs) === JSON.stringify(['zebra.lemma', 'xray.lemma']),
@@ -515,13 +506,13 @@ rule doubled: n * 2`,
       try {
         engine.evaluate({ spec: 'num', data: { now, n: 3 } });
       } catch (e) {
-        err = e;
+        [err] = e;
       }
       assert(err && typeof err === 'object', `want EngineError object, got: ${err}`);
-      assert(err.kind === 'request', `want request kind, got: ${JSON.stringify(err)}`);
-      assert(err.related_data === 'n', `want related_data n, got: ${JSON.stringify(err)}`);
+      assert(err.code === 'invalid_argument', `want invalid argument, got: ${JSON.stringify(err)}`);
+      assert(err.details.path === 'n', `want details.path n, got: ${JSON.stringify(err)}`);
       assert(
-        err.message === 'pass as string: "3"',
+        err.message === 'Supply the number as a decimal string to preserve its exact value.',
         `want number rejection, got: ${err.message}`
       );
     });
@@ -535,11 +526,11 @@ rule doubled: n * 2`,
         try {
           engine.evaluate({ spec: 'fares', data: { now, fares: ['89 eur', hole, '120 eur'] } });
         } catch (e) {
-          err = e;
+          [err] = e;
         }
-        assert(err && err.kind === 'request', `want request error for ${hole}, got: ${JSON.stringify(err)}`);
-        assert(err.related_data === 'fares', `want related_data fares, got: ${JSON.stringify(err)}`);
-        assert(err.message === 'list item 2 is null', `want null item rejection, got: ${err.message}`);
+        assert(err && err.code === 'invalid_argument', `want request error for ${hole}, got: ${JSON.stringify(err)}`);
+        assert(err.details.path === 'fares.2', `want details.path fares.2, got: ${JSON.stringify(err)}`);
+        assert(err.message === 'Expected a list item.', `want null item rejection, got: ${err.message}`);
       }
     });
 
@@ -558,10 +549,10 @@ rule doubled: n * 2`,
         try {
           engine.evaluate({ spec: 'pricing', data: { now, amount } });
         } catch (e) {
-          err = e;
+          [err] = e;
         }
-        assert(err && err.kind === 'request', 'want request error for deeply nested evaluation data');
-        assert(err.related_data === 'amount', `want related_data amount, got: ${err.related_data}`);
+        assert(err && err.code === 'invalid_argument', 'want request error for deeply nested evaluation data');
+        assert(err.details.path === 'amount', `want details.path amount, got: ${err.details.path}`);
       }
     });
 
@@ -574,10 +565,10 @@ rule doubled: n * 2`,
         try {
           engine.evaluate({ spec: 'nested_fares', data: { now, fares: [item] } });
         } catch (e) {
-          err = e;
+          [err] = e;
         }
-        assert(err && err.kind === 'request', 'want request error for nested wrong-shape item');
-        assert(err.related_data === 'fares', `want related_data fares, got: ${err.related_data}`);
+        assert(err && err.code === 'invalid_argument', 'want request error for nested wrong-shape item');
+        assert(err.details.path === 'fares.1', `want details.path fares.1, got: ${err.details.path}`);
       }
     });
 
@@ -589,10 +580,10 @@ rule doubled: n * 2`,
       try {
         engine.evaluate({ spec: 'outer', data: { now, 'i.slot': '5' } });
       } catch (e) {
-        err = e;
+        [err] = e;
       }
-      assert(err && err.kind === 'request', `want request error, got: ${JSON.stringify(err)}`);
-      assert(err.related_data === 'i.slot', `related_data: ${err.related_data}`);
+      assert(err && err.code === 'invalid_input_value', `want invalid input value, got: ${JSON.stringify(err)}`);
+      assert(err.details.path === 'i.slot', `details.path: ${err.details.path}`);
     });
 
     await run('show lists source rows of an instance list with their fields', () => {
@@ -634,19 +625,19 @@ rule drinks: menu -> count`);
       try {
         engine.evaluate({ spec: 'nested', data: { now, price: { eur: 84 } } });
       } catch (e) {
-        nested = e;
+        [nested] = e;
       }
-      assert(nested && nested.kind === 'request', `nested number: ${JSON.stringify(nested)}`);
-      assert(nested.related_data === 'price', `nested related_data: ${JSON.stringify(nested)}`);
+      assert(nested && nested.code === 'invalid_argument', `nested number: ${JSON.stringify(nested)}`);
+      assert(nested.details.path === 'price.eur', `nested details.path: ${JSON.stringify(nested)}`);
       let dup = null;
       try {
         engine.evaluate({ spec: 'nested', data: { now, price: { EUR: '1', eur: '2' } } });
       } catch (e) {
-        dup = e;
+        [dup] = e;
       }
       assertEngineError(dup);
-      assert(dup.kind === 'request' && dup.request_kind === 'invalid_request');
-      assert(dup.related_data === 'price' && dup.message === 'expected a single-unit map');
+      assert(dup.code === 'invalid_argument' && dup.details.path === 'price');
+      assert(dup.details.path === 'price' && dup.message === 'Expected one unit and its value.');
       const ok = runEx(engine, 'nested', null, { price: { eur: 84n } }, null);
       deepStrictEqual(ok.results.r.measure, { eur: rational('84') });
     });
@@ -690,7 +681,7 @@ rule z: y`;
         assert(Array.isArray(e), 'load throw must be array of EngineError');
         assert(e.length >= 1);
         for (const err of e) assertEngineError(err);
-        assert(e.some((err) => err.kind === 'parsing'), 'expected at least one parsing error');
+        assert(e.some((err) => err.code === 'parsing'), 'expected at least one parsing error');
       }
       assert(threw);
     });
@@ -707,7 +698,7 @@ rule z: y`;
           assert(e.length >= 1);
           for (const err of e) assertEngineError(err);
           assert(
-            e.some((err) => err.kind === 'request'),
+            e.some((err) => err.code === 'invalid_argument'),
             'expected request error for null/undefined load'
           );
         }
@@ -725,7 +716,7 @@ rule z: y`;
         assert(e.length >= 1);
         for (const err of e) assertEngineError(err);
         assert(
-          e.some((err) => err.kind === 'registry' || err.kind === 'request'),
+          e.some((err) => err.code === 'registry' || err.code === 'invalid_argument'),
           'expected registry/request error for empty id'
         );
       }
@@ -773,8 +764,8 @@ rule z: y`;
           assert(e.length >= 1);
           for (const err of e) assertEngineError(err);
           assert(
-            e.some((err) => err.kind === 'registry' && err.registry_kind === 'not_found'),
-            `expected registry not_found, got: ${JSON.stringify(e.map((x) => ({ kind: x.kind, registry_kind: x.registry_kind })))}`,
+            e.some((err) => err.code === 'registry' && err.details.registry_kind === 'not_found'),
+            `expected registry not_found, got: ${JSON.stringify(e.map((x) => ({ code: x.code, registry_kind: x.details?.registry_kind })))}`,
           );
         }
         assert(threw, 'install of missing id must throw');
@@ -798,8 +789,8 @@ rule z: y`;
           assert(e.length >= 1);
           for (const err of e) assertEngineError(err);
           assert(
-            e.some((err) => err.kind === 'registry' && err.registry_kind === 'network_error'),
-            `expected registry network_error, got: ${JSON.stringify(e.map((x) => ({ kind: x.kind, registry_kind: x.registry_kind })))}`,
+            e.some((err) => err.code === 'registry' && err.details.registry_kind === 'network_error'),
+            `expected registry network_error, got: ${JSON.stringify(e.map((x) => ({ code: x.code, registry_kind: x.details?.registry_kind })))}`,
           );
         }
         assert(threw, 'install with rejecting fetch must throw');
@@ -812,9 +803,12 @@ rule z: y`;
       engine.load({ 'workspace.lemma': `spec bridge
 data bridge_height: measure -> unit meter: 1.0
 rule span: bridge_height` });
-      throws(() => engine.evaluate({ spec: 'bridge', data: { now, bridge_height: '4 mete' } }), {
-        kind: 'request', request_kind: 'invalid_value', related_data: 'bridge_height',
-        message: 'invalid input at bridge_height: unknown or ambiguous unit',
+      throws(() => engine.evaluate({ spec: 'bridge', data: { now, bridge_height: '4 mete' } }), ([error]) => {
+        assertEngineError(error);
+        assert(error.code === 'invalid_input_value');
+        deepStrictEqual(error.details, {path: 'bridge_height'});
+        assert(error.message === 'Invalid input at bridge_height: unknown or ambiguous unit.');
+        return true;
       });
     });
 
@@ -838,15 +832,33 @@ rule span: bridge_height` });
       assert(threw);
     });
 
+    await run('property diagnostics identify the exact UTF-8 bytes to replace', () => {
+      const fresh = new Engine();
+      const source = 'spec pricing\ndata currency: "€"\ndata quantity: number\nrule total: quanity * 20';
+      fresh.load({ 'pricing.lemma': source });
+      throws(() => fresh.evaluate({ spec: 'pricing' }), ([error]) => {
+        assertEngineError(error);
+        assert(error.code === 'unknown_property');
+        deepStrictEqual(error.details, { spec: 'pricing', property: 'quanity' });
+        assert(error.suggestions.length === 1);
+        const [edit] = error.suggestions;
+        deepStrictEqual(edit.source, error.source);
+        const { start, end } = edit.source;
+        assert(Buffer.from(source).subarray(start, end).toString() === 'quanity');
+        assert(edit.replacement === 'quantity');
+        return true;
+      });
+    });
+
     await run('constant sqrt(-1) is rejected by planning', () => {
       engine.load({ 'veto.lemma': `spec veto_test
       data x: 10
       rule bad_sqrt: sqrt(-1)` });
-      throws(() => engine.evaluate({ spec: 'veto_test' }), (error) => {
+      throws(() => engine.evaluate({ spec: 'veto_test' }), ([error]) => {
         assertEngineError(error);
-        assert(error.kind === 'validation');
+        assert(error.code === 'constant_domain');
         deepStrictEqual(error.source, { file: 'veto.lemma', start: 53, end: 61 });
-        assert(error.message === "veto.lemma:53..61: constant operand is outside the operation's domain");
+        assert(error.message === "constant operand is outside the operation's domain");
         return true;
       });
     });

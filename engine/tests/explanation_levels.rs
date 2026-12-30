@@ -140,7 +140,7 @@ fn only_a_rule_can_be_requested_as_a_rule() {
         "Components.1.Unit_Cost",
         "components.1.parts_cost",
     ] {
-        assert!(answer.rule(rule).is_some(), "{rule}");
+        assert!(answer.rule(rule).is_ok(), "{rule}");
     }
     for other in [
         "own_cost",
@@ -151,6 +151,35 @@ fn only_a_rule_can_be_requested_as_a_rule() {
         "components.1.cost",
         "",
     ] {
-        assert!(answer.rule(other).is_none(), "{other}");
+        assert!(answer.rule(other).is_err(), "{other}");
+    }
+}
+
+#[test]
+fn rule_lookup_suggests_only_unambiguous_rules_on_the_selected_instance() {
+    let tree = answer(PART, "part", part(vec![part(vec![])]));
+    let Err(lemma_engine::Error::UnknownRule { path, suggestion }) =
+        tree.rule("components.1.unit_cos")
+    else {
+        panic!("expected a rule diagnostic")
+    };
+    assert_eq!(path, "components.1.unit_cos");
+    assert_eq!(suggestion.as_deref(), Some("components.1.unit_cost"));
+    let pricing = answer(
+        "spec pricing\ndata quantity: number\nrule cost: 1\nrule coat: 2",
+        "pricing",
+        Data::new(),
+    );
+    for name in ["cot", "quanity", "quantity"] {
+        assert!(
+            matches!(
+                pricing.rule(name),
+                Err(lemma_engine::Error::UnknownRule {
+                    suggestion: None,
+                    ..
+                })
+            ),
+            "{name}"
+        );
     }
 }

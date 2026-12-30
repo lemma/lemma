@@ -133,6 +133,37 @@ export function registerLemmaLanguage(monaco) {
  * @param {object} lspClient  An initialized LspClient instance
  */
 export function registerLspProviders(monaco, lspClient) {
+  monaco.languages.registerCodeActionProvider('lemma', {
+    async provideCodeActions(model, range, context, token) {
+      if (context.only && context.only !== 'quickfix') return null;
+      const version = model.getVersionId();
+      const fixes = await lspClient.codeActions(model.uri.toString(), {
+        start: { line: range.startLineNumber - 1, character: range.startColumn - 1 },
+        end: { line: range.endLineNumber - 1, character: range.endColumn - 1 },
+      });
+      if (token.isCancellationRequested || model.isDisposed() || model.getVersionId() !== version) return null;
+      return {
+        actions: fixes.map(fix => ({
+          title: fix.title,
+          kind: fix.kind,
+          edit: {
+            edits: fix.edit.documentChanges.flatMap(({ textDocument, edits }) =>
+              edits.map(({ range, newText }) => ({
+                resource: monaco.Uri.parse(textDocument.uri),
+                versionId: textDocument.version ?? undefined,
+                textEdit: {
+                  range: new monaco.Range(range.start.line + 1, range.start.character + 1,
+                    range.end.line + 1, range.end.character + 1),
+                  text: newText,
+                },
+              }))),
+          },
+        })),
+        dispose() {},
+      };
+    },
+  }, { providedCodeActionKinds: ['quickfix'] });
+
   monaco.languages.registerDocumentSemanticTokensProvider('lemma', {
     getLegend() {
       return { tokenTypes: SEMANTIC_TOKEN_TYPES, tokenModifiers: SEMANTIC_TOKEN_MODIFIERS };

@@ -132,7 +132,7 @@ rule r: 1
 "#;
     assert_eq!(
         document::load_err(code),
-        "source-1.lemma:34..59: unknown input non_existing_data"
+        "source-1.lemma:34..59: Unknown input 'non_existing_data'."
     );
 }
 
@@ -146,7 +146,7 @@ rule r: 1
 "#;
     assert_eq!(
         document::load_err(code),
-        "source-1.lemma:34..51: unknown input durration. Did you mean `duration`?"
+        "source-1.lemma:34..51: Unknown input 'durration'. Did you mean `duration`?"
     );
 }
 
@@ -163,7 +163,7 @@ rule r: i.x
 "#;
     assert_eq!(
         document::load_err(code),
-        "source-1.lemma:58..78: unknown input nonexistent"
+        "source-1.lemma:58..78: Unknown input 'nonexistent'."
     );
 }
 
@@ -197,7 +197,7 @@ rule r: i.x
 "#;
     assert_eq!(
         document::load_err(code),
-        "source-1.lemma:7:11: Dotted paths require `uses` with `-> with`; `data` declares types and values on local names only. Use `uses alias: spec` with `  -> with path.to.slot: <value or reference>`.");
+        "source-1.lemma:7:11: Dotted paths require `uses` with `-> with`; `data` declares local names only. Use `uses alias: spec` with `  -> with path.to.slot: <value or reference>`.");
 }
 
 #[test]

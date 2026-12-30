@@ -158,443 +158,784 @@
       }
     },
     "Error": {
-      "oneOf": [
+      "type": "object",
+      "allOf": [
         {
           "type": "object",
           "properties": {
-            "errors": {
-              "$ref": "#/$defs/Errors"
-            },
-            "kind": {
-              "const": "multiple"
-            },
             "message": {
               "type": "string"
-            }
-          },
-          "required": [
-            "errors",
-            "kind",
-            "message"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
+            },
             "source": {
-              "type": "object",
-              "properties": {
-                "attribute": {
-                  "type": "string"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Span"
                 },
-                "line": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "column": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "start": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "length": {
-                  "type": "integer",
-                  "minimum": 0
+                {
+                  "type": "null"
                 }
-              },
-              "required": [
-                "attribute",
-                "line",
-                "column",
-                "start",
-                "length"
-              ],
-              "additionalProperties": false
-            },
-            "suggestion": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "parsing"
-            },
-            "message": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "message"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "source": {
-              "type": "object",
-              "properties": {
-                "attribute": {
-                  "type": "string"
-                },
-                "line": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "column": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "start": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "length": {
-                  "type": "integer",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "attribute",
-                "line",
-                "column",
-                "start",
-                "length"
-              ],
-              "additionalProperties": false
-            },
-            "suggestion": {
-              "type": "string"
-            },
-            "limit_name": {
-              "type": "string"
-            },
-            "limit_value": {
-              "type": "string"
-            },
-            "actual_value": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "resource_limit"
-            },
-            "message": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "limit_name",
-            "limit_value",
-            "actual_value",
-            "kind",
-            "message"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "source": {
-              "$ref": "#/$defs/Span"
-            },
-            "book": {
-              "type": "string"
-            },
-            "registry_kind": {
-              "enum": [
-                "not_found",
-                "unauthorized",
-                "network_error",
-                "server_error",
-                "other"
               ]
             },
-            "kind": {
-              "const": "registry"
-            },
-            "message": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "source",
-            "book",
-            "registry_kind",
-            "kind",
-            "message"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "source": {
-              "$ref": "#/$defs/Span"
-            },
-            "book": {
-              "type": "string"
-            },
-            "spec": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "missing_book"
-            },
-            "message": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "book",
-            "spec",
-            "kind",
-            "message"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "request_kind": {
-              "const": "spec_not_found"
-            },
-            "book": {
+            "label": {
               "type": [
                 "string",
                 "null"
               ]
             },
-            "spec": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "request"
-            },
-            "message": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "request_kind",
-            "book",
-            "spec",
-            "kind",
-            "message"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "request_kind": {
-              "const": "invalid_path"
-            },
-            "path": {
-              "type": "string"
-            },
-            "suggestion": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "request"
-            },
-            "message": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "request_kind",
-            "path",
-            "kind",
-            "message"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "request_kind": {
-              "enum": [
-                "invalid_value",
-                "missing_row"
+            "help": {
+              "type": [
+                "string",
+                "null"
               ]
             },
-            "path": {
-              "type": "string"
+            "related": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "$ref": "#/$defs/Span"
+                  },
+                  "label": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "source",
+                  "label"
+                ],
+                "additionalProperties": false
+              }
             },
-            "kind": {
-              "const": "request"
-            },
-            "message": {
-              "type": "string"
+            "suggestions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "$ref": "#/$defs/Span"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "replacement": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "source",
+                  "message",
+                  "replacement"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
-            "request_kind",
-            "path",
-            "kind",
-            "message"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "request_kind": {
-              "enum": [
-                "invalid_path",
-                "invalid_value",
-                "duplicate_key"
-              ]
-            },
-            "index": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "kind": {
-              "const": "request"
-            },
-            "message": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "request_kind",
-            "index",
-            "kind",
-            "message"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "request_kind": {
-              "enum": [
-                "selection",
-                "index_overflow",
-                "layout_overflow",
-                "allocation_refused",
-                "intake"
-              ]
-            },
-            "kind": {
-              "const": "request"
-            },
-            "message": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "request_kind",
-            "kind",
-            "message"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "source": {
-              "$ref": "#/$defs/Span"
-            },
-            "first": {
-              "$ref": "#/$defs/Span"
-            },
-            "kind": {
-              "const": "duplicate_spec"
-            },
-            "message": {
-              "type": "string"
-            }
-          },
-          "required": [
+            "message",
             "source",
-            "first",
-            "kind",
-            "message"
-          ],
-          "additionalProperties": false
+            "label",
+            "help",
+            "related",
+            "suggestions"
+          ]
         },
         {
-          "type": "object",
-          "properties": {
-            "source": {
-              "$ref": "#/$defs/Span"
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "parsing"
+                }
+              },
+              "required": [
+                "code"
+              ]
             },
-            "suggestion": {
-              "type": "string"
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "resource_limit"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "limit_name": {
+                      "type": "string"
+                    },
+                    "limit_value": {
+                      "type": "string"
+                    },
+                    "actual_value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "limit_name",
+                    "limit_value",
+                    "actual_value"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
             },
-            "kind": {
-              "const": "validation"
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "registry"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "book": {
+                      "type": "string"
+                    },
+                    "registry_kind": {
+                      "enum": [
+                        "not_found",
+                        "unauthorized",
+                        "network_error",
+                        "server_error",
+                        "other"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "book",
+                    "registry_kind"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
             },
-            "message": {
-              "type": "string"
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "missing_book"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "book": {
+                      "type": "string"
+                    },
+                    "spec": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "book",
+                    "spec"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "unknown_spec"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "book": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "spec": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "book",
+                    "spec"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "unknown_rule"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "suggestion": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "suggestion"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "unknown_input"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "suggestion": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "suggestion"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "duplicate_document"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "invalid_input_value"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "invalid_argument"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "invalid_request"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "request_kind": {
+                      "enum": [
+                        "selection",
+                        "index_overflow",
+                        "layout_overflow",
+                        "allocation_refused",
+                        "intake"
+                      ]
+                    },
+                    "path": {
+                      "type": "null"
+                    },
+                    "index": {
+                      "type": "null"
+                    }
+                  },
+                  "required": [
+                    "request_kind",
+                    "path",
+                    "index"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "invalid_request"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "request_kind": {
+                      "enum": [
+                        "invalid_path",
+                        "invalid_value",
+                        "duplicate_key"
+                      ]
+                    },
+                    "path": {
+                      "type": "null"
+                    },
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "request_kind",
+                    "path",
+                    "index"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "invalid_request"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "request_kind": {
+                      "const": "missing_row"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "index": {
+                      "type": "null"
+                    }
+                  },
+                  "required": [
+                    "request_kind",
+                    "path",
+                    "index"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "duplicate_spec"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "spec": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "spec"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "unknown_property"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "spec": {
+                      "type": "string"
+                    },
+                    "property": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "spec",
+                    "property"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "duplicate_property"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "spec": {
+                      "type": "string"
+                    },
+                    "property": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "spec",
+                    "property"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "unknown_data_type"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "incompatible_operands"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "operator": {
+                      "type": "string"
+                    },
+                    "left": {
+                      "type": "string"
+                    },
+                    "right": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "operator",
+                    "left",
+                    "right"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "enum": [
+                    "ambiguous_input",
+                    "ambiguous_property",
+                    "ambiguous_unit",
+                    "circular_data_extension",
+                    "conflicting_book",
+                    "conflicting_declaration",
+                    "conflicting_keys",
+                    "constant_division_by_zero",
+                    "constant_domain",
+                    "constraint_violation",
+                    "duplicate_binding",
+                    "duplicate_option",
+                    "duplicate_unit",
+                    "duplicate_version",
+                    "exact_limit",
+                    "incompatible_branches",
+                    "incompatible_data_types",
+                    "incompatible_units",
+                    "incompatible_versions",
+                    "insufficient_precision",
+                    "invalid_binding",
+                    "invalid_book_input",
+                    "invalid_condition",
+                    "invalid_constant",
+                    "invalid_constraint",
+                    "invalid_conversion",
+                    "invalid_data_extension",
+                    "invalid_fallback",
+                    "invalid_history",
+                    "invalid_import",
+                    "invalid_list",
+                    "invalid_list_key",
+                    "invalid_measure",
+                    "invalid_precision",
+                    "invalid_range",
+                    "invalid_rounding",
+                    "invalid_row",
+                    "invalid_selection",
+                    "invalid_suggestion",
+                    "invalid_test",
+                    "invalid_unit",
+                    "invalid_unit_size",
+                    "missing_document",
+                    "missing_unit",
+                    "no_effective_version",
+                    "planning_limit",
+                    "reserved_book",
+                    "unknown_document",
+                    "unknown_list_element",
+                    "unknown_row_field",
+                    "unknown_unit",
+                    "unresolved_data_type"
+                  ]
+                }
+              },
+              "required": [
+                "code"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "missing_dependency_version"
+                }
+              },
+              "required": [
+                "code"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "circular_dependency"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "rules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "rules",
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "admission"
+                }
+              },
+              "required": [
+                "code"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "missing_list_fallback"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "definition": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "label": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "definition",
+                    "label"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "rejected_program"
+                },
+                "details": {
+                  "type": "object",
+                  "properties": {
+                    "secondary": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "secondary"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "code",
+                "details"
+              ]
             }
-          },
-          "required": [
-            "source",
-            "kind",
-            "message"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "sources": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Span"
-              }
-            },
-            "rules": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "data": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "kind": {
-              "const": "cycle"
-            },
-            "message": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "sources",
-            "rules",
-            "data",
-            "kind",
-            "message"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "const": "admission"
-            },
-            "message": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "message"
-          ],
-          "additionalProperties": false
+          ]
         }
-      ]
+      ],
+      "unevaluatedProperties": false
     },
     "Errors": {
       "type": "array",

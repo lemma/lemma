@@ -283,9 +283,11 @@ rule bad:
         );
         let error = document::plan_all(&mut lemma_engine::Engine::new(), code.as_str())
             .expect_err("wrong predicate form");
-        let lemma_engine::Error::Source { at, message } = error else {
+        let lemma_engine::Error::Source(issue) = error else {
             panic!("{error:?}")
         };
+        let at = issue.source.unwrap();
+        let message = issue.message;
         assert_eq!(message, "expected a list of instances");
         assert_eq!(&code[at.start..at.end], "fares");
     }
@@ -308,9 +310,11 @@ rule bad:
         );
         let error = document::plan_all(&mut lemma_engine::Engine::new(), code.as_str())
             .expect_err("wrong predicate form");
-        let lemma_engine::Error::Source { at, message } = error else {
+        let lemma_engine::Error::Source(issue) = error else {
             panic!("{error:?}")
         };
+        let at = issue.source.unwrap();
+        let message = issue.message;
         assert_eq!(message, "Cannot compare spec instance and number.");
         assert_eq!(&code[at.start..at.end], expected);
     }

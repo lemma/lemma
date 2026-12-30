@@ -92,11 +92,6 @@ pub struct DocumentOrder {
     sequence: usize,
 }
 
-pub enum LoadError {
-    Label(String),
-    Engine(lemma_engine::Error),
-}
-
 impl DocumentOrder {
     pub fn contains(&self, label: &str) -> bool {
         self.labels.contains(label)
@@ -106,13 +101,33 @@ impl DocumentOrder {
         self.labels.shift_remove(label);
     }
 
+    /// Commit a batch only when every document loads.
+    pub fn load_many(
+        &mut self,
+        engine: &mut Engine,
+        sources: Vec<(String, String)>,
+    ) -> Result<(), lemma_engine::Error> {
+        let mut next = engine.clone();
+        let mut order = self.clone();
+        let errors: Vec<_> = sources
+            .into_iter()
+            .filter_map(|(label, code)| order.load(&mut next, Some(&label), &code).err())
+            .collect();
+        if !errors.is_empty() {
+            return Err(lemma_engine::Error::Multiple(errors));
+        }
+        *engine = next;
+        *self = order;
+        Ok(())
+    }
+
     /// Register the origin only after the engine has accepted the document.
     pub fn load(
         &mut self,
         engine: &mut Engine,
         label: Option<&str>,
         code: &str,
-    ) -> Result<(), LoadError> {
+    ) -> Result<(), lemma_engine::Error> {
         use lemma_engine::parsing::source::SourceType;
         let mut next = self.sequence + 1;
         let generated;
@@ -130,15 +145,16 @@ impl DocumentOrder {
             }
         };
         if self.contains(label) {
-            return Err(LoadError::Label(format!(
-                "Duplicate document label '{label}'"
-            )));
+            return Err(lemma_engine::Error::DuplicateDocument {
+                path: label.to_owned(),
+            });
         }
-        match SourceType::from_binding_label(label).map_err(LoadError::Label)? {
+        match SourceType::from_binding_label(label)
+            .map_err(|message| lemma_engine::Error::invalid_argument(message, Some("sources")))?
+        {
             SourceType::Dependency(id) => engine.load_in(&id, (label, code)),
             _ => engine.load((label, code)),
-        }
-        .map_err(LoadError::Engine)?;
+        }?;
         self.labels.insert(label.to_owned());
         self.sequence = next;
         Ok(())

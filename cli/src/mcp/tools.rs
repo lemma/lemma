@@ -16,7 +16,7 @@ use serde_json::Value;
 fn target(args: &Value) -> Result<SpecName<'_>, ToolError> {
     let name = required_string(args, "spec")?;
     if name.is_empty() {
-        return Err(ToolError::invalid_arguments("Spec set id cannot be empty"));
+        return Err(ToolError::invalid_arguments("Expected a spec name."));
     }
     Ok(match optional_nonempty_string(args, "book")? {
         Some(book) => (book, name).into(),
@@ -25,18 +25,16 @@ fn target(args: &Value) -> Result<SpecName<'_>, ToolError> {
 }
 
 pub fn resolve_effective(args: &Value) -> Result<DateTimeValue, ToolError> {
-    match args.get("effective") {
-        None | Some(Value::Null) => Ok(crate::openapi::now()),
-        Some(Value::String(raw)) => {
-            lemma_engine::parsing::parser::selection_date(raw).map_err(|error| {
-                ToolError::Diagnostics(
-                    serde_json::json!([{"message":format!("Invalid effective date: {error}")}])
-                        .to_string(),
-                )
-            })
+    let raw = match args.get("effective") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(raw)) => Some(raw.as_str()),
+        Some(_) => {
+            return Err(ToolError::invalid_arguments(
+                "Expected a selection date as text.",
+            ))
         }
-        Some(_) => Err(ToolError::invalid_arguments("'effective' must be a string")),
-    }
+    };
+    crate::evaluation::effective_date(raw).map_err(|error| ToolError::diagnostics(error, &[]))
 }
 
 fn plan(engine: &Engine, args: &Value) -> Result<crate::evaluation::Target, ToolError> {
@@ -53,48 +51,33 @@ pub fn evaluate(engine: &Engine, args: &Value) -> Result<String, ToolError> {
         ));
     }
 
-    let plan = plan(engine, args)?;
-    let names = match args.get("rules") {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::String(name)) if !name.trim().is_empty() => vec![name.trim().to_owned()],
-        Some(Value::Array(values)) if !values.is_empty() => values
-            .iter()
-            .enumerate()
-            .map(|(i, value)| {
-                value
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-                    .ok_or_else(|| {
-                        ToolError::invalid_arguments(format!(
-                            "rules[{i}] must be a non-empty string"
-                        ))
-                    })
-            })
-            .collect::<Result<_, _>>()?,
-        _ => {
-            return Err(ToolError::invalid_arguments(
-                "rules must be a non-empty string or string array",
-            ))
-        }
+    let rules = match args.get("rules") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(name)) => Some(vec![name.clone()]),
+        Some(value) => Some(serde_json::from_value(value.clone()).map_err(|_| {
+            ToolError::invalid_arguments("Expected a rule name or a list of rule names.")
+        })?),
     };
+    let names = crate::evaluation::selected_rules(rules)
+        .map_err(|error| ToolError::diagnostics(error, &[]))?;
+    let plan = plan(engine, args)?;
     let mut data = args
         .get("data")
         .filter(|v| !v.is_null())
         .cloned()
         .unwrap_or_else(|| serde_json::json!({}));
     // A model does not know the time, so this tool reads the clock for it.
-    if let Value::Object(fields) = &mut data {
-        if fields.get("now").is_none_or(Value::is_null) {
-            fields.insert("now".into(), crate::openapi::now().to_string().into());
-        }
+    let Value::Object(fields) = &mut data else {
+        return Err(ToolError::invalid_arguments("'data' must be an object"));
+    };
+    if fields.get("now").is_none_or(Value::is_null) {
+        fields.insert("now".into(), crate::openapi::now().to_string().into());
     }
-    let data =
-        bind(&plan, data, &[]).map_err(|error| ToolError::invalid_arguments(error.to_string()))?;
+    let data = bind(&plan, data, &[])
+        .map_err(|error| ToolError::diagnostics(crate::evaluation::request_error(error), &[]))?;
     Evaluation::run(&plan, data, &names)
         .map(|result| result.explanations())
-        .map_err(|error| ToolError::invalid_arguments(error.to_string()))
+        .map_err(|error| ToolError::diagnostics(crate::evaluation::request_error(error), &[]))
 }
 
 pub fn specs(engine: &Engine, args: &Value) -> Result<String, ToolError> {
@@ -132,7 +115,10 @@ pub fn source(engine: &Engine, args: &Value) -> Result<String, ToolError> {
         .ok_or_else(|| ToolError::invalid_arguments("Provide 'spec' or 'book'"))?;
     let mut specs: Vec<_> = engine.specs_in(book).collect();
     if specs.is_empty() {
-        return Err(ToolError::not_found(format!("Book '{book}' not found")));
+        return Err(ToolError::diagnostics(
+            crate::evaluation::unknown_book(book),
+            &[],
+        ));
     }
     specs.sort_by_key(|s| (&s.location.file, s.location.start));
     let declarations = specs
@@ -181,36 +167,19 @@ pub fn check(args: &Value) -> Result<String, ToolError> {
     }
 
     let mut engine = Engine::new();
-    let mut labels = std::collections::BTreeMap::new();
-    for (origin, code) in &sources {
+    let mut labels = std::collections::HashSet::new();
+    for (origin, _) in &sources {
         let label = origin.to_string();
-        if labels.insert(label.clone(), code.as_str()).is_some() {
+        if !labels.insert(label.clone()) {
             return Err(ToolError::diagnostics(
-                lemma_engine::Error::Source {
-                    at: lemma_engine::Span {
-                        file: label,
-                        start: 0,
-                        end: 0,
-                    },
-                    message: "Duplicate source label".into(),
-                },
+                lemma_engine::Error::DuplicateDocument { path: label },
                 &[],
             ));
         }
-        let doc = (label.as_str(), code.as_str());
-        match origin {
-            SourceType::Dependency(id) => engine.load_in(id, doc),
-            _ => engine.load(doc),
-        }
-        .map_err(|error| ToolError::diagnostics(error, &[doc]))?;
     }
-    let documents = labels
-        .iter()
-        .map(|(id, code)| (id.as_str(), *code))
-        .collect::<Vec<_>>();
-    engine.validate().map_err(|errors| {
-        ToolError::diagnostics(lemma_engine::Error::Multiple(errors), &documents)
-    })?;
+    crate::workspace::load_documents(&mut engine, sources)
+        .and_then(|()| crate::workspace::validate(&engine))
+        .map_err(ToolError::compilation)?;
     let recommendations = quality(&engine);
     if text {
         return Ok(format_recommendations_text(&recommendations));

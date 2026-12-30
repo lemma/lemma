@@ -4,6 +4,7 @@ use super::{Form, Graph, MemberId, Op, Rational, Scope};
 use crate::compiler::literals::{DateGranularity, TimezoneValue};
 use crate::runtime::math::rationals::from_i64;
 use crate::runtime::Segment;
+use crate::DiagnosticKind as Code;
 use std::{collections::BTreeMap, sync::Arc};
 
 /// A ratio unit that a definition can name.
@@ -661,7 +662,7 @@ impl Graph {
                 names.sort_unstable();
                 names.dedup();
                 if candidates.is_empty() && super::units::date_type(elem) {
-                    return Err(super::error(
+                    return Err(super::error(Code::MissingUnit,
                         at,
                         "A duration result needs a named unit. Import 'uses lemma units' to display elapsed time, or use a date range to keep both dates.",
                     ));
@@ -672,6 +673,7 @@ impl Graph {
                     format!("choose a unit from {}", names.join(" or "))
                 };
                 return Err(super::error(
+                    Code::InvalidMeasure,
                     at,
                     format!("anonymous intermediate at rule boundary: {reason}"),
                 ));

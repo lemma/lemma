@@ -8,7 +8,7 @@ use lemma_engine::{
     parsing::{self, source::SourceType},
     Engine, ResourceLimits,
 };
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -80,7 +80,9 @@ fn download(id: &str, transport: &impl HttpTransport) -> Result<String, InstallE
     let book = deps::registry_id(id).map_err(InstallError::Registry)?;
     let source = transport.get(&book).map_err(InstallError::Registry)?;
     deps::check_bundle(&book, &source).map_err(|error| match error {
-        BundleError::Parse(parse) => InstallError::UnparseableRegistry(parse),
+        BundleError::Parse(parse) => {
+            InstallError::UnparseableRegistry(workspace::CompilationFailure::parse(parse, &source))
+        }
         BundleError::Book(message) => InstallError::Registry(message),
     })?;
     Ok(source)
@@ -112,11 +114,15 @@ pub fn resolve(
             let source = download(&id, transport)?;
             engine
                 .load_in(&id, (id.as_str(), source.as_str()))
-                .map_err(|error| InstallError::Plan(vec![error]))?;
+                .map_err(|error| {
+                    InstallError::Plan(workspace::CompilationFailure::rejected(
+                        engine, error, &id, &source,
+                    ))
+                })?;
             bundles.push((id, source));
         }
     }
-    engine.validate().map_err(InstallError::Plan)?;
+    workspace::validate(engine).map_err(InstallError::Plan)?;
     Ok(bundles)
 }
 
@@ -136,14 +142,15 @@ pub enum InstallOutcome {
 /// Failure installing a LemmaBase book.
 pub enum InstallError {
     Registry(String),
-    UnparseableRegistry(lemma_engine::ParseError),
+    UnparseableRegistry(workspace::CompilationFailure),
+    UnparseableCache(workspace::CompilationFailure),
     Conflict {
         spec_names: Vec<String>,
         path: PathBuf,
     },
     Io(io::Error),
     Workspace(WorkspaceDiskError),
-    Plan(Vec<lemma_engine::Error>),
+    Plan(workspace::CompilationFailure),
 }
 
 impl std::fmt::Debug for InstallError {
@@ -168,18 +175,21 @@ impl std::fmt::Display for InstallError {
             ),
             Self::Io(error) => write!(f, "{error}"),
             Self::Workspace(error) => write!(f, "{error}"),
-            Self::Plan(errors) => {
-                write!(f, "Planning failed ({} error(s))", errors.len())?;
-                for error in errors {
-                    write!(f, "\n{error}")?;
-                }
-                Ok(())
-            }
+            Self::Plan(failure) | Self::UnparseableCache(failure) => failure.fmt(f),
         }
     }
 }
 
-impl std::error::Error for InstallError {}
+impl std::error::Error for InstallError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Plan(failure)
+            | Self::UnparseableRegistry(failure)
+            | Self::UnparseableCache(failure) => Some(failure),
+            _ => None,
+        }
+    }
+}
 
 impl From<io::Error> for InstallError {
     fn from(error: io::Error) -> Self {
@@ -207,7 +217,9 @@ pub fn install_registry_dependency<T: HttpTransport>(
 fn spec_names_from_source(book: &str, source: &str) -> Result<HashSet<String>, InstallError> {
     let limits = ResourceLimits::representation();
     let specs = parsing::parse(source, SourceType::Dependency(book.to_string()), &limits)
-        .map_err(InstallError::UnparseableRegistry)?
+        .map_err(|error| {
+            InstallError::UnparseableRegistry(workspace::CompilationFailure::parse(error, source))
+        })?
         .into_flattened_specs();
     Ok(specs
         .into_iter()
@@ -240,31 +252,13 @@ pub fn persist_dependencies(
         let scan = scan_lemma_deps(workdir, id, &spec_names)?;
         let unchanged = scan.destination_absolute.is_file()
             && fs::read_to_string(&scan.destination_absolute)? == *source;
-        if !unchanged && !scan.conflict_paths.is_empty() && !force {
-            let path = scan.conflict_paths[0].clone();
-            let existing_content = fs::read_to_string(&path)?;
-            let limits = ResourceLimits::representation();
-            let existing_specs = parsing::parse(
-                &existing_content,
-                SourceType::Path(Arc::new(path.clone())),
-                &limits,
-            )
-            .map_err(|error| {
-                InstallError::Io(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("unparseable lemma_deps file {}: {error}", path.display()),
-                ))
-            })?
-            .into_flattened_specs();
-            let conflict: Vec<String> = existing_specs
-                .iter()
-                .filter(|spec| spec_names.contains(&spec.name))
-                .map(|spec| spec.name.clone())
-                .collect();
-            return Err(InstallError::Conflict {
-                spec_names: conflict,
-                path,
-            });
+        if !unchanged && !force {
+            if let Some((path, names)) = scan.conflicts.first_key_value() {
+                return Err(InstallError::Conflict {
+                    spec_names: names.clone(),
+                    path: path.clone(),
+                });
+            }
         }
 
         staged.push((id, source, scan, unchanged));
@@ -273,7 +267,7 @@ pub fn persist_dependencies(
     for (_, _, scan, unchanged) in &staged {
         exclude.push(scan.destination_absolute.as_path());
         if force && !unchanged {
-            exclude.extend(scan.conflict_paths.iter().map(PathBuf::as_path));
+            exclude.extend(scan.conflicts.keys().map(PathBuf::as_path));
         }
     }
     let mut probe = Engine::new();
@@ -282,9 +276,13 @@ pub fn persist_dependencies(
     for (id, source) in sources {
         probe
             .load_in(id, (id.as_str(), source.as_str()))
-            .map_err(|error| InstallError::Plan(vec![error]))?;
+            .map_err(|error| {
+                InstallError::Plan(workspace::CompilationFailure::rejected(
+                    &probe, error, id, source,
+                ))
+            })?;
     }
-    probe.validate().map_err(InstallError::Plan)?;
+    workspace::validate(&probe).map_err(InstallError::Plan)?;
     let mut results = Vec::new();
     let mut conflicts = std::collections::BTreeSet::<&PathBuf>::new();
     for (_, source, scan, unchanged) in &staged {
@@ -297,7 +295,7 @@ pub fn persist_dependencies(
             });
         } else {
             atomic_write(&scan.destination_absolute, &source)?;
-            conflicts.extend(&scan.conflict_paths);
+            conflicts.extend(scan.conflicts.keys());
             results.push(InstallOutcome::Written {
                 relative_path,
                 source,
@@ -319,8 +317,8 @@ pub fn persist_dependencies(
 pub struct LemmaDepsScan {
     pub destination_absolute: PathBuf,
     pub destination_relative: PathBuf,
-    /// Paths that define overlapping spec names with the candidate.
-    pub conflict_paths: Vec<PathBuf>,
+    /// Overlapping declarations, in deterministic file order.
+    pub conflicts: BTreeMap<PathBuf, Vec<String>>,
 }
 
 /// Walk `lemma_deps/` for spec-name conflicts.
@@ -335,7 +333,7 @@ pub fn scan_lemma_deps(
     let destination_absolute = deps_dir.join(&destination_relative);
     let limits = ResourceLimits::representation();
 
-    let mut conflict_paths = Vec::new();
+    let mut conflicts = BTreeMap::new();
 
     if deps_dir.exists() {
         for entry in WalkDir::new(&deps_dir) {
@@ -351,17 +349,19 @@ pub fn scan_lemma_deps(
                 &limits,
             )
             .map_err(|error| {
-                InstallError::Io(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("unparseable lemma_deps file {}: {error}", path.display()),
+                InstallError::UnparseableCache(workspace::CompilationFailure::parse(
+                    error,
+                    &existing_content,
                 ))
             })?
             .into_flattened_specs();
-            let has_conflict = existing_specs
-                .iter()
-                .any(|spec| new_spec_names.contains(&spec.name));
-            if has_conflict {
-                conflict_paths.push(path.to_path_buf());
+            let names: Vec<_> = existing_specs
+                .into_iter()
+                .map(|spec| spec.name)
+                .filter(|name| new_spec_names.contains(name))
+                .collect();
+            if !names.is_empty() {
+                conflicts.insert(path.to_path_buf(), names);
             }
         }
     }
@@ -369,7 +369,7 @@ pub fn scan_lemma_deps(
     Ok(LemmaDepsScan {
         destination_absolute,
         destination_relative,
-        conflict_paths,
+        conflicts,
     })
 }
 

@@ -76,7 +76,7 @@ pub fn selection_date(input: &str) -> Result<DateTimeValue, Error> {
     );
     let Some(date) = parser.try_parse_effective_from()? else {
         let token = *parser.peek()?;
-        return Err(parser.error_at_token(&token, "Expected a selection date"));
+        return Err(parser.error_at_token(&token, "Expected a selection date."));
     };
     parser.expect(&TokenKind::Eof)?;
     Ok(date)
@@ -715,7 +715,7 @@ impl Parser {
             let tok = *self.peek()?;
             return Err(self.error_at_token_with_suggestion(
                 &tok,
-                "Dotted paths require `uses` with `-> with`; `data` declares types and values on local names only.",
+                "Dotted paths require `uses` with `-> with`; `data` declares local names only.",
                 "Use `uses alias: spec` with `  -> with path.to.slot: <value or reference>`.",
             ));
         }
@@ -758,7 +758,7 @@ impl Parser {
                 return Err(self.error_at_token_with_suggestion(
                     &tok,
                     "Constraint chains (`-> ...`) are not allowed on a `uses` binding reference.",
-                    "Use `data name: <type> -> ...` for type constraints on local slots.",
+                    "Use `data name: <type> -> ...` to constrain local data.",
                 ));
             }
             return Ok(WithRhs::Reference { target });
@@ -1603,8 +1603,8 @@ impl Parser {
                 let dot_tok = *self.peek()?;
                 return Err(self.error_at_token_with_suggestion(
                     &dot_tok,
-                    "A primitive type cannot be the left segment of a qualified parent path",
-                    "Use `data name: alias.typename` where `alias` is the `uses` import name and `typename` is the parent type.",
+                    "A primitive data type cannot be used as a spec alias.",
+                    "Use `data name: alias.typename` where `alias` is the `uses` import name and `typename` is the name of the data to extend.",
                 ));
             }
             ParentType::Primitive { primitive }
@@ -1640,7 +1640,7 @@ impl Parser {
         if peek.text.of(&self.source).starts_with('@') {
             return Err(self.error_at_token_with_suggestion(
                 &peek,
-                "A book qualifier is not valid on a type or list element",
+                "A book qualifier is not valid on a data type or list element",
                 "Write `uses @carrier/tariffs rate`, then `data rates: rate list` or `rule rates: rate list`.",
             ));
         }
@@ -1669,7 +1669,7 @@ impl Parser {
             {
                 return Err(self.error_at_token_with_suggestion(
                     &year,
-                    "An effective pin is not valid on a type or list element",
+                    "An effective pin is not valid on a data type or list element",
                     "Write `uses rate 2026`, then `data rates: rate list` or `rule rates: rate list`.",
                 ));
             }
@@ -2501,7 +2501,6 @@ impl Parser {
         }
         let mut zone = String::new();
         self.try_consume_timezone(&mut zone)?;
-        self.check_microseconds(&dt_str, start_span)?;
         let mut date = dt_str
             .parse::<crate::compiler::literals::DateTimeValue>()
             .map_err(|message| {
@@ -2513,20 +2512,6 @@ impl Parser {
             })?);
         }
         Ok(Value::Date(date))
-    }
-
-    fn check_microseconds(&self, text: &str, start_span: Span) -> Result<(), Error> {
-        if text
-            .split_once('.')
-            .is_some_and(|(_, digits)| digits.bytes().skip(6).any(|b| b != b'0'))
-        {
-            return Err(Error::parsing(
-                "the seconds are not a whole number of microseconds",
-                self.make_source(start_span),
-                None::<String>,
-            ));
-        }
-        Ok(())
     }
 
     fn try_consume_timezone(&mut self, dt_str: &mut String) -> Result<(), Error> {
@@ -2602,7 +2587,6 @@ impl Parser {
         }
 
         // Try timezone
-        self.check_microseconds(&time_str, start_span)?;
         self.try_consume_timezone(&mut time_str)?;
 
         time_str
@@ -2744,7 +2728,7 @@ impl Parser {
             let tok = *self.peek()?;
             return Err(self.error_at_token_with_suggestion(
                 &tok,
-                "An effective pin is not valid on a type or list element",
+                "An effective pin is not valid on a data type or list element",
                 "Write `uses rate 2026`, then `data rates: rate list` or `rule rates: rate list`.",
             ));
         }
@@ -3039,7 +3023,7 @@ impl Parser {
                 return Err(self.error_at_token(
                     &target_tok,
                     format!(
-                        "Expected a type keyword or unit name after 'as', found {}",
+                        "Expected a data type or unit name after 'as', found {}",
                         target_tok.kind
                     ),
                 ));
@@ -4588,7 +4572,7 @@ impl Parser {
                 let token = self.next()?;
                 Err(self.error_at_token(
                     &token,
-                    "Write `spec list` for named instances or give the list an element type",
+                    "Write `spec list` for named instances or specify the data type of its elements",
                 ))
             }
             k if can_be_label(k) => {
@@ -4616,12 +4600,17 @@ impl Parser {
                     self.make_source(span),
                 ))
             }
+            TokenKind::Eof => {
+                let token = *self.peek()?;
+                Err(self
+                    .error_at_token(&token, "Expected an expression at the end of the document."))
+            }
             _ => {
                 let tok = *self.peek()?;
                 if tok.text.of(&self.source).starts_with('@') {
                     return Err(self.error_at_token_with_suggestion(
                         &tok,
-                        "A book qualifier is not valid on a type or list element",
+                        "A book qualifier is not valid on a data type or list element",
                         "Write `uses @carrier/tariffs rate`, then `data rates: rate list` or `rule rates: rate list`.",
                     ));
                 }

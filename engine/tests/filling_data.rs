@@ -113,7 +113,11 @@ fn a_value_the_list_writes_cannot_be_supplied_on_the_row() {
     assert!(
         matches!(
             error,
-            lemma_engine::Error::Input(_) | lemma_engine::Error::InvalidPath(_)
+            lemma_engine::Error::Input(_)
+                | lemma_engine::Error::UnknownInput {
+                    path: _,
+                    suggestion: None
+                }
         ),
         "{error}"
     );

@@ -147,8 +147,11 @@ fn real_show_run_list_and_error_documents_validate_against_schema() {
             "ExplanationGraph",
             to_value(answer["ok"].explain()).unwrap(),
         ),
-        ("Error", to_value(&err).unwrap()),
-        ("Errors", json!([err, parse, limit])),
+        ("Error", to_value(&err.diagnostics()[0]).unwrap()),
+        (
+            "Errors",
+            json!(lemma_engine::Error::Multiple(vec![err, parse, limit])),
+        ),
         ("Spec", to_value(countries).unwrap()),
     ];
     for (def, doc) in documents {
@@ -318,4 +321,23 @@ fn list_documents_carry_list_type_rows_and_structured_commands() {
         answer.get("high_fares.1").unwrap().format(),
         Some("120 eur")
     );
+}
+
+#[test]
+fn diagnostics_reject_legacy_fields_and_mismatched_details() {
+    let schema = load_api_schema();
+    let validator = jsonschema::validator_for(&json!({
+        "$schema":schema["$schema"], "$defs":schema["$defs"], "$ref":"#/$defs/Error"
+    }))
+    .unwrap();
+    let error = Engine::new().plan("pricing").err().expect("unknown spec");
+    let mut diagnostic = json!(error.diagnostics()[0]);
+    assert!(validator.is_valid(&diagnostic));
+    diagnostic["kind"] = json!("request");
+    assert!(!validator.is_valid(&diagnostic));
+    diagnostic.as_object_mut().unwrap().remove("kind");
+    diagnostic["details"] = json!({"path":"quantity"});
+    assert!(!validator.is_valid(&diagnostic));
+    diagnostic["code"] = json!("invalid_range");
+    assert!(!validator.is_valid(&diagnostic));
 }

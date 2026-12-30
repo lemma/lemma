@@ -201,7 +201,9 @@ fn json_number_is_request_error() {
     write_spec(temp.path(), "fares.lemma", fares_spec());
     evaluate_with_stdin(temp.path(), "fares_card", r#"{"fares": [84]}"#)
         .failure()
-        .stderr(predicate::str::contains("pass as string"));
+        .stderr(predicate::str::contains(
+            "Supply the number as a decimal string",
+        ));
 }
 
 #[test]
@@ -210,7 +212,9 @@ fn json_number_unit_map_magnitude_is_request_error() {
     write_spec(temp.path(), "fares.lemma", fares_spec());
     evaluate_with_stdin(temp.path(), "fares_card", r#"{"fares": [{"eur": 84}]}"#)
         .failure()
-        .stderr(predicate::str::contains("pass as string"));
+        .stderr(predicate::str::contains(
+            "Supply the number as a decimal string",
+        ));
 }
 
 #[test]
@@ -245,7 +249,7 @@ fn json_null_list_item_is_request_error() {
         r#"{"fares": ["89 eur", null, "120 eur"]}"#,
     )
     .failure()
-    .stderr(predicate::str::contains("list item 2 is null"));
+    .stderr(predicate::str::contains("fares.2: Expected a list item"));
 }
 
 #[test]
@@ -368,9 +372,10 @@ fn http_post_null_list_item_is_request_error() {
     );
     assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{body}");
     assert!(
-        body["error"]
+        body["diagnostics"][0]["message"]
             .as_str()
-            .is_some_and(|e| e.contains("list item 2 is null")),
+            .is_some_and(|e| e == "Expected a list item."
+                && body["diagnostics"][0]["details"]["path"] == "fares.2"),
         "{body}"
     );
 }
@@ -407,7 +412,9 @@ fn http_post_evaluate_data_cannot_override_sealed_uses_slot() {
     );
     assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{body}");
     assert!(
-        body["error"].as_str().is_some_and(|e| e.contains("sealed")),
+        body["diagnostics"][0]["message"]
+            .as_str()
+            .is_some_and(|e| e.contains("sealed")),
         "{body}"
     );
 }
@@ -456,9 +463,10 @@ fn http_form_body_on_list_key_is_request_error() {
         "now=2026-03-15&fares=89+eur",
     );
     assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["diagnostics"][0]["details"]["path"], "fares");
     assert_eq!(
-        body["error"],
-        "Request error: data 'fares': literal overlay is not valid for list data (measure list) (suggestion: fix the overlay for 'fares')"
+        body["diagnostics"][0]["message"],
+        "Expected an array for the measure list."
     );
 }
 

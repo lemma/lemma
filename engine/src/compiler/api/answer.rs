@@ -93,28 +93,53 @@ impl Answer {
     }
 
     /// Look up a rule of the root, or of an instance below it such as `staff.2.salary`.
-    pub fn rule(&self, name: &str) -> Option<Outcome> {
-        let outcome = self.get(name)?;
-        let (definition, label) = match &outcome.0.target {
-            Target::Root(label) => (self.formats.public, *label),
-            Target::Nested(path) => {
-                let (Segment::Member(member), above) = path.split_last()? else {
-                    return None;
-                };
-                let mut answer = self.state.borrow_mut();
-                let CoreOutcome::Val(id) = on_demand(answer.outcome_at(above))? else {
-                    return None;
-                };
-                let instance = cells::instance_of_value(answer.heap(), id)?;
-                let definition = cells::instance_definition(answer.heap(), instance);
-                let label = answer.sources().definitions[definition].label(member)?;
-                (definition, label)
-            }
+    pub fn rule(&self, name: &str) -> Result<Outcome, crate::Error> {
+        let missing = |suggestion| crate::Error::UnknownRule {
+            path: name.to_owned(),
+            suggestion,
         };
-        self.formats
-            .formulas
-            .is_rule(definition, label)
-            .then_some(outcome)
+        let (prefix, field) = name.rsplit_once('.').map_or(("", name), |(prefix, field)| {
+            (&name[..prefix.len() + 1], field)
+        });
+        let definition = if prefix.is_empty() {
+            self.formats.public
+        } else {
+            let parts = nested(name).ok_or_else(|| missing(None))?;
+            let Some((Segment::Member(_), above)) = parts.split_last() else {
+                return Err(missing(None));
+            };
+            let mut answer = self.state.borrow_mut();
+            let Some(CoreOutcome::Val(id)) = on_demand(answer.outcome_at(above)) else {
+                return Err(missing(None));
+            };
+            let instance =
+                cells::instance_of_value(answer.heap(), id).ok_or_else(|| missing(None))?;
+            cells::instance_definition(answer.heap(), instance)
+        };
+        {
+            let answer = self.state.borrow();
+            let source = &answer.sources().definitions[definition];
+            let is_rule = |label| self.formats.formulas.is_rule(definition, label);
+            let label = if prefix.is_empty() {
+                self.formats.root(field).map(|(_, label)| label)
+            } else {
+                source.label(field)
+            };
+            if !label.is_some_and(is_rule) {
+                let candidates = source
+                    .members
+                    .iter()
+                    .filter(|(label, _)| is_rule(**label))
+                    .map(|(_, decl)| decl.name.as_str());
+                let suggestion = crate::compiler::lower::string_distance::closest_name(
+                    &field.to_ascii_lowercase(),
+                    candidates,
+                )
+                .map(|name| format!("{prefix}{name}"));
+                return Err(missing(suggestion));
+            }
+        }
+        self.get(name).ok_or_else(|| missing(None))
     }
 
     fn root(&self, name: &str) -> Option<&Outcome> {

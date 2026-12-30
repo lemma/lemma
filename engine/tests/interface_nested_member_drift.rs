@@ -29,7 +29,9 @@ fn inherited_selection_rejects_nested_member_drift() {
             .and_then(|plan| plan.show(at).map(drop))
             .expect_err("incompatible nested member");
         assert!(
-            error.to_string().contains("one common result type"),
+            error
+                .to_string()
+                .contains("a common data type for the result"),
             "{error}"
         );
     }
@@ -48,6 +50,6 @@ fn nested_member_type_drift_across_dynamic_versions_is_rejected() {
         .expect_err("nested r has incompatible types");
     assert_eq!(
         err.to_string(),
-        "nested_drift.lemma:180..185: selected versions need one common result type"
+        "nested_drift.lemma:180..185: selected versions need a common data type for the result"
     );
 }

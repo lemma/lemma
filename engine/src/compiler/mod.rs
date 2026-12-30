@@ -1,6 +1,7 @@
 //! Deterministic lowering of a selected calculation. Parsing and lowering
 //! do no file I/O. Only the runtime can admit the resulting artifact.
 mod analysis;
+use crate::DiagnosticKind as Code;
 pub use analysis::Analysis;
 mod api;
 mod decimal_number;
@@ -14,6 +15,8 @@ mod instances;
 mod lower;
 mod resolve;
 
+mod diagnostic;
+pub use diagnostic::{Diagnostic, DiagnosticKind, RelatedLocation, SourceEdit};
 mod error;
 pub mod formatting;
 mod limits;
@@ -27,7 +30,7 @@ pub use limits::ResourceLimits;
 use parsing::source::SourceType;
 
 /// Failure reported by a caller fetching a book for the engine.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RegistryErrorKind {
     NotFound,
@@ -59,25 +62,33 @@ pub enum Error {
         name: String,
     },
     Input(crate::runtime::RequestError),
-    InvalidPath(String),
-    UnknownMember {
+    InvalidArgument {
+        path: Option<String>,
+        message: String,
+    },
+    UnknownRule {
         path: String,
-        suggestion: String,
+        suggestion: Option<String>,
+    },
+    UnknownInput {
+        path: String,
+        suggestion: Option<String>,
     },
     InvalidValue {
         path: String,
         message: String,
     },
+    DuplicateDocument {
+        path: String,
+    },
     DuplicateSpec {
+        name: String,
         first: Span,
         second: Span,
     },
     Parse(Box<ParseError>),
     Admission(crate::runtime::LoadError),
-    Source {
-        at: Span,
-        message: String,
-    },
+    Source(Box<Diagnostic>),
     DependencyGap {
         at: Span,
         message: String,
@@ -95,6 +106,22 @@ pub struct Cycle {
     context: Option<String>,
 }
 
+impl Cycle {
+    fn fmt_summary(&self, f: &mut impl std::fmt::Write) -> std::fmt::Result {
+        if let Some(context) = &self.context {
+            f.write_str(context)?;
+        } else if self.rules.is_empty() && !self.data.is_empty() {
+            write!(f, "Circular dependency (data: {})", self.data.join(", "))?;
+        } else {
+            f.write_str("Circular dependency")?;
+            if !self.rules.is_empty() {
+                write!(f, " (rules: {})", self.rules.join(", "))?;
+            }
+        }
+        Ok(())
+    }
+}
+
 impl std::ops::Deref for Cycle {
     type Target = [Span];
     fn deref(&self) -> &[Span] {
@@ -103,17 +130,26 @@ impl std::ops::Deref for Cycle {
 }
 
 impl Error {
+    /// A host rejected a supplied argument before engine intake.
+    pub fn invalid_argument(message: impl std::fmt::Display, path: Option<&str>) -> Self {
+        Self::InvalidArgument {
+            message: message.to_string(),
+            path: path.map(str::to_owned),
+        }
+    }
+
     fn check_sources(mut errors: Vec<Error>) -> Result<(), Self> {
         if errors.is_empty() {
             return Ok(());
         }
         errors.sort_by(|a, b| {
-            let (Self::Source { at: a, .. }, Self::Source { at: b, .. }) = (a, b) else {
+            let (Self::Source(a), Self::Source(b)) = (a, b) else {
                 unreachable!("BUG: expected source diagnostics")
             };
+            let (a, b) = (a.at(), b.at());
             (&a.file, a.start, a.end).cmp(&(&b.file, b.start, b.end))
         });
-        errors.dedup_by(|a,b| matches!((a,b), (Self::Source {at:x,message:first},Self::Source{at:y,message:second}) if x == y && first == second));
+        errors.dedup_by(|a, b| matches!((a,b), (Self::Source(x),Self::Source(y)) if x == y));
         if errors.len() == 1 {
             Err(errors.pop().expect("BUG: expected one source diagnostic"))
         } else {
@@ -133,80 +169,23 @@ impl Error {
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Multiple(errors) => {
-                for (i, error) in errors.iter().enumerate() {
-                    if i != 0 {
-                        writeln!(f)?;
-                    }
-                    error.fmt(f)?;
-                }
-                Ok(())
-            }
-            Self::Parse(err) => err.fmt(f),
-            Self::MissingBook {
-                at: None, message, ..
-            } => f.write_str(message),
-            Self::Registry { at, message, .. }
-            | Self::MissingBook {
-                at: Some(at),
-                message,
-                ..
-            }
-            | Self::Source { at, message }
-            | Self::DependencyGap { at, message, .. } => {
-                write!(f, "{}:{}..{}: {message}", at.file, at.start, at.end)
-            }
-            Self::SpecNotFound { book, name } => {
-                write!(f, "unknown spec {name}")?;
-                if let Some(book) = book {
-                    write!(f, " in {book}")?;
-                }
-                Ok(())
-            }
-            Self::Input(crate::runtime::RequestError::MissingRow(path)) => write!(
-                f,
-                "the request has no row {path}: supply the list with all of its rows"
-            ),
-            Self::Input(reason) => write!(f, "invalid request: {reason:?}"),
-            Self::InvalidPath(path) => write!(f, "unknown input path {path}"),
-            Self::UnknownMember { path, suggestion } => {
-                write!(f, "unknown input path {path}. Did you mean `{suggestion}`?")
-            }
-            Self::InvalidValue { path, message } => write!(f, "invalid input at {path}: {message}"),
-            Self::DuplicateSpec { first, second } => write!(
-                f,
-                "duplicate declaration at {}:{} and {}:{}",
-                first.file, first.start, second.file, second.start
-            ),
-            Self::Admission(reason) => write!(f, "{reason:?}"),
-            Self::Cycle(spans) => {
-                if let Some(context) = &spans.context {
-                    f.write_str(context)?;
-                } else if spans.rules.is_empty() && !spans.data.is_empty() {
-                    write!(f, "Circular dependency (data: {})", spans.data.join(", "))?;
-                } else {
-                    f.write_str("Circular dependency")?;
-                    if !spans.rules.is_empty() {
-                        write!(f, " (rules: {})", spans.rules.join(", "))?;
-                    }
-                }
-                for span in &spans.sites {
-                    write!(f, " at {}:{}..{}", span.file, span.start, span.end)?;
-                }
-                Ok(())
-            }
+        if let Self::Parse(parse) = self {
+            return parse.fmt(f);
         }
+        for (i, diagnostic) in self.diagnostics().iter().enumerate() {
+            if i != 0 {
+                writeln!(f)?;
+            }
+            diagnostic.fmt(f)?;
+        }
+        Ok(())
     }
 }
 
 impl std::error::Error for Error {}
 
-fn error(at: &Span, message: impl Into<String>) -> Error {
-    Error::Source {
-        at: at.clone(),
-        message: message.into(),
-    }
+fn error(kind: Code, at: &Span, message: impl Into<String>) -> Error {
+    Diagnostic::at_source(kind, at.clone(), message).into()
 }
 
 /// Select a spec family and the default instant for its prepared program.
@@ -333,6 +312,7 @@ fn parse_document(
     };
     if file.trim().is_empty() || text.trim().is_empty() {
         return Err(error(
+            Code::MissingDocument,
             &program,
             "a source file and declarations are required",
         ));

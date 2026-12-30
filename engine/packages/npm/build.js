@@ -187,6 +187,7 @@ export function build() {
 
   copyFileSync(join(WASM_DIR, 'lemma-entry.js'), join(PKG, 'lemma.js'));
   copyFileSync(join(WASM_DIR, 'lsp-entry.js'), join(PKG, 'lsp.js'));
+  copyFileSync(join(PROJECT_ROOT, 'engine/schemas/api.v1.d.ts'), join(PKG, 'api.v1.d.ts'));
   copyFileSync(join(WASM_DIR, 'lemma.d.ts'), join(PKG, 'lemma.d.ts'));
   copyFileSync(join(WASM_DIR, 'lemma.iife.d.ts'), join(PKG, 'lemma.iife.d.ts'));
   copyFileSync(join(WASM_DIR, 'lsp.d.ts'), join(PKG, 'lsp.d.ts'));
@@ -211,6 +212,7 @@ export function build() {
       BINDINGS_DTS,
       'lemma.js',
       'lemma.d.ts',
+      'api.v1.d.ts',
       'lemma.iife.d.ts',
       'lsp.js',
       'lsp.d.ts',

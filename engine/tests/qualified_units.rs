@@ -131,7 +131,7 @@ rule r: 1 bag.kilogram + 1 units.mass.kilogram"#,
     );
     assert_eq!(
         msg,
-        "source-1.lemma:72..110: Cannot add unrelated measure types: measure and measure."
+        "source-1.lemma:72..110: Cannot add unrelated measures: measure and measure."
     );
 }
 
@@ -283,9 +283,10 @@ data tick: measure -> unit second: 1
 rule r: 5 second"#,
     )
     .expect_err("ambiguous second");
-    let lemma_engine::Error::Source { message, .. } = error else {
+    let lemma_engine::Error::Source(issue) = error else {
         panic!("expected a unit ambiguity, got {error:?}")
     };
+    let message = issue.message;
     assert_eq!(
         message,
         "ambiguous unit second, use tick.second or units.duration.second"

@@ -107,7 +107,11 @@ rule total: lines -> sum price",
         }
     };
     let error = rejected(data! {"prise": 1});
-    let Error::UnknownMember { path, suggestion } = &error else {
+    let Error::UnknownInput {
+        path,
+        suggestion: Some(suggestion),
+    } = &error
+    else {
         panic!("expected an unknown member, not {error:?}")
     };
     assert_eq!(path, "lines.2.prise");
@@ -117,7 +121,11 @@ rule total: lines -> sum price",
         data! {"prise": 1, "price": 1},
     ] {
         let error = rejected(supplied);
-        let Error::InvalidPath(path) = &error else {
+        let Error::UnknownInput {
+            path,
+            suggestion: None,
+        } = &error
+        else {
             panic!("expected an invalid path, not {error:?}")
         };
         assert_eq!(path, "lines.2.prise");
@@ -248,7 +256,7 @@ fn a_dotted_name_below_a_row_needs_the_inner_list() {
     let error = rejected(nested(dotted())).to_string();
     assert_eq!(
         error,
-        "the request has no row contents.2.contents.1.contents.1: supply the list with all of its rows"
+        "The request has no row 'contents.2.contents.1.contents.1'. Supply the list with all of its rows."
     );
     let mut inner = dotted();
     inner.insert(

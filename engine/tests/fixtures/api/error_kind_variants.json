@@ -1,232 +1,1003 @@
 [
   {
-    "suggestion": "Reduce source size or split into multiple specs",
-    "limit_name": "max_source_size_bytes",
-    "limit_value": "50 bytes (0 MB)",
-    "actual_value": "340 bytes (0.00 MB)",
-    "kind": "resource_limit",
-    "message": "max_source_size_bytes (limit: 50 bytes (0 MB), actual: 340 bytes (0.00 MB)) Reduce source size or split into multiple specs"
+    "code": "resource_limit",
+    "message": "max_source_size_bytes (limit: 50 bytes (0 MB), actual: 340 bytes (0.00 MB))",
+    "source": null,
+    "help": "Reduce source size or split into multiple specs",
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "limit_name": "max_source_size_bytes",
+      "limit_value": "50 bytes (0 MB)",
+      "actual_value": "340 bytes (0.00 MB)"
+    }
   },
   {
+    "code": "duplicate_spec",
+    "message": "Spec 'payment' is also declared elsewhere.",
     "source": {
       "file": "second.lemma",
       "start": 1,
       "end": 23
     },
-    "first": {
-      "file": "sample.lemma",
-      "start": 1,
-      "end": 23
-    },
-    "kind": "duplicate_spec",
-    "message": "duplicate declaration at sample.lemma:1 and second.lemma:1"
+    "help": null,
+    "label": "Duplicate declaration",
+    "related": [
+      {
+        "source": {
+          "file": "sample.lemma",
+          "start": 1,
+          "end": 23
+        },
+        "label": "First declaration"
+      }
+    ],
+    "suggestions": [],
+    "details": {
+      "spec": "payment"
+    }
   },
   {
+    "code": "parsing",
+    "message": "Expected a value (number, text, boolean, date, etc.), found ''",
     "source": {
-      "attribute": "malformed.lemma",
-      "line": 2,
-      "column": 9,
+      "file": "malformed.lemma",
       "start": 15,
-      "length": 0
+      "end": 15
     },
-    "kind": "parsing",
-    "message": "malformed.lemma:2:9: Expected a value (number, text, boolean, date, etc.), found ''"
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
   },
   {
-    "path": "amount",
-    "request_kind": "invalid_value",
-    "kind": "request",
-    "message": "invalid input at amount: expected number"
+    "code": "invalid_input_value",
+    "message": "Invalid input at amount: expected number.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "path": "amount"
+    }
   },
   {
-    "path": "staff.2",
-    "request_kind": "missing_row",
-    "kind": "request",
-    "message": "the request has no row staff.2: supply the list with all of its rows"
+    "code": "invalid_request",
+    "message": "The request has no row 'staff.2'.",
+    "source": null,
+    "help": "Supply the list with all of its rows.",
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "path": "staff.2",
+      "request_kind": "missing_row",
+      "index": null
+    }
   },
   {
-    "suggestion": "amount",
-    "path": "amont",
-    "request_kind": "invalid_path",
-    "kind": "request",
-    "message": "unknown input path amont. Did you mean `amount`?"
+    "code": "unknown_input",
+    "message": "Unknown input path 'amont'.",
+    "source": null,
+    "help": "Did you mean `amount`?",
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "path": "amont",
+      "suggestion": "amount"
+    }
   },
   {
-    "request_kind": "spec_not_found",
-    "book": null,
-    "spec": "order",
-    "kind": "request",
-    "message": "unknown spec order"
+    "code": "unknown_spec",
+    "message": "Unknown spec 'order'.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "book": null,
+      "spec": "order"
+    }
   },
   {
-    "kind": "admission",
-    "message": "artifact exceeds host limits"
+    "code": "admission",
+    "message": "artifact exceeds host limits",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
   },
   {
+    "code": "unknown_property",
+    "message": "Spec 'order' has no property 'total'.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "spec": "order",
+      "property": "total"
+    }
+  },
+  {
+    "code": "duplicate_property",
+    "message": "Property 'price' is already declared.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "spec": "order",
+      "property": "price"
+    }
+  },
+  {
+    "code": "unknown_data_type",
+    "message": "Unknown data type 'nubmer'.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "name": "nubmer"
+    }
+  },
+  {
+    "code": "incompatible_operands",
+    "message": "Cannot apply '+' to number and boolean.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "operator": "+",
+      "left": "number",
+      "right": "boolean"
+    }
+  },
+  {
+    "code": "ambiguous_input",
+    "message": "ambiguous book input rate",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "ambiguous_property",
+    "message": "Property 'rate' is ambiguous.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "ambiguous_unit",
+    "message": "Unit 'ton' is ambiguous.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "circular_data_extension",
+    "message": "Circular data extension involving 'price'.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "conflicting_book",
+    "message": "Book @tax/rates already belongs to payroll.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "conflicting_declaration",
+    "message": "A test spec and a production spec cannot share a name",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "conflicting_keys",
+    "message": "The lists use different keys.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "constant_division_by_zero",
+    "message": "constant expression divides by zero",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "constant_domain",
+    "message": "constant operand is outside the operation's domain",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "constraint_violation",
+    "message": "The fallback violates the length constraint for code.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "duplicate_binding",
+    "message": "Input 'rate' is bound twice.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "duplicate_document",
+    "message": "Duplicate document label 'pricing.lemma'.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "path": "pricing.lemma"
+    }
+  },
+  {
+    "code": "duplicate_option",
+    "message": "Option 'paid' is declared twice.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "duplicate_unit",
+    "message": "Unit 'cent' is declared twice.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "duplicate_version",
+    "message": "Spec 'pricing' is declared twice for the same date.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "exact_limit",
+    "message": "constant expression exceeds the exact limit of 32768 bits",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "incompatible_branches",
+    "message": "The branch returns a different data type from the rule.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "incompatible_data_types",
+    "message": "sqrt requires a number, got text",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "incompatible_units",
+    "message": "Cannot add unrelated measures: weight and distance.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "incompatible_versions",
+    "message": "The selected versions disagree on the data type of 'price'.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "insufficient_precision",
+    "message": "constant expression requires more precision",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_binding",
+    "message": "cannot bind a key field",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_book_input",
+    "message": "Book input 'rate' must be declared as data.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_condition",
+    "message": "The condition must be a boolean.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_constant",
+    "message": "constant expression violates an operation requirement",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_constraint",
+    "message": "The length constraint requires text.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_conversion",
+    "message": "Cannot convert a date to a number.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_data_extension",
+    "message": "A rule cannot be extended as data.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_fallback",
+    "message": "The fallback for 'age' must be a number.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_history",
+    "message": "History requires a versioned spec.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_import",
+    "message": "'pricing' is not a `uses` import alias",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_list",
+    "message": "List elements must have the same data type.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_list_key",
+    "message": "A list key must identify a row.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_measure",
+    "message": "A measure requires a unit.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_precision",
+    "message": "Precision must be positive.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_range",
+    "message": "a range cannot contain ranges",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_rounding",
+    "message": "constant rounding step must be positive",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_row",
+    "message": "The row spec or key does not match the receiving list.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_selection",
+    "message": "The selection date is invalid.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_suggestion",
+    "message": "The suggested value is outside the permitted range.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_test",
+    "message": "A test must declare an expectation.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_unit",
+    "message": "Unit 'cent' must belong to a measure.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "invalid_unit_size",
+    "message": "A unit size must be positive.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "missing_document",
+    "message": "A document is required.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "missing_unit",
+    "message": "A measure requires a display unit.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "no_effective_version",
+    "message": "No version of 'rates' is effective on the selected date.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "planning_limit",
+    "message": "The expression exceeds the planning limit.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "reserved_book",
+    "message": "The book name 'standard' is reserved.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "unknown_document",
+    "message": "Document 'fees.lemma' is not loaded.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "unknown_list_element",
+    "message": "Unknown list element employee.",
+    "source": null,
+    "help": "Declare uses employee or use its local import name.",
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "unknown_row_field",
+    "message": "Unknown row field 'salary'.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "unknown_unit",
+    "message": "Unknown unit 'kilogram'.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "unresolved_data_type",
+    "message": "Could not determine the data type of 'total'.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "missing_book",
+    "message": "Book not loaded",
     "source": {
       "file": "order.lemma",
       "start": 16,
       "end": 40
     },
-    "kind": "validation",
-    "message": "order.lemma:16..40: Unknown rule total"
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "book": "@iso/countries",
+      "spec": "alpha2"
+    }
   },
   {
+    "code": "circular_dependency",
+    "message": "Circular dependency (rules: tax, total)",
     "source": {
       "file": "order.lemma",
-      "start": 16,
-      "end": 40
+      "start": 21,
+      "end": 32
     },
-    "book": "@iso/countries",
-    "spec": "alpha2",
-    "kind": "missing_book",
-    "message": "order.lemma:16..40: Book not loaded"
-  },
-  {
-    "sources": [
+    "help": null,
+    "label": null,
+    "related": [
       {
-        "file": "order.lemma",
-        "start": 21,
-        "end": 32
+        "source": {
+          "file": "order.lemma",
+          "start": 21,
+          "end": 26
+        },
+        "label": "Related dependency"
       },
       {
-        "file": "order.lemma",
-        "start": 21,
-        "end": 26
+        "source": {
+          "file": "order.lemma",
+          "start": 45,
+          "end": 52
+        },
+        "label": "Related dependency"
       },
       {
-        "file": "order.lemma",
-        "start": 45,
-        "end": 52
-      },
-      {
-        "file": "order.lemma",
-        "start": 45,
-        "end": 48
+        "source": {
+          "file": "order.lemma",
+          "start": 45,
+          "end": 48
+        },
+        "label": "Related dependency"
       }
     ],
-    "rules": [
-      "tax",
-      "total"
-    ],
-    "data": [],
-    "kind": "cycle",
-    "message": "Circular dependency (rules: tax, total) at order.lemma:21..32 at order.lemma:21..26 at order.lemma:45..52 at order.lemma:45..48"
+    "suggestions": [],
+    "details": {
+      "rules": [
+        "tax",
+        "total"
+      ],
+      "data": []
+    }
   },
   {
-    "errors": [
-      {
-        "path": "rate",
-        "request_kind": "invalid_path",
-        "kind": "request",
-        "message": "unknown input path rate"
-      },
-      {
-        "path": "tax",
-        "request_kind": "invalid_path",
-        "kind": "request",
-        "message": "unknown input path tax"
-      }
-    ],
-    "kind": "multiple",
-    "message": "unknown input path rate\nunknown input path tax"
+    "code": "unknown_input",
+    "message": "Unknown input path 'rate'.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "path": "rate",
+      "suggestion": null
+    }
   },
   {
+    "code": "unknown_input",
+    "message": "Unknown input path 'tax'.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "path": "tax",
+      "suggestion": null
+    }
+  },
+  {
+    "code": "registry",
+    "message": "Could not load @iso/countries: Unauthorized",
     "source": {
       "file": "order.lemma",
       "start": 16,
       "end": 40
     },
-    "book": "@iso/countries",
-    "registry_kind": "unauthorized",
-    "kind": "registry",
-    "message": "order.lemma:16..40: Could not load @iso/countries: Unauthorized"
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "book": "@iso/countries",
+      "registry_kind": "unauthorized"
+    }
   },
   {
+    "code": "registry",
+    "message": "Could not load @iso/countries: NotFound",
     "source": {
       "file": "order.lemma",
       "start": 16,
       "end": 40
     },
-    "book": "@iso/countries",
-    "registry_kind": "not_found",
-    "kind": "registry",
-    "message": "order.lemma:16..40: Could not load @iso/countries: NotFound"
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "book": "@iso/countries",
+      "registry_kind": "not_found"
+    }
   },
   {
+    "code": "registry",
+    "message": "Could not load @iso/countries: NetworkError",
     "source": {
       "file": "order.lemma",
       "start": 16,
       "end": 40
     },
-    "book": "@iso/countries",
-    "registry_kind": "network_error",
-    "kind": "registry",
-    "message": "order.lemma:16..40: Could not load @iso/countries: NetworkError"
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "book": "@iso/countries",
+      "registry_kind": "network_error"
+    }
   },
   {
+    "code": "registry",
+    "message": "Could not load @iso/countries: ServerError",
     "source": {
       "file": "order.lemma",
       "start": 16,
       "end": 40
     },
-    "book": "@iso/countries",
-    "registry_kind": "server_error",
-    "kind": "registry",
-    "message": "order.lemma:16..40: Could not load @iso/countries: ServerError"
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "book": "@iso/countries",
+      "registry_kind": "server_error"
+    }
   },
   {
+    "code": "registry",
+    "message": "Could not load @iso/countries: Other",
     "source": {
       "file": "order.lemma",
       "start": 16,
       "end": 40
     },
-    "book": "@iso/countries",
-    "registry_kind": "other",
-    "kind": "registry",
-    "message": "order.lemma:16..40: Could not load @iso/countries: Other"
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "book": "@iso/countries",
+      "registry_kind": "other"
+    }
   },
   {
-    "request_kind": "selection",
-    "kind": "request",
-    "message": "invalid request: Selection"
+    "code": "invalid_request",
+    "message": "The plan does not cover the selected date.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "request_kind": "selection",
+      "index": null,
+      "path": null
+    }
   },
   {
-    "request_kind": "index_overflow",
-    "kind": "request",
-    "message": "invalid request: IndexOverflow"
+    "code": "invalid_request",
+    "message": "The request exceeds the supported index range.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "request_kind": "index_overflow",
+      "index": null,
+      "path": null
+    }
   },
   {
-    "request_kind": "layout_overflow",
-    "kind": "request",
-    "message": "invalid request: LayoutOverflow"
+    "code": "invalid_request",
+    "message": "The request exceeds the supported memory layout.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "request_kind": "layout_overflow",
+      "index": null,
+      "path": null
+    }
   },
   {
-    "request_kind": "allocation_refused",
-    "kind": "request",
-    "message": "invalid request: AllocationRefused"
+    "code": "invalid_request",
+    "message": "Could not allocate memory for the request.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "request_kind": "allocation_refused",
+      "index": null,
+      "path": null
+    }
   },
   {
-    "request_kind": "invalid_path",
-    "index": 1,
-    "kind": "request",
-    "message": "invalid request: InvalidPath(1)"
+    "code": "invalid_request",
+    "message": "Invalid input path at index 1.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "request_kind": "invalid_path",
+      "index": 1,
+      "path": null
+    }
   },
   {
-    "request_kind": "invalid_value",
-    "index": 2,
-    "kind": "request",
-    "message": "invalid request: InvalidValue(2)"
+    "code": "invalid_request",
+    "message": "Invalid input value at index 2.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "request_kind": "invalid_value",
+      "index": 2,
+      "path": null
+    }
   },
   {
-    "request_kind": "duplicate_key",
-    "index": 3,
-    "kind": "request",
-    "message": "invalid request: DuplicateKey(3)"
+    "code": "invalid_request",
+    "message": "Duplicate input key at index 3.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "request_kind": "duplicate_key",
+      "index": 3,
+      "path": null
+    }
   },
   {
-    "request_kind": "intake",
-    "kind": "request",
-    "message": "invalid request: Intake"
+    "code": "invalid_request",
+    "message": "The request could not be processed.",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "request_kind": "intake",
+      "index": null,
+      "path": null
+    }
+  },
+  {
+    "code": "invalid_argument",
+    "message": "Expected a boolean atom",
+    "source": null,
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "path": "quantity"
+    }
+  },
+  {
+    "code": "missing_dependency_version",
+    "message": "'order' starts at 2025, but no version of 'rates' is active until 2026",
+    "source": {
+      "file": "order.lemma",
+      "start": 16,
+      "end": 26
+    },
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": []
+  },
+  {
+    "code": "missing_list_fallback",
+    "message": "This input list needs a fallback.",
+    "source": {
+      "file": "order.lemma",
+      "start": 16,
+      "end": 40
+    },
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "definition": 0,
+      "label": 0
+    }
+  },
+  {
+    "code": "rejected_program",
+    "message": "The program failed scope validation.",
+    "source": {
+      "file": "order.lemma",
+      "start": 16,
+      "end": 40
+    },
+    "help": null,
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "secondary": false
+    }
+  },
+  {
+    "code": "unknown_rule",
+    "message": "Unknown rule 'totl'.",
+    "source": null,
+    "help": "Did you mean `total`?",
+    "label": null,
+    "related": [],
+    "suggestions": [],
+    "details": {
+      "path": "totl",
+      "suggestion": "total"
+    }
   }
 ]

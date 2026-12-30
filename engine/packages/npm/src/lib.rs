@@ -5,6 +5,8 @@ mod browser;
 pub mod catalog;
 #[path = "../../../../cli/src/deps.rs"]
 pub mod deps;
+#[path = "../../../../cli/src/diagnostics.rs"]
+pub mod diagnostics;
 mod engine;
 #[path = "../../../../cli/src/evaluation.rs"]
 pub mod evaluation;

@@ -83,13 +83,42 @@ For each version returned by `engine.specs()`, `spec.provenance()` gives the ori
 
 Use `spec.declared_names()` to display the spelling chosen by the author. For `data AnnualIncome: number`, the entry `data["annualincome"]` is `"AnnualIncome"`. The optional `name` gives the spec spelling. The `data` and `rules` maps use lowercase lookup keys. Units are grouped by measure, so `units["energy"]["kwh"]` can give `"kWh"`. When an entry is absent, use the lookup key itself. References never change these spellings.
 
-Use `engine.load(("tax.lemma", source))?` to identify a document in diagnostics. Both timestamps accept a Lemma date literal or a Chrono date and time with microsecond precision. `plan.show(effective_at)?` identifies the declaration in force at the requested instant.
+Use `engine.load(("tax.lemma", source))?` to identify a document in diagnostics. Both timestamps accept a Lemma date literal, a `jiff::Timestamp` or a `jiff::ZonedDateTime` with whole microseconds. A zoned value supplies its fixed offset at that instant. Lemma does not apply the zone’s future transitions. `plan.show(effective_at)?` identifies the declaration in force at the requested instant.
 
-Use `answer.iter()` to visit root outcomes in declaration order. Use `answer.get(path)` for a dynamic name, an imported member such as `local_tax.net`, or a one-based row path such as `staff.2.net`. An unknown name or row returns `None`. A known member has an outcome. Its `value()` returns the typed value when present and `violations()` returns ordered sources. Both `needed()` and `explain()` compute their results on first use.
+Use `answer.iter()` to visit root outcomes in declaration order. Use `answer.get(path)` for a dynamic name, an imported property such as `local_tax.net`, or a one-based row path such as `staff.2.net`. An unknown name or row returns `None`. A known property has an outcome. Its `value()` returns the typed value when present and `violations()` returns ordered sources. Both `needed()` and `explain()` compute their results on first use.
 
 The engine sizes plans automatically. Core checks the program’s execution bound and storage requirements. For lists and rows, the engine counts the elements delivered to Core and reuses the most recent plan for that size. The original plan keeps its catalog snapshot even when documents change. A hosting service can enforce its own request and source quotas before calling the engine.
 
 For typed inputs, supply a fraction as `InputValue::Fraction(1, 3)`, a percentage as `InputValue::Percent(10.into())`, or a date as `InputValue::Date("2026-03-16".into())`. A string alone supplies text. Use `data! { "payments": [100, 50] }` for scalar lists and `data! { "staff": [{"salary": 100}, {}] }` for rows. The second row can ask for its own salary. An empty `[]` supplies zero rows. Use `InputValue::List(Vec::new())` for an empty scalar list.
+
+## Structured diagnostics
+
+Call `error.diagnostics()` on an engine `Error` or `error.diagnostic()` on a standalone `ParseError`. For all independent validation failures, use `Engine::validate` and collect the diagnostics in reporting order.
+
+```rust
+use lemma_engine::{Diagnostic, Engine, Error};
+
+fn validate(engine: &Engine) -> Result<(), Vec<Diagnostic>> {
+    engine.validate().map_err(|errors| {
+        errors.iter().flat_map(Error::diagnostics).collect()
+    })
+}
+```
+
+`Answer::rule` returns a result. An unknown rule gives `DiagnosticKind::UnknownRule` with the requested path and an optional correction. For a list row, the correction keeps the row number.
+
+Match on `DiagnosticKind` in Rust. Serializing a diagnostic gives a snake_case `code` and, for variants with associated data, a `details` object. Consumers can display the message for any code they do not recognize.
+
+| Code | Information available to clients |
+| --- | --- |
+| `unknown_input` | Input path and optional suggested path |
+| `unknown_property` | Spec and property names, with a replacement for an unambiguous typo in a bare reference |
+| `duplicate_property` | Spec and property names and both declaration sites |
+| `incompatible_operands` | Operator and descriptions of both operands |
+
+Serializing an `Error` always yields a flat array, even for one problem. Each `Diagnostic` serializes as one object.
+
+The primary `source` is optional. For a duplicate spec it points to the second declaration and `related` identifies the first. Each span names a document and a zero-based UTF-8 byte range with an exclusive end. Convert these offsets against the same source revision when rendering lines or editor positions. Use `label` for the primary highlight and `help` for advice. Each entry in `suggestions` is an alternative edit with its own `source`, `replacement` and `message`. Advice alone does not authorize a text replacement.
 
 ## Run test specs
 
@@ -213,9 +242,9 @@ For the exact input representation and validation rules see [input.rs](src/runti
 
 A definition is identified by its book, name and effective start. A use creates its own instance. A nested spec asks for its own open inputs. Each written row and each supplied row has its own descendants. A binding such as `-> with employer_rate: rate` deliberately shares the caller’s rate across copies. Supplying a different salary for the template leaves every row’s salary independent.
 
-An unpinned use follows the selection instant. A dated use pins its whole subtree. A use with `-> effective filed` selects from the date read at `filed`. The chosen version and its unpinned descendants apply at that exact instant. A data-driven pin before the first version gives a `NO_VERSION_IN_FORCE` requirement. Missing coverage for a literal pin or an inherited use fails planning. Each member read through an inherited use needs a common type for the consumer declaration’s lifetime. For a selectable instance the same public path can correspond to several internal keys. Supply it once with `ExecutionPlan::key`. Use `Answer::keys` to find which keys a dependency graph spells.
+An unpinned use follows the selection instant. A dated use pins its whole subtree. A use with `-> effective filed` selects from the date read at `filed`. The chosen version and its unpinned descendants apply at that exact instant. A data-driven pin before the first version gives a `NO_VERSION_IN_FORCE` requirement. Missing coverage for a literal pin or an inherited use fails planning. Each property read through an inherited use needs a common data type for the consumer declaration’s lifetime. For a selectable instance the same public path can correspond to several internal keys. Supply it once with `ExecutionPlan::key`. Use `Answer::keys` to find which keys a dependency graph spells.
 
-Write `now` directly when a rule needs the calculation clock. Every import and row reads the same `evaluation_at`. The Rust compiler API rejects `now` and `std.now` in business data. In the lower-level runtime, use `Input::supply_instant` for UTC microseconds since 0001-01-01. Dates written without an offset use UTC. `Answer::date` returns the instant at a fixed offset of +00:00 and preserves microseconds. An invalid date returns a violation. Reading a duration as a date returns `ExpectedDate`.
+Write `now` directly when a rule needs the calculation clock. Every import and row reads the same `evaluation_at`. The Rust compiler API rejects `now` and `std.now` in business data. In the lower-level runtime, use `Input::supply_instant` for UTC microseconds since 0001-01-01. Dates written without an offset use UTC. `Answer::date` returns a `jiff::Timestamp` in UTC and preserves microseconds. The supported interval runs from `0001-01-01T00:00:00Z` through `9999-12-30T22:00:00.999999Z`, inclusive. An invalid date returns a violation. Reading a duration as a date returns `ExpectedDate`.
 
 A datum with minimum, maximum, decimal, text length or option constraints keeps its own request key. Rules and responses read the checked value. A closed numeric expression such as `1 / (2 - 2)` fails compilation. So does `data age: number -> minimum 18 -> default 17`. Supplying 17 to an open age input produces a violation when read. The first failing check supplies the stated requirement and its arguments. The labels are available in `lemma_engine::runtime::goal`. Options can come from literals or a rule in the declaring instance. A suggestion does not provide missing data. A rule can use `veto` or `veto "Amount exceeds the authorised limit"` in a branch. A rule that is always a veto takes the type of the place that reads it. Only the chosen branch is evaluated. Read the authored text from `ViolationSource::message`.
 

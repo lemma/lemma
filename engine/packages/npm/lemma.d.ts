@@ -5,6 +5,7 @@ export { initSync } from './lemma.bindings.js';
 export function init(): Promise<InitOutput>;
 export function Lemma(): Promise<Engine>;
 
+/** Engine failures throw Diagnostic[]. The install promise rejects with Diagnostic[]. */
 export class Engine {
   readonly version: string;
   load(sources: string | Record<string, string> | [string, string][]): void;
@@ -91,29 +92,7 @@ export interface Recommendation {
   source: SourceLocation;
 }
 
-export interface Diagnostic {
-  kind: 'parsing' | 'resource_limit' | 'registry' | 'missing_book' | 'request'
-    | 'duplicate_spec' | 'validation' | 'cycle' | 'admission';
-  message: string;
-  source: (SourceLocation & { start: number }) | Span | null;
-  suggestion: string | null;
-  book: string | null;
-  related_data: string | null;
-  spec: string | null;
-  related_spec: string | null;
-  request_kind: 'invalid_request' | 'spec_not_found' | 'invalid_path' | 'invalid_value' | 'missing_row'
-    | 'selection' | 'index_overflow' | 'layout_overflow' | 'allocation_refused' | 'duplicate_key' | 'intake' | null;
-  registry_kind: 'not_found' | 'unauthorized' | 'network_error' | 'server_error' | 'other' | null;
-  limit_name: string | null;
-  limit_value: string | null;
-  actual_value: string | null;
-  index?: number;
-  path?: string;
-  first?: Span;
-  sources?: Span[];
-  rules?: string[];
-  data?: string[];
-}
+export type { Error as Diagnostic } from './api.v1.js';
 
 export type LemmaType =
   | { kind: 'list'; element: LemmaType; key?: { fields: string[] } }

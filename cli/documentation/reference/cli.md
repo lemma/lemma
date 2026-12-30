@@ -7,6 +7,14 @@ nav_order: 20
 
 See [Installation](../installation.md) for install options.
 
+## Reading errors
+
+The CLI prints engine errors on stderr. The code in brackets identifies the problem. For instance, `[unknown_property]` means a reference names a property the spec does not declare. Open the file at the line and column shown, both counted from 1. The underline marks the reference. If there is a close match, the CLI suggests the declared name.
+
+A duplicate declaration has one report showing both locations. For Lemma inside Markdown, `lemma format` uses the line numbers of the Markdown file. Redirected diagnostics keep the underlines without terminal colors. Set `NO_COLOR=1` to turn colors off in a terminal.
+
+With `--json`, read the `diagnostics` array on standard output when a command fails. Each entry has a `code` and a `message`. For an unknown input or rule, `details.path` identifies the name you supplied. If Lemma finds one close match, `details.suggestion` gives its name.
+
 ## Commands
 
 ### `lemma test`
@@ -23,7 +31,7 @@ The optional name selects every matching suite across books. Each declared versi
 
 The command reports each assertion with its source location and explains failures. It continues after a failed assertion. The exit code is zero only when at least one assertion ran and all passed. An invalid workspace or an empty selection fails the command.
 
-`--json` writes `passed` and `failed` counts, a `tests` array and an `error` field for command errors. Each passing test has `failure: null`. A failure contains an explanation and the ordered violations. A false result has an empty list of violations.
+`--json` writes `passed` and `failed` counts, a `tests` array and a `diagnostics` array for command errors. When assertions fail, their failures appear in `tests` and `diagnostics` stays empty. Each passing test has `failure: null`. A failure contains an explanation and the ordered violations. A false result has an empty list of violations.
 
 ### `lemma evaluate`: evaluate a spec
 
@@ -34,8 +42,8 @@ lemma evaluate [[book] spec] [-] [name=value ...] [--path PATH] [--rules=RULES] 
 **Syntax:**
 - Positionals: optional book qualifier (e.g. `@iso/countries`), then spec name (see `lemma evaluate --help`)
 - `now=<datetime>` sets the moment of the calculation. You can also supply `now` in JSON. If you omit it, the CLI uses the current UTC time. Interactive mode prints that time as `now=...` on stderr so you can repeat the calculation.
-- `-`: read a JSON data object from stdin (`cat order.json | lemma evaluate pricing - now=2026-03-15`). Strings, booleans, single-unit maps (`{"weight": {"kilogram": "12"}}`), arrays. A list is one key holding an array that replaces every source row: strings for a value list (`{"fares": ["89 eur", "120 eur"]}`), objects keyed by row data names for an instance list (`{"staff": [{"name": "Ada", "salary": "9000 eur"}]}`). `null` omits a key; a `null` list item is an error (`list item 2 is null`). JSON numbers are rejected (`pass as string: "84"`). Combines with `name=value`; a key given in both (case-insensitive) is an error. With `-i`, bound keys are skipped in prompts. Without `-`, stdin is not read.
-- `spec --rules=rule`: evaluate one rule
+- `-`: read a JSON data object from stdin (`cat order.json | lemma evaluate pricing - now=2026-03-15`). Strings, booleans, single-unit maps (`{"weight": {"kilogram": "12"}}`), arrays. A list is one key holding an array that replaces every source row: strings for a value list (`{"fares": ["89 eur", "120 eur"]}`), objects keyed by row data names for an instance list (`{"staff": [{"name": "Ada", "salary": "9000 eur"}]}`). `null` omits a key; a `null` list item is an error (`fares.2: Expected a list item.`). JSON numbers are rejected (use `"84"` for the number 84). Combines with `name=value`; a key given in both (case-insensitive) is an error. With `-i`, bound keys are skipped in prompts. Without `-`, stdin is not read.
+- `spec --rules=rule`: evaluate one rule. Omit `--rules` to evaluate all rules. Each name in the selection must be non-empty.
 - `spec --rules=rule1,rule2`: evaluate specific rules (comma-separated)
 - No arguments with `-i`: interactive mode
 
@@ -173,6 +181,8 @@ SIGINT/SIGTERM stop accepting new connections, drain in-flight requests up to `-
 | GET | `/docs` | Interactive API documentation (Scalar) |
 | GET | `/health` | Health check |
 
+For an unknown spec (404) or invalid evaluation data (400), read the response's `diagnostics` array. Each entry has a `code` and `message`. For instance, if you omit `now`, the code is `invalid_argument` and `details.path` is `now`. For transport failures such as an unsupported content type or a timeout, the code is `http_error`. Read the HTTP status from the response. The schemas are in `/openapi.json`.
+
 **Example:**
 
 ```bash
@@ -194,6 +204,8 @@ curl -X POST http://localhost:8012/payroll \
 Starts the Language Server Protocol server over stdio for editor integration (diagnostics, completion, go to definition, formatting, semantic tokens). The VS Code/Cursor and Zed extensions invoke this automatically; a globally installed `lemma` CLI is the only requirement.
 
 For navigation into `uses lemma units`, the language server writes a copy of the embedded source to `lemma/<version>/units.lemma` under your operating system’s user cache directory. All projects using that version share the copy. Editing or deleting it has no effect on evaluation. If the cache is unavailable, the editor cannot jump to the built-in units.
+
+The editor shows one error for a duplicate declaration. Follow the related location to the first declaration. When Lemma suggests a replacement, use the editor's quick fix to apply it. The language server checks the current document and includes its version in the edit.
 
 Workspace file discovery uses the same policy as `lemma specs` / `lemma evaluate`: project `.gitignore` rules, plus always loading `<workdir>/lemma_deps/**/*.lemma`. The CLI injects that discovery and a filesystem watch into the LSP. The watch covers discovered workspace `.lemma` files and `lemma_deps/` only (not a recursive whole-tree watch), so disk changes such as `lemma install` update diagnostics without hanging on large build directories. Editor open/change/save/close remain the primary sync path for buffers.
 
@@ -243,7 +255,7 @@ These are all the limits that Lemma has. There is no limit on the number of rows
 | Name of a book, spec, data, rule, unit or import | 256 characters |
 | Number literal | 32,768 bits for the numerator and for the denominator, the same as a calculated number: up to 9,864 digits ([numeric precision](../learn/precision.md#limits)) |
 | Unit exponent | 1,024, in a unit expression and in a measure derived from others |
-| Date | years 1 to 9999, timezone offset up to 23:59 |
+| Date | `0001-01-01T00:00:00Z` through `9999-12-30T22:00:00.999999Z`, timezone offset up to 23:59 |
 | One source file | 4 GB |
 | Source files, specs, and expressions in the calculation | each below 2³² (4,294,967,296), on every machine |
 

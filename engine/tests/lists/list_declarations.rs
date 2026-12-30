@@ -140,7 +140,10 @@ rule codes:
   other.code list -> add "local"
 "#,
     );
-    assert_eq!(&message, "source-1.lemma:102..117: unknown type code");
+    assert_eq!(
+        &message,
+        "source-1.lemma:102..117: Unknown data type 'code'."
+    );
 }
 
 #[test]
@@ -379,7 +382,7 @@ rule first_code:
         )
         .err()
         .expect("override rejected");
-    assert_eq!(err.to_string(), "invalid request: Intake");
+    assert_eq!(err.to_string(), "The request could not be processed.");
     let response = evaluate(&engine, "codes", Data::new());
     assert!(
         matches!(response["first_code"].value(), Some(lemma_engine::Value::Text(s)) if s == "A1")
@@ -474,7 +477,7 @@ spec income_tax
 data brackets: tax_bracket 2024 list
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:5:28: An effective pin is not valid on a type or list element Write `uses rate 2026`, then `data rates: rate list` or `rule rates: rate list`.");
+    assert_eq!(&err, "source-1.lemma:5:28: An effective pin is not valid on a data type or list element Write `uses rate 2026`, then `data rates: rate list` or `rule rates: rate list`.");
 }
 
 #[test]
@@ -485,7 +488,7 @@ spec income_tax
 data rates: @carrier/tariffs rate list
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:3:13: A book qualifier is not valid on a type or list element Write `uses @carrier/tariffs rate`, then `data rates: rate list` or `rule rates: rate list`.");
+    assert_eq!(&err, "source-1.lemma:3:13: A book qualifier is not valid on a data type or list element Write `uses @carrier/tariffs rate`, then `data rates: rate list` or `rule rates: rate list`.");
 }
 
 #[test]
@@ -499,7 +502,7 @@ rule brackets:
   tax_bracket 2024 list
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:6:15: An effective pin is not valid on a type or list element Write `uses rate 2026`, then `data rates: rate list` or `rule rates: rate list`.");
+    assert_eq!(&err, "source-1.lemma:6:15: An effective pin is not valid on a data type or list element Write `uses rate 2026`, then `data rates: rate list` or `rule rates: rate list`.");
 }
 
 #[test]
@@ -511,7 +514,7 @@ rule rates:
   @carrier/tariffs rate list
 "#,
     );
-    assert_eq!(&err, "source-1.lemma:4:3: A book qualifier is not valid on a type or list element Write `uses @carrier/tariffs rate`, then `data rates: rate list` or `rule rates: rate list`.");
+    assert_eq!(&err, "source-1.lemma:4:3: A book qualifier is not valid on a data type or list element Write `uses @carrier/tariffs rate`, then `data rates: rate list` or `rule rates: rate list`.");
 }
 
 #[test]

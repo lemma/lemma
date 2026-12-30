@@ -62,18 +62,18 @@ assert.ok(capture('Recommendation[]', engine.quality()).some(item => item.spec =
 assert.throws(() => engine.update(null, 'spec payroll\ndata hours:', 'payroll.lemma'), errors => {
   capture('Diagnostic[]', errors);
   assert.equal(errors.length, 1);
-  assert.equal(errors[0].kind, 'parsing');
-  assert.equal(errors[0].source.attribute, 'payroll.lemma');
+  assert.equal(errors[0].code, 'parsing');
+  assert.equal(errors[0].source.file, 'payroll.lemma');
   return true;
 });
 
 assert.throws(() => engine.load('spec ' + 'a'.repeat(257) + '\nrule rate: 3'), errors => {
   capture('Diagnostic[]', errors);
   assert.equal(errors.length, 1);
-  assert.equal(errors[0].kind, 'resource_limit');
-  assert.equal(errors[0].limit_name, 'max_spec_name_length');
-  assert.equal(errors[0].limit_value, '256 characters');
-  assert.equal(errors[0].actual_value, '257 characters');
+  assert.equal(errors[0].code, 'resource_limit');
+  assert.equal(errors[0].details.limit_name, 'max_spec_name_length');
+  assert.equal(errors[0].details.limit_value, '256 characters');
+  assert.equal(errors[0].details.actual_value, '257 characters');
   return true;
 });
 

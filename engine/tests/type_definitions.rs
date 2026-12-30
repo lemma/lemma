@@ -403,7 +403,7 @@ fn number_type_keeps_its_name_and_bounds() {
 fn duplicate_type_is_rejected() {
     assert_eq!(
         document::load_err("spec test\ndata money: number\ndata money: number"),
-        "source-1.lemma:29..47: duplicate member money"
+        "source-1.lemma:29..47: Property 'money' is already declared.\nsource-1.lemma:10..28: First declaration"
     );
 }
 
@@ -489,7 +489,10 @@ fn unknown_parent_type_is_rejected() {
         let code = format!("spec test\ndata invalid: {declaration}");
         assert_eq!(
             document::load_planning_err(&code),
-            format!("source-1.lemma:10..{}: unknown type {name}", code.len())
+            format!(
+                "source-1.lemma:10..{}: Unknown data type '{name}'.",
+                code.len()
+            )
         );
     }
 }

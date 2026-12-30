@@ -43,21 +43,21 @@ total = Lemma.Response.from_map(response).results["total"]
 
 Each evaluation receives independent inputs. `now` is required: the moment of the calculation. Use strings for decimals, integers for whole numbers, booleans for flags, single-unit maps such as `%{"eur" => "84.50"}` for amounts, and lists for repeated values or rows. A field set to `nil` is omitted. Floats and `nil` list items produce request errors.
 
-A target can include `:book` and `:effective` to select a version. Omitting `:rules` evaluates all rules. The result map uses string keys. Each rule has display text in `"result"`, a tagged `"value"` when available, and separate lists of violations and missing inputs. A row reference's zero-based `"index"` selects an entry in the response's `"rows"` array.
+A target can include `:book` and `:effective` to select a version. Omitting `:rules` evaluates all rules. An empty list or a blank rule name gives an `invalid_argument` diagnostic. For `unknown_rule` and `unknown_input`, check `details.path` and the optional `details.suggestion`. The result map uses string keys. Each rule has display text in `"result"`, a tagged `"value"` when available, and separate lists of violations and missing inputs. A row reference's zero-based `"index"` selects an entry in the response's `"rows"` array.
 
 ```elixir
 {:ok, incomplete} = Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{now: "2026-03-15"}})
 ["quantity"] = incomplete["results"]["total"]["open"]
 
-{:error, %{"kind" => "request", "path" => "quantity"}} =
+{:error, [%{"code" => "invalid_argument", "details" => %{"path" => "quantity"}}]} =
   Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{now: "2026-03-15", quantity: 1.5}})
 ```
 
-Use `Lemma.EngineError.from_map/1` for typed diagnostics. Loading and installation return a list of diagnostics on failure. Other operations return a single diagnostic.
+Use `Lemma.EngineError.from_map/1` for typed diagnostics. Engine failures return `{:error, diagnostics}`. The list contains one map per problem. Match on `code` and read the fields associated with that code from `details`.
 
 ## Documents and interfaces
 
-`Lemma.load/2` accepts a source string, a list of `{label, source}` pairs in caller order, or a map processed by label in lexicographic order. Use labels when you intend to update or remove a document. Each engine has an independent workspace and includes the embedded `lemma units` spec.
+`Lemma.load/2` accepts a source string, a list of `{label, source}` pairs in caller order, or a map processed by label in lexicographic order. Use labels when you intend to update or remove a document. Each engine has an independent workspace and includes the embedded `lemma units` spec. A repeated label gives `duplicate_document` with the label in `details.path`.
 
 ```elixir
 {:ok, groups} = Lemma.specs(engine)

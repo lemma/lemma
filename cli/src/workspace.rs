@@ -513,29 +513,142 @@ pub fn compile_workspace(workdir: &Path) -> anyhow::Result<lemma_engine::Engine>
     compile_into(workdir, lemma_engine::Engine::new())
 }
 
+/// Keep the exact revision used by the compiler until the CLI renders the error.
+pub struct CompilationFailure {
+    pub error: Box<lemma_engine::Error>,
+    pub(crate) sources: BTreeMap<String, Arc<str>>,
+}
+
+/// Enrich source spans, related locations and edits using the exact documents compiled.
+pub(crate) fn located(
+    error: &lemma_engine::Error,
+    documents: &[(&str, &str)],
+) -> (crate::diagnostics::Diagnostics<serde_json::Value>, String) {
+    let locate = |at: &lemma_engine::Span, source: &mut serde_json::Value| {
+        let file = &at.file;
+        if let Some((_, text)) = documents.iter().find(|(label, _)| *label == file) {
+            let pos = crate::lsp::diagnostics::byte_offset_to_position(text, at.start);
+            let (line, column) = (pos.line + 1, pos.character + 1);
+            source["line"] = line.into();
+            source["column"] = column.into();
+            format!("{file}:{line}:{column}")
+        } else {
+            format!("{file}:{}..{}", at.start, at.end)
+        }
+    };
+    let mut messages = Vec::new();
+    let mut items = Vec::new();
+    for issue in crate::diagnostics::unique(error.diagnostics()) {
+        let mut item = serde_json::json!(&issue);
+        if let Some(at) = &issue.source {
+            messages.push(format!(
+                "{}: {}",
+                locate(at, &mut item["source"]),
+                issue.summary()
+            ));
+            for (i, related) in issue.related.iter().enumerate() {
+                let prefix = locate(&related.source, &mut item["related"][i]["source"]);
+                messages.push(format!("{prefix}: {}", related.label));
+            }
+        } else {
+            messages.push(issue.to_string());
+        }
+        for (i, edit) in issue.suggestions.iter().enumerate() {
+            locate(&edit.source, &mut item["suggestions"][i]["source"]);
+        }
+        items.push(item);
+    }
+    (
+        crate::diagnostics::Diagnostics { diagnostics: items },
+        messages.join("\n"),
+    )
+}
+
+impl CompilationFailure {
+    pub(crate) fn located(&self) -> (crate::diagnostics::Diagnostics<serde_json::Value>, String) {
+        let documents = self
+            .sources
+            .iter()
+            .map(|(label, text)| (label.as_str(), text.as_ref()))
+            .collect::<Vec<_>>();
+        crate::workspace::located(&self.error, &documents)
+    }
+
+    pub(crate) fn new(engine: &lemma_engine::Engine, error: lemma_engine::Error) -> Self {
+        let sources = engine
+            .specs()
+            .chain(engine.test_specs())
+            .map(|spec| (spec.location.file.clone(), spec.source.clone()))
+            .collect();
+        Self {
+            error: Box::new(error),
+            sources,
+        }
+    }
+
+    pub(crate) fn parse(error: lemma_engine::ParseError, text: &str) -> Self {
+        let sources = error
+            .location()
+            .map(|at| (at.source_type.to_string(), Arc::from(text)))
+            .into_iter()
+            .collect();
+        Self {
+            error: Box::new(lemma_engine::Error::Parse(Box::new(error))),
+            sources,
+        }
+    }
+
+    pub(crate) fn rejected(
+        engine: &lemma_engine::Engine,
+        error: lemma_engine::Error,
+        label: &str,
+        text: &str,
+    ) -> Self {
+        let mut failure = Self::new(engine, error);
+        failure.sources.insert(label.into(), text.into());
+        failure
+    }
+}
+
+impl std::fmt::Display for CompilationFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.error.fmt(f)
+    }
+}
+
+impl std::fmt::Debug for CompilationFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.error.fmt(f)
+    }
+}
+
+impl std::error::Error for CompilationFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.error.as_ref())
+    }
+}
+
 pub(crate) fn compile_into(
     workdir: &Path,
     mut engine: lemma_engine::Engine,
 ) -> anyhow::Result<lemma_engine::Engine> {
-    load_documents(&mut engine, read_sources(workdir, &[])?).map_err(|errors| {
-        anyhow::anyhow!(
-            "{}",
-            errors
-                .iter()
-                .map(|error| format!("Error: {error}"))
-                .collect::<Vec<_>>()
-                .join("\n")
-        )
-    })?;
-    engine.validate().map_err(lemma_engine::Error::Multiple)?;
+    load_documents(&mut engine, read_sources(workdir, &[])?)?;
+    validate(&engine)?;
     Ok(engine)
+}
+
+pub(crate) fn validate(engine: &lemma_engine::Engine) -> Result<(), CompilationFailure> {
+    engine
+        .validate()
+        .map_err(|errors| CompilationFailure::new(engine, lemma_engine::Error::Multiple(errors)))
 }
 
 pub(crate) fn load_documents(
     engine: &mut lemma_engine::Engine,
     sources: Vec<(SourceType, String)>,
-) -> Result<(), Vec<lemma_engine::Error>> {
+) -> Result<(), CompilationFailure> {
     let mut errors = Vec::new();
+    let mut rejected = BTreeMap::new();
     for (origin, text) in sources {
         let label = origin.to_string();
         let document = (label.as_str(), text.as_str());
@@ -545,14 +658,16 @@ pub(crate) fn load_documents(
             SourceType::Volatile => unreachable!("BUG: a disk source must have a path"),
         };
         if let Err(error) = result {
+            rejected.insert(label, Arc::from(text));
             errors.push(error);
         }
     }
     if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(errors)
+        return Ok(());
     }
+    let mut failure = CompilationFailure::new(engine, lemma_engine::Error::Multiple(errors));
+    failure.sources.extend(rejected);
+    Err(failure)
 }
 
 pub(crate) fn read_sources(

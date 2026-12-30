@@ -1,72 +1,30 @@
 defmodule Lemma.EngineError do
-  @moduledoc """
-  A diagnostic returned by the compiler, registry or evaluator. Source locations
-  retain string keys and may identify a parser location or a byte span.
-  """
+  @moduledoc "A diagnostic from the engine. Source ranges use UTF-8 byte offsets."
 
   @type t :: %__MODULE__{
-          kind: String.t(),
+          code: String.t(),
           message: String.t(),
-          suggestion: String.t() | nil,
-          book: String.t() | nil,
-          path: String.t() | nil,
-          spec: String.t() | nil,
-          registry_kind: String.t() | nil,
-          request_kind: String.t() | nil,
-          limit_name: String.t() | nil,
-          limit_value: String.t() | nil,
-          actual_value: String.t() | nil,
-          index: non_neg_integer() | nil,
           source: map() | nil,
-          first: map() | nil,
-          sources: [map()] | nil,
-          rules: [String.t()] | nil,
-          data: [String.t()] | nil,
-          errors: [map()] | nil
+          label: String.t() | nil,
+          help: String.t() | nil,
+          related: [map()],
+          suggestions: [map()],
+          details: map() | nil
         }
-  @enforce_keys [:kind, :message]
-  defstruct [
-    :kind,
-    :message,
-    :suggestion,
-    :book,
-    :path,
-    :spec,
-    :registry_kind,
-    :request_kind,
-    :limit_name,
-    :limit_value,
-    :actual_value,
-    :index,
-    :source,
-    :first,
-    :sources,
-    :rules,
-    :data,
-    :errors
-  ]
+
+  defstruct [:code, :message, :source, :label, :help, :related, :suggestions, :details]
 
   @spec from_map(map()) :: t()
-  def from_map(map) when is_map(map) do
+  def from_map(map) do
     %__MODULE__{
-      kind: Map.fetch!(map, "kind"),
+      code: Map.fetch!(map, "code"),
       message: Map.fetch!(map, "message"),
-      suggestion: Map.get(map, "suggestion"),
-      book: Map.get(map, "book"),
-      path: Map.get(map, "path"),
-      spec: Map.get(map, "spec"),
-      registry_kind: Map.get(map, "registry_kind"),
-      request_kind: Map.get(map, "request_kind"),
-      limit_name: Map.get(map, "limit_name"),
-      limit_value: Map.get(map, "limit_value"),
-      actual_value: Map.get(map, "actual_value"),
-      index: Map.get(map, "index"),
-      source: Map.get(map, "source"),
-      first: Map.get(map, "first"),
-      sources: Map.get(map, "sources"),
-      rules: Map.get(map, "rules"),
-      data: Map.get(map, "data"),
-      errors: Map.get(map, "errors")
+      source: Map.fetch!(map, "source"),
+      label: Map.fetch!(map, "label"),
+      help: Map.fetch!(map, "help"),
+      related: Map.fetch!(map, "related"),
+      suggestions: Map.fetch!(map, "suggestions"),
+      details: Map.get(map, "details")
     }
   end
 end

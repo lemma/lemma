@@ -72,7 +72,7 @@ rule r: i.j.x
     )
     .expect_err("`i.j` is `leaf` 2025-01-01, which has no `x`");
 
-    assert_eq!(err.to_string(),"pinned_walk.lemma:160..165: leaf effective 2025-01-01T00:00:00Z lacks x required by app effective 2026-06-01T00:00:00Z");
+    assert_eq!(err.to_string(),"pinned_walk.lemma:160..165: Spec 'leaf effective 2025-01-01T00:00:00Z' has no property 'x' required by 'app effective 2026-06-01T00:00:00Z'.");
 }
 
 #[test]
@@ -94,5 +94,5 @@ uses i: mid 2025-03-01 -> with j.x: 5
     )
     .expect_err("`j` in `i` is `leaf` 2025-01-01, which has no `x`");
 
-    assert_eq!(err.to_string(),"pinned_walk.lemma:155..166: unknown input x on leaf effective 2025-01-01T00:00:00Z. Did you mean `y`?");
+    assert_eq!(err.to_string(),"pinned_walk.lemma:155..166: Unknown input 'x' on leaf effective 2025-01-01T00:00:00Z. Did you mean `y`?");
 }

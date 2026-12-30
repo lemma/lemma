@@ -9,10 +9,12 @@ fn accept_and_reject_are_not_boolean_data_literals() {
         let code = format!("spec test\ndata flag: {keyword}");
         let err =
             document::plan_all(&mut Engine::new(), code.as_str()).expect_err("unknown identifier");
-        let lemma_engine::Error::Source { at, message } = err else {
+        let lemma_engine::Error::Source(issue) = err else {
             panic!("{err:?}")
         };
-        assert_eq!(message, format!("unknown type {keyword}"));
+        let at = issue.source.unwrap();
+        let message = issue.message;
+        assert_eq!(message, format!("Unknown data type '{keyword}'."));
         assert_eq!(&code[at.start..at.end], format!("data flag: {keyword}"));
     }
 }
@@ -23,10 +25,12 @@ fn accept_and_reject_are_not_boolean_rule_literals() {
         let code = format!("spec test\nrule r: {keyword}");
         let err =
             document::plan_all(&mut Engine::new(), code.as_str()).expect_err("unknown identifier");
-        let lemma_engine::Error::Source { at, message } = err else {
+        let lemma_engine::Error::Source(issue) = err else {
             panic!("{err:?}")
         };
-        assert_eq!(message, format!("test lacks {keyword} required by test"));
+        let at = issue.source.unwrap();
+        let message = issue.message;
+        assert_eq!(message, format!("Spec 'test' has no property '{keyword}'."));
         assert_eq!(&code[at.start..at.end], keyword);
     }
 }

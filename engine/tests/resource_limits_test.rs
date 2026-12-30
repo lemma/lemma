@@ -142,13 +142,11 @@ fn planning_limit(code: &str, name: &str, limits: ResourceLimits, message: &str)
     let Some(error) = compile_with_resources(code, name, &limits).err() else {
         panic!("expected a planning limit")
     };
-    let Error::Source {
-        at,
-        message: actual,
-    } = error
-    else {
+    let Error::Source(issue) = error else {
         panic!("{error:?}")
     };
+    let at = issue.source.unwrap();
+    let actual = issue.message;
     assert_eq!(actual, message);
     assert_eq!(at.file, "source-1.lemma");
     assert!(at.start < at.end && at.end <= code.len());

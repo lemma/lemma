@@ -1,6 +1,7 @@
 //! Book inputs have one request key. Every consumer gets a lazy argument.
 use super::{error, DataValue, Error, Form, Graph, Scope, Span};
 use crate::runtime::plan::types::clone_elem;
+use crate::DiagnosticKind as Code;
 use std::collections::BTreeMap;
 
 impl Graph {
@@ -98,6 +99,7 @@ impl Graph {
                 Form::Name(key) if scopes[key.0].storage == scopes[storage].parent => key,
                 _ => {
                     return Err(error(
+                        Code::InvalidBookInput,
                         at,
                         "book inputs require a configured row application",
                     ))
@@ -186,6 +188,7 @@ impl Graph {
         }
         if apps.is_empty() && !rows {
             return Err(error(
+                Code::InvalidBookInput,
                 at,
                 "book inputs require a configured row application",
             ));
@@ -196,7 +199,11 @@ impl Graph {
                 unreachable!("BUG: expected a resolved application")
             };
             if labels.contains(&label) {
-                return Err(error(at, "duplicate binding for book input"));
+                return Err(error(
+                    Code::DuplicateBinding,
+                    at,
+                    "duplicate binding for book input",
+                ));
             }
             labels.push(label);
             node.parts.push(arg);
@@ -256,7 +263,11 @@ impl Graph {
             .get(&root)
             .is_some_and(|e| e.values().any(|n| n == &name))
         {
-            return Err(error(at, format!("ambiguous book input {name}")));
+            return Err(error(
+                Code::AmbiguousInput,
+                at,
+                format!("ambiguous book input {name}"),
+            ));
         }
         let original = &self.nodes[self.roots[&(d, l)]];
         let mut parts = original.parts.clone();
@@ -267,12 +278,22 @@ impl Graph {
             }
             Form::Given(_, ty) => Form::Given((root, label), ty.as_ref().map(clone_elem)),
             Form::Rows(_) => Form::Rows((root, label)),
-            _ => return Err(error(at, "expected an external data declaration")),
+            _ => {
+                return Err(error(
+                    Code::InvalidBookInput,
+                    at,
+                    "expected an external data declaration",
+                ))
+            }
         };
         if marker.is_some() {
             if matches!(form, Form::Rows(_)) {
                 let Form::Items(ty) = &self.nodes[parts[0]].form else {
-                    return Err(error(at, "expected a list of input values"));
+                    return Err(error(
+                        Code::InvalidBookInput,
+                        at,
+                        "expected a list of input values",
+                    ));
                 };
                 parts = vec![self.push(at, Form::Items(clone_elem(ty)), vec![])];
             } else {

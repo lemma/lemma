@@ -1,5 +1,5 @@
 use crate::compiler::DecimalNumber;
-use chrono::{Datelike, Timelike};
+use jiff::civil::{Date, DateTime, ISOWeekDate, Time, Weekday};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
 use std::str::FromStr;
@@ -317,21 +317,33 @@ impl std::hash::Hash for DateTimeValue {
 }
 
 impl DateTimeValue {
+    pub(super) fn civil(&self) -> Option<DateTime> {
+        DateTime::new(
+            self.year.try_into().ok()?,
+            self.month.try_into().ok()?,
+            self.day.try_into().ok()?,
+            self.hour.try_into().ok()?,
+            self.minute.try_into().ok()?,
+            self.second.try_into().ok()?,
+            self.microsecond.checked_mul(1000)?.try_into().ok()?,
+        )
+        .ok()
+    }
+
     fn parse_iso_week(s: &str) -> Option<Self> {
-        let parts: Vec<&str> = s.split("-W").collect();
-        if parts.len() != 2 {
-            return None;
-        }
-        let iso_year: i32 = parts[0].parse().ok()?;
-        let week: u32 = parts[1].parse().ok()?;
+        let (year, number) = s.split_once("-W")?;
+        let iso_year: i32 = year.parse().ok()?;
+        let week: u32 = number.parse().ok()?;
         if week == 0 || week > 53 {
             return None;
         }
-        let date = chrono::NaiveDate::from_isoywd_opt(iso_year, week, chrono::Weekday::Mon)?;
+        let date = ISOWeekDate::new(iso_year.try_into().ok()?, week as i8, Weekday::Monday)
+            .ok()?
+            .date();
         Some(Self {
-            year: date.year(),
-            month: date.month(),
-            day: date.day(),
+            year: date.year().into(),
+            month: date.month() as u32,
+            day: date.day() as u32,
             hour: 0,
             minute: 0,
             second: 0,
@@ -410,76 +422,41 @@ impl fmt::Display for Value {
 // FromStr (single source of truth per type)
 // -----------------------------------------------------------------------------
 
-fn literal_microseconds(time: &impl Timelike) -> Result<u32, String> {
-    // Chrono represents second 60 as second 59 with an extra billion nanoseconds.
-    let nanos = time.nanosecond();
-    if nanos >= 1_000_000_000 {
-        return Err("Leap seconds are not supported".into());
-    }
-    Ok(nanos / 1_000)
-}
-
 impl std::str::FromStr for DateTimeValue {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        if let Ok(dt) = s.parse::<chrono::DateTime<chrono::FixedOffset>>() {
-            let timezone = TimezoneValue::from_offset_seconds(dt.offset().local_minus_utc())
-                .ok_or_else(|| format!("Invalid timezone offset in date: '{}'", s))?;
-            let microsecond = literal_microseconds(&dt)?;
-            return Ok(DateTimeValue {
-                year: dt.year(),
-                month: dt.month(),
-                day: dt.day(),
-                hour: dt.hour(),
-                minute: dt.minute(),
-                second: dt.second(),
-                microsecond,
-                timezone: Some(timezone),
-                granularity: DateGranularity::DateTime,
-            });
+        if let Some(week) = Self::parse_iso_week(s) {
+            return Ok(week);
         }
-        if let Ok(dt) = s.parse::<chrono::NaiveDateTime>() {
-            let microsecond = literal_microseconds(&dt)?;
-            return Ok(DateTimeValue {
-                year: dt.year(),
-                month: dt.month(),
-                day: dt.day(),
-                hour: dt.hour(),
-                minute: dt.minute(),
-                second: dt.second(),
-                microsecond,
-                timezone: None,
-                granularity: DateGranularity::DateTime,
-            });
-        }
-        if let Ok(d) = s.parse::<chrono::NaiveDate>() {
-            return Ok(DateTimeValue {
-                year: d.year(),
-                month: d.month(),
-                day: d.day(),
-                hour: 0,
-                minute: 0,
-                second: 0,
-                microsecond: 0,
-                timezone: None,
-                granularity: DateGranularity::Full,
-            });
-        }
-        if let Some(week_val) = Self::parse_iso_week(s) {
-            return Ok(week_val);
-        }
-        if let Ok(ym) = chrono::NaiveDate::parse_from_str(&format!("{}-01", s), "%Y-%m-%d") {
+        let (calendar, clock) = match s.split_once(['T', 't', ' ']) {
+            Some((date, time)) => (date, Some(time.parse::<TimeValue>()?)),
+            None => (s, None),
+        };
+        let month_only = clock.is_none() && calendar.len() == 7 && calendar.as_bytes()[4] == b'-';
+        let date = if month_only {
+            Date::strptime("%Y-%m-%d", format!("{calendar}-01"))
+        } else {
+            Date::strptime("%Y-%m-%d", calendar)
+        };
+        if let Ok(date) = date {
+            let time = clock.as_ref();
             return Ok(Self {
-                year: ym.year(),
-                month: ym.month(),
-                day: 1,
-                hour: 0,
-                minute: 0,
-                second: 0,
-                microsecond: 0,
-                timezone: None,
-                granularity: DateGranularity::YearMonth,
+                year: date.year().into(),
+                month: date.month() as u32,
+                day: date.day() as u32,
+                hour: time.map_or(0, |t| t.hour.into()),
+                minute: time.map_or(0, |t| t.minute.into()),
+                second: time.map_or(0, |t| t.second.into()),
+                microsecond: time.map_or(0, |t| t.microsecond),
+                timezone: clock.as_ref().and_then(|t| t.timezone.clone()),
+                granularity: if clock.is_some() {
+                    DateGranularity::DateTime
+                } else if month_only {
+                    DateGranularity::YearMonth
+                } else {
+                    DateGranularity::Full
+                },
             });
         }
         if let Ok(year) = s.parse::<i32>() {
@@ -536,14 +513,24 @@ impl std::str::FromStr for TimeValue {
             (trimmed, None)
         };
 
-        let time = chrono::NaiveTime::parse_from_str(time_text, "%H:%M:%S%.f")
-            .or_else(|_| chrono::NaiveTime::parse_from_str(time_text, "%H:%M"))
+        // A leap second must be rejected before civil time parsing can clamp it.
+        if let Some(seconds) = time_text.split(':').nth(2) {
+            let (whole, digits) = seconds.split_once('.').unwrap_or((seconds, ""));
+            if whole == "60" {
+                return Err("Leap seconds are not supported".into());
+            }
+            if digits.bytes().skip(6).any(|b| b != b'0') {
+                return Err("the seconds are not a whole number of microseconds".into());
+            }
+        }
+        let time = Time::strptime("%H:%M:%S%.f", time_text)
+            .or_else(|_| Time::strptime("%H:%M", time_text))
             .map_err(|_| format!("Invalid time format: '{s}'"))?;
         Ok(TimeValue {
             hour: time.hour() as u8,
             minute: time.minute() as u8,
             second: time.second() as u8,
-            microsecond: literal_microseconds(&time)?,
+            microsecond: time.subsec_nanosecond() as u32 / 1000,
             timezone,
         })
     }

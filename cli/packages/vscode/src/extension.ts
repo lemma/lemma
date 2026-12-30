@@ -1,7 +1,7 @@
 import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
-import { ExtensionContext, window, workspace } from "vscode";
+import { ExtensionContext, workspace } from "vscode";
 import {
   LanguageClient,
   LanguageClientOptions,
@@ -100,12 +100,8 @@ export function activate(context: ExtensionContext): void {
   );
   context.subscriptions.push(client);
 
-  void client.start().catch((err: unknown) => {
-    void window.showErrorMessage(
-      "Lemma LSP requires the `lemma` binary. Install via: npm install -g lemma or cargo install lemma"
-    );
-    console.error(err);
-  });
+  // LanguageClient already shows the launch error and links to the server output.
+  void client.start().catch((error: unknown) => console.error(error));
 }
 
 export function deactivate(): Thenable<void> | undefined {

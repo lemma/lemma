@@ -1,59 +1,6 @@
-use lemma_engine::{Error as EngineError, Span};
-
-#[derive(Debug, Clone)]
-pub struct Error {
-    pub location: Option<Span>,
-    pub message: String,
-}
-
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-pub fn diagnostics(error: EngineError) -> Vec<Error> {
-    let mut pending = vec![error];
-    let mut out = Vec::new();
-    while let Some(error) = pending.pop() {
-        let message = error.to_string();
-        let locations = match error {
-            EngineError::Multiple(errors) => {
-                pending.extend(errors.into_iter().rev());
-                continue;
-            }
-            EngineError::Parse(error) => error
-                .location()
-                .map(|s| Span {
-                    file: s.source_type.to_string(),
-                    start: s.span.start,
-                    end: s.span.end,
-                })
-                .into_iter()
-                .collect(),
-            EngineError::Source { at, .. }
-            | EngineError::DependencyGap { at, .. }
-            | EngineError::Registry { at, .. } => vec![at],
-            EngineError::MissingBook { at, .. } => at.into_iter().collect(),
-            EngineError::DuplicateSpec { first, second } => vec![first, second],
-            EngineError::Cycle(cycle) => cycle.sites,
-            _ => Vec::new(),
-        };
-        if locations.is_empty() {
-            out.push(Error {
-                message,
-                location: None,
-            });
-        } else {
-            out.extend(locations.into_iter().map(|location| Error {
-                message: message.clone(),
-                location: Some(location),
-            }));
-        }
-    }
-    out
-}
-use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, Position, Range};
+use super::workspace::FileDiagnostics;
+use lemma_engine::Diagnostic as Issue;
+use tower_lsp_server::ls_types::*;
 
 /// Convert a byte offset to an LSP Position (0-based line and UTF-16 code unit column).
 ///
@@ -74,14 +21,11 @@ pub(crate) fn byte_offset_to_position(text: &str, byte_offset: usize) -> Positio
         }
     }
 
-    // If offset points at a newline, treat as start of next line (LSP convention for spans that start at newline).
-    let (line, character) =
-        if clamped_offset < text.len() && text.as_bytes()[clamped_offset] == b'\n' {
-            (line + 1, 0)
-        } else {
-            let line_slice = &text[line_start_byte..clamped_offset];
-            (line, line_slice.encode_utf16().count() as u32)
-        };
+    // A span ending just before a line break must leave the break intact.
+    let character = text[line_start_byte..clamped_offset]
+        .trim_end_matches('\r')
+        .encode_utf16()
+        .count() as u32;
 
     Position { line, character }
 }
@@ -143,82 +87,123 @@ pub fn span_to_range(text: &str, start_byte: usize, end_byte: usize) -> Range {
     }
 }
 
-/// A safe default range anchored at the first character of the spec.
-///
-/// Used for errors that have no specific source span.
-fn default_range() -> Range {
-    Range {
-        start: Position {
-            line: 0,
-            character: 0,
-        },
-        end: Position {
-            line: 0,
-            character: 0,
-        },
+fn diagnostic(issue: &Issue, file: &FileDiagnostics, files: &[FileDiagnostics]) -> Diagnostic {
+    let range = issue
+        .source
+        .as_ref()
+        .map(|at| span_to_range(&file.text, at.start, at.end))
+        .unwrap_or_default();
+    let related: Vec<_> = issue
+        .related
+        .iter()
+        .filter_map(|site| {
+            let target = files.iter().find(|f| f.attribute == site.source.file)?;
+            Some(DiagnosticRelatedInformation {
+                location: Location::new(
+                    target.url.clone(),
+                    span_to_range(&target.text, site.source.start, site.source.end),
+                ),
+                message: site.label.clone(),
+            })
+        })
+        .collect();
+    let (code, mut data) = crate::diagnostics::kind(issue);
+    data["version"] = file.version.into();
+    if let Some(label) = &issue.label {
+        data["label"] = label.clone().into();
     }
-}
-
-/// Convert a single Error into an LSP Diagnostic.
-///
-/// The `text` parameter is the current editor buffer content, used to convert
-/// byte offsets to LSP positions.
-/// The `file_attribute` is the source identifier for the file being diagnosed,
-/// used to filter errors that belong to this file.
-pub fn single_error_to_diagnostic(error: &Error, text: &str) -> Diagnostic {
-    let range = if let Some(source) = error.location.as_ref() {
-        let start = source.start;
-        let end = source.end;
-        if start == 0 && end == 0 {
-            default_range()
-        } else {
-            span_to_range(text, start, end)
-        }
-    } else {
-        default_range()
-    };
-
-    let message = format!("{}", error);
-
+    if let Some(help) = &issue.help {
+        data["help"] = help.clone().into();
+    }
     Diagnostic {
         range,
         severity: Some(DiagnosticSeverity::ERROR),
-        code: None,
-        code_description: None,
-        source: Some("lemma".to_string()),
-        message,
-        related_information: None,
-        tags: None,
-        data: None,
+        code: Some(NumberOrString::String(code)),
+        source: Some("lemma".into()),
+        message: issue.summary().into_owned(),
+        related_information: (!related.is_empty()).then_some(related),
+        data: Some(data),
+        ..Default::default()
     }
 }
 
-/// Convert all Errors into LSP Diagnostics for a given file.
-///
-/// - `errors`: the errors to convert.
-/// - `text`: the current editor buffer content for the file being diagnosed.
-/// - `file_attribute`: the source identifier (filename) for the file being diagnosed.
-///   Only errors whose source location `attribute` matches this value are included.
-///   Errors without a source location are always included.
-pub fn errors_to_diagnostics(
-    errors: &[Error],
-    text: &str,
-    file_attribute: &str,
-) -> Vec<Diagnostic> {
-    let mut diagnostics = Vec::new();
+pub fn errors_to_diagnostics(file: &FileDiagnostics, files: &[FileDiagnostics]) -> Vec<Diagnostic> {
+    file.errors
+        .iter()
+        .filter(|issue| {
+            issue
+                .source
+                .as_ref()
+                .is_none_or(|at| at.file == file.attribute)
+        })
+        .map(|issue| diagnostic(issue, file, files))
+        .collect()
+}
 
-    for error in errors {
-        let belongs_to_file = match error.location.as_ref() {
-            Some(source) => source.file == file_attribute,
-            None => true,
-        };
-
-        if belongs_to_file {
-            diagnostics.push(single_error_to_diagnostic(error, text));
+/// Only offer edits obtained by validating the current buffers. Client data is
+/// used for matching a report, never as the source of a range or replacement.
+pub(super) fn quick_fixes(
+    params: &CodeActionParams,
+    files: &[FileDiagnostics],
+) -> CodeActionResponse {
+    let Some(file) = files.iter().find(|f| f.url == params.text_document.uri) else {
+        return Vec::new();
+    };
+    let mut actions = Vec::new();
+    for issue in file
+        .errors
+        .iter()
+        .filter(|issue| !issue.suggestions.is_empty())
+    {
+        let d = diagnostic(issue, file, files);
+        let requested = params.range;
+        if !(position_within_range(requested.start, &d.range)
+            || position_within_range(d.range.start, &requested)
+            || requested == d.range)
+        {
+            continue;
+        }
+        if !params.context.diagnostics.is_empty()
+            && !params.context.diagnostics.iter().any(|item| {
+                item.source == d.source
+                    && item.range == d.range
+                    && item.code == d.code
+                    && item.data.as_ref().is_none_or(|data| {
+                        data.get("version")
+                            == d.data.as_ref().and_then(|current| current.get("version"))
+                    })
+            })
+        {
+            continue;
+        }
+        for edit in &issue.suggestions {
+            let Some(target) = files.iter().find(|f| f.attribute == edit.source.file) else {
+                continue;
+            };
+            let text_edit = TextEdit::new(
+                span_to_range(&target.text, edit.source.start, edit.source.end),
+                edit.replacement.clone(),
+            );
+            let document = TextDocumentEdit {
+                text_document: OptionalVersionedTextDocumentIdentifier {
+                    uri: target.url.clone(),
+                    version: target.version,
+                },
+                edits: vec![OneOf::Left(text_edit)],
+            };
+            actions.push(CodeActionOrCommand::CodeAction(CodeAction {
+                title: edit.message.clone(),
+                kind: Some(CodeActionKind::QUICKFIX),
+                diagnostics: Some(vec![d.clone()]),
+                edit: Some(WorkspaceEdit {
+                    document_changes: Some(DocumentChanges::Edits(vec![document])),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }));
         }
     }
-
-    diagnostics
+    actions
 }
 
 #[cfg(test)]
@@ -294,9 +279,6 @@ mod tests {
             if !text.is_char_boundary(offset) {
                 continue;
             }
-            if text.as_bytes().get(offset) == Some(&b'\n') {
-                continue;
-            }
             let position = byte_offset_to_position(text, offset);
             assert_eq!(
                 position_to_byte_offset(text, position),
@@ -335,9 +317,22 @@ mod tests {
     }
 
     #[test]
+    fn replacement_preserves_line_breaks() {
+        for newline in ["\n", "\r\n"] {
+            let text = format!("rule pay: hourz{newline}rule tax: pay * 0.1");
+            let range = span_to_range(&text, 10, 15);
+            assert_eq!(range.end, Position::new(0, 15));
+            assert_eq!(
+                &text[position_to_byte_offset(&text, range.end)..][..newline.len()],
+                newline
+            );
+        }
+    }
+
+    #[test]
     fn span_to_range_single_line() {
         let text = "spec test\ndata x: 10";
-        let range = span_to_range(text, 9, 20);
+        let range = span_to_range(text, 10, text.len());
         assert_eq!(range.start.line, 1);
         assert_eq!(range.start.character, 0);
         assert_eq!(range.end.line, 1);
@@ -347,61 +342,59 @@ mod tests {
     #[test]
     fn span_to_range_multiline() {
         let text = "spec test\ndata x: 10\nrule y: 20";
-        let range = span_to_range(text, 9, 32);
+        let range = span_to_range(text, 10, text.len());
         assert_eq!(range.start.line, 1);
         assert_eq!(range.start.character, 0);
         assert_eq!(range.end.line, 2);
         assert_eq!(range.end.character, 10);
     }
 
+    fn file(errors: Vec<Issue>) -> FileDiagnostics {
+        FileDiagnostics {
+            url: "file:///test.lemma".parse().unwrap(),
+            text: "spec test".into(),
+            attribute: "test.lemma".into(),
+            version: Some(1),
+            errors,
+        }
+    }
+
     #[test]
     fn errors_to_diagnostics_with_multiple_errors() {
-        let error1 = Error {
-            message: "limit_a".into(),
-            location: None,
-        };
-        let error2 = Error {
-            message: "limit_b".into(),
-            location: None,
-        };
-        let diagnostics =
-            errors_to_diagnostics(&[error1, error2], "spec test\ndata x: 10", "test.lemma");
-        assert_eq!(diagnostics.len(), 2);
+        let issues = lemma_engine::Error::Multiple(vec![
+            lemma_engine::Error::invalid_argument("Expected a date", Some("now")),
+            lemma_engine::Error::invalid_argument("Expected a number", Some("quantity")),
+        ])
+        .diagnostics();
+        let items = errors_to_diagnostics(&file(issues), &[]);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].data.as_ref().unwrap()["details"]["path"], "now");
     }
 
     #[test]
     fn errors_to_diagnostics_filters_by_file_attribute() {
-        let error_in_file = Error {
-            message: "bad syntax".into(),
-            location: Some(Span {
-                file: "file_a.lemma".into(),
-                start: 0,
-                end: 8,
-            }),
-        };
-        let error_in_other_file = Error {
-            message: "also bad".into(),
-            location: Some(Span {
-                file: "file_b.lemma".into(),
-                start: 0,
-                end: 5,
-            }),
-        };
-        let text = "spec test";
-        let diagnostics =
-            errors_to_diagnostics(&[error_in_file, error_in_other_file], text, "file_a.lemma");
-        assert_eq!(diagnostics.len(), 1);
-        assert!(diagnostics[0].message.contains("bad syntax"));
+        let issues = ["test.lemma", "billing.lemma"].map(|name| {
+            Issue::at_source(
+                lemma_engine::DiagnosticKind::Parsing,
+                lemma_engine::Span {
+                    file: name.into(),
+                    start: 0,
+                    end: 4,
+                },
+                "Expected a spec name",
+            )
+        });
+        let items = errors_to_diagnostics(&file(issues.into()), &[]);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].message, "Expected a spec name");
     }
 
     #[test]
     fn errors_keep_error_severity() {
-        let error = Error {
-            message: "limit_a".into(),
-            location: None,
-        };
-        let diagnostics = errors_to_diagnostics(&[error], "spec test", "test.lemma");
-        assert_eq!(diagnostics.len(), 1);
-        assert_eq!(diagnostics[0].severity, Some(DiagnosticSeverity::ERROR));
+        let issues =
+            lemma_engine::Error::invalid_argument("Expected a date", Some("now")).diagnostics();
+        let items = errors_to_diagnostics(&file(issues), &[]);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].severity, Some(DiagnosticSeverity::ERROR));
     }
 }

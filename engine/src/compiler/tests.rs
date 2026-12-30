@@ -213,7 +213,10 @@ fn rejects_unknown_names_duplicate_bindings_and_invalid_arithmetic() {
         RETURN.replace("income: local_tax.net", "net: 13"),
     ] {
         match artifact(&text) {
-            Err(Error::Source { at, .. }) => assert!(at.start < at.end && at.end <= text.len()),
+            Err(Error::Source(issue)) => {
+                let at = issue.source.unwrap();
+                assert!(at.start < at.end && at.end <= text.len())
+            }
             Err(e) => panic!("unexpected error {e:?}"),
             Ok(_) => panic!("accepted invalid calculation"),
         }
@@ -703,9 +706,8 @@ fn selected_version_is_inclusive_and_missing_versions_are_errors() {
             &ResourceLimits::representation(),
         )
     };
-    assert!(matches!(select(0), Err(Error::Source { .. })));
-    let date = |year| chrono::NaiveDate::from_ymd_opt(year, 1, 1).expect("January 1");
-    let boundary = (date(2025) - date(1)).num_microseconds().expect("in range") as u64;
+    assert!(matches!(select(0), Err(Error::Source(_))));
+    let boundary = date(2025, 1);
     for (instant, want) in [(boundary - 1, 40), (boundary, 50)] {
         let p = load_saved(
             &select(instant)
@@ -797,7 +799,7 @@ rule deduction: 0
 fn invalid_conditional_types_are_located() {
     for clause in ["unless 5 then 2", "unless true then \"exempt\""] {
         let source = format!("spec annual_return\nrule amount: 0\n  {clause}");
-        assert!(matches!(artifact(&source), Err(Error::Source { .. })));
+        assert!(matches!(artifact(&source), Err(Error::Source(_))));
     }
 }
 
@@ -866,14 +868,17 @@ fn invalid_nested_bindings_point_to_the_source() {
         ),
         NESTED.replace("pricing.tariff.rate: agreed_rate", "pricing.amount.rate: 3"),
     ] {
-        assert!(matches!(artifact(&source), Err(Error::Source { .. })));
+        assert!(matches!(artifact(&source), Err(Error::Source(_))));
     }
 }
 
 fn date(year: i32, month: u32) -> u64 {
-    let origin = chrono::NaiveDate::from_ymd_opt(1, 1, 1).expect("origin");
-    let start = chrono::NaiveDate::from_ymd_opt(year, month, 1).expect("first day");
-    (start - origin).num_microseconds().expect("within range") as u64
+    let start = jiff::civil::Date::new(year.try_into().unwrap(), month.try_into().unwrap(), 1)
+        .expect("first day");
+    start
+        .at(0, 0, 0, 0)
+        .duration_since(jiff::civil::date(1, 1, 1).at(0, 0, 0, 0))
+        .as_micros() as u64
 }
 
 const TAX_YEAR: &str = "spec allowance
@@ -1159,11 +1164,11 @@ rule year_number: 2027 + 2";
             "tariff 2027\nrule amount: 50",
             "tariff 2026-12-31T22:00Z\nrule amount: 50"
         )),
-        Err(Error::Source { .. })
+        Err(Error::Source(_))
     ));
     assert!(matches!(
         artifact("spec annual_return\nrule instant: std.now"),
-        Err(Error::Source { .. })
+        Err(Error::Source(_))
     ));
 }
 
@@ -1180,15 +1185,15 @@ rule offset: (began - 2026-03-29) / 1 second";
         answer
             .date(label(&p, "began"))
             .expect("UTC start")
-            .to_rfc3339(),
-        "2026-03-29T00:00:00+00:00"
+            .to_string(),
+        "2026-03-29T00:00:00Z"
     );
     assert_eq!(
         answer
             .date(label(&p, "finished"))
             .expect("UTC end")
-            .to_rfc3339(),
-        "2026-03-29T03:00:00+00:00"
+            .to_string(),
+        "2026-03-29T03:00:00Z"
     );
     assert_eq!(
         answer.date(label(&p, "hours")),
@@ -1199,7 +1204,7 @@ rule offset: (began - 2026-03-29) / 1 second";
     for expr in ["began + finished", "began * 2", "began is 1 day"] {
         assert!(matches!(
             artifact(&format!("{text}\nrule invalid: {expr}")),
-            Err(Error::Source { .. })
+            Err(Error::Source(_))
         ));
     }
 }
@@ -1608,7 +1613,7 @@ spec annual_return
 data filed: number
 uses tariff -> effective filed
 rule total: tariff.amount";
-    assert!(matches!(artifact(source), Err(Error::Source { .. })));
+    assert!(matches!(artifact(source), Err(Error::Source(_))));
 }
 
 #[test]
@@ -1618,8 +1623,8 @@ fn datetime_literals_cannot_silently_discard_a_fraction() {
     let p = load(artifact(&source.replace("1234567", "123456")).expect("whole microseconds"));
     let answer = p.evaluate(Input::default()).expect("instant");
     assert_eq!(
-        answer.date(label(&p, "filed")).expect("date").to_rfc3339(),
-        "2026-03-29T00:00:00.123456+00:00"
+        answer.date(label(&p, "filed")).expect("date").to_string(),
+        "2026-03-29T00:00:00.123456Z"
     );
 }
 
@@ -1641,9 +1646,11 @@ fn the_root_and_two_imports_fit_exactly_three_scopes() {
         )
     };
     compile_return(3).expect("one scope per tax instance and the root");
-    let Err(Error::Source { at, message }) = compile_return(2) else {
+    let Err(Error::Source(issue)) = compile_return(2) else {
         panic!("expected the second tax instance to exceed the limit");
     };
+    let at = issue.source.unwrap();
+    let message = issue.message;
     assert_eq!(
         message,
         "expanded calculation exceeds configured size limits"
@@ -1665,9 +1672,11 @@ data lines: line list
 rule total: lines -> sum price
 uses charge: line
 rule fees: charge list -> add price: 5 -> sum gross";
-    let Err(Error::Source { at, message }) = artifact(source) else {
+    let Err(Error::Source(issue)) = artifact(source) else {
         panic!("expected an open field on the added row");
     };
+    let at = issue.source.unwrap();
+    let message = issue.message;
     assert_eq!(message, "fees row 1 leaves rate open");
     assert!(source[at.start..at.end].contains("add price: 5"));
     assert!(matches!(
@@ -1698,7 +1707,7 @@ fn specialization_respects_the_hosts_expansion_limits() {
             },
             &limits,
         );
-        assert!(matches!(result, Err(Error::Source { .. })));
+        assert!(matches!(result, Err(Error::Source(_))));
     }
 }
 
@@ -1802,8 +1811,9 @@ rule elapsed: (end - start) / 1 hour";
     assert_eq!(integer(&a, label(&p, "year")), 2027);
     assert_eq!(integer(&a, label(&p, "amount")), 10);
     let invalid = source.replace("default 10", "default 9");
-    assert!(matches!(artifact(&invalid),Err(Error::Source{at,message})
-        if invalid[at.start..at.end].contains("amount") && message.contains("fallback")));
+    assert!(
+        matches!(artifact(&invalid),Err(Error::Source(issue)) if issue.source.as_ref().is_some_and(|at| invalid[at.start..at.end].contains("amount")) && issue.message.contains("fallback"))
+    );
     let mut below = Input::default();
     below.supply(
         p.key(&[Segment::Member("amount".into())]).expect("amount"),
@@ -2556,8 +2566,8 @@ rule result: 0 unless timely and after then 1";
     };
     let a = run(date(2024, 3));
     assert_eq!(
-        a.date(label(&p, "earlier")).expect("leap day").to_rfc3339(),
-        "2024-02-29T00:00:00+00:00"
+        a.date(label(&p, "earlier")).expect("leap day").to_string(),
+        "2024-02-29T00:00:00Z"
     );
     assert_eq!(integer(&a, label(&p, "elapsed")), 48);
     assert_eq!(integer(&a, label(&p, "result")), 1);
@@ -2666,14 +2676,15 @@ rule fraction: now + 1.5 month";
         assert_eq!(
             a.date(label(&p, "shifted"))
                 .expect("next month")
-                .to_rfc3339(),
-            format!("{expected}T00:00:00.000001+00:00")
+                .to_string(),
+            format!("{expected}T00:00:00.000001Z")
         );
         if day == 29 {
             assert_eq!(
                 a.date(label(&p, "next_year"))
                     .expect("next year")
-                    .date_naive()
+                    .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                    .date()
                     .to_string(),
                 "2025-02-28"
             );
@@ -2880,7 +2891,7 @@ data weight: measure
   -> unit kilo: 1000 gram
 rule result: 1 per_meter";
     assert!(
-        matches!(artifact(source),Err(Error::Source{message,..}) if message.contains("ambiguous factor kilo"))
+        matches!(artifact(source),Err(Error::Source(issue)) if issue.message.contains("ambiguous factor kilo"))
     );
     let qualified = source.replace("kilo / meter", "mass.kilo / meter");
     let p = load_saved(
@@ -3495,8 +3506,8 @@ rule due: deadlines -> last";
                 assert!(matches!(a.outcome(l), Some(Outcome::Violation(_))));
             } else {
                 assert_eq!(
-                    a.date(l).expect("last instant").to_rfc3339(),
-                    "9999-12-31T23:59:59.999999+00:00"
+                    a.date(l).expect("last instant").to_string(),
+                    "9999-12-30T22:00:00.999999Z"
                 );
             }
         }
@@ -3985,9 +3996,11 @@ fn closed_primitive_failures_are_reported_before_requests() {
         ("income + (3 / 0)", "3 / 0", division),
     ] {
         let source = format!("spec annual_return\ndata income: number\nrule net: {expr}");
-        let Err(Error::Source { at, message }) = artifact(&source) else {
+        let Err(Error::Source(issue)) = artifact(&source) else {
             panic!("expected a planning error for {expr}")
         };
+        let at = issue.source.unwrap();
+        let message = issue.message;
         assert_eq!(message, expected, "{expr}");
         assert_eq!(&source[at.start..at.end], offending);
     }
@@ -4083,7 +4096,7 @@ rule result: (large -> find 30).price",
         64
     );
     let read = nested.replace("price > 40", "price > district.zone");
-    assert!(matches!(artifact(&read),Err(Error::Source{message,..}) if message.contains("zone")));
+    assert!(matches!(artifact(&read),Err(Error::Source(issue)) if issue.message.contains("zone")));
 }
 
 #[test]
@@ -4230,7 +4243,7 @@ rule result: bracket.price";
     assert!(matches!(artifact(src),Err(Error::Cycle(sites)) if sites.len()==2));
     assert!(matches!(
         artifact(&src.replace("parts: bracket", "parts: 12")),
-        Err(Error::Source { .. })
+        Err(Error::Source(_))
     ));
 }
 
@@ -4360,11 +4373,11 @@ rule result: year.benefit";
             n
         );
     }
-    let Err(Error::Source { message, .. }) =
-        artifact(&source.replace("payroll 2026", "payroll 2026-07-01"))
+    let Err(Error::Source(issue)) = artifact(&source.replace("payroll 2026", "payroll 2026-07-01"))
     else {
         panic!("missing allowance")
     };
+    let message = issue.message;
     for value in ["levy", "allowance", "payroll", "2026-01-01", "2026-07-01"] {
         assert!(message.contains(value), "{message}");
     }
@@ -4442,7 +4455,7 @@ data rates: tariff list
 rule result: rates -> count";
     artifact(source).expect("distinct amounts");
     assert!(
-        matches!(artifact(&source.replace("2000 cent","1000 cent")), Err(Error::Source {message,..}) if message.contains("overlapping"))
+        matches!(artifact(&source.replace("2000 cent","1000 cent")), Err(Error::Source(issue)) if issue.message.contains("overlapping"))
     );
 }
 
@@ -4510,9 +4523,10 @@ fn long_unless_chains_keep_priority_and_only_demand_visited_guards() {
 #[test]
 fn written_keys_compare_normalized_numbers_across_rows() {
     let source = TARIFFS.replace("code: 20,", "code: 10.00,");
-    let Err(Error::Source { message, .. }) = artifact(&source) else {
+    let Err(Error::Source(issue)) = artifact(&source) else {
         panic!("equivalent tariff codes must conflict");
     };
+    let message = issue.message;
     assert_eq!(message, "duplicate or overlapping literal key");
 }
 
@@ -4542,7 +4556,7 @@ fn direct_plan_checks_the_source_and_preserves_explanations() {
     assert!(!answer.explain(result).unwrap().expect("reads").is_empty());
     assert!(matches!(
         build("spec annual_return\nrule amount: 1 / 0"),
-        Err(Error::Source { .. })
+        Err(Error::Source(_))
     ));
 }
 

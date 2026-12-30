@@ -31,7 +31,7 @@ uses lemma units
 data a: 1 week
 data b: 1 month
 rule total: a + b"#;
-    document::expect_plan_error(code, "Cannot add unrelated measure types");
+    document::expect_plan_error(code, "Cannot add unrelated measures");
 }
 
 #[test]

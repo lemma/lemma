@@ -8,15 +8,18 @@ use crate::compiler::parsing::{
     UsesBinding, UsesBindingRhs,
 };
 use crate::runtime::Span;
-use chrono::NaiveDate;
+use crate::DiagnosticKind as Code;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 fn missing_row_import(at: &Span, name: &str) -> Error {
-    error(
-        at,
-        format!("Unknown list element {name}. Declare uses {name} or use its local import name."),
-    )
+    let mut issue = crate::Diagnostic::at_source(
+        Code::UnknownListElement,
+        at.clone(),
+        format!("Unknown list element {name}."),
+    );
+    issue.help = Some(format!("Declare uses {name} or use its local import name."));
+    issue.into()
 }
 
 pub(super) fn span(source: &Source) -> Span {
@@ -30,29 +33,26 @@ pub(super) fn span(source: &Source) -> Span {
 pub(super) use crate::runtime::END_OF_DATES as END;
 
 pub(super) fn instant(t: &DateTimeValue, at: &Span) -> Result<u64, Error> {
-    let date = NaiveDate::from_ymd_opt(t.year, t.month, t.day)
-        .and_then(|d| d.and_hms_micro_opt(t.hour, t.minute, t.second, t.microsecond))
-        .ok_or_else(|| error(at, "invalid selection date"))?;
+    let date = t
+        .civil()
+        .ok_or_else(|| error(Code::InvalidSelection, at, "invalid selection date"))?;
     let offset = t
         .timezone
         .as_ref()
         .map_or(0, |z| i64::from(z.offset_minutes));
-    instant_at(date, offset).map_err(|message| error(at, message))
+    instant_at(date, offset).map_err(|message| error(Code::InvalidSelection, at, message))
 }
 
-pub(super) fn instant_at(date: chrono::NaiveDateTime, offset: i64) -> Result<u64, &'static str> {
-    if date.and_utc().timestamp_subsec_nanos() >= 1_000_000_000
-        || !date.and_utc().timestamp_subsec_nanos().is_multiple_of(1000)
-    {
+pub(super) fn instant_at(date: jiff::civil::DateTime, offset: i64) -> Result<u64, &'static str> {
+    if date.subsec_nanosecond() % 1000 != 0 {
         return Err("selection requires a date with microsecond precision");
     }
-    let origin = NaiveDate::from_ymd_opt(1, 1, 1).expect("BUG: valid origin");
-    let micros = (date - origin.and_time(chrono::NaiveTime::MIN))
-        .num_microseconds()
-        .and_then(|n| n.checked_sub(offset * 60_000_000))
-        .and_then(|n| u64::try_from(n).ok())
-        .filter(|n| *n < END);
-    micros.ok_or("selection date outside the supported range")
+    u64::try_from(
+        date.duration_since(crate::runtime::ORIGIN).as_micros() - i128::from(offset) * 60_000_000,
+    )
+    .ok()
+    .filter(|n| *n < END)
+    .ok_or("selection date outside the supported range")
 }
 
 #[derive(Clone)]
@@ -155,8 +155,8 @@ fn unknown_spec(
     consumer: Option<&LemmaSpec>,
 ) -> Error {
     let message = match consumer {
-        Some(owner) => format!("unknown spec {name} required by {}", owner.name),
-        None => format!("unknown spec {name}"),
+        Some(owner) => format!("Spec '{}' requires the unknown spec '{name}'.", owner.name),
+        None => format!("Unknown spec '{name}'."),
     };
     if let Some(book) = book {
         if !book_catalog(catalog, Some(book))
@@ -167,16 +167,19 @@ fn unknown_spec(
                 at: at.cloned(),
                 book: book.to_owned(),
                 name: name.to_owned(),
-                message: if at.is_some() {
-                    message
-                } else {
-                    format!("{message} in {book}")
-                },
+                message: format!("Book '{book}' is not loaded. Load it to use spec '{name}'."),
             };
         }
     }
     match at {
-        Some(at) => error(at, message),
+        Some(at) => error(
+            Code::UnknownSpec {
+                book: book.map(str::to_owned),
+                spec: name.to_owned(),
+            },
+            at,
+            message,
+        ),
         None => Error::SpecNotFound {
             book: book.map(str::to_owned),
             name: name.to_owned(),
@@ -209,8 +212,8 @@ fn select<'a>(
                 .expect("BUG: an undated dependency covers every instant");
             let owner = &spec.name;
             let message = match spec.effective_from.as_ref() {
-                None => format!("'{owner}' depends on '{name}', but '{owner}' has no effective date and the first '{name}' starts at {start}"),
-                Some(date) => format!("'{owner}' starts at {date}, but no version of '{name}' is active until {start}"),
+                None => format!("'{owner}' depends on '{name}', but '{owner}' has no effective date and the first '{name}' starts at {start}."),
+                Some(date) => format!("'{owner}' starts at {date}, but no version of '{name}' is active until {start}."),
             };
             return Err(Error::DependencyGap {
                 at: at.clone(),
@@ -218,10 +221,18 @@ fn select<'a>(
                 suggestion: format!("Give '{owner}' an effective_from on or after {start}, or add a '{name}' without effective_from."),
             });
         }
-        return Err(error(at, format!("no effective version of {name}")));
+        return Err(error(
+            Code::NoEffectiveVersion,
+            at,
+            format!("no effective version of {name}"),
+        ));
     };
     if spec.declaration.test_suite && (parent.is_some() || consumer.is_some()) {
-        return Err(error(at, format!("Test spec '{name}' cannot be imported")));
+        return Err(error(
+            Code::InvalidImport,
+            at,
+            format!("Test spec '{name}' cannot be imported"),
+        ));
     }
     let mut scope = Scope::new(
         &spec.declaration,
@@ -242,6 +253,13 @@ fn select<'a>(
     Ok(scope)
 }
 
+pub(super) fn properties(spec: &LemmaSpec) -> impl Iterator<Item = (&String, &Source)> {
+    spec.data
+        .iter()
+        .map(|d| (&d.reference.name, &d.source_location))
+        .chain(spec.rules.iter().map(|r| (&r.name, &r.source_location)))
+}
+
 impl<'a> Scope<'a> {
     pub fn new(
         spec: &'a LemmaSpec,
@@ -252,14 +270,26 @@ impl<'a> Scope<'a> {
         key: u64,
     ) -> Result<Self, Error> {
         let mut labels = BTreeMap::new();
-        for (i, (name, loc)) in spec
-            .data
-            .iter()
-            .map(|d| (&d.reference.name, &d.source_location))
-            .chain(spec.rules.iter().map(|r| (&r.name, &r.source_location)))
-            .enumerate()
-        {
+        for (i, (name, loc)) in properties(spec).enumerate() {
             if let Some(first) = labels.insert(name.as_str(), i) {
+                let original = match spec.data.get(first) {
+                    Some(data) => &data.source_location,
+                    None => &spec.rules[first - spec.data.len()].source_location,
+                };
+                let (original, loc) = if loc.span.start < original.span.start {
+                    (loc, original)
+                } else {
+                    (original, loc)
+                };
+                let mut issue = crate::Diagnostic::duplicate(
+                    Code::DuplicateProperty {
+                        spec: spec.name.clone(),
+                        property: name.clone(),
+                    },
+                    span(original),
+                    span(loc),
+                    format!("Property '{name}' is already declared."),
+                );
                 if let Some(DataValue::Import { spec_ref, .. }) =
                     spec.data.get(first).map(|d| &d.value)
                 {
@@ -267,10 +297,11 @@ impl<'a> Scope<'a> {
                         && spec_ref.book.is_none()
                         && spec_ref.effective.is_none()
                     {
-                        return Err(error(&span(loc),format!("duplicate member {name}. Rename the import to 'uses {name}_spec: {name}'.")));
+                        issue.help =
+                            Some(format!("Rename the import to 'uses {name}_spec: {name}'."));
                     }
                 }
-                return Err(error(&span(loc), format!("duplicate member {name}")));
+                return Err(issue.into());
             }
         }
         Ok(Scope {
@@ -345,10 +376,33 @@ impl<'a> Scope<'a> {
     fn display_instant(micros: u64) -> String {
         crate::runtime::date_at(micros.try_into().expect("BUG: supported date"))
             .expect("BUG: supported date")
-            .to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true)
+            .to_string()
+    }
+
+    pub(super) fn missing_input(&self, name: &str, at: &Span) -> Error {
+        let inputs = self.spec.data.iter().filter_map(|data| {
+            matches!(data.value, DataValue::Definition { .. })
+                .then_some(data.reference.name.as_str())
+        });
+        let message = if self.effective.is_some() {
+            format!("Unknown input '{name}' on {}.", self.identity())
+        } else {
+            format!("Unknown input '{name}'.")
+        };
+        let suggestion = super::lower::string_distance::closest_name(name, inputs);
+        crate::Diagnostic::unknown_input(name, suggestion, Some(at.clone()), message).into()
     }
 
     pub fn missing(&self, user: &Scope, member: &str, at: &Span) -> Error {
+        self.missing_property(user, member, at).into()
+    }
+
+    pub(super) fn missing_property(
+        &self,
+        user: &Scope,
+        member: &str,
+        at: &Span,
+    ) -> crate::Diagnostic {
         let period = user
             .window
             .or(self.window)
@@ -359,13 +413,20 @@ impl<'a> Scope<'a> {
                 format!(" for selections from {}{end}", Self::display_instant(start))
             })
             .unwrap_or_default();
-        error(
-            at,
-            format!(
-                "{} lacks {member} required by {}{period}",
-                self.identity(),
-                user.identity()
-            ),
+        let owner = self.identity();
+        let consumer = user.identity();
+        let message = if owner == consumer {
+            format!("Spec '{owner}' has no property '{member}'{period}.")
+        } else {
+            format!("Spec '{owner}' has no property '{member}' required by '{consumer}'{period}.")
+        };
+        crate::Diagnostic::at_source(
+            Code::UnknownProperty {
+                spec: self.spec.name.clone(),
+                property: member.into(),
+            },
+            at.clone(),
+            message,
         )
     }
 
@@ -635,15 +696,27 @@ fn assign_key(
             .get(field.name.as_str())
             .filter(|_| field.segments.is_empty())
         else {
-            return Err(error(&site, format!("unknown key field {}", field.name)));
+            return Err(error(
+                Code::InvalidListKey,
+                &site,
+                format!("unknown key field {}", field.name),
+            ));
         };
         if labels.contains(&label) {
-            return Err(error(&site, format!("duplicate key field {}", field.name)));
+            return Err(error(
+                Code::InvalidListKey,
+                &site,
+                format!("duplicate key field {}", field.name),
+            ));
         }
         labels.push(label);
     }
     if !child.fields.is_empty() && child.fields != labels {
-        return Err(error(&site, "a row definition has one key"));
+        return Err(error(
+            Code::InvalidListKey,
+            &site,
+            "a row definition has one key",
+        ));
     }
     child.fields = labels;
     Ok(())
@@ -696,6 +769,7 @@ fn add_child<'a>(
         depth += 1;
         if depth > resources.max_spec_dependency_depth {
             return Err(error(
+                Code::PlanningLimit,
                 at,
                 "spec dependency depth exceeds the configured limit",
             ));
@@ -706,6 +780,7 @@ fn add_child<'a>(
     let index = scopes.len();
     if *count > resources.max_expression_count || index >= resources.max_dag_specs {
         return Err(error(
+            Code::PlanningLimit,
             at,
             "expanded calculation exceeds configured size limits",
         ));
@@ -730,15 +805,22 @@ fn seal_path(
             .labels
             .get(segment.as_str())
             .and_then(|l| s.children.get(l))
-            .ok_or_else(|| error(at, format!("expected an imported instance at {segment}")))?;
+            .ok_or_else(|| {
+                error(
+                    Code::InvalidImport,
+                    at,
+                    format!("expected an imported instance at {segment}"),
+                )
+            })?;
     }
     let s = &scopes[owner];
     let field = *s
         .labels
         .get(path.name.as_str())
-        .ok_or_else(|| error(at, format!("unknown input {}", path.name)))?;
+        .ok_or_else(|| s.missing_input(&path.name, at))?;
     if s.fields.contains(&field) {
         return Err(error(
+            Code::InvalidListKey,
             at,
             "a template cannot bind a key field: the rows of a list differ in their key",
         ));
@@ -858,17 +940,25 @@ fn scalar_fallback(
         use crate::compiler::parsing::TypeConstraintCommand as Command;
         match c.command {
             Command::Add => {
-                return Err(error(&span(&c.source_location), "`-> add` requires a list"))
+                return Err(error(
+                    Code::InvalidList,
+                    &span(&c.source_location),
+                    "`-> add` requires a list",
+                ))
             }
             Command::Default => {}
             _ => continue,
         }
         let site = span(&c.source_location);
         let [crate::compiler::parsing::CommandArg::Literal(v)] = c.args.as_slice() else {
-            return Err(error(&site, "a fallback requires one literal"));
+            return Err(error(
+                Code::InvalidFallback,
+                &site,
+                "a fallback requires one literal",
+            ));
         };
         if fallback.is_some() {
-            return Err(error(&site, "duplicate fallback"));
+            return Err(error(Code::InvalidFallback, &site, "duplicate fallback"));
         }
         fallback = Some((v, site));
     }
@@ -971,6 +1061,7 @@ fn extend_selection_imports<'a>(
             let at = span(&input.source_location);
             if child == version {
                 return Err(error(
+                    Code::IncompatibleVersions,
                     &at,
                     format!("selected child list {name} cannot forward recursive rows"),
                 ));
@@ -983,6 +1074,7 @@ fn extend_selection_imports<'a>(
                     || scopes[raw].children.contains_key(&field) =>
                 {
                     return Err(error(
+                        Code::IncompatibleVersions,
                         &at,
                         format!("{name} cannot be both an input and a row list"),
                     ));
@@ -1014,12 +1106,14 @@ fn extend_selection_imports<'a>(
                 || alias != template(&scopes[raw], field)
             {
                 return Err(error(
+                    Code::IncompatibleVersions,
                     &at,
                     format!("selected child list {name} needs a common static template"),
                 ));
             }
             if !common_child_rows(&scopes[origin].spec.data[index], input, alias.is_some()) {
                 return Err(error(
+                    Code::IncompatibleVersions,
                     &at,
                     format!("selected child list {name} needs common literal rows"),
                 ));
@@ -1038,6 +1132,7 @@ fn extend_selection_imports<'a>(
             }
             if field < scopes[raw].spec.data.len() || scopes[raw].rows.contains_key(&field) {
                 return Err(error(
+                    Code::IncompatibleVersions,
                     &span(&input.source_location),
                     format!("{name} cannot be both an input and an imported instance"),
                 ));
@@ -1090,6 +1185,7 @@ fn collect_selection_inputs(
                     let field = *scopes[raw].labels.entry(name).or_insert(next);
                     if scopes[raw].children.contains_key(&field) {
                         return Err(error(
+                            Code::IncompatibleVersions,
                             &at,
                             format!("{name} cannot be both an input and an imported instance"),
                         ));
@@ -1104,6 +1200,7 @@ fn collect_selection_inputs(
                         pairs.push((scopes[raw].rows[&field], child));
                     } else if scopes[raw].rows.contains_key(&field) {
                         return Err(error(
+                            Code::IncompatibleVersions,
                             &at,
                             format!("{name} cannot be both an input and a row list"),
                         ));
@@ -1138,6 +1235,7 @@ fn collect_selection_inputs(
                         .and_then(|l| scopes[raw].children.get(l).map(|child| (l, child)))
                     else {
                         return Err(error(
+                            Code::IncompatibleVersions,
                             &at,
                             format!("selectable rows require matching imports for {name}"),
                         ));
@@ -1159,6 +1257,7 @@ fn collect_selection_inputs(
                             .any(|b| !other.iter().any(|v| v.path == b.path))
                     {
                         return Err(error(
+                            Code::IncompatibleVersions,
                             &at,
                             format!("selectable rows require matching bound paths for {name}"),
                         ));
@@ -1167,6 +1266,7 @@ fn collect_selection_inputs(
                 }
                 _ => {
                     return Err(error(
+                        Code::IncompatibleVersions,
                         &at,
                         format!("selectable rows need an input or static import at {name}"),
                     ))
@@ -1327,7 +1427,11 @@ pub(super) fn user_catalog(
                 .values()
                 .next()
                 .expect("BUG: a declared family has a version");
-            return Err(error(&first.location, "book lemma is reserved"));
+            return Err(error(
+                Code::ReservedBook,
+                &first.location,
+                "book lemma is reserved",
+            ));
         }
     }
     Ok(declarations)
@@ -1363,8 +1467,8 @@ fn variant_specs(
         }
         let at = span(&declaration.source_location);
         if list.is_some() {
-            return Err(error(&at,
-                "Use named import options for a spec list. Keys and field rows require one row type.",
+            return Err(error(Code::InvalidList, &at,
+                "Use named import options for a spec list. Keys and field rows require a single row spec.",
             ));
         }
         let mut row = LemmaSpec::new(format!("{VARIANT_PREFIX}{label}.{}", spec.name));
@@ -1394,22 +1498,32 @@ fn variant_specs(
             }
             if !matches!(command.command, Command::Option | Command::Options) {
                 return Err(error(
+                    Code::InvalidList,
                     &at,
                     "A spec list takes import names with -> option or -> options",
                 ));
             }
             if command.args.is_empty() {
                 return Err(error(
+                    Code::InvalidList,
                     &span(&command.source_location),
                     "Expected a local import name",
                 ));
             }
             for arg in &command.args {
                 let CommandArg::Label(name) = arg else {
-                    return Err(error(&at, "Expected a local import name"));
+                    return Err(error(
+                        Code::InvalidImport,
+                        &at,
+                        "Expected a local import name",
+                    ));
                 };
                 if !names.insert(name) {
-                    return Err(error(&at, format!("Duplicate spec list option {name}")));
+                    return Err(error(
+                        Code::DuplicateOption,
+                        &at,
+                        format!("Duplicate spec list option {name}"),
+                    ));
                 }
                 let import = spec
                     .data
@@ -1424,6 +1538,7 @@ fn variant_specs(
         }
         if names.is_empty() {
             return Err(error(
+                Code::InvalidList,
                 &at,
                 "A spec list needs at least one import name with -> option or -> options",
             ));
@@ -1469,7 +1584,11 @@ fn catalog(
         for spec in specs {
             let at = &lines[spec.start_line - 1];
             if spec.test_suite && !spec.rules.iter().any(|rule| rule.assertion) {
-                return Err(error(at, format!("Test spec '{}' has no tests", spec.name)));
+                return Err(error(
+                    Code::InvalidTest,
+                    at,
+                    format!("Test spec '{}' has no tests", spec.name),
+                ));
             }
             let date = spec
                 .effective_from
@@ -1485,12 +1604,17 @@ fn catalog(
                 .is_some_and(|first| first.declaration.test_suite != spec.test_suite)
             {
                 return Err(error(
+                    Code::ConflictingDeclaration,
                     at,
                     "A test spec and a production spec cannot share a name",
                 ));
             }
             let std::collections::btree_map::Entry::Vacant(slot) = versions.entry(date) else {
-                return Err(error(at, format!("duplicate version of {}", spec.name)));
+                return Err(error(
+                    Code::DuplicateVersion,
+                    at,
+                    format!("duplicate version of {}", spec.name),
+                ));
             };
             let variants = variant_specs(&spec, &book, &source, dependency)?;
             slot.insert(Arc::new(Spec {
@@ -1528,7 +1652,11 @@ pub(super) fn first_covered(
     root: Selection<'_>,
 ) -> Result<u64, Error> {
     if root.instant >= END {
-        return Err(error(program, "invalid selection instant"));
+        return Err(error(
+            Code::InvalidSelection,
+            program,
+            "invalid selection instant",
+        ));
     }
     let first = first_start(
         catalog,
@@ -1553,7 +1681,11 @@ pub(super) fn resolve_catalog<'a>(
     selection: RootSelection,
 ) -> Result<Vec<Scope<'a>>, Error> {
     if root.instant >= END {
-        return Err(error(program, "invalid selection instant"));
+        return Err(error(
+            Code::InvalidSelection,
+            program,
+            "invalid selection instant",
+        ));
     }
     let mut scopes = vec![select(
         catalog,
@@ -1567,7 +1699,11 @@ pub(super) fn resolve_catalog<'a>(
     let mut i = 0;
     let mut count = scopes[0].labels.len();
     if resources.max_dag_specs == 0 || count > resources.max_expression_count {
-        return Err(error(program, "root exceeds configured size limits"));
+        return Err(error(
+            Code::PlanningLimit,
+            program,
+            "root exceeds configured size limits",
+        ));
     }
     let mut configured = BTreeSet::new();
     let mut listed = BTreeSet::new();
@@ -1585,7 +1721,11 @@ pub(super) fn resolve_catalog<'a>(
         for (label, data) in imports.chain(fields) {
             let at = span(&data.source_location);
             if !data.reference.segments.is_empty() {
-                return Err(error(&at, "expected a local declaration"));
+                return Err(error(
+                    Code::InvalidBinding,
+                    &at,
+                    "expected a local declaration",
+                ));
             }
             let mut template = None;
             let mut follows = scopes[i].follows;
@@ -1682,10 +1822,17 @@ pub(super) fn resolve_catalog<'a>(
                         continue;
                     };
                     if name == "spec" {
-                        let storage = scopes[i]
-                            .variants
-                            .and_then(|m| m.get(&label))
-                            .ok_or_else(|| error(&at, "expected a spec list declaration"))?;
+                        let storage =
+                            scopes[i]
+                                .variants
+                                .and_then(|m| m.get(&label))
+                                .ok_or_else(|| {
+                                    error(
+                                        Code::InvalidList,
+                                        &at,
+                                        "expected a spec list declaration",
+                                    )
+                                })?;
                         let mut raw = Scope::new(
                             &storage.declaration,
                             scopes[i].book.clone(),
@@ -1719,12 +1866,14 @@ pub(super) fn resolve_catalog<'a>(
                             Help | Minimum | Maximum => (),
                             Option | Options => {
                                 return Err(error(
+                                    Code::InvalidList,
                                     &at,
                                     "options do not apply to a list of spec instances",
                                 ))
                             }
                             other => {
                                 return Err(error(
+                                    Code::InvalidList,
                                     &at,
                                     format!("{other} does not apply to a list of spec instances"),
                                 ))
@@ -1736,6 +1885,7 @@ pub(super) fn resolve_catalog<'a>(
                         .is_some_and(|body| !body.option_rows.is_empty())
                     {
                         return Err(error(
+                            Code::InvalidList,
                             &at,
                             "options do not apply to a list of spec instances",
                         ));
@@ -1744,6 +1894,7 @@ pub(super) fn resolve_catalog<'a>(
                     if !imported && name == &spec.name {
                         if list.as_ref().is_some_and(|body| !body.rows.is_empty()) {
                             return Err(error(
+                                Code::InvalidList,
                                 &at,
                                 format!(
                                     "self-list {} cannot have written rows",
@@ -1800,13 +1951,21 @@ pub(super) fn resolve_catalog<'a>(
                                 source_location,
                             } = row
                             else {
-                                return Err(error(&at, "expected named template rows"));
+                                return Err(error(
+                                    Code::InvalidList,
+                                    &at,
+                                    "expected named template rows",
+                                ));
                             };
                             let source = span(source_location);
                             for value in values {
                                 let crate::compiler::parsing::WithRhs::Reference { target } = value
                                 else {
-                                    return Err(error(&source, "expected a named use"));
+                                    return Err(error(
+                                        Code::InvalidImport,
+                                        &source,
+                                        "expected a named use",
+                                    ));
                                 };
                                 let alias = scopes[i]
                                     .labels
@@ -1821,6 +1980,7 @@ pub(super) fn resolve_catalog<'a>(
                                     })
                                     .ok_or_else(|| {
                                         error(
+                                            Code::InvalidImport,
                                             &source,
                                             format!("expected a named use at {}", target.name),
                                         )
@@ -1830,6 +1990,7 @@ pub(super) fn resolve_catalog<'a>(
                                     && template != Some(alias)
                                 {
                                     return Err(error(
+                                        Code::InvalidRow,
                                         &source,
                                         "a row needs a fixed source instance",
                                     ));
@@ -1949,7 +2110,7 @@ pub(super) fn resolve_catalog<'a>(
             {
                 if let crate::compiler::parsing::ListCommand::Key { fields: key } = command {
                     if fields.replace(key).is_some() {
-                        return Err(error(&at, "a list has one key"));
+                        return Err(error(Code::InvalidListKey, &at, "a list has one key"));
                     }
                 }
                 cursor = *list;
@@ -1983,7 +2144,11 @@ pub(super) fn resolve_catalog<'a>(
                         continue;
                     };
                     if effective_ref.is_some() {
-                        return Err(error(&at, "a sealed catalog needs a fixed row definition"));
+                        return Err(error(
+                            Code::InvalidList,
+                            &at,
+                            "a sealed catalog needs a fixed row definition",
+                        ));
                     }
                     target = &spec_ref.name;
                     book = spec_ref.book.as_ref().map(|r| r.name.as_str()).or(book);
@@ -2449,7 +2614,11 @@ pub(super) fn resolve_catalog<'a>(
                         .iter()
                         .map(|&field| {
                             let data = s.spec.data.get(field).ok_or_else(|| {
-                                error(&s.at, "selectable row keys must name input fields")
+                                error(
+                                    Code::InvalidListKey,
+                                    &s.at,
+                                    "selectable row keys must name input fields",
+                                )
                             })?;
                             let name = data.reference.name.as_str();
                             scopes[v]
@@ -2462,6 +2631,7 @@ pub(super) fn resolve_catalog<'a>(
                                 })
                                 .ok_or_else(|| {
                                     error(
+                                        Code::InvalidListKey,
                                         &scopes[v].at,
                                         format!("selectable row key requires input {name}"),
                                     )
@@ -2626,6 +2796,7 @@ pub(super) fn resolve_catalog<'a>(
             .is_some_and(|other| other != target)
         {
             return Err(error(
+                Code::InvalidBookInput,
                 &scope.at,
                 format!("global alias {alias} refers to different specs in the same book"),
             ));
@@ -2963,6 +3134,7 @@ fn expand_import_bindings(scopes: &mut [Scope]) -> Result<(), Error> {
                     .any(|&v| !std::ptr::eq(scopes[v].spec, scopes[receiver].spec))
                 {
                     return Err(error(
+                        Code::InvalidBinding,
                         &at,
                         format!(
                             "{} requires an instance of {}, got {}",
@@ -2973,7 +3145,11 @@ fn expand_import_bindings(scopes: &mut [Scope]) -> Result<(), Error> {
                     ));
                 }
                 if !scopes[owner].bound_on(field).is_empty() {
-                    return Err(error(&at, format!("{} already has bindings", binding.path)));
+                    return Err(error(
+                        Code::DuplicateBinding,
+                        &at,
+                        format!("{} already has bindings", binding.path),
+                    ));
                 }
                 result.extend_from_slice(&bindings[start..index]);
                 start = index + 1;
@@ -3054,7 +3230,11 @@ fn link_list_arguments(
                 let at = span(&b.source_location);
                 let crate::compiler::parsing::UsesBindingRhs::References { targets } = &b.rhs
                 else {
-                    return Err(error(&at, "expected a list or named use"));
+                    return Err(error(
+                        Code::InvalidList,
+                        &at,
+                        "expected a list or named use",
+                    ));
                 };
                 sites[child] = at.clone();
                 let mut source = None;
@@ -3067,15 +3247,21 @@ fn link_list_arguments(
                             .labels
                             .get(name.as_str())
                             .and_then(|l| owner.children.get(l))
-                            .ok_or_else(|| error(&at, format!("unknown instance {name}")))?;
+                            .ok_or_else(|| {
+                                error(Code::InvalidImport, &at, format!("unknown instance {name}"))
+                            })?;
                     }
                     let owner = &scopes[origin];
-                    let &member = owner
-                        .labels
-                        .get(r.name.as_str())
-                        .ok_or_else(|| error(&at, format!("unknown row source {}", r.name)))?;
+                    let &member = owner.labels.get(r.name.as_str()).ok_or_else(|| {
+                        error(
+                            Code::InvalidRow,
+                            &at,
+                            format!("unknown row source {}", r.name),
+                        )
+                    })?;
                     if owner.alternatives.contains_key(&member) && !owner.inherited(member) {
                         return Err(error(
+                            Code::InvalidBinding,
                             &at,
                             format!(
                                 "cannot seal `uses {}` into a list: it uses `-> effective`",
@@ -3086,6 +3272,7 @@ fn link_list_arguments(
                     let rows = if let Some(rows) = owner.singleton_source(member, r) {
                         if targets.len() != 1 {
                             return Err(error(
+                                Code::InvalidList,
                                 &at,
                                 "expected one list or a sequence of named uses",
                             ));
@@ -3106,16 +3293,19 @@ fn link_list_arguments(
                     } else {
                         if targets.len() != 1 {
                             return Err(error(
+                                Code::InvalidList,
                                 &at,
                                 "expected one list or a sequence of named uses",
                             ));
                         }
                         forwarded = Some((origin, member));
-                        local_list(owner, member)
-                            .ok_or_else(|| error(&at, "expected a list or named use"))?
+                        local_list(owner, member).ok_or_else(|| {
+                            error(Code::InvalidList, &at, "expected a list or named use")
+                        })?
                     };
                     if instances::mixed(scopes, &rows) {
                         return Err(error(
+                            Code::InvalidRow,
                             &at,
                             format!(
                                 "{} takes instances of {}. {r} holds instances of {}",
@@ -3133,15 +3323,16 @@ fn link_list_arguments(
                             && !owner.children.contains_key(&member)
                     {
                         return Err(error(
+                            Code::InvalidRow,
                             &at,
-                            "row type or key does not match the receiving list",
+                            "The row spec or key does not match the receiving list.",
                         ));
                     }
                     source.get_or_insert(row);
                 }
                 if let Some(row) = source {
                     if links.insert((child, label), (row, forwarded)).is_some() {
-                        return Err(error(&at, "duplicate list binding"));
+                        return Err(error(Code::DuplicateBinding, &at, "duplicate list binding"));
                     }
                 }
             }
@@ -3254,6 +3445,7 @@ fn link_list_arguments(
             sizes[i] += 1 + sizes[source];
             if sizes[i] > limit - total {
                 return Err(error(
+                    Code::PlanningLimit,
                     &sites[i],
                     "expanded calculation exceeds configured size limits",
                 ));
@@ -3307,7 +3499,11 @@ fn link_list_arguments(
             let target = scopes[child].rows[&label];
             if !scopes[target].fields.is_empty() {
                 if !scopes[row].fields.is_empty() && scopes[row].fields != scopes[target].fields {
-                    return Err(error(&sites[child], "a row definition has one key"));
+                    return Err(error(
+                        Code::InvalidListKey,
+                        &sites[child],
+                        "a row definition has one key",
+                    ));
                 }
                 scopes[row].fields = scopes[target].fields.clone();
             }
@@ -3329,6 +3525,7 @@ fn link_list_arguments(
                         .is_some_and(|l| !open.contains(l))
                     {
                         return Err(error(
+                            Code::DuplicateBinding,
                             &sites[child],
                             format!("a value is filled once: {name} is bound by the list template"),
                         ));
@@ -3797,7 +3994,11 @@ fn family_scopes<'a>(
     for (start, mut batch) in batches {
         let offset = scopes.len();
         if batch.len() > resources.max_dag_specs.saturating_sub(offset) {
-            return Err(error(at, "family exceeds configured size limits"));
+            return Err(error(
+                Code::PlanningLimit,
+                at,
+                "family exceeds configured size limits",
+            ));
         }
         for scope in &mut batch {
             scope.shift(offset);

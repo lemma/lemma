@@ -128,7 +128,7 @@ rule doubled: price * 2
         .expect("pinned unit unavailable");
     assert_eq!(
         error.to_string(),
-        "invalid input at price: unknown or ambiguous unit"
+        "Invalid input at price: unknown or ambiguous unit."
     );
 }
 
@@ -420,6 +420,6 @@ rule doubled: price * 2
         .expect("pinned unit unavailable");
     assert_eq!(
         error.to_string(),
-        "invalid input at price: unknown or ambiguous unit"
+        "Invalid input at price: unknown or ambiguous unit."
     );
 }

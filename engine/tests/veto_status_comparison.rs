@@ -754,7 +754,7 @@ uses chosen: carrier
   -> effective shipped_at
   -> with zone: "north"
 rule rejected: chosen.price is veto"#,
-        "unknown input zone on carrier effective 2026-01-01",
+        "Unknown input 'zone' on carrier effective 2026-01-01",
     );
     let source = "spec delivery\nuses primary: @shipping/freight carrier\nrule rejected: primary.price is veto";
     let mut engine = lemma_engine::Engine::new();

@@ -72,7 +72,7 @@ All API surfaces enforce a uniform rule for numeric data inputs:
 | Decimal / float (JS `number`, Elixir float) | **Rejected** | IEEE 754 f64 cannot represent most decimals exactly |
 | String `"0.1"`, `"99.50"` | Yes | Parsed as exact decimal → ℚ |
 
-Non-integer numeric values and JSON numbers are rejected with `pass as string: "84"`. Rust callers using `Engine::evaluate` pass `EvaluateDataValue`.
+Supply decimal values as strings, such as `"84.25"`. A JSON number gives an `invalid_argument` diagnostic with the input path in `details.path`.
 
 ## Clients (JavaScript / HTTP)
 

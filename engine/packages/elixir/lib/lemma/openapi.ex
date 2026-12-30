@@ -9,7 +9,7 @@ defmodule Lemma.OpenAPI do
   Returns a list of maps with string keys `"title"` and `"slug"`. Slug `"now"` means the
   latest interface at request time; other slugs match `effective` strings for `generate_openapi/2`.
   """
-  @spec temporal_api_sources(Lemma.engine()) :: {:ok, [map()]} | {:error, term()}
+  @spec temporal_api_sources(Lemma.engine()) :: {:ok, [map()]} | {:error, [map()]}
   def temporal_api_sources(engine) do
     Lemma.Native.lemma_temporal_api_sources(engine) |> Lemma.Native.decode_json()
   end
@@ -19,7 +19,7 @@ defmodule Lemma.OpenAPI do
 
   Options: `:explain` (boolean, default false), `:effective` (datetime string or nil for "now").
   """
-  @spec generate_openapi(Lemma.engine(), keyword()) :: {:ok, map()} | {:error, term()}
+  @spec generate_openapi(Lemma.engine(), keyword()) :: {:ok, map()} | {:error, [map()]}
   def generate_openapi(engine, opts \\ []) do
     explain = Keyword.get(opts, :explain, false)
     effective = Keyword.get(opts, :effective)

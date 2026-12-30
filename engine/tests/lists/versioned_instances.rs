@@ -221,14 +221,14 @@ fn rows_of_a_rule_give_a_list_in_every_version() {
 #[test]
 fn every_version_of_an_import_still_needs_the_same_members() {
     let fleet = format!("{VAN}{BUS}{INSTANCES}uses tariff\nuses bus\n  -> with vehicles: a\n");
-    let common = "The selected versions need one common result type";
+    let common = "The selected versions need a common data type for the result";
     for (rule, first, second, expected) in [
         ("rate", "rule rate: 5", "rule rate: \"free\"", common),
         (
             "rate",
             "rule rate: 5",
             "rule other: 5",
-            "lacks rate required by fleet",
+            "has no property 'rate' required by 'fleet'",
         ),
         (
             "rate",
@@ -279,7 +279,7 @@ fn rows_from_a_different_version_cannot_fill_the_list() {
     ] {
         let error = load_planning_err(&format!("{VAN}{BUS}spec fleet\n{source}\nuses bus 2026 -> with vehicles: a\nrule total: bus.total"));
         assert!(
-            error.ends_with("row type or key does not match the receiving list"),
+            error.ends_with("The row spec or key does not match the receiving list."),
             "{error}"
         );
     }

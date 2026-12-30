@@ -11,9 +11,11 @@ use lemma_engine::{data, InputValue};
 fn assert_unit_type_error(code: &str) {
     let error = document::plan_all(&mut lemma_engine::Engine::new(), code)
         .expect_err("incompatible pinned units");
-    let lemma_engine::Error::Source { at, message } = error else {
+    let lemma_engine::Error::Source(issue) = error else {
         panic!("expected a source error, got {error}")
     };
+    let at = issue.source.unwrap();
+    let message = issue.message;
     assert_eq!(at.file, "source-1.lemma");
     match &code[at.start..at.end] {
         "x as usd" => assert!(
@@ -22,7 +24,7 @@ fn assert_unit_type_error(code: &str) {
             ),
             "{message}"
         ),
-        "x > y" => assert_eq!(message, "Cannot compare unrelated measure types x and y."),
+        "x > y" => assert_eq!(message, "Cannot compare unrelated measures x and y."),
         expr => panic!("error at unexpected expression {expr}"),
     }
 }
@@ -49,7 +51,7 @@ rule total: x + y
     );
     assert_eq!(
         msg,
-        "source-1.lemma:223..228: Cannot add unrelated measure types: x and y."
+        "source-1.lemma:223..228: Cannot add unrelated measures: x and y."
     );
 }
 

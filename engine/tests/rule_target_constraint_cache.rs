@@ -49,9 +49,11 @@ rule r: i.slot
 "#;
     let err = document::plan_all(&mut lemma_engine::Engine::new(), code)
         .expect_err("text supplied to a number slot");
-    let lemma_engine::Error::Source { at, message } = err else {
+    let lemma_engine::Error::Source(issue) = err else {
         panic!("{err:?}")
     };
+    let at = issue.source.unwrap();
+    let message = issue.message;
     assert_eq!(&code[at.start..at.end], "with slot: src.computed");
-    assert_eq!(message, "binding type mismatch: expected a number");
+    assert_eq!(message, "binding data type mismatch: expected a number");
 }

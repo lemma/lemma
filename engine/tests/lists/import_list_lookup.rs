@@ -368,7 +368,7 @@ rule amount:
         "reader",
         lemma_engine::data! {"chosen":"c","sheet.rows.1.amount":1},
     );
-    assert_eq!(err.to_string(), "unknown input path sheet.rows.1.amount");
+    assert_eq!(err.to_string(), "Unknown input path 'sheet.rows.1.amount'.");
 }
 
 #[test]
@@ -561,7 +561,7 @@ fn caller_sent_sheet_rows_cannot_supply_sheets_assigned_amount() {
             ),
         ]),
     );
-    assert_eq!(err.to_string(), "unknown input path sheet.rows.1.amount");
+    assert_eq!(err.to_string(), "Unknown input path 'sheet.rows.1.amount'.");
 }
 
 #[test]

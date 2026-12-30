@@ -49,7 +49,7 @@ data r: ratio -> suggest 0.015
 rule out: r
 "#
         ),
-        "source-1.lemma:22..38: suggestion type mismatch: expected a ratio"
+        "source-1.lemma:22..38: suggestion data type mismatch: expected a ratio"
     );
 }
 
@@ -77,7 +77,7 @@ data r: ratio -> default 0.5
 rule out: r
 "#
         ),
-        "source-1.lemma:8..36: fallback type mismatch: expected a ratio"
+        "source-1.lemma:8..36: fallback data type mismatch: expected a ratio"
     );
 }
 

@@ -388,7 +388,7 @@ impl Graph {
                 let Some(t) = traits.next() else { continue };
                 let at = span(&t.source_location);
                 if traits.next().is_some() {
-                    return Err(error(&at, "duplicate measure trait"));
+                    return Err(error(Code::InvalidMeasure, &at, "duplicate measure trait"));
                 }
                 if !matches!(
                     base,
@@ -396,12 +396,22 @@ impl Graph {
                         primitive: PrimitiveKind::Measure
                     })
                 ) {
-                    return Err(error(&at, "a trait requires a measure declaration"));
+                    return Err(error(
+                        Code::InvalidMeasure,
+                        &at,
+                        "a trait requires a measure declaration",
+                    ));
                 }
                 let anchor = match t.args.as_slice() {
                     [CommandArg::Label(n)] if n == "duration" => "second",
                     [CommandArg::Label(n)] if n == "calendar" => "month",
-                    _ => return Err(error(&at, "expected trait duration or calendar")),
+                    _ => {
+                        return Err(error(
+                            Code::InvalidMeasure,
+                            &at,
+                            "expected trait duration or calendar",
+                        ))
+                    }
                 };
                 let mut units = constraints
                     .iter()
@@ -412,7 +422,11 @@ impl Graph {
                         [CommandArg::Label(name), CommandArg::UnitExpr(UnitArg::Factor(n))]
                         if name == anchor && *n == DecimalNumber::from(1))
                 }) {
-                    return Err(error(&at, format!("the trait requires {anchor} 1")));
+                    return Err(error(
+                        Code::InvalidMeasure,
+                        &at,
+                        format!("the trait requires {anchor} 1"),
+                    ));
                 }
                 let m = if anchor == "second" {
                     self.measures.duration.get_or_insert(at.clone());
@@ -430,7 +444,11 @@ impl Graph {
                 let name = measure_name(scopes, d, i);
                 let id = *links.get(&name).unwrap_or(&name);
                 if identities.insert(id, m).is_some_and(|prior| prior != m) {
-                    return Err(error(&at, "selected measure traits disagree"));
+                    return Err(error(
+                        Code::InvalidMeasure,
+                        &at,
+                        "selected measure traits disagree",
+                    ));
                 }
             }
         }
@@ -539,6 +557,7 @@ impl Graph {
                 let path = Self::type_path(scopes, d, Some(field_id), base, &at, 0)?;
                 if path.selection.is_some() {
                     return Err(error(
+                        Code::InvalidMeasure,
                         &at,
                         "an extension needs a statically selected parent table",
                     ));
@@ -558,7 +577,7 @@ impl Graph {
                             }
                         ))
                 {
-                    return Err(error(&at,"only measures and ratios declare units. A measure range or ratio range uses the units of its endpoints"));
+                    return Err(error(Code::InvalidMeasure, &at,"only measures and ratios declare units. A measure range or ratio range uses the units of its endpoints"));
                 }
                 let measure = (!is_ratio).then(|| {
                     let member = path.member.expect("BUG: a named measure has a declaration");
@@ -587,6 +606,7 @@ impl Graph {
                             .is_some_and(|previous| previous != path.owner)
                     {
                         return Err(error(
+                            Code::InvalidMeasure,
                             &at,
                             "a child table cannot inherit rates from two independent instances",
                         ));
@@ -598,7 +618,7 @@ impl Graph {
                         }
                     ) && !bases.insert((d, m))
                     {
-                        return Err(error(&at,format!("selected versions would equate distinct measure declarations at {name}")));
+                        return Err(error(Code::InvalidMeasure, &at,format!("selected versions would equate distinct measure declarations at {name}")));
                     }
                 }
                 let mut seen = std::collections::BTreeSet::new();
@@ -610,20 +630,30 @@ impl Graph {
                     let site = span(&c.source_location);
                     let [CommandArg::Label(unit), CommandArg::UnitExpr(arg)] = c.args.as_slice()
                     else {
-                        return Err(error(&site, "expected a unit name and a size"));
+                        return Err(error(
+                            Code::InvalidUnit,
+                            &site,
+                            "expected a unit name and a size",
+                        ));
                     };
                     if !seen.insert(unit) {
-                        return Err(error(&site, format!("duplicate unit {unit}")));
+                        return Err(error(
+                            Code::DuplicateUnit,
+                            &site,
+                            format!("duplicate unit {unit}"),
+                        ));
                     }
                     let Some(measure) = measure else {
                         let UnitArg::Factor(n) = arg else {
                             return Err(error(
+                                Code::InvalidUnitSize,
                                 &site,
                                 "a ratio unit needs a positive literal factor",
                             ));
                         };
                         if n.is_sign_negative() || n.is_zero() {
                             return Err(error(
+                                Code::InvalidUnitSize,
                                 &site,
                                 "a ratio unit needs a positive literal factor",
                             ));
@@ -631,6 +661,7 @@ impl Graph {
                         if let Some(builtin) = builtin_ratio_factor(unit) {
                             if !same(&builtin, &n.rational()) {
                                 return Err(error(
+                                    Code::DuplicateUnit,
                                     &site,
                                     format!("cannot redefine inherited unit {unit}"),
                                 ));
@@ -650,7 +681,11 @@ impl Graph {
                         (0, "microsecond") => {
                             if !matches!(arg, UnitArg::Factor(n) if DecimalNumber::step(6).as_ref() == Some(n))
                             {
-                                return Err(error(&site, "duration requires microsecond 0.000001"));
+                                return Err(error(
+                                    Code::InvalidUnit,
+                                    &site,
+                                    "duration requires microsecond 0.000001",
+                                ));
                             }
                             1
                         }
@@ -665,6 +700,7 @@ impl Graph {
                             continue;
                         }
                         return Err(error(
+                            Code::DuplicateUnit,
                             &site,
                             format!("cannot redefine inherited unit {unit}"),
                         ));
@@ -680,7 +716,11 @@ impl Graph {
                     declarations.push((d, measure, label, unit, site, arg));
                 }
                 if !is_ratio && seen.is_empty() {
-                    return Err(error(&at, "a base measure needs a positive constant unit"));
+                    return Err(error(
+                        Code::InvalidMeasure,
+                        &at,
+                        "a base measure needs a positive constant unit",
+                    ));
                 }
             }
         }
@@ -702,6 +742,7 @@ impl Graph {
                         })
                         .expect("BUG: conflicting unit was declared on the child");
                     return Err(error(
+                        Code::DuplicateUnit,
                         declared_at,
                         format!("cannot redefine inherited unit {unit}"),
                     ));
@@ -752,7 +793,11 @@ impl Graph {
         for (d, measure, label, unit, site, arg) in declarations {
             let size = match arg {
                 UnitArg::Factor(n) | UnitArg::Expr(n, _) if n.is_sign_negative() || n.is_zero() => {
-                    return Err(error(&site, "unit sizes must be positive"));
+                    return Err(error(
+                        Code::InvalidUnitSize,
+                        &site,
+                        "unit sizes must be positive",
+                    ));
                 }
                 UnitArg::Factor(n) => {
                     self.literal(scopes, d, &ParsedValue::Number(n.clone()), &site)?
@@ -781,7 +826,11 @@ impl Graph {
                             if wanted.is_none()
                                 && scopes[owner].labels.contains_key(r.name.as_str())
                             {
-                                return Err(error(&site, format!("ambiguous unit or member {r}")));
+                                return Err(error(
+                                    Code::AmbiguousUnit,
+                                    &site,
+                                    format!("'{r}' could refer to a unit or a property."),
+                                ));
                             }
                             let coefficient = self.push(&site, Form::Number(one()), vec![]);
                             pending.push((
@@ -798,6 +847,7 @@ impl Graph {
                     }
                     if path.is_empty() && !scopes[d].labels.contains_key(r.name.as_str()) {
                         return Err(error(
+                            Code::UnknownUnit,
                             &site,
                             format!("Unknown unit '{r}' or number in the definition of '{unit}'"),
                         ));
@@ -888,6 +938,7 @@ impl Graph {
                 let unit = path.pop().expect("BUG: unit path has a final name");
                 let unknown = || {
                     error(
+                        Code::UnknownUnit,
                         &site,
                         format!("Unknown unit '{reference}' in the definition of '{name}'"),
                     )
@@ -912,7 +963,11 @@ impl Graph {
                     .filter(|u| wanted.is_none_or(|v| v == u.measure));
                 let target = candidates.next().ok_or_else(unknown)?;
                 if candidates.next().is_some() {
-                    return Err(error(&site, format!("ambiguous factor {unit}")));
+                    return Err(error(
+                        Code::AmbiguousUnit,
+                        &site,
+                        format!("ambiguous factor {unit}"),
+                    ));
                 }
                 let key = (owner, target.measure, target.label);
                 if let Some(&j) = pending_ids.get(&key) {
@@ -937,6 +992,7 @@ impl Graph {
                     let first = self.qualified_unit(scopes, d, d, previous, other, &site)?;
                     let second = self.qualified_unit(scopes, d, d, measure, name, &site)?;
                     return Err(error(
+                        Code::AmbiguousUnit,
                         &site,
                         format!("ambiguous unit signature for '{first}' and '{second}'"),
                     ));
@@ -952,7 +1008,7 @@ impl Graph {
                     .map(|&i| rows[i].3.as_str())
                     .collect::<Vec<_>>();
                 let kind = if measures.len() > 1 {
-                    "circular compound measure type dependency"
+                    "circular dependency between compound measures"
                 } else {
                     "circular unit dependency"
                 };
@@ -1006,11 +1062,12 @@ impl Graph {
                             .get(&(*source, *target, *unit))
                             .unwrap_or(source);
                         let owner = &self.measures.declarers[&(*source, *target, *unit)];
-                        return Err(error(site,format!("cannot use a single unit from another measure to define {name}; extend {owner} instead")));
+                        return Err(error(Code::InvalidUnit, site,format!("cannot use a single unit from another measure to define {name}; extend {owner} instead")));
                     }
                 }
                 if own.contains(&measure) {
                     return Err(error(
+                        Code::InvalidUnit,
                         site,
                         "a base unit cannot also define a derived dimension",
                     ));
@@ -1102,12 +1159,19 @@ impl Graph {
                 if scales.is_empty() {
                     continue;
                 }
-                let (values, powers) = Self::constant_terms(&scales, &constants)
-                    .ok_or_else(|| error(&site, "a dimensionless unit requires constant scales"))?;
+                let (values, powers) =
+                    Self::constant_terms(&scales, &constants).ok_or_else(|| {
+                        error(
+                            Code::InvalidUnitSize,
+                            &site,
+                            "a dimensionless unit requires constant scales",
+                        )
+                    })?;
                 let Product::Done(scale) =
                     constant_product(Some(&product.coefficient), &values, &powers)
                 else {
                     return Err(error(
+                        Code::ExactLimit,
                         &site,
                         "the dimensionless scale exceeds the exact limit",
                     ));
@@ -1123,10 +1187,18 @@ impl Graph {
                     )
                     .is_none_or(|v| !v.is_empty())
                     {
-                        return Err(error(&site, "inconsistent dimensionless unit factors"));
+                        return Err(error(
+                            Code::InvalidUnit,
+                            &site,
+                            "inconsistent dimensionless unit factors",
+                        ));
                     }
                     let Exact::Value(factor) = divide(&one(), &scale) else {
-                        return Err(error(&site, "the ratio exceeds the exact limit"));
+                        return Err(error(
+                            Code::ExactLimit,
+                            &site,
+                            "the ratio exceeds the exact limit",
+                        ));
                     };
                     let ty = self.measures.declarers[&(owner, unit.measure, unit.label)].clone();
                     let name = self.measures.tables[&owner]
@@ -1169,6 +1241,7 @@ impl Graph {
             let dimension = dim(&program, m);
             if !measure_ok(&program, m) {
                 return Err(error(
+                    Code::InvalidUnit,
                     self.measures.span(m),
                     "invalid or circular measure dimension",
                 ));
@@ -1348,13 +1421,20 @@ impl Graph {
             let pairs = rows[0].2.pairs();
             let dimension = dim(program, measure)
                 .filter(|v| !v.is_empty())
-                .ok_or_else(|| error(first, "invalid derived unit dimension"))?;
+                .ok_or_else(|| {
+                    error(
+                        Code::IncompatibleUnits,
+                        first,
+                        "invalid derived unit dimension",
+                    )
+                })?;
             let mut conflict = false;
             for (_, unit, size) in &rows {
                 let factors = size.pairs();
                 let at = &self.nodes[unit.size].at;
                 if comb_dim(program, &factors).as_ref() != Some(&dimension) {
                     return Err(error(
+                        Code::IncompatibleUnits,
                         at,
                         format!(
                             "inconsistent unit dimensions with the row at {}:{}..{}",
@@ -1426,9 +1506,12 @@ impl Graph {
             let basis = if let Some(&basis) = bases.get(&measure) {
                 basis
             } else {
-                let dimension = dim(program, measure)
-                    .filter(|v| !v.is_empty())
-                    .ok_or_else(|| error(at, "invalid factor dimension"))?;
+                let dimension =
+                    dim(program, measure)
+                        .filter(|v| !v.is_empty())
+                        .ok_or_else(|| {
+                            error(Code::IncompatibleUnits, at, "invalid factor dimension")
+                        })?;
                 let terms = self.unit_basis(d, receivers, &dimension);
                 let basis = self.compound(at, measure, terms);
                 bases.insert(measure, basis);
@@ -1741,6 +1824,7 @@ impl Graph {
         let source = &self.nodes[u.size];
         if !matches!(self.nodes[receiver].form, Form::SelfInstance(_)) {
             return Err(error(
+                Code::InvalidUnit,
                 site,
                 "a unit alias cannot change its defining instance",
             ));
@@ -1769,7 +1853,11 @@ impl Graph {
             return Ok(self.base_alias(site, coefficient, u, receiver, anchor));
         };
         let Exact::Value(n) = multiply(base, scale) else {
-            return Err(error(site, "unit coefficient is outside the exact limit"));
+            return Err(error(
+                Code::ExactLimit,
+                site,
+                "unit coefficient is outside the exact limit",
+            ));
         };
         let id = self.push(site, Form::Number(n), vec![]);
         Ok(if let Some(p) = product {
@@ -1857,7 +1945,11 @@ impl Graph {
                             &self.path_element(scopes, &candidate, at)?,
                         )
                     {
-                        return Err(error(at, "selected versions need one common data type"));
+                        return Err(error(
+                            Code::IncompatibleVersions,
+                            at,
+                            "selected versions need one common data type",
+                        ));
                     }
                     &candidate
                 };
@@ -1893,7 +1985,11 @@ impl Graph {
                     let site = span(&command.source_location);
                     match command.command {
                         TypeConstraintCommand::Length if !matches!(elem, Elem::Text) => {
-                            return Err(error(&site, "length requires text"));
+                            return Err(error(
+                                Code::InvalidConstraint,
+                                &site,
+                                "length requires text",
+                            ));
                         }
                         TypeConstraintCommand::Precision => {
                             let kind = match path.base {
@@ -1905,6 +2001,7 @@ impl Graph {
                                 } if !path.range => kind,
                                 _ => {
                                     return Err(error(
+                                        Code::InvalidConstraint,
                                         &site,
                                         "precision requires a number, a measure or a ratio",
                                     ))
@@ -1928,13 +2025,17 @@ impl Graph {
                                 }
                                 _ => "the precision step must be a number".to_owned(),
                             };
-                            return Err(error(&site, message));
+                            return Err(error(Code::InvalidConstraint, &site, message));
                         }
                         TypeConstraintCommand::Suggest => {}
                         _ => continue,
                     }
                     let [CommandArg::Literal(value)] = command.args.as_slice() else {
-                        return Err(error(&site, "a suggestion requires a literal"));
+                        return Err(error(
+                            Code::InvalidSuggestion,
+                            &site,
+                            "a suggestion requires a literal",
+                        ));
                     };
                     self.check_suggestion(scopes, (d, l), &path, &elem, value, &site)?;
                 }
@@ -1943,7 +2044,11 @@ impl Graph {
                 self.parents.insert((d, l), parents);
             }
         } else if time {
-            return Err(error(at, "time lists require a declared field"));
+            return Err(error(
+                Code::InvalidList,
+                at,
+                "time lists require a declared field",
+            ));
         }
         Ok((elem, duration))
     }
@@ -1955,7 +2060,7 @@ impl Graph {
             } => {
                 let member = path
                     .member
-                    .ok_or_else(|| error(at, "expected a named measure"))?;
+                    .ok_or_else(|| error(Code::InvalidMeasure, at, "expected a named measure"))?;
                 let declaration = &scopes[path.owner].spec.data[member];
                 let name = &declaration.reference.name;
                 let Some(&m) = self.measures.names.get(&(path.owner, name.clone())) else {
@@ -1983,7 +2088,7 @@ impl Graph {
                             }
                         }
                     }
-                    return Err(error(at, "expected a named measure"));
+                    return Err(error(Code::InvalidMeasure, at, "expected a named measure"));
                 };
                 self.measures.element(m)
             }
@@ -1998,8 +2103,9 @@ impl Graph {
             Elem::Number => Ok(Elem::Range(RangeOf::Number)),
             Elem::Measure(m) => Ok(Elem::Range(RangeOf::Measure(m))),
             _ => Err(error(
+                Code::InvalidRange,
                 at,
-                "expected a rangeable type (number, ratio, measure, date or time)",
+                "expected a data type that supports ranges (number, ratio, measure, date or time)",
             )),
         }
     }
@@ -2026,7 +2132,7 @@ impl Graph {
                 .iter()
                 .any(|&((owner, label), _)| owner != d || scopes[owner].rows.contains_key(&label))
         {
-            return Err(error(at, "expected a local value list"));
+            return Err(error(Code::InvalidList, at, "expected a local value list"));
         }
         Ok(Some((
             inner,
@@ -2058,17 +2164,24 @@ impl Graph {
             match ty {
                 ParentType::Ranged { inner } => {
                     if range {
-                        return Err(error(at, "a range cannot contain ranges"));
+                        return Err(error(
+                            Code::InvalidRange,
+                            at,
+                            "a range cannot contain ranges",
+                        ));
                     }
                     range = true;
                     ty = inner;
                 }
                 ParentType::Qualified { spec_alias, inner } => {
                     let scope = &scopes[owner];
-                    let &label = scope
-                        .labels
-                        .get(spec_alias.as_str())
-                        .ok_or_else(|| error(at, format!("unknown type owner {spec_alias}")))?;
+                    let &label = scope.labels.get(spec_alias.as_str()).ok_or_else(|| {
+                        error(
+                            Code::InvalidImport,
+                            at,
+                            format!("Unknown spec or row list '{spec_alias}'."),
+                        )
+                    })?;
                     // A list used as a type qualifier names its declared
                     // element type. It does not select a runtime row.
                     let label = match scope.spec.data.get(label).map(|d| &d.value) {
@@ -2087,8 +2200,9 @@ impl Graph {
                     if let Some(versions) = scope.alternatives.get(&label) {
                         if selection.is_some() {
                             return Err(error(
+                                Code::InvalidDataExtension,
                                 at,
-                                "an inherited type may cross only one dynamic selection",
+                                "an inherited data type may cross only one dynamic selection",
                             ));
                         }
                         selection = Some(((owner, label), parents.len()));
@@ -2099,7 +2213,11 @@ impl Graph {
                             .get(&label)
                             .or_else(|| scope.rows.get(&label))
                             .ok_or_else(|| {
-                                error(at, format!("'{spec_alias}' is not a `uses` import alias"))
+                                error(
+                                    Code::InvalidImport,
+                                    at,
+                                    format!("'{spec_alias}' is not a `uses` import alias"),
+                                )
                             })?;
                     }
                     ty = inner;
@@ -2110,20 +2228,53 @@ impl Graph {
                         if let Some(((caller, _), _)) = selection {
                             s.missing(&scopes[caller], name, at)
                         } else {
-                            error(at, format!("unknown type {name}"))
+                            use crate::parsing::lexer::{
+                                keyword_from_identifier, token_kind_to_primitive,
+                                COMPLETION_KEYWORD_LABELS,
+                            };
+                            let mut issue = crate::Diagnostic::at_source(
+                                Code::UnknownDataType { name: name.clone() },
+                                at.clone(),
+                                format!("Unknown data type '{name}'."),
+                            );
+                            let primitives =
+                                COMPLETION_KEYWORD_LABELS.iter().copied().filter(|word| {
+                                    token_kind_to_primitive(&keyword_from_identifier(word))
+                                        .is_some()
+                                });
+                            let local = s
+                                .spec
+                                .data
+                                .iter()
+                                .filter(|d| {
+                                    matches!(d.value, DataValue::Definition { .. })
+                                        && span(&d.source_location) != *at
+                                })
+                                .map(|d| d.reference.name.as_str());
+                            if let Some(candidate) =
+                                string_distance::closest_name(name, primitives.chain(local))
+                            {
+                                issue.suggest_name(name, candidate, false);
+                            }
+                            issue.into()
                         }
                     })?;
                     if parent_label >= s.spec.data.len()
                         && parent_label < s.spec.data.len() + s.spec.rules.len()
                     {
                         return Err(error(
+                            Code::InvalidDataExtension,
                             at,
-                            format!("{name} is a local rule, not a data type"),
+                            format!("'{name}' is a rule. Only data can be extended here."),
                         ));
                     }
                     member = Some(parent_label);
                     if !visited.insert((owner, parent_label)) {
-                        return Err(error(at, "cyclic data type"));
+                        return Err(error(
+                            Code::CircularDataExtension,
+                            at,
+                            "Data cannot extend itself, directly or indirectly.",
+                        ));
                     }
                     ty = match s.spec.data.get(parent_label).map(|a| &a.value) {
                         Some(DataValue::Definition {
@@ -2161,7 +2312,13 @@ impl Graph {
                         }) => &ParentType::Primitive {
                             primitive: PrimitiveKind::Time,
                         },
-                        _ => return Err(error(at, format!("{name} does not declare a type"))),
+                        _ => {
+                            return Err(error(
+                                Code::InvalidDataExtension,
+                                at,
+                                format!("'{name}' does not declare data."),
+                            ))
+                        }
                     };
                     parents.push(((owner, parent_label), range));
                 }
@@ -2222,7 +2379,7 @@ impl Graph {
             }
             let parent = scopes[owner]
                 .parent
-                .ok_or_else(|| error(at, "expected a static import"))?;
+                .ok_or_else(|| error(Code::InvalidImport, at, "expected a static import"))?;
             let label = scopes[parent]
                 .children
                 .iter()
@@ -2233,7 +2390,13 @@ impl Graph {
                         .iter()
                         .find_map(|(&label, versions)| (versions[0].1 == owner).then_some(label))
                 })
-                .ok_or_else(|| error(at, "expected a statically selected type"))?;
+                .ok_or_else(|| {
+                    error(
+                        Code::InvalidDataExtension,
+                        at,
+                        "expected a statically selected data type",
+                    )
+                })?;
             path.push((parent, label));
             owner = parent;
         }
@@ -2322,6 +2485,7 @@ impl Graph {
             }
             if selection.is_some() {
                 return Err(error(
+                    Code::InvalidMeasure,
                     at,
                     format!("expected a measure of the selected instance at {part}"),
                 ));
@@ -2329,6 +2493,7 @@ impl Graph {
             let scope = &scopes[owner];
             let Some(&label) = scope.labels.get(part) else {
                 return Err(error(
+                    Code::UnknownUnit,
                     at,
                     format!("Unknown unit '{path}', unknown qualifier '{part}'"),
                 ));
@@ -2340,6 +2505,7 @@ impl Graph {
             } else {
                 owner = *scope.children.get(&label).ok_or_else(|| {
                     error(
+                        Code::UnknownUnit,
                         at,
                         format!("Unknown unit '{path}', unknown qualifier '{part}'"),
                     )
@@ -2441,6 +2607,7 @@ impl Graph {
                         if candidates.len() == 1 && factor.as_ref().is_some_and(|q| !same(q, value))
                         {
                             return Err(error(
+                                Code::AmbiguousUnit,
                                 at,
                                 format!("the ratio unit {path} has multiple possible factors"),
                             ));
@@ -2460,6 +2627,7 @@ impl Graph {
         }
         if candidates.len() > 1 {
             return Err(error(
+                Code::AmbiguousUnit,
                 at,
                 format!(
                     "ambiguous unit {path}, use {}",
@@ -2468,7 +2636,11 @@ impl Graph {
             ));
         }
         if amount && factor.is_some() {
-            return Err(error(at, format!("ambiguous amount or ratio unit {path}")));
+            return Err(error(
+                Code::AmbiguousUnit,
+                at,
+                format!("ambiguous amount or ratio unit {path}"),
+            ));
         }
         Ok(factor)
     }
@@ -2614,7 +2786,11 @@ impl Graph {
         }
         let key = (child, field);
         if self.bindings.contains_key(&key) || self.local_amounts.contains_key(&key) {
-            return Err(error(at, format!("duplicate binding for {}", path.name)));
+            return Err(error(
+                Code::DuplicateBinding,
+                at,
+                format!("duplicate binding for {}", path.name),
+            ));
         }
         self.local_amounts.insert(key, LocalAmount::Fixed(value));
         Ok(true)
@@ -2819,7 +2995,11 @@ impl Graph {
         let existing = match self.local_amounts.get(&key) {
             Some(LocalAmount::Rows(units)) => units.get(name).copied(),
             Some(LocalAmount::Fixed(_)) => {
-                return Err(error(at, "a bound field cannot be assigned by a row"))
+                return Err(error(
+                    Code::DuplicateBinding,
+                    at,
+                    "a bound field cannot be assigned by a row",
+                ))
             }
             None => None,
         };
@@ -3124,7 +3304,7 @@ impl Graph {
                     .find_map(|(&name, &label)| (label == l).then_some(name))
                     .expect("BUG: a bound member has a name");
                 // A cycle through this binding is the first thing to report.
-                self.unit_errors.push(error(
+                self.unit_errors.push(error(Code::InvalidUnit,
                     at,
                     format!(
                         "unit `{unit}` of {name} is not a unit of {}: a value is taken in the unit it is written in",
@@ -3467,7 +3647,7 @@ impl Graph {
         let Some((target, name)) = self.literal_path(scopes, d, path, at)? else {
             return self
                 .calendar_unit(d, path, at)
-                .ok_or_else(|| error(at, format!("Unknown unit '{path}'")));
+                .ok_or_else(|| error(Code::UnknownUnit, at, format!("Unknown unit '{path}'")));
         };
         let receiver = self.unit_receiver(target.members, receiver, at);
         self.resolve_unit(scopes, target.owner, receiver, target.measure, name, at)
@@ -3495,13 +3675,19 @@ impl Graph {
             return Ok(self.measures.element(unit.measure));
         }
         match Self::calendar_scale(path) {
-            Some((true, _)) => self
-                .measures
-                .month
-                .map(dimension)
-                .ok_or_else(|| error(at, "calendar unit in a non-calendar suggestion")),
+            Some((true, _)) => self.measures.month.map(dimension).ok_or_else(|| {
+                error(
+                    Code::InvalidSuggestion,
+                    at,
+                    "calendar unit in a non-calendar suggestion",
+                )
+            }),
             Some((false, _)) => Ok(super::dates::duration()),
-            None => Err(error(at, format!("Unknown unit '{path}'"))),
+            None => Err(error(
+                Code::UnknownUnit,
+                at,
+                format!("Unknown unit '{path}'"),
+            )),
         }
     }
 
@@ -3550,7 +3736,11 @@ impl Graph {
                 (&endpoint, [Some(lo.as_ref()), Some(hi.as_ref())])
             }
             (Elem::Range(_), _) => {
-                return Err(error(at, input_mismatch("suggestion", ty, temporal)))
+                return Err(error(
+                    Code::InvalidSuggestion,
+                    at,
+                    input_mismatch("suggestion", ty, temporal),
+                ))
             }
             (_, ParsedValue::Range(..)) => {
                 let message = if self.measures.is_calendar(ty) {
@@ -3558,7 +3748,7 @@ impl Graph {
                 } else {
                     "a scalar input cannot have a range suggestion"
                 };
-                return Err(error(at, message));
+                return Err(error(Code::InvalidSuggestion, at, message));
             }
             _ => (ty, [Some(value), None]),
         };
@@ -3588,7 +3778,7 @@ impl Graph {
                                 message.push_str(&hint);
                             }
                         }
-                        return Err(error(at, message));
+                        return Err(error(Code::InvalidSuggestion, at, message));
                     }
                     temporal == Temporal::Plain
                         && crate::runtime::ir::syntax::same_elem(&supplied, expected)
@@ -3596,7 +3786,11 @@ impl Graph {
                 ParsedValue::Range(..) => false,
             };
             if !valid {
-                return Err(error(at, input_mismatch("suggestion", ty, temporal)));
+                return Err(error(
+                    Code::InvalidSuggestion,
+                    at,
+                    input_mismatch("suggestion", ty, temporal),
+                ));
             }
         }
         Ok(())
@@ -3778,6 +3972,7 @@ impl Graph {
                         continue;
                     }
                     return Err(error(
+                        Code::AmbiguousUnit,
                         at,
                         format!(
                             "ambiguous {kind} {name}, use {} or {}",
@@ -3831,7 +4026,11 @@ impl Graph {
             }
         }
         if candidates.len() > 1 {
-            return Err(error(at, format!("qualify ambiguous unit {name}")));
+            return Err(error(
+                Code::AmbiguousUnit,
+                at,
+                format!("qualify ambiguous unit {name}"),
+            ));
         }
         if let Some((v, r)) = candidates.pop_first() {
             if v != d || r.is_some() {
@@ -3870,6 +4069,7 @@ impl Graph {
             };
             if matches.next().is_some() {
                 return Err(error(
+                    Code::AmbiguousUnit,
                     at,
                     format!("ambiguous unit {name}, qualify its measure"),
                 ));
@@ -3882,6 +4082,7 @@ impl Graph {
                 for &(_, v) in versions.iter().skip(1) {
                     if lookup(v, parent)?.measure != unit.measure {
                         return Err(error(
+                            Code::AmbiguousUnit,
                             at,
                             format!("unit {name} has different measures across versions"),
                         ));

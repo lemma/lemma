@@ -15,16 +15,6 @@ pub struct Engine {
 }
 
 #[derive(Deserialize)]
-struct Options {
-    spec: String,
-    book: Option<String>,
-    effective: Option<String>,
-    rules: Option<Rules>,
-    explain: Option<bool>,
-    explain_levels: Option<std::num::NonZeroUsize>,
-}
-
-#[derive(Deserialize)]
 #[serde(untagged)]
 enum Rules {
     Single(String),
@@ -37,70 +27,22 @@ fn encode(value: &impl Serialize) -> Result<JsValue, JsValue> {
         .map_err(Into::into)
 }
 
-fn diagnostic(mut error: Value) -> JsValue {
-    for name in [
-        "related_data",
-        "spec",
-        "related_spec",
-        "source",
-        "suggestion",
-        "book",
-        "registry_kind",
-        "request_kind",
-        "limit_name",
-        "limit_value",
-        "actual_value",
-    ] {
-        error
-            .as_object_mut()
-            .expect("BUG: diagnostic object")
-            .entry(name)
-            .or_insert(Value::Null);
-    }
+fn diagnostic(error: Error) -> JsValue {
     encode(&error).expect("BUG: serializable diagnostic")
 }
 
-fn engine_error(error: Error) -> JsValue {
-    if let Error::Multiple(errors) = error {
-        return errors
-            .into_iter()
-            .map(engine_error)
-            .collect::<Array>()
-            .into();
-    }
-    let mut value = json!(error);
-    if let Some(path) = value.get("path") {
-        value["related_data"] = path.clone();
-    }
-    diagnostic(value)
-}
-
 fn request(message: impl std::fmt::Display, field: Option<&str>) -> JsValue {
-    diagnostic(json!({
-        "kind": "request", "request_kind": "invalid_request",
-        "message": message.to_string(), "related_data": field,
-    }))
+    diagnostic(Error::invalid_argument(message, field))
 }
 
 fn input_error(error: anyhow::Error) -> JsValue {
-    match error.downcast::<Error>() {
-        Ok(error) => engine_error(error),
-        Err(error) => {
-            let text = error.to_string();
-            match text.split_once(": ") {
-                Some((path, message)) => request(message, Some(path)),
-                None => request(text, None),
-            }
-        }
-    }
+    diagnostic(evaluation::request_error(error))
 }
 
-fn batch(error: JsValue) -> JsValue {
-    if Array::is_array(&error) {
-        error
-    } else {
-        Array::of1(&error).into()
-    }
+fn option<T: serde::de::DeserializeOwned>(options: &JsValue, field: &str) -> Result<T, JsValue> {
+    let value = Reflect::get(options, &field.into())
+        .map_err(|_| diagnostic(evaluation::invalid_option(field)))?;
+    serde_wasm_bindgen::from_value(value).map_err(|_| diagnostic(evaluation::invalid_option(field)))
 }
 
 fn named_book(name: Option<&str>) -> Option<&str> {
@@ -114,72 +56,25 @@ fn selected<'a>(book: Option<&'a str>, spec: &'a str) -> SpecName<'a> {
     }
 }
 
-fn load_error(error: catalog::LoadError) -> JsValue {
-    match error {
-        catalog::LoadError::Label(message) => request(message, None),
-        catalog::LoadError::Engine(error) => engine_error(error),
-    }
-}
-
-fn load_sources(
-    engine: &mut Catalog,
-    documents: &mut catalog::DocumentOrder,
-    sources: JsValue,
-) -> Result<(), JsValue> {
-    if let Some(text) = sources.as_string() {
-        return documents.load(engine, None, &text).map_err(load_error);
-    }
-    let pairs = if Array::is_array(&sources) {
-        Array::from(&sources)
-    } else if let Some(object) = sources.dyn_ref::<Object>() {
-        Object::entries(object)
-    } else {
-        return Err(request("expected source text or labeled documents", None));
-    };
-    let errors = Array::new();
-    for pair in pairs {
-        let result = serde_wasm_bindgen::from_value::<(String, String)>(pair)
-            .map_err(|e| request(e, None))
-            .and_then(|(label, text)| {
-                documents
-                    .load(engine, Some(&label), &text)
-                    .map_err(load_error)
-            });
-        if let Err(error) = result {
-            if let Some(batch) = error.dyn_ref::<Array>() {
-                for item in batch.iter() {
-                    errors.push(&item);
-                }
-            } else {
-                errors.push(&error);
-            }
-        }
-    }
-    if errors.length() == 0 {
-        Ok(())
-    } else {
-        Err(errors.into())
-    }
-}
-
 fn payload(options: &JsValue) -> Result<Value, JsValue> {
-    let data = Reflect::get(options, &"data".into())?;
+    let data = Reflect::get(options, &"data".into())
+        .map_err(|_| diagnostic(evaluation::invalid_option("data")))?;
     if data.is_null() || data.is_undefined() {
         return Ok(json!({}));
     }
     let object = data
         .dyn_ref::<Object>()
         .filter(|_| !Array::is_array(&data))
-        .ok_or_else(|| request("data must be an object", None))?;
+        .ok_or_else(|| diagnostic(evaluation::invalid_option("data")))?;
     // Convert bigint before JSON serialization. A JavaScript number has already
     // lost the distinction between the user's decimal and a rounded double.
     let convert = |_: String, value: JsValue| -> Result<JsValue, JsValue> {
         if value.is_bigint() {
             Ok(BigInt::new(&value)?.to_string(10)?.into())
         } else if value.is_function() || value.is_symbol() {
-            Err("expected a data value".into())
-        } else if let Some(number) = value.as_f64() {
-            Err(format!("pass as string: \"{number}\"").into())
+            Err("Expected a data value.".into())
+        } else if value.as_f64().is_some_and(|number| !number.is_finite()) {
+            Err(evaluation::DECIMAL_INPUT.into())
         } else {
             Ok(value)
         }
@@ -188,13 +83,15 @@ fn payload(options: &JsValue) -> Result<Value, JsValue> {
     let mut fields = serde_json::Map::new();
     for key in Object::keys(object) {
         let name = key.as_string().expect("BUG: object keys are strings");
-        let value = Reflect::get(object, &key)?;
+        let value = Reflect::get(object, &key)
+            .map_err(|_| request("Could not read the input value.", Some(&name)))?;
         if value.is_null() || value.is_undefined() {
             continue;
         }
         let text = JSON::stringify_with_replacer(&value, decimal.as_ref()).map_err(|e| {
             request(
-                e.as_string().unwrap_or_else(|| "invalid input data".into()),
+                e.as_string()
+                    .unwrap_or_else(|| "Could not read the input data.".into()),
                 Some(&name),
             )
         })?;
@@ -214,9 +111,9 @@ impl Engine {
     ) -> Result<evaluation::Target, JsValue> {
         let instant = match effective {
             Some(date) => Effective::Literal(date),
-            None => Effective::from(chrono::SubsecRound::trunc_subsecs(chrono::Utc::now(), 6)),
+            None => Effective::from(crate::evaluation::now()),
         };
-        evaluation::Target::new(&self.inner, selected(book, spec), instant).map_err(engine_error)
+        evaluation::Target::new(&self.inner, selected(book, spec), instant).map_err(diagnostic)
     }
 }
 
@@ -234,26 +131,60 @@ impl Engine {
     }
 
     pub fn load(&mut self, sources: JsValue) -> Result<(), JsValue> {
-        let mut next = self.inner.clone();
-        let mut documents = self.documents.clone();
-        load_sources(&mut next, &mut documents, sources).map_err(batch)?;
-        self.documents = documents;
-        self.inner = next;
-        Ok(())
+        if let Some(code) = sources.as_string() {
+            return self
+                .documents
+                .load(&mut self.inner, None, &code)
+                .map_err(diagnostic);
+        }
+        let pairs = if Array::is_array(&sources) {
+            sources
+        } else if let Some(object) = sources.dyn_ref::<Object>() {
+            Object::entries(object).into()
+        } else {
+            return Err(diagnostic(evaluation::invalid_option("sources")));
+        };
+        let pairs = serde_wasm_bindgen::from_value(pairs)
+            .map_err(|_| diagnostic(evaluation::invalid_option("sources")))?;
+        self.documents
+            .load_many(&mut self.inner, pairs)
+            .map_err(diagnostic)
     }
 
     pub fn evaluate(&self, options: JsValue) -> Result<JsValue, JsValue> {
-        let opts: Options =
-            serde_wasm_bindgen::from_value(options.clone()).map_err(|e| request(e, None))?;
-        let plan = self.plan(opts.book.as_deref(), &opts.spec, opts.effective.as_deref())?;
-        let explain = evaluation::Explain::new(opts.explain == Some(true), opts.explain_levels)
-            .map_err(input_error)?;
+        let spec: String = option(&options, "spec")?;
+        if spec.trim().is_empty() {
+            return Err(diagnostic(evaluation::invalid_option("spec")));
+        }
+        let book: Option<String> = option(&options, "book")?;
+        let effective: Option<String> = option(&options, "effective")?;
+        for key in Object::keys(options.unchecked_ref::<Object>()) {
+            let field = key.as_string().expect("BUG: object keys are strings");
+            if !matches!(
+                field.as_str(),
+                "spec" | "book" | "effective" | "rules" | "data" | "explain" | "explain_levels"
+            ) {
+                return Err(diagnostic(Error::invalid_argument(
+                    "Unknown evaluation option.",
+                    Some(&field),
+                )));
+            }
+        }
+        let explain = evaluation::Explain::from_options(
+            option::<Option<bool>>(&options, "explain")?.unwrap_or(false),
+            option(&options, "explain_levels")?,
+        )
+        .map_err(diagnostic)?;
+        let rules =
+            evaluation::selected_rules(option::<Option<Rules>>(&options, "rules")?.map(|rules| {
+                match rules {
+                    Rules::Single(rule) => vec![rule],
+                    Rules::Multiple(rules) => rules,
+                }
+            }))
+            .map_err(diagnostic)?;
+        let plan = self.plan(book.as_deref(), &spec, effective.as_deref())?;
         let data = evaluation::bind(&plan, payload(&options)?, &[]).map_err(input_error)?;
-        let rules = match opts.rules {
-            None => Vec::new(),
-            Some(Rules::Single(rule)) => vec![rule],
-            Some(Rules::Multiple(rules)) => rules,
-        };
         let response = evaluation::Evaluation::run(&plan, data, &rules).map_err(input_error)?;
         encode(&response.json(explain))
     }
@@ -264,7 +195,7 @@ impl Engine {
 
     /// Fetch and validate a dependency without changing the catalog.
     pub fn install(&self, name: String) -> js_sys::Promise {
-        wasm_bindgen_futures::future_to_promise(async move { download(name).await.map_err(batch) })
+        wasm_bindgen_futures::future_to_promise(async move { download(name).await })
     }
 
     pub fn specs(&self) -> Result<JsValue, JsValue> {
@@ -289,15 +220,11 @@ impl Engine {
     ) -> Result<String, JsValue> {
         let book = named_book(book.as_deref());
         if let Some(spec) = spec {
-            let instant = match effective {
-                Some(at) => lemma_engine::parsing::parser::selection_date(&at)
-                    .map_err(|e| engine_error(Error::Parse(Box::new(e))))?,
-                None => openapi::now(),
-            };
+            let instant = evaluation::effective_date(effective.as_deref()).map_err(diagnostic)?;
             let source = self
                 .inner
                 .declaration(selected(book, &spec), &instant)
-                .map_err(engine_error)?;
+                .map_err(diagnostic)?;
             return Ok(formatting::format_spec_refs(&[&source.declaration]));
         }
         let specs: Vec<_> = match book {
@@ -311,7 +238,7 @@ impl Engine {
         };
         if let Some(name) = book {
             if specs.is_empty() {
-                return Err(request(format!("unknown book {name}"), None));
+                return Err(diagnostic(evaluation::unknown_book(name)));
             }
         }
         let source = formatting::format_spec_refs(&specs);
@@ -333,34 +260,32 @@ impl Engine {
     ) -> Result<(), JsValue> {
         let label = attribute
             .as_deref()
-            .ok_or_else(|| batch(request("update requires a document label", None)))?;
+            .ok_or_else(|| request("Expected a document label.", Some("attribute")))?;
         if let Some(name) = named_book(book.as_deref()) {
             if !self.inner.specs_in(name).any(|s| s.location.file == label) {
-                return Err(batch(request(
-                    "document does not belong to this book",
-                    None,
-                )));
+                return Err(request(
+                    "The document does not belong to this book.",
+                    Some("book"),
+                ));
             }
         }
         if self.documents.contains(label) {
-            self.inner
-                .replace(label, code)
-                .map_err(engine_error)
-                .map_err(batch)
+            self.inner.replace(label, code).map_err(diagnostic)
         } else {
             self.documents
                 .load(&mut self.inner, Some(label), code)
-                .map_err(load_error)
-                .map_err(batch)
+                .map_err(diagnostic)
         }
     }
 
     pub fn format(&self, code: &str, attribute: Option<String>) -> Result<String, JsValue> {
         let origin = match attribute {
-            Some(label) => SourceType::from_binding_label(&label).map_err(|e| request(e, None))?,
+            Some(label) => {
+                SourceType::from_binding_label(&label).map_err(|e| request(e, Some("attribute")))?
+            }
             None => SourceType::Volatile,
         };
-        formatting::format_source(code, origin).map_err(|e| engine_error(Error::Parse(Box::new(e))))
+        formatting::format_source(code, origin).map_err(|e| diagnostic(Error::Parse(Box::new(e))))
     }
 }
 
@@ -373,10 +298,13 @@ async fn download(name: String) -> Result<JsValue, JsValue> {
     use web_sys::{AbortSignal, Request, RequestInit, Response};
 
     let failure = |kind: RegistryErrorKind, message: String| {
-        diagnostic(json!({
-            "kind": "registry", "book": name.trim(), "registry_kind": kind,
-            "message": message,
-        }))
+        encode(&[lemma_engine::Diagnostic::registry(
+            name.trim(),
+            kind,
+            message,
+            None,
+        )])
+        .expect("BUG: registry diagnostic must serialize")
     };
     let network = |error: JsValue| {
         let message = error
@@ -423,7 +351,7 @@ async fn download(name: String) -> Result<JsValue, JsValue> {
         .as_string()
         .expect("BUG: Response.text resolves to a string");
     check_bundle(&id, &source).map_err(|error| match error {
-        BundleError::Parse(parse) => engine_error(Error::Parse(Box::new(parse))),
+        BundleError::Parse(parse) => diagnostic(Error::Parse(Box::new(parse))),
         BundleError::Book(message) => failure(RegistryErrorKind::Other, message),
     })?;
     encode(&json!({"source": source, "id": id}))

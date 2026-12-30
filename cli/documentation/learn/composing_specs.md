@@ -5,13 +5,13 @@ nav_order: 60
 
 # Composing Specs
 
-Once a Spec can reference its own Data and Rules, it can import another Spec with Uses and reference its members through an alias. This chapter covers composition, temporal versions, planning checks, and (last) books and registry imports for advanced usage.
+Once a Spec can reference its own Data and Rules, it can import another Spec with Uses and reference its properties through an alias. This chapter covers composition, temporal versions, planning checks, and (last) books and registry imports for advanced usage.
 
 For syntax details see [Using other Specs](../reference/readme.md#using-other-specs).
 
 ## Importing another Spec
 
-A Lemma source file defines one or more Specs. Each Spec is a namespace of Data and Rules. With Uses, you import another Spec under an alias and refer to its members through that alias. Read a value with `alias.field`, use a dependency Rule with `alias.rule_name`, and reuse an imported Data declaration as a parent type with the alias: `data country: iso.code`. A bare name that an import declares is a planning error.
+A Lemma source file defines one or more Specs. Each Spec has named properties declared with `data`, `rule` or `uses`. With Uses, you import another Spec under an alias and refer to its properties through that alias. Read a value with `alias.field`, use a dependency Rule with `alias.rule_name`, and extend imported Data through the alias, as in `data country: iso.code`. A bare name that an import declares is a planning error.
 
 ```lemma
 spec premium_membership
@@ -86,7 +86,7 @@ rule r:
 
 - `-> with x: 42` sets Data `x` on `inner` to `42`.
 - `-> with x: i` is an error because `x` expects a number and `i` is an instance.
-- A rule may return the alias: `rule chosen: i unless flag then other`. `chosen.x` reads `x` on whichever instance was chosen. It must exist in every spec the branches can select, with types that meet.
+- A rule may return the alias: `rule chosen: i unless flag then other`. `chosen.x` reads `x` on whichever instance was chosen. It must exist in every spec the branches can select, with compatible data types.
 - Standalone `with copy: i.x` is a parse error; nest `  -> with` under `uses` (see [Reference](../reference/readme.md#setting-data-on-an-imported-spec-uses-block)).
 
 The binding path must be relative to the imported spec (`x`, not `i.x`). Local slots use `data`.
@@ -347,7 +347,7 @@ Names and units the consumer does not use, `help` text, and constraints such as 
 
 Measures from different rows meet at their shared units. A later row that adds a unit, as `finance 2025-07-01` above adds `usd` to `money`, is compatible with an unpinned `uses f: finance` and `data money: f.money`: through the import, `money` offers `eur`, the unit both rows declare, and the consumer can name `usd` only once every row in its range declares it. A shared unit must have the same value in every row, and a unit with a fixed value in one row cannot be sized by data or a rule in another. Rows that meet must share a unit with a fixed value: units sized by data or a rule alone do not tie the rows' measures to one base.
 
-Incompatible examples: a later row removes a name the consumer reads, leaves a type with no unit with a fixed value in common with another row, or changes the base type of a name the consumer reads. Planning names the member and the rows; when the base type changes, the message shows both types, for example `rule 'fee' has type number in calc and text in calc 2025-06-01`.
+Incompatible examples: a later row removes a name the consumer reads, leaves a type with no unit with a fixed value in common with another row, or changes the base type of a name the consumer reads. Planning names the property and the rows; when the base type changes, the message shows both types, for example `rule 'fee' has type number in calc and text in calc 2025-06-01`.
 
 Fix: pin `uses f: finance 2025-02-01`, or add a new temporal row of the consumer written for the new dependency body.
 

@@ -47,7 +47,7 @@ rule r: age
         .err()
         .expect("invalid request");
     assert!(
-        matches!(&err,Error::UnknownMember{path,suggestion} if suggestion=="age" && path=="agge"),
+        matches!(&err,Error::UnknownInput{path,suggestion:Some(suggestion)} if suggestion=="age" && path=="agge"),
         "{err:?}"
     );
     let answer = engine.evaluate("s", "2026", "2026", data! {}).unwrap();
@@ -69,7 +69,7 @@ rule r: age
         .err()
         .expect("invalid request");
     assert!(
-        matches!(&err,Error::InvalidPath(path) if path=="agge"),
+        matches!(&err,Error::UnknownInput{path,suggestion:None} if path=="agge"),
         "{err:?}"
     );
     let answer = engine
@@ -169,7 +169,7 @@ rule r: age
         .err()
         .expect("invalid request");
     assert!(
-        matches!(&err,Error::UnknownMember{path,suggestion} if suggestion=="age" && path=="agge"),
+        matches!(&err,Error::UnknownInput{path,suggestion:Some(suggestion)} if suggestion=="age" && path=="agge"),
         "{err:?}"
     );
     let answer = engine.evaluate("s", "2026", "2026", data! {}).unwrap();
@@ -191,7 +191,7 @@ rule r: age
         .err()
         .expect("invalid request");
     assert!(
-        matches!(&err,Error::UnknownMember{path,suggestion} if suggestion=="age" && path=="Agge"),
+        matches!(&err,Error::UnknownInput{path,suggestion:Some(suggestion)} if suggestion=="age" && path=="Agge"),
         "{err:?}"
     );
     let answer = engine.evaluate("s", "2026", "2026", data! {}).unwrap();

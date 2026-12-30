@@ -316,7 +316,7 @@ data x: 9
 rule m: x"#,
         ))
         .expect_err("conflicting declaration");
-    let Error::DuplicateSpec { first, second } = err else {
+    let Error::DuplicateSpec { first, second, .. } = err else {
         panic!("expected duplicate spec: {err}")
     };
     assert_eq!(first.file, "one.lemma");
@@ -348,7 +348,7 @@ rule w: u.v"#,
         .expect("bare use must stay in its book");
     assert_eq!(
         err.to_string(),
-        "layer.lemma:22..40: unknown spec foundation required by layered"
+        "layer.lemma:22..40: Spec 'layered' requires the unknown spec 'foundation'."
     );
 }
 #[test]

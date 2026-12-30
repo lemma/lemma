@@ -93,7 +93,7 @@ uses src: source_spec
 rule r: i.n
 "#
         ),
-        "source-1.lemma:108..121: binding type mismatch: expected a number"
+        "source-1.lemma:108..121: binding data type mismatch: expected a number"
     );
 }
 
@@ -130,7 +130,7 @@ uses src: source_spec
 rule r: i.v
 "#
         ),
-        "source-1.lemma:99..119: binding type mismatch: expected a number"
+        "source-1.lemma:99..119: binding data type mismatch: expected a number"
     );
 }
 
@@ -332,6 +332,6 @@ uses src: source_spec
 rule r: i.payment
 "#
         ),
-        "source-1.lemma:192..221: binding type mismatch: expected a compatible measure unit"
+        "source-1.lemma:192..221: binding data type mismatch: expected a compatible measure unit"
     );
 }

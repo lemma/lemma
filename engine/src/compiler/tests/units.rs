@@ -627,9 +627,10 @@ rule total: (3 first_bill.shop.money.gbp + 2 second_bill.shop.gbp) as eur as num
         16
     );
     let ambiguous = source.replace("first_bill.shop.money.gbp", "gbp");
-    let Err(Error::Source { message, .. }) = artifact(&ambiguous) else {
+    let Err(Error::Source(issue)) = artifact(&ambiguous) else {
         panic!("expected ambiguous unit")
     };
+    let message = issue.message;
     assert!(message.contains("first_bill.shop.money.gbp"));
     assert!(message.contains("second_bill.shop.money.gbp"));
     let single = ambiguous
@@ -677,9 +678,10 @@ fn selected_amounts_read_only_the_effective_exchange_rate() {
         assert_eq!(integer(&answer, label(&p, "price")), 12 / rate);
     }
     let missing = SELECTED_AMOUNT.replace("gbp: rate", "usd: rate");
-    let Err(Error::Source { message, .. }) = artifact(&missing) else {
+    let Err(Error::Source(issue)) = artifact(&missing) else {
         panic!("missing selected unit")
     };
+    let message = issue.message;
     assert!(
         message.contains("2025") && message.contains("gbp"),
         "{message}"
@@ -704,7 +706,7 @@ rule total: (bill + 2 bundle.dozen) as price.cent as number";
     );
     assert!(matches!(
         artifact(&source.replace("cent: 0.01 eur", "eur: 0.01")),
-        Err(Error::Source { .. })
+        Err(Error::Source(_))
     ));
 }
 
@@ -808,9 +810,10 @@ fn selected_member_keeps_its_measure_when_the_type_name_changes() {
         );
     }
     let missing = source.replace("shop.gbp", "shop.money.gbp");
-    let Err(Error::Source { message, .. }) = artifact(&missing) else {
+    let Err(Error::Source(issue)) = artifact(&missing) else {
         panic!("missing selected type")
     };
+    let message = issue.message;
     assert!(
         message.contains("2025") && message.contains("money"),
         "{message}"
@@ -823,9 +826,10 @@ fn selected_shorthand_must_be_unambiguous_in_every_version() {
         "data rate: number",
         "data other: measure -> unit gbp: 7\ndata rate: number",
     );
-    let Err(Error::Source { message, .. }) = artifact(&source) else {
+    let Err(Error::Source(issue)) = artifact(&source) else {
         panic!("ambiguous gbp")
     };
+    let message = issue.message;
     assert!(
         message.contains("ambiguous") && message.contains("gbp"),
         "{message}"
@@ -894,9 +898,10 @@ fn invalid_arithmetic_points_to_the_authored_operation() {
         "true + 2 permille",
     ] {
         let source = format!("spec annual_return\ndata money: measure -> unit eur: 1\ndata rate: 3\nrule result: {expression}");
-        let Err(Error::Source { at, .. }) = artifact(&source) else {
+        let Err(Error::Source(issue)) = artifact(&source) else {
             panic!("expected a planning error for {expression}");
         };
+        let at = issue.source.unwrap();
         assert_eq!(&source[at.start..at.end], expression);
     }
 }
@@ -910,9 +915,11 @@ fn unnamed_dimensions_must_cancel_before_the_result() {
         let source = format!(
             "spec annual_return\ndata distance: measure -> unit meter: 1\nrule surface: {expression}"
         );
-        let Err(Error::Source { at, message }) = artifact(&source) else {
+        let Err(Error::Source(issue)) = artifact(&source) else {
             panic!("expected an unnamed result for {expression}");
         };
+        let at = issue.source.unwrap();
+        let message = issue.message;
         assert_eq!(&source[at.start..at.end], expression);
         assert_eq!(
             message,

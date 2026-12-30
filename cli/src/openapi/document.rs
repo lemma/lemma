@@ -77,6 +77,24 @@ pub(super) fn render(
     let mut components_schemas = Map::new();
 
     components_schemas.extend(hoisted_show_component_schemas().clone());
+    components_schemas.insert(
+        "Diagnostics".into(),
+        json!({
+            "type": "object",
+            "required": ["diagnostics"],
+            "additionalProperties": false,
+            "properties": {
+                "diagnostics": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {"oneOf":[{"$ref":"#/components/schemas/Error"}, {
+                        "type":"object","required":["code","message"],"additionalProperties":false,
+                        "properties":{"code":{"const":"http_error"},"message":{"type":"string"}}
+                    }]}
+                }
+            }
+        }),
+    );
     let mut row_schemas: std::collections::BTreeMap<String, Value> =
         std::collections::BTreeMap::new();
 
@@ -224,38 +242,8 @@ fn index_path_item(example: Value) -> Value {
 // Shared response schemas
 // ---------------------------------------------------------------------------
 
-fn error_response_schema() -> Value {
-    json!({
-        "description": "Bad request",
-        "content": {
-            "application/json": {
-                "schema": {
-                    "type": "object",
-                    "properties": {
-                        "error": { "type": "string" }
-                    },
-                    "required": ["error"]
-                }
-            }
-        }
-    })
-}
-
-fn not_found_response_schema() -> Value {
-    json!({
-        "description": "Spec not found",
-        "content": {
-            "application/json": {
-                "schema": {
-                    "type": "object",
-                    "properties": {
-                        "error": { "type": "string" }
-                    },
-                    "required": ["error"]
-                }
-            }
-        }
-    })
+fn error_response_schema(description: &str) -> Value {
+    json!({"description":description,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Diagnostics"}}}})
 }
 
 fn memento_spec_response_headers() -> Value {
@@ -283,6 +271,7 @@ fn hoisted_show_component_schemas() -> &'static Map<String, Value> {
 }
 
 const EVALUATE_DEF_SEEDS: &[&str] = &[
+    "Error",
     "RuleResult",
     "RuleResultValue",
     "SpecResult",
@@ -670,8 +659,8 @@ fn build_spec_path_item_with_show_refs(
                         }
                     }
                 },
-                "400": error_response_schema(),
-                "404": not_found_response_schema()
+                "400": error_response_schema("Bad request or invalid Lemma input"),
+                "404": error_response_schema("Spec not found")
             }
         },
         "post": {
@@ -693,8 +682,11 @@ fn build_spec_path_item_with_show_refs(
                         }
                     }
                 },
-                "400": error_response_schema(),
-                "404": not_found_response_schema()
+                "400": error_response_schema("Bad request or invalid Lemma input"),
+                "404": error_response_schema("Spec not found"),
+                "413": error_response_schema("Request body too large"),
+                "415": error_response_schema("Unsupported media type"),
+                "503": error_response_schema("Evaluation timed out")
             }
         }
     })

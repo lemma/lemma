@@ -439,7 +439,7 @@ rule yy: cc.y
     let msg = errs.to_string();
     assert_eq!(
         msg,
-        "source-1.lemma:11:13: Dotted paths require `uses` with `-> with`; `data` declares types and values on local names only. Use `uses alias: spec` with `  -> with path.to.slot: <value or reference>`."
+        "source-1.lemma:11:13: Dotted paths require `uses` with `-> with`; `data` declares local names only. Use `uses alias: spec` with `  -> with path.to.slot: <value or reference>`."
     );
 }
 
@@ -506,6 +506,6 @@ rule r: s.y
         .to_string();
     assert_eq!(
         msg,
-        "Circular dependency (rules: r, s.y) at source-1.lemma:68..77 at source-1.lemma:86..89 at source-1.lemma:35..36 at source-1.lemma:12..26"
+        "source-1.lemma:68..77: Circular dependency (rules: r, s.y)\nsource-1.lemma:86..89: Related dependency\nsource-1.lemma:35..36: Related dependency\nsource-1.lemma:12..26: Related dependency"
     );
 }

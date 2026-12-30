@@ -11,4 +11,4 @@
   - [05_weather_clothing.lemma](https://raw.githubusercontent.com/lemma/lemma/main/cli/documentation/mcp/examples/05_weather_clothing.lemma)
   - [nl/tax/net_salary.lemma](https://raw.githubusercontent.com/lemma/lemma/main/cli/documentation/mcp/examples/nl/tax/net_salary.lemma)
 
-Decimals at JSON boundaries: pass as strings (`pass as string: "84"`). JS `number` and Elixir floats are rejected; `bigint` and Elixir integers are exact. Detail: [Numeric precision](https://lemma.run/learn/precision).
+Decimals at JSON boundaries: pass as strings (use `"84"` for the number 84). JS `number` and Elixir floats are rejected; `bigint` and Elixir integers are exact. Detail: [Numeric precision](https://lemma.run/learn/precision).

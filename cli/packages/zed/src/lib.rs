@@ -15,7 +15,7 @@ use zed_extension_api::{
 
 const EXTENSION_VERSION: &str = env!("CARGO_PKG_VERSION");
 const LSP_SUBCOMMAND: &str = "lsp";
-const INSTALL_HINT: &str = "Lemma LSP requires the `lemma` binary. Install via: npm install -g lemma or cargo install lemma, or set lsp.lemma.binary.path in Zed settings.";
+const INSTALL_HINT: &str = "Could not find the Lemma CLI. Run `npm install -g lemma` or `cargo install lemma`, or set lsp.lemma.binary.path in Zed settings.";
 
 struct LemmaExtension;
 

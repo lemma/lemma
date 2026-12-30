@@ -26,18 +26,27 @@ rule total: p.doubled
         .evaluate("outer", "2026", "2026", data! {"p.amountt":5})
         .err()
         .expect("misspelled key must not supply amount");
+    assert_eq!(
+        engine
+            .plan("outer")
+            .unwrap()
+            .input_kind("2026", "p.amountt")
+            .unwrap_err()
+            .diagnostics(),
+        error.diagnostics()
+    );
     assert!(
-        matches!(&error, Error::UnknownMember{path,suggestion} if path=="p.amountt" && suggestion=="p.amount"),
+        matches!(&error, Error::UnknownInput{path,suggestion:Some(suggestion)} if path=="p.amountt" && suggestion=="p.amount"),
         "{error:?}"
     );
     assert_eq!(
         error.to_string(),
-        "unknown input path p.amountt. Did you mean `p.amount`?"
+        "Unknown input path 'p.amountt'. Did you mean `p.amount`?"
     );
-    let payload = serde_json::to_value(error).unwrap();
-    assert_eq!(payload["request_kind"], "invalid_path");
-    assert_eq!(payload["path"], "p.amountt");
-    assert_eq!(payload["suggestion"], "p.amount");
+    let payload = &serde_json::to_value(error).unwrap()[0];
+    assert_eq!(payload["code"], "unknown_input");
+    assert_eq!(payload["details"]["path"], "p.amountt");
+    assert_eq!(payload["details"]["suggestion"], "p.amount");
     let response = engine
         .evaluate("outer", "2026", "2026", data! {"p.amount":5})
         .unwrap();
@@ -64,7 +73,7 @@ rule total: p.price + p.prize + p.tax
         let mut data = lemma_engine::Data::new();
         data.insert(name, 5);
         assert!(
-            matches!(engine.evaluate("outer","2026","2026",data),Err(Error::InvalidPath(path)) if path==name)
+            matches!(engine.evaluate("outer","2026","2026",data),Err(Error::UnknownInput{path,suggestion:None}) if path==name)
         );
     }
 }
@@ -92,8 +101,17 @@ data staff: employee list
         )
         .err()
         .expect("misspelled row field");
+    assert_eq!(
+        engine
+            .plan("team")
+            .unwrap()
+            .input_kind_in_rows("2026", "staff.2.salry", &[1])
+            .unwrap_err()
+            .diagnostics(),
+        error.diagnostics()
+    );
     assert!(
-        matches!(&error, Error::UnknownMember{path,suggestion} if path=="staff.2.salry" && suggestion=="staff.2.salary"),
+        matches!(&error, Error::UnknownInput{path,suggestion:Some(suggestion)} if path=="staff.2.salry" && suggestion=="staff.2.salary"),
         "{error:?}"
     );
 }
@@ -110,7 +128,7 @@ fn already_supplied_leaf_is_not_suggested_in_either_order() {
         data! {"p.amountt":6,"p.amount":5},
     ] {
         assert!(
-            matches!(engine.evaluate("outer","2026","2026",data),Err(Error::InvalidPath(path)) if path=="p.amountt")
+            matches!(engine.evaluate("outer","2026","2026",data),Err(Error::UnknownInput{path,suggestion:None}) if path=="p.amountt")
         );
     }
 }

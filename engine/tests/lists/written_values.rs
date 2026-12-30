@@ -541,7 +541,7 @@ fn a_numbered_binding_seals_its_slot() {
     assert_sealed(&error, "c.items.2.price");
     assert_eq!(
         kind_error(&engine, "main", "c.items.2.price"),
-        "unknown input path c.items.2.price"
+        "Unknown input path 'c.items.2.price'."
     );
     assert!(properties(&engine, "main").get("c.items.2.price").is_none());
 }
@@ -557,7 +557,7 @@ fn a_list_with_a_numbered_binding_cannot_be_replaced() {
     assert_sealed(&error, "c.items");
     assert_eq!(
         kind_error(&engine, "main", "c.items"),
-        "invalid input at c.items: member is sealed and cannot be supplied"
+        "Invalid input at c.items: This property is sealed and cannot be supplied."
     );
     assert!(properties(&engine, "main").get("c.items").is_none());
 }
@@ -578,7 +578,7 @@ fn a_numbered_binding_replaces_the_value_its_row_writes_and_seals_the_slot() {
     assert_sealed(&error, "c.items.2.price");
     assert_eq!(
         kind_error(&engine, "main", "c.items.2.price"),
-        "unknown input path c.items.2.price"
+        "Unknown input path 'c.items.2.price'."
     );
     // The cart on its own keeps the written value as a default.
     assert_eq!(value(&evaluate(&engine, "cart", Data::new()), "total"), "5");
@@ -627,7 +627,7 @@ fn a_named_instance_carries_its_seal_into_its_row() {
     ));
     assert_eq!(
         kind_error(&engine, "order", "lines.1.article.since"),
-        "unknown input path lines.1.article.since"
+        "Unknown input path 'lines.1.article.since'."
     );
 }
 
@@ -705,7 +705,7 @@ fn a_list_nested_in_a_named_row_is_supplied_through_the_instance() {
     ));
     assert_eq!(
         kind_error(&engine, "order", "lines.1.parts.1.w"),
-        "unknown input path lines.1.parts.1.w"
+        "Unknown input path 'lines.1.parts.1.w'."
     );
     assert!(properties(&engine, "order")
         .get("lines.1.parts.1.w")

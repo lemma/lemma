@@ -15,6 +15,7 @@ use crate::runtime::{
     },
 };
 use crate::runtime::{Declaration, DefinitionSource, Identity, Sources, Temporal};
+use crate::DiagnosticKind as Code;
 use std::{collections::BTreeMap, sync::Arc};
 
 pub(super) struct Ordering {
@@ -631,6 +632,7 @@ pub(super) fn check_time_offsets(
 ) -> Result<(), Error> {
     if left.map_or(0, |z| z.offset_minutes) != right.map_or(0, |z| z.offset_minutes) {
         return Err(error(
+            Code::InvalidRange,
             at,
             "time range endpoints must have the same timezone offset",
         ));
@@ -662,7 +664,7 @@ pub(super) fn input_mismatch(context: &str, elem: &Elem, temporal: Temporal) -> 
         Elem::Range(kind) => range_requirement(kind, temporal),
         Elem::Inst(_) | Elem::Row(_) => "expected a compatible instance",
     };
-    format!("{context} type mismatch: {requirement}")
+    format!("{context} data type mismatch: {requirement}")
 }
 
 pub(super) fn temporal_type(elem: &Elem, time: bool, duration: bool) -> Temporal {
@@ -748,8 +750,9 @@ fn recursive_type(
         }
     }
     Err(error(
+        Code::UnresolvedDataType,
         &g.nodes[root].at,
-        "cannot infer the type of this recursive member",
+        "Cannot determine the data type of this recursive property.",
     ))
 }
 
@@ -803,7 +806,11 @@ impl Graph {
             let other = args[1 - index];
             let scalar = get(other);
             if item.list || scalar.list {
-                return Err(error(&at, "expected scalar operands"));
+                return Err(error(
+                    Code::IncompatibleDataTypes,
+                    &at,
+                    "expected scalar operands",
+                ));
             }
             if !comparison
                 && item.temporal == Temporal::Plain
@@ -813,22 +820,24 @@ impl Graph {
                 && !crate::runtime::ir::syntax::same_elem(&item.elem, &scalar.elem)
             {
                 return Err(error(
+                    Code::IncompatibleUnits,
                     &at,
                     "Cannot apply arithmetic to ranges of unrelated measures.",
                 ));
             }
             if scalar.temporal != Temporal::Plain && !matches!(scalar.elem, Elem::Range(_)) {
-                return Err(error(
+                return Err(error(Code::InvalidRange,
                     &at,
                     "invalid range span operand: expected a duration or calendar period, found a date or time instant",
                 ));
             }
             if matches!(scalar.elem, Elem::Number) && !matches!(kind, RangeOf::Number) {
-                return Err(error(&at,"Cannot apply a bare number to a measured range. Convert the span to a number in an explicit unit."));
+                return Err(error(Code::IncompatibleUnits, &at,"Cannot apply a bare number to a measured range. Convert the span to a number in an explicit unit."));
             }
             if self.calendar_amount(scalar) {
                 if item.temporal == Temporal::Time {
                     return Err(error(
+                        Code::InvalidRange,
                         &at,
                         "a time range has a duration, not a calendar span",
                     ));
@@ -1038,6 +1047,7 @@ fn emit_nodes<'s>(
         if scopes.len() > resources.max_dag_specs || g.nodes.len() > resources.max_expression_count
         {
             return Err(error(
+                Code::PlanningLimit,
                 &g.nodes[i].at,
                 "expanded program exceeds configured size limits",
             ));
@@ -1057,6 +1067,7 @@ fn emit_nodes<'s>(
                     .is_some_and(|prior| prior != calendar)
             {
                 return Err(error(
+                    Code::InvalidRange,
                     &g.nodes[i].at,
                     "date range minimum and maximum cannot mix calendar periods and durations",
                 ));
@@ -1069,13 +1080,21 @@ fn emit_nodes<'s>(
             if let Elem::Range(kind) = &get(value).elem {
                 let at = g.nodes[i].at.clone();
                 if get(value).list || !matches!(kind, RangeOf::Measure(Meas::Dimension(_))) {
-                    return Err(error(&at, "cannot convert this range to a measure unit"));
+                    return Err(error(
+                        Code::InvalidConversion,
+                        &at,
+                        "cannot convert this range to a measure unit",
+                    ));
                 }
                 let span = if g.calendar_amount(get(g.nodes[i].parts[1]))
                     && get(value).temporal != Temporal::Plain
                 {
                     if get(value).temporal != Temporal::Date {
-                        return Err(error(&at, "cannot convert a time range to a calendar unit"));
+                        return Err(error(
+                            Code::InvalidConversion,
+                            &at,
+                            "cannot convert a time range to a calendar unit",
+                        ));
                     }
                     super::calendar::Calendar::range_span(g, d, i, scopes, calendar_spec, value)?
                 } else {
@@ -1106,19 +1125,19 @@ fn emit_nodes<'s>(
             if let Elem::Range(kind) = &get(range).elem {
                 let at = g.nodes[i].at.clone();
                 if get(range).list {
-                    return Err(error(&at, "expected a scalar range"));
+                    return Err(error(Code::InvalidRange, &at, "expected a scalar range"));
                 }
                 match (kind, op) {
                     (RangeOf::Measure(Meas::Ratio), _) | (RangeOf::Number, Op::ToNumber) => {
                         g.nodes[i].parts[0] = g.range_span(&at, range);
                     }
                     (_, Op::ToNumber) => {
-                        return Err(error(
+                        return Err(error(Code::InvalidConversion,
                             &at,
                             "Cannot use 'as number' on a measure range, date range or time range without an explicit unit",
                         ))
                     }
-                    _ => return Err(error(&at, "cannot convert this range to a ratio")),
+                    _ => return Err(error(Code::InvalidConversion, &at, "cannot convert this range to a ratio")),
                 }
             }
         }
@@ -1130,7 +1149,11 @@ fn emit_nodes<'s>(
         }
         if let Form::Calendar(d, kind, unit) = g.nodes[i].form {
             if !g.nodes[i].parts.iter().all(|&p| get(p).is_date()) {
-                return Err(error(&g.nodes[i].at, "calendar membership requires dates"));
+                return Err(error(
+                    Code::IncompatibleDataTypes,
+                    &g.nodes[i].at,
+                    "calendar membership requires dates",
+                ));
             }
             let first = g.nodes.len();
             super::calendar::Calendar::new(g, d, i, scopes, calendar_spec)?
@@ -1148,7 +1171,11 @@ fn emit_nodes<'s>(
                 || !super::units::date_type(&value.elem)
                 || value.temporal == Temporal::Plain
             {
-                return Err(error(&at, "as time requires a date or time"));
+                return Err(error(
+                    Code::InvalidConversion,
+                    &at,
+                    "as time requires a date or time",
+                ));
             }
             clock_sources.insert(i, input);
             if value.temporal == Temporal::Date {
@@ -1204,7 +1231,11 @@ fn emit_nodes<'s>(
                 let first = g.nodes.len();
                 if calendar {
                     if !get(args[0]).is_date() {
-                        return Err(error(&g.nodes[i].at, "calendar shifts require dates"));
+                        return Err(error(
+                            Code::IncompatibleDataTypes,
+                            &g.nodes[i].at,
+                            "calendar shifts require dates",
+                        ));
                     }
                     super::calendar::Calendar::new(g, d, i, scopes, calendar_spec)?.shift(i, op)
                 } else {
@@ -1327,13 +1358,13 @@ fn emit_nodes<'s>(
                 };
                 if value.list != list || value.temporal != temporal || !compatible {
                     let message = if matches!(o.form, Form::Argument(_)) {
-                        "incompatible argument types across applications".to_owned()
+                        "Arguments must have compatible data types across applications.".to_owned()
                     } else if list {
-                        "binding does not match the list type".to_owned()
+                        "The supplied list has an incompatible data type.".to_owned()
                     } else {
                         input_mismatch("binding", &elem, temporal)
                     };
-                    binding_errors.push(error(&g.nodes[arg].at, message));
+                    binding_errors.push(error(Code::InvalidBinding, &g.nodes[arg].at, message));
                 }
             }
         }
@@ -1474,6 +1505,7 @@ fn emit_nodes<'s>(
                     .map(|d| d.reference.name.as_str())
                     .unwrap_or_else(|| g.extra[&row][&target].as_str());
                 binding_errors.push(error(
+                    Code::InvalidBinding,
                     &g.nodes[id].at,
                     input_mismatch(
                         &format!("binding for {name}"),
@@ -1495,8 +1527,9 @@ fn emit_nodes<'s>(
             || !crate::runtime::ir::syntax::same_elem(&member.elem, &read.elem)
         {
             return Err(error(
+                Code::IncompatibleDataTypes,
                 &g.nodes[i].at,
-                "recursive read differs from its member type",
+                "The recursive reference has a different data type from the property.",
             ));
         }
     }
@@ -1551,17 +1584,23 @@ impl Emission<'_> {
                 match op {
                     Op::Not => {
                         return error(
+                            Code::IncompatibleDataTypes,
                             &o.at,
                             format!("not requires a boolean operand, got {actual}"),
                         )
                     }
                     Op::Sqrt => {
-                        return error(&o.at, format!("sqrt requires a number, got {actual}"))
+                        return error(
+                            Code::IncompatibleDataTypes,
+                            &o.at,
+                            format!("sqrt requires a number, got {actual}"),
+                        )
                     }
                     _ => (),
                 }
             }
             return error(
+                Code::IncompatibleDataTypes,
                 &o.at,
                 match op {
                     Op::Sqrt => "sqrt requires a number",
@@ -1607,6 +1646,7 @@ impl Emission<'_> {
                     ""
                 };
                 return error(
+                    Code::InvalidRounding,
                     &o.at,
                     format!(
                         "Cannot round {} to a step of {}{reason}.",
@@ -1622,12 +1662,9 @@ impl Emission<'_> {
             Op::Mod => Arithmetic::Modulo,
             Op::Pow => Arithmetic::Power,
             Op::Is | Op::Gt | Op::Ge | Op::Lt | Op::Le => {
-                let reason = if amounts {
-                    "unrelated measure types "
-                } else {
-                    ""
-                };
+                let reason = if amounts { "unrelated measures " } else { "" };
                 return error(
+                    Code::IncompatibleDataTypes,
                     &o.at,
                     format!(
                         "Cannot compare {reason}{} and {}.",
@@ -1636,7 +1673,7 @@ impl Emission<'_> {
                     ),
                 );
             }
-            _ => return error(&o.at, "incompatible operands"),
+            _ => return error(Code::IncompatibleDataTypes, &o.at, "incompatible operands"),
         };
         for item in [a, b] {
             if let Elem::Inst(defs) = &item.elem {
@@ -1647,13 +1684,16 @@ impl Emission<'_> {
                         .collect::<Vec<_>>()
                         .join(", ");
                     return error(
+                        Code::IncompatibleDataTypes,
                         &o.at,
                         format!("spec instance is not a value here (got {names})"),
                     );
                 }
             }
         }
-        let operands = format!("{} and {}", describe(*left), describe(*right));
+        let left = describe(*left);
+        let right = describe(*right);
+        let operands = format!("{left} and {right}");
         if amounts && matches!(op, Op::Add | Op::Sub) {
             let verb = if matches!(op, Op::Add) {
                 "add"
@@ -1670,8 +1710,9 @@ impl Emission<'_> {
                 ""
             };
             return error(
+                Code::IncompatibleUnits,
                 &o.at,
-                format!("Cannot {verb} unrelated measure types: {operands}.{note}"),
+                format!("Cannot {verb} unrelated measures: {operands}.{note}"),
             );
         }
         let advice = match op {
@@ -1682,19 +1723,26 @@ impl Emission<'_> {
                         | (Some(Kind::Number | Kind::Measure), Some(Kind::Ratio))
                 ) =>
             {
-                " To apply a ratio, scale explicitly with multiplication."
+                Some("To apply a ratio, scale explicitly with multiplication.")
             }
-            Op::Mod => " Both modulo operands must be numbers.",
+            Op::Mod => Some("Both modulo operands must be numbers."),
             Op::Pow if matches!(a.elem, Elem::Measure(Meas::Dimension(_))) => {
-                " A measure requires an integer literal exponent."
+                Some("A measure requires an integer literal exponent.")
             }
-            Op::Pow => " A scalar power requires a number or ratio for each operand.",
-            _ => "",
+            Op::Pow => Some("A scalar power requires a number or ratio for each operand."),
+            _ => None,
         };
-        error(
-            &o.at,
-            format!("Cannot apply '{operator}' to {operands}.{advice}"),
-        )
+        let mut issue = crate::Diagnostic::at_source(
+            Code::IncompatibleOperands {
+                operator: operator.to_string(),
+                left,
+                right,
+            },
+            o.at.clone(),
+            format!("Cannot apply '{operator}' to {operands}."),
+        );
+        issue.help = advice.map(str::to_owned);
+        issue.into()
     }
 
     fn node(&self, i: usize, children: Vec<usize>) -> Result<(Node, Elem), Error> {
@@ -1764,7 +1812,11 @@ impl Emission<'_> {
                 let x = get(o.parts[0]);
                 let unit = get(o.parts[1]);
                 if x.temporal != Temporal::Plain || x.list {
-                    return Err(error(&o.at, "expected a number or an amount"));
+                    return Err(error(
+                        Code::IncompatibleDataTypes,
+                        &o.at,
+                        "expected a number or an amount",
+                    ));
                 }
                 let node = if matches!(x.elem, Elem::Number) {
                     Node::Prim(Op::Mul, children)
@@ -1774,7 +1826,7 @@ impl Emission<'_> {
                     let (source, cast) = &g.cast_sources[&i];
                     let written =
                         crate::compiler::parsing::display_expression(&source.table, *cast);
-                    return Err(error(
+                    return Err(error(Code::IncompatibleUnits,
                         &o.at,
                         format!("Cannot convert '{written}': units belong to different measure families with incompatible unit dimensions"),
                     ));
@@ -1807,7 +1859,7 @@ impl Emission<'_> {
                     } else {
                         "incompatible range endpoints: use two numbers or two compatible measure units"
                     };
-                    return Err(error(&o.at, message));
+                    return Err(error(Code::InvalidRange, &o.at, message));
                 }
                 if left.temporal == Temporal::Time {
                     let offset = |id: &usize| match g.formats.get(id)?.as_ref() {
@@ -1825,6 +1877,7 @@ impl Emission<'_> {
                     }
                     _ => {
                         return Err(error(
+                            Code::InvalidRange,
                             &o.at,
                             "range endpoints must be numbers, ratios, measures, dates or times",
                         ))
@@ -1839,7 +1892,11 @@ impl Emission<'_> {
                     ..
                 } = get(o.parts[0])
                 else {
-                    return Err(error(&o.at, format!("{bound} requires a range")));
+                    return Err(error(
+                        Code::InvalidRange,
+                        &o.at,
+                        format!("{bound} requires a range"),
+                    ));
                 };
                 (
                     match bound {
@@ -1857,17 +1914,31 @@ impl Emission<'_> {
                         matches!(&x.elem,Elem::Measure(a) if crate::runtime::ir::syntax::same_meas(a,m))
                             && x.temporal == get(o.parts[1]).temporal
                     }
-                    _ => return Err(error(&o.at, "Right side of 'in' must be a range")),
+                    _ => {
+                        return Err(error(
+                            Code::InvalidRange,
+                            &o.at,
+                            "Right side of 'in' must be a range",
+                        ))
+                    }
                 };
                 if x.list || get(o.parts[1]).list || !compatible {
-                    return Err(error(&o.at, "value does not match the range"));
+                    return Err(error(
+                        Code::InvalidRange,
+                        &o.at,
+                        "value does not match the range",
+                    ));
                 }
                 (Node::Member(children[0], children[1]), Elem::Boolean)
             }
             Form::Append => {
                 let left = get(o.parts[0]);
                 if left.temporal != get(o.parts[1]).temporal {
-                    return Err(error(&o.at, "list items must agree on date or duration"));
+                    return Err(error(
+                        Code::IncompatibleDataTypes,
+                        &o.at,
+                        "list items must agree on date or duration",
+                    ));
                 }
                 let right = get(o.parts[1]);
                 let elem = match (
@@ -1885,7 +1956,11 @@ impl Emission<'_> {
             Form::Map => {
                 let body = get(o.parts[1]);
                 if !get(o.parts[0]).list || body.list {
-                    return Err(error(&o.at, "map requires a list and a scalar body"));
+                    return Err(error(
+                        Code::InvalidList,
+                        &o.at,
+                        "map requires a list and a scalar body",
+                    ));
                 }
                 (Node::Map(children[0], children[1]), clone_elem(&body.elem))
             }
@@ -1911,7 +1986,9 @@ impl Emission<'_> {
                         });
                         added.as_ref().unwrap_or(&get(*id).elem)
                     }
-                    Form::AddedItems(_) => return Err(error(&o.at, "with requires a list")),
+                    Form::AddedItems(_) => {
+                        return Err(error(Code::InvalidList, &o.at, "with requires a list"))
+                    }
                     _ => unreachable!("BUG: list items"),
                 };
                 if o.parts.iter().any(|&p| {
@@ -1927,7 +2004,11 @@ impl Emission<'_> {
                             }
                         || !elem_sub(&get(p).elem, ty)
                 }) {
-                    return Err(error(&o.at, "list item has the wrong type"));
+                    return Err(error(
+                        Code::IncompatibleDataTypes,
+                        &o.at,
+                        "list item has the wrong data type",
+                    ));
                 }
                 (Node::List(children, clone_elem(ty)), clone_elem(ty))
             }
@@ -1941,14 +2022,18 @@ impl Emission<'_> {
             Form::Binder(operand, depth) => {
                 let list = get(*operand);
                 if !list.list {
-                    return Err(error(&g.nodes[*operand].at, "expected a list operand"));
+                    return Err(error(
+                        Code::InvalidList,
+                        &g.nodes[*operand].at,
+                        "expected a list operand",
+                    ));
                 }
                 (Node::Binder(*depth), clone_elem(&list.elem))
             }
             Form::Unique(..) => (Node::Unique(children[0]), Elem::Boolean),
             Form::Index(..) => {
                 let Ty::List(elem) = callee(&get(o.parts[0]).ty()) else {
-                    return Err(error(&o.at, "expected a list to index"));
+                    return Err(error(Code::InvalidList, &o.at, "expected a list to index"));
                 };
                 (Node::Index(children[0]), elem)
             }
@@ -1962,16 +2047,22 @@ impl Emission<'_> {
                 };
                 for (&field, &arg) in fields.iter().zip(&o.parts[1..]) {
                     let key = get(g.roots[&(*d, field)]);
-                    let part = key_part_of(&key.elem)
-                        .ok_or_else(|| error(&o.at, "invalid key field type"))?;
+                    let part = key_part_of(&key.elem).ok_or_else(|| {
+                        error(
+                            Code::InvalidListKey,
+                            &o.at,
+                            "invalid data type for the key field",
+                        )
+                    })?;
                     let actual = get(arg);
                     if actual.list
                         || actual.temporal != key.temporal
                         || !elem_sub(&actual.elem, &key_part_elem(&part))
                     {
                         return Err(error(
+                            Code::InvalidListKey,
                             &g.nodes[arg].at,
-                            "find argument differs from key type",
+                            "The find argument and the key must have the same data type.",
                         ));
                     }
                 }
@@ -1992,7 +2083,7 @@ impl Emission<'_> {
             | Form::Filter => {
                 let list = get(o.parts[0]);
                 if !list.list {
-                    return Err(error(&o.at, "expected a list"));
+                    return Err(error(Code::InvalidList, &o.at, "expected a list"));
                 }
                 let operand = children[0];
                 let item = || clone_elem(&list.elem);
@@ -2002,7 +2093,11 @@ impl Emission<'_> {
                     _ => {
                         let body = get(o.parts[1]);
                         if body.list {
-                            return Err(error(&o.at, "expected a scalar row expression"));
+                            return Err(error(
+                                Code::InvalidList,
+                                &o.at,
+                                "expected a scalar row expression",
+                            ));
                         }
                         let arg = children[1];
                         match (&o.form, &body.elem) {
@@ -2034,7 +2129,13 @@ impl Emission<'_> {
                                 ),
                                 item(),
                             ),
-                            _ => return Err(error(&o.at, "incompatible row expression")),
+                            _ => {
+                                return Err(error(
+                                    Code::InvalidList,
+                                    &o.at,
+                                    "incompatible row expression",
+                                ))
+                            }
                         }
                     }
                 }
@@ -2067,8 +2168,8 @@ impl Emission<'_> {
                         let consumer = self.scopes[*caller].identity();
                         let first = self.scopes[owners[0]].identity();
                         let conflict = self.scopes[owners[index]].identity();
-                        return Err(error(&o.at, format!(
-                            "{consumer} reads {path} from {first} and {conflict}. The selected versions need one common result type"
+                        return Err(error(Code::IncompatibleVersions, &o.at, format!(
+                            "{consumer} reads {path} from {first} and {conflict}. The selected versions need a common data type for the result"
                         )));
                     }
                     if let Some((path, owners)) = g.shared_reads.get(&i) {
@@ -2081,14 +2182,15 @@ impl Emission<'_> {
                         } else {
                             format!("a {} in {first} and a {} in {other}", kind(a), kind(b))
                         };
-                        return Err(error(
+                        return Err(error(Code::IncompatibleVersions,
                             &o.at,
-                            format!("{path} is {types}. Reading it from both needs one type"),
+                            format!("{path} is {types}. Reading it from both requires a common data type"),
                         ));
                     }
                     return Err(error(
+                        Code::IncompatibleVersions,
                         &o.at,
-                        "selected versions need one common result type",
+                        "selected versions need a common data type for the result",
                     ));
                 }
                 let ty = if first.list {
@@ -2108,7 +2210,11 @@ impl Emission<'_> {
             ),
             Form::Selection(ds, key) => {
                 if get(*key).temporal != Temporal::Date {
-                    return Err(error(&o.at, "expected a date for the effective selection"));
+                    return Err(error(
+                        Code::InvalidSelection,
+                        &o.at,
+                        "expected a date for the effective selection",
+                    ));
                 }
                 let branches = children[1..]
                     .chunks_exact(2)
@@ -2134,6 +2240,7 @@ impl Emission<'_> {
                     let value = get(pair[1]);
                     if guard.list || !matches!(guard.elem, Elem::Boolean) {
                         return Err(error(
+                            Code::InvalidCondition,
                             &g.nodes[pair[0]].at,
                             format!(
                                 "unless requires a boolean condition, got {}",
@@ -2157,8 +2264,9 @@ impl Emission<'_> {
                         || !elem_sub(&value.elem, &elem)
                     {
                         return Err(error(
+                            Code::IncompatibleBranches,
                             &g.nodes[pair[1]].at,
-                            "branch result differs from the rule type",
+                            "The branch returns a different data type from the rule.",
                         ));
                     }
                     branches.push(Branch {
@@ -2177,6 +2285,7 @@ impl Emission<'_> {
                 for (index, &p) in o.parts.iter().enumerate() {
                     if get(p).list || !matches!(get(p).elem, Elem::Boolean) {
                         return Err(error(
+                            Code::IncompatibleDataTypes,
                             &g.nodes[p].at,
                             format!(
                                 "{} requires boolean operand {}, got {}",
@@ -2205,6 +2314,7 @@ impl Emission<'_> {
                     .any(|&p| matches!(get(p).elem, Elem::Range(_)))
                 {
                     return Err(error(
+                        Code::IncompatibleDataTypes,
                         &o.at,
                         "convert the range to a scalar span before using this operator",
                     ));
@@ -2217,7 +2327,7 @@ impl Emission<'_> {
                     } else {
                         "Cannot use 'as number' on a measure without a unit. Convert to a unit first, then use 'as number'."
                     };
-                    return Err(error(&o.at, advice));
+                    return Err(error(Code::InvalidConversion, &o.at, advice));
                 }
                 if o.parts.iter().any(|&p| get(p).temporal != Temporal::Plain)
                     && !(matches!(op, Op::Sub | Op::Is | Op::Gt | Op::Ge | Op::Lt | Op::Le)
@@ -2233,7 +2343,7 @@ impl Emission<'_> {
                     } else {
                         "Compare or subtract two dates or two times. A shift requires a duration or, for dates, a calendar period."
                     };
-                    return Err(error(&o.at, message));
+                    return Err(error(Code::IncompatibleDataTypes, &o.at, message));
                 }
                 if matches!(op, Op::Round | Op::Floor | Op::Ceil)
                     && o.parts.len() == 1
@@ -2247,7 +2357,11 @@ impl Emission<'_> {
                             .expect("BUG: only authored rounding accepts an amount");
                         return Err(rounding.error(g, self.scopes, i, &item.elem));
                     }
-                    return Err(error(&o.at, "rounding without a step requires a number"));
+                    return Err(error(
+                        Code::InvalidRounding,
+                        &o.at,
+                        "rounding without a step requires a number",
+                    ));
                 }
                 if (matches!(op, Op::ToRatio)
                     && matches!(get(o.parts[0]).elem, Elem::Measure(Meas::Ratio)))
@@ -2297,7 +2411,11 @@ impl Emission<'_> {
                     .iter()
                     .any(|&p| get(p).temporal != date || !elem_sub(&get(p).elem, &elem))
                 {
-                    return Err(error(&o.at, input_mismatch("fallback", &elem, date)));
+                    return Err(error(
+                        Code::InvalidFallback,
+                        &o.at,
+                        input_mismatch("fallback", &elem, date),
+                    ));
                 }
                 (Node::Given(member.1, children.first().copied()), elem)
             }
@@ -2330,6 +2448,7 @@ impl Emission<'_> {
             let o = &self.g.nodes[j];
             if *remaining == 0 || occurrences.len() >= resources.max_normalized_expression_nodes {
                 return Err(error(
+                    Code::PlanningLimit,
                     &o.at,
                     "expanded source mapping exceeds the expression limit",
                 ));
@@ -2404,6 +2523,7 @@ pub(crate) fn build(
     if scopes.len() > resources.max_dag_specs || graph.nodes.len() > resources.max_expression_count
     {
         return Err(error(
+            Code::PlanningLimit,
             &program,
             "expanded program exceeds configured size limits",
         ));
@@ -2504,6 +2624,7 @@ pub(crate) fn build(
                 .and_then(Emitted::primitive_kind);
             if kind != Some(crate::compiler::parsing::PrimitiveKind::Boolean) {
                 return Err(error(
+                    Code::InvalidTest,
                     &crate::compiler::resolve::span(&rule.source_location),
                     format!("Test '{}' must return a boolean", rule.name),
                 ));
@@ -2811,6 +2932,7 @@ pub(crate) fn build(
                     ))
             {
                 return Err(error(
+                    Code::InvalidUnitSize,
                     at,
                     format!(
                         "The size of unit '{name}' must be a number or an amount of its measure"
@@ -2952,12 +3074,18 @@ pub(crate) fn build(
                             let key = results[graph.roots[&(*row, field)]]
                                 .as_ref()
                                 .expect("BUG: key member must be emitted");
-                            key_part_of(&key.elem)
-                                .ok_or_else(|| error(&graph.nodes[id].at, "invalid key field type"))
+                            key_part_of(&key.elem).ok_or_else(|| {
+                                error(
+                                    Code::InvalidListKey,
+                                    &graph.nodes[id].at,
+                                    "invalid data type for the key field",
+                                )
+                            })
                         })
                         .collect::<Result<Vec<_>, _>>()?;
                     let Elem::Inst(defs) = &result.elem else {
                         return Err(error(
+                            Code::InvalidList,
                             &graph.nodes[id].at,
                             "expected a list of instances for an index",
                         ));
@@ -3133,10 +3261,18 @@ fn check_ranges(
             let width = matches!(command, Minimum | Maximum | Above | Below);
             let (lo, hi) = if width { &mut widths } else { &mut endpoints };
             if width && greater(&mut heap, zero, value) {
-                return Err(error(at, "range minimum and maximum cannot be negative"));
+                return Err(error(
+                    Code::InvalidRange,
+                    at,
+                    "range minimum and maximum cannot be negative",
+                ));
             }
             if command == Below && value == zero {
-                return Err(error(at, "range width cannot be below zero"));
+                return Err(error(
+                    Code::InvalidRange,
+                    at,
+                    "range width cannot be below zero",
+                ));
             }
             let lower = match command {
                 Lower | Minimum | Above => true,
@@ -3150,10 +3286,15 @@ fn check_ranges(
             }
             if let (Some(a), Some(b)) = (*lo, *hi) {
                 if a.value == b.value && (a.strict || b.strict) {
-                    return Err(error(at, "range constraints exclude every value"));
+                    return Err(error(
+                        Code::InvalidRange,
+                        at,
+                        "range constraints exclude every value",
+                    ));
                 }
                 if greater(&mut heap, a.value, b.value) {
                     return Err(error(
+                        Code::InvalidRange,
                         at,
                         if width {
                             "range minimum exceeds maximum"
@@ -3183,6 +3324,7 @@ fn check_ranges(
                     || (minimum.value == available && (lo.strict || hi.strict))
                 {
                     return Err(error(
+                        Code::InvalidRange,
                         &graph.nodes[root].at,
                         "range minimum exceeds the span from lower to upper",
                     ));
@@ -3245,6 +3387,7 @@ fn check_ranges(
                     reads::get(&memo, place).expect("BUG: checked range condition has an outcome");
                 if !matches!(outcome, Outcome::Val(value) if is_bool_value(&heap, value, false)) {
                     return Err(error(
+                        Code::ConstraintViolation,
                         &node.at,
                         format!("range {source} violates the {command} constraint"),
                     ));
@@ -3317,53 +3460,70 @@ fn check_constants<M: crate::runtime::eval::storage::Storage>(
         stack: PlaceStack::new(),
         host: &mut *host,
     };
-    let mut violation = |d, owner, expr, stack: &mut CheckedStack<&mut M>| {
-        let instance = heap.try_root(d, stack.host).map_err(admission)?;
-        let frame = heap
-            .try_frame(instance, owner, stack.host)
-            .map_err(admission)?;
-        let place = Place { frame, expr };
-        run_roots(ctx, &mut heap, &mut memo, &[place], stack).map_err(admission)?;
-        Ok(
-            match crate::runtime::eval::reads::get(&memo, place)
-                .expect("BUG: evaluated constant has an outcome")
-            {
-                Outcome::Violation(id) => {
-                    let first = heap.sources_of(id)[0];
-                    let Cell::Source(_, requirement) = heap.cells[first] else {
-                        unreachable!("BUG: a violation holds source cells")
-                    };
-                    Some(requirement)
-                }
-                Outcome::Val(id) => {
-                    if owner.is_none() {
-                        if let (Some(constants), Cell::Bool(value)) =
-                            (constants.as_mut(), &heap.cells[id])
-                        {
-                            constants.insert(expr, *value);
-                        }
+    let mut violation =
+        |d, owner, expr, stack: &mut CheckedStack<&mut M>| -> Result<Option<Req>, Error> {
+            let instance = heap.try_root(d, stack.host).map_err(admission)?;
+            let frame = heap
+                .try_frame(instance, owner, stack.host)
+                .map_err(admission)?;
+            let place = Place { frame, expr };
+            run_roots(ctx, &mut heap, &mut memo, &[place], stack).map_err(admission)?;
+            Ok(
+                match crate::runtime::eval::reads::get(&memo, place)
+                    .expect("BUG: evaluated constant has an outcome")
+                {
+                    Outcome::Violation(id) => {
+                        let first = heap.sources_of(id)[0];
+                        let Cell::Source(_, requirement) = heap.cells[first] else {
+                            unreachable!("BUG: a violation holds source cells")
+                        };
+                        Some(requirement)
                     }
-                    None
-                }
-            },
-        )
-    };
+                    Outcome::Val(id) => {
+                        if owner.is_none() {
+                            if let (Some(constants), Cell::Bool(value)) =
+                                (constants.as_mut(), &heap.cells[id])
+                            {
+                                constants.insert(expr, *value);
+                            }
+                        }
+                        None
+                    }
+                },
+            )
+        };
     // Visit each expression once at its first source location, in expression order.
     checks.sort_unstable_by_key(|&(expr, position, _)| (expr, position));
     checks.dedup_by_key(|check| check.0);
     for (expr, _, at) in checks {
         if let Some(requirement) = violation(program.root, None, expr, &mut stack)? {
-            let message = match requirement {
-                Req::DivisorNotZero => "constant expression divides by zero",
-                Req::WithinExactLimit(_) => {
-                    "constant expression exceeds the exact limit of 32768 bits"
-                }
-                Req::InsideDomain(..) => "constant operand is outside the operation's domain",
-                Req::PrecisionEnough(..) => "constant expression requires more precision",
-                Req::StepPositive(_) => "constant rounding step must be positive",
-                _ => "constant expression violates an operation requirement",
+            let (kind, message) = match requirement {
+                Req::DivisorNotZero => (
+                    Code::ConstantDivisionByZero,
+                    "constant expression divides by zero",
+                ),
+                Req::WithinExactLimit(_) => (
+                    Code::ExactLimit,
+                    "constant expression exceeds the exact limit of 32768 bits",
+                ),
+                Req::InsideDomain(..) => (
+                    Code::ConstantDomain,
+                    "constant operand is outside the operation's domain",
+                ),
+                Req::PrecisionEnough(..) => (
+                    Code::InsufficientPrecision,
+                    "constant expression requires more precision",
+                ),
+                Req::StepPositive(_) => (
+                    Code::InvalidRounding,
+                    "constant rounding step must be positive",
+                ),
+                _ => (
+                    Code::InvalidConstant,
+                    "constant expression violates an operation requirement",
+                ),
             };
-            return Err(error(at, message));
+            return Err(error(kind, at, message));
         }
     }
     // A shared subexpression needs one visit per checked member, even if
@@ -3418,6 +3578,7 @@ fn check_constants<M: crate::runtime::eval::storage::Storage>(
         let at = &graph.nodes[raw].at;
         if fixed && violation(d, Some(checked), result.expr, &mut stack)?.is_some() {
             return Err(error(
+                Code::InvalidFallback,
                 at,
                 "literal fallback violates a declared requirement",
             ));

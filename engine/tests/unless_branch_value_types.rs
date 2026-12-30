@@ -80,7 +80,7 @@ rule cost_price_per_quantity: cost_price * amount
     );
     assert_eq!(
         msg,
-        "unless_dims.lemma:531..543: branch result differs from the rule type"
+        "unless_dims.lemma:531..543: The branch returns a different data type from the rule."
     );
 }
 
@@ -102,7 +102,7 @@ rule rate: 10 usd
     );
     assert_eq!(
         msg,
-        "unless_dims.lemma:159..160: branch result differs from the rule type"
+        "unless_dims.lemma:159..160: The branch returns a different data type from the rule."
     );
 }
 
@@ -125,7 +125,7 @@ rule r: money_band
     );
     assert_eq!(
         msg,
-        "unless_dims.lemma:199..208: branch result differs from the rule type"
+        "unless_dims.lemma:199..208: The branch returns a different data type from the rule."
     );
 }
 
@@ -164,5 +164,5 @@ uses lib: lib
   -> with money_band: lib.temp_band
 "#,
     );
-    assert_eq!(msg,"unless_dims.lemma:187..217: binding type mismatch: a measure range requires compatible units on both endpoints");
+    assert_eq!(msg,"unless_dims.lemma:187..217: binding data type mismatch: a measure range requires compatible units on both endpoints");
 }

@@ -1,12 +1,11 @@
 #![cfg(feature = "compiler")]
 
 //! Dependency bundles and workspace declarations at the selection instants used by browser clients.
-use chrono::SubsecRound;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use lemma_engine::Engine;
-fn wasm_style_instants() -> [DateTime<Utc>; 4] {
+fn wasm_style_instants() -> [Timestamp; 4] {
     [
-        Utc::now().trunc_subsecs(6),
+        Timestamp::from_microsecond(Timestamp::now().as_microsecond()).unwrap(),
         "2026-01-01T00:00:00Z".parse().unwrap(),
         "2024-01-01T00:00:00Z".parse().unwrap(),
         "2020-06-15T12:00:00Z".parse().unwrap(),
@@ -120,7 +119,7 @@ rule gross: y
             (Some("tier_b"), Some("tier_b_dep"), "finance")
         ]
     );
-    let now = Utc::now().trunc_subsecs(6);
+    let now = Timestamp::from_microsecond(Timestamp::now().as_microsecond()).unwrap();
     for (book, input) in [("tier_a", "x"), ("tier_b", "y")] {
         let plan = engine.plan((book, "finance")).unwrap();
         assert_eq!(

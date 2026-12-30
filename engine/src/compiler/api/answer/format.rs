@@ -15,7 +15,6 @@ use crate::runtime::{
     },
     Segment, SharedAnswer, Temporal,
 };
-use chrono::{Datelike, Timelike};
 
 impl super::AnswerFormats {
     /// The source of the unit of a value that an instance received, and the caller path of
@@ -923,23 +922,23 @@ fn clock(x: q::Rational, kind: Temporal, style: Option<&Format>) -> Option<Strin
     let offset = timezone.as_ref().map_or(0, TimezoneValue::offset_seconds);
     let local = instant.checked_add(i64::from(offset) * 1_000_000)?;
     if kind == Temporal::Time {
-        let t = crate::runtime::date_at(local.rem_euclid(86_400_000_000)).ok()?;
+        let t = jiff::tz::Offset::UTC
+            .to_datetime(crate::runtime::date_at(local.rem_euclid(86_400_000_000)).ok()?);
         return Some(
             TimeValue {
                 hour: t.hour() as u8,
                 minute: t.minute() as u8,
                 second: t.second() as u8,
-                microsecond: t.timestamp_subsec_micros(),
+                microsecond: t.subsec_nanosecond() as u32 / 1000,
                 timezone,
             }
             .to_string(),
         );
     }
-    let t = crate::runtime::date_at(local).ok()?;
+    let zone = jiff::tz::Offset::from_seconds(offset).expect("BUG: validated fixed offset");
+    let t = zone.to_datetime(crate::runtime::date_at(instant).ok()?);
     let granularity = match style {
-        _ if t.num_seconds_from_midnight() != 0 || t.timestamp_subsec_micros() != 0 => {
-            DateGranularity::DateTime
-        }
+        _ if t.time() != jiff::civil::Time::MIN => DateGranularity::DateTime,
         Some(Format::Date(DateGranularity::Year | DateGranularity::YearMonth, _))
             if t.day() != 1 =>
         {
@@ -949,26 +948,26 @@ fn clock(x: q::Rational, kind: Temporal, style: Option<&Format>) -> Option<Strin
             DateGranularity::YearMonth
         }
         Some(Format::Date(DateGranularity::IsoWeek { .. }, _))
-            if t.weekday() != chrono::Weekday::Mon =>
+            if t.weekday() != jiff::civil::Weekday::Monday =>
         {
             DateGranularity::Full
         }
         Some(Format::Date(DateGranularity::IsoWeek { .. }, _)) => DateGranularity::IsoWeek {
-            iso_year: t.iso_week().year(),
-            week: t.iso_week().week(),
+            iso_year: t.iso_week_date().year().into(),
+            week: t.iso_week_date().week() as u32,
         },
         Some(Format::Date(g, _)) => *g,
         _ => DateGranularity::DateTime,
     };
     Some(
         DateTimeValue {
-            year: t.year(),
-            month: t.month(),
-            day: t.day(),
-            hour: t.hour(),
-            minute: t.minute(),
-            second: t.second(),
-            microsecond: t.timestamp_subsec_micros(),
+            year: t.year().into(),
+            month: t.month() as u32,
+            day: t.day() as u32,
+            hour: t.hour() as u32,
+            minute: t.minute() as u32,
+            second: t.second() as u32,
+            microsecond: t.subsec_nanosecond() as u32 / 1000,
             timezone,
             granularity,
         }

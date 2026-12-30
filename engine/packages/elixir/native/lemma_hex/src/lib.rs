@@ -9,17 +9,13 @@ use lemma_cli::{
     },
     openapi,
 };
-use lemma_engine::{
-    formatting,
-    parsing::{parser::selection_date, source::SourceType, DateTimeValue},
-    Engine, Error, SpecName,
-};
+use lemma_engine::{formatting, parsing::source::SourceType, Engine, Error, SpecName};
 use rustler::types::{atom, MapIterator};
 use rustler::{Encoder, Env, NifResult, Resource, ResourceArc, Term, TermType};
 use serde_json::{json, Value};
 use std::sync::Mutex;
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct Workspace {
     engine: Engine,
     documents: catalog::DocumentOrder,
@@ -47,9 +43,6 @@ impl LemmaEngineResource {
 fn failure(env: Env, error: Value) -> Term {
     (atom::error(), error.to_string()).encode(env)
 }
-fn request(message: impl std::fmt::Display) -> Value {
-    json!({"kind":"request","message":message.to_string()})
-}
 fn result(env: Env, output: Result<Value, Error>) -> Term {
     match output {
         Ok(value) => (atom::ok(), value.to_string()).encode(env),
@@ -69,25 +62,15 @@ fn lemma_new() -> (rustler::Atom, Handle) {
     )
 }
 
-impl Workspace {
-    fn load(&mut self, label: Option<&str>, code: &str) -> Result<(), Value> {
-        self.documents
-            .load(&mut self.engine, label, code)
-            .map_err(|error| match error {
-                catalog::LoadError::Label(message) => request(message),
-                catalog::LoadError::Engine(error) => json!(error),
-            })
-    }
-}
-
 #[rustler::nif(schedule = "DirtyCpu")]
 fn lemma_load<'a>(env: Env<'a>, resource: Handle, sources: Term<'a>) -> Term<'a> {
     let mut workspace = resource.0.lock().expect("BUG: engine lock poisoned");
+    let Workspace {
+        engine,
+        documents: order,
+    } = &mut *workspace;
     if let Ok(code) = sources.decode::<String>() {
-        return match workspace.load(None, &code) {
-            Ok(()) => atom::ok().encode(env),
-            Err(error) => failure(env, json!([error])),
-        };
+        return change_result(env, order.load(engine, None, &code));
     }
     let documents = if let Some(iter) = MapIterator::new(sources) {
         let pairs: NifResult<Vec<_>> = iter
@@ -100,37 +83,29 @@ fn lemma_load<'a>(env: Env<'a>, resource: Handle, sources: Term<'a>) -> Term<'a>
     } else {
         sources.decode::<Vec<(String, String)>>()
     };
-    let Ok(documents) = documents else {
-        return failure(env, json!([request("Expected labeled source text")]));
-    };
-    let mut updated = workspace.clone();
-    let errors: Vec<_> = documents
-        .iter()
-        .filter_map(|(label, code)| updated.load(Some(label), code).err())
-        .collect();
-    if errors.is_empty() {
-        *workspace = updated;
-        atom::ok().encode(env)
-    } else {
-        failure(env, json!(errors))
+    let change = documents
+        .map_err(|_| evaluation::invalid_option("sources"))
+        .and_then(|sources| order.load_many(engine, sources));
+    change_result(env, change)
+}
+
+fn change_result(env: Env, change: Result<(), Error>) -> Term {
+    match change {
+        Ok(()) => atom::ok().encode(env),
+        Err(error) => failure(env, json!(error)),
     }
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
 fn lemma_update(env: Env, resource: Handle, label: String, code: String) -> Term {
     let mut workspace = resource.0.lock().expect("BUG: engine lock poisoned");
-    let change = if workspace.documents.contains(&label) {
-        workspace
-            .engine
-            .replace(&label, &code)
-            .map_err(|e| json!(e))
+    let Workspace { engine, documents } = &mut *workspace;
+    let change = if documents.contains(&label) {
+        engine.replace(&label, &code)
     } else {
-        workspace.load(Some(&label), &code)
+        documents.load(engine, Some(&label), &code)
     };
-    match change {
-        Ok(()) => atom::ok().encode(env),
-        Err(error) => failure(env, error),
-    }
+    change_result(env, change)
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
@@ -164,12 +139,6 @@ fn lemma_quality(env: Env, resource: Handle) -> Term {
     )
 }
 
-fn instant(date: Option<&str>) -> Result<DateTimeValue, Error> {
-    match date {
-        Some(at) => selection_date(at).map_err(|e| Error::Parse(Box::new(e))),
-        None => Ok(openapi::now()),
-    }
-}
 fn selected<'a>(book: Option<&'a str>, spec: &'a str) -> SpecName<'a> {
     match book {
         Some(name) => (name, spec).into(),
@@ -187,7 +156,7 @@ fn lemma_show(
     let engine = resource.snapshot();
     result(
         env,
-        instant(effective.as_deref())
+        evaluation::effective_date(effective.as_deref())
             .and_then(|at| {
                 evaluation::Target::new(&engine, selected(book.as_deref(), &spec), &at.to_string())
             })
@@ -204,7 +173,7 @@ fn lemma_source(
 ) -> Term {
     let engine = resource.snapshot();
     if let Some(name) = spec {
-        return match instant(effective.as_deref())
+        return match evaluation::effective_date(effective.as_deref())
             .and_then(|at| engine.declaration(selected(book.as_deref(), &name), &at))
         {
             Ok(s) => (atom::ok(), formatting::format_spec_refs(&[&s.declaration])).encode(env),
@@ -221,7 +190,7 @@ fn lemma_source(
     };
     let source = formatting::format_spec_refs(&specs);
     match book {
-        Some(name) if specs.is_empty() => failure(env, request(format!("unknown book {name}"))),
+        Some(name) if specs.is_empty() => failure(env, json!(evaluation::unknown_book(&name))),
         Some(name) => (atom::ok(), format!("book {name}\n\n{source}")).encode(env),
         None => (atom::ok(), source).encode(env),
     }
@@ -242,7 +211,7 @@ fn lemma_generate_openapi(
 ) -> Term {
     result(
         env,
-        instant(effective.as_deref()).and_then(|at| {
+        evaluation::effective_date(effective.as_deref()).and_then(|at| {
             openapi::try_generate_openapi_effective(&resource.snapshot(), explain, &at)
         }),
     )
@@ -262,102 +231,84 @@ fn map_key_string(term: Term) -> Result<String, rustler::Error> {
     term.decode::<String>().map_err(|_| rustler::Error::BadArg)
 }
 
-fn optional_string(term: Term) -> Result<Option<String>, rustler::Error> {
-    if term.as_c_arg() == atom::nil().as_c_arg() {
-        return Ok(None);
-    }
-    Ok(Some(
-        term.decode::<String>()
-            .map_err(|_| rustler::Error::BadArg)?,
-    ))
-}
-
-fn decode_evaluate_target(
-    term: Term,
-) -> Result<(Option<String>, String, Option<String>), rustler::Error> {
-    let iter = MapIterator::new(term).ok_or(rustler::Error::BadArg)?;
+fn decode_evaluate_target(term: Term) -> Result<(Option<String>, String, Option<String>), Error> {
+    let iter = MapIterator::new(term).ok_or_else(|| evaluation::invalid_option("spec"))?;
     let mut book = None;
     let mut spec = None;
     let mut effective = None;
     for (key, value) in iter {
-        let key_str = map_key_string(key)?;
-        match key_str.as_str() {
-            "book" => book = optional_string(value)?,
-            "spec" => {
-                spec = Some(
-                    value
-                        .decode::<String>()
-                        .map_err(|_| rustler::Error::BadArg)?,
-                )
-            }
-            "effective" => effective = optional_string(value)?,
-            other => {
-                return Err(rustler::Error::RaiseTerm(Box::new(format!(
-                    "unknown evaluate target key: '{other}'"
-                ))));
+        let field = map_key_string(key)
+            .map_err(|_| Error::invalid_argument("Expected a field name.", None))?;
+        let decoded = || {
+            value
+                .decode::<Option<String>>()
+                .map_err(|_| evaluation::invalid_option(&field))
+        };
+        match field.as_str() {
+            "spec" => spec = decoded()?,
+            "book" => book = decoded()?,
+            "effective" => effective = decoded()?,
+            _ => {
+                return Err(Error::invalid_argument(
+                    "Unknown evaluation option.",
+                    Some(&field),
+                ))
             }
         }
     }
-    let spec = spec.ok_or(rustler::Error::RaiseTerm(Box::new(
-        "evaluate target must include :spec".to_string(),
-    )))?;
+    let spec = spec
+        .filter(|name| !name.trim().is_empty())
+        .ok_or_else(|| evaluation::invalid_option("spec"))?;
     Ok((book, spec, effective))
 }
 
 struct EvaluateOptions<'a> {
     data: Option<Term<'a>>,
-    rules: Option<Vec<String>>,
+    rules: Vec<String>,
     explain: evaluation::Explain,
 }
 
-fn decode_evaluate_options(term: Term) -> Result<EvaluateOptions, rustler::Error> {
-    if term.as_c_arg() == atom::nil().as_c_arg() {
-        return Ok(EvaluateOptions {
-            data: None,
-            rules: None,
-            explain: evaluation::Explain::Nothing,
-        });
-    }
-    let iter = MapIterator::new(term).ok_or(rustler::Error::BadArg)?;
+fn decode_evaluate_options(term: Term) -> Result<EvaluateOptions, Error> {
     let mut data = None;
     let mut rules = None;
     let mut explain = false;
     let mut levels = None;
-    for (key, value) in iter {
-        let key_str = map_key_string(key)?;
-        match key_str.as_str() {
-            "data" => data = Some(value),
-            "rules" => {
-                if value.as_c_arg() == atom::nil().as_c_arg() {
-                    rules = None;
-                } else {
-                    rules = Some(
-                        value
-                            .decode::<Vec<String>>()
-                            .map_err(|_| rustler::Error::BadArg)?,
-                    );
+    if term.as_c_arg() != atom::nil().as_c_arg() {
+        let iter = MapIterator::new(term)
+            .ok_or_else(|| Error::invalid_argument("Expected evaluation options.", None))?;
+        for (key, value) in iter {
+            let field = map_key_string(key)
+                .map_err(|_| Error::invalid_argument("Expected a field name.", None))?;
+            let invalid = |_| evaluation::invalid_option(&field);
+            match field.as_str() {
+                "data" => data = value.decode::<Option<Term>>().map_err(invalid)?,
+                "rules" => {
+                    rules = if let Ok(name) = value.decode::<String>() {
+                        Some(vec![name])
+                    } else {
+                        value.decode().map_err(invalid)?
+                    }
                 }
-            }
-            "explain" => explain = value.decode::<bool>().map_err(|_| rustler::Error::BadArg)?,
-            "explain_levels" => {
-                let number = value
-                    .decode::<Option<usize>>()
-                    .map_err(|_| rustler::Error::BadArg)?;
-                levels = number
-                    .map(|number| std::num::NonZeroUsize::new(number).ok_or(rustler::Error::BadArg))
-                    .transpose()?;
-            }
-            other => {
-                return Err(rustler::Error::RaiseTerm(Box::new(format!(
-                    "unknown evaluate options key: '{other}'"
-                ))));
+                "explain" => {
+                    explain = value
+                        .decode::<Option<bool>>()
+                        .map_err(invalid)?
+                        .unwrap_or(false)
+                }
+                "explain_levels" => levels = value.decode().map_err(invalid)?,
+                _ => {
+                    return Err(Error::invalid_argument(
+                        "Unknown evaluation option.",
+                        Some(&field),
+                    ))
+                }
             }
         }
     }
     Ok(EvaluateOptions {
         data,
-        rules,
-        explain: evaluation::Explain::new(explain, levels).map_err(|_| rustler::Error::BadArg)?,
+        rules: evaluation::selected_rules(rules)?,
+        explain: evaluation::Explain::from_options(explain, levels)?,
     })
 }
 
@@ -376,16 +327,11 @@ fn mcp_tool_result<'a>(env: Env<'a>, result: Result<String, ToolError>) -> NifRe
             message,
         )
             .encode(env)),
-        Err(ToolError::NotFound(message)) => Ok((
-            atom::error(),
-            rustler::Atom::from_str(env, "not_found")?,
-            message,
-        )
-            .encode(env)),
-        Err(ToolError::Diagnostics(message)) => Ok((
+        Err(ToolError::Diagnostics { report, .. }) => Ok((
             atom::error(),
             rustler::Atom::from_str(env, "diagnostics")?,
-            message,
+            serde_json::to_string(&report.diagnostics)
+                .expect("BUG: MCP diagnostics must serialize"),
         )
             .encode(env)),
     }
@@ -491,11 +437,14 @@ fn mcp_guide<'a>(env: Env<'a>, args_json: String) -> NifResult<Term<'a>> {
     mcp_tool_result(env, tools::guide(&args))
 }
 
-fn input_error(path: &str, message: impl std::fmt::Display) -> Value {
-    json!({"kind":"request","path":path,"message":message.to_string()})
+fn input_error(path: &str, message: impl std::fmt::Display) -> Error {
+    Error::invalid_argument(message, Some(path))
 }
 
-fn payload(data: Term) -> Result<Value, Value> {
+fn payload(data: Term) -> Result<Value, Error> {
+    if data.get_type() != TermType::Map {
+        return Err(evaluation::invalid_option("data"));
+    }
     enum Visit<'a> {
         Input(Term<'a>, String, usize),
         List(usize),
@@ -522,9 +471,13 @@ fn payload(data: Term) -> Result<Value, Value> {
                     let mut fields = std::collections::BTreeMap::new();
                     for (key, value) in MapIterator::new(term).expect("BUG: map must be iterable") {
                         let name = map_key_string(key)
-                            .map_err(|_| input_error(&path, "Expected a string or atom key"))?;
+                            .map_err(|_| input_error(&path, "Expected a string or atom key."))?;
                         if fields.insert(name.clone(), value).is_some() {
-                            return Err(input_error(&path, format!("Duplicate data key '{name}'")));
+                            return Err(evaluation::duplicate_input(&if path.is_empty() {
+                                name
+                            } else {
+                                format!("{path}.{name}")
+                            }));
                         }
                     }
                     work.push(Visit::Map(fields.keys().cloned().collect()));
@@ -541,13 +494,10 @@ fn payload(data: Term) -> Result<Value, Value> {
                 TermType::List => {
                     let list = term
                         .decode::<Vec<Term>>()
-                        .map_err(|_| input_error(&path, "Expected a list"))?;
+                        .map_err(|_| input_error(&path, "Expected a list."))?;
                     work.push(Visit::List(list.len()));
                     for (index, item) in list.into_iter().enumerate().rev() {
                         let key = format!("{path}.{}", index + 1);
-                        if item.as_c_arg() == atom::nil().as_c_arg() {
-                            return Err(input_error(&key, "Expected a list item, got nil"));
-                        }
                         work.push(Visit::Input(item, key, depth + 1));
                     }
                     continue;
@@ -555,7 +505,7 @@ fn payload(data: Term) -> Result<Value, Value> {
                 TermType::Atom if term.as_c_arg() == atom::nil().as_c_arg() => Value::Null,
                 TermType::Atom => Value::Bool(
                     term.decode()
-                        .map_err(|_| input_error(&path, "Expected a boolean atom"))?,
+                        .map_err(|_| input_error(&path, "Expected a boolean atom."))?,
                 ),
                 TermType::Integer => Value::String(
                     term.decode::<rustler::BigInt>()
@@ -564,18 +514,13 @@ fn payload(data: Term) -> Result<Value, Value> {
                 ),
                 TermType::Binary => Value::String(
                     term.decode()
-                        .map_err(|_| input_error(&path, "Expected UTF-8 data"))?,
+                        .map_err(|_| input_error(&path, "Expected UTF-8 data."))?,
                 ),
-                TermType::Float => {
-                    return Err(input_error(
-                        &path,
-                        "Pass an exact decimal string instead of a float",
-                    ))
-                }
+                TermType::Float => return Err(input_error(&path, evaluation::DECIMAL_INPUT)),
                 _ => {
                     return Err(input_error(
                         &path,
-                        "Expected a string, integer, boolean, list or map",
+                        "Expected a string, integer, boolean, list or map.",
                     ))
                 }
             },
@@ -587,40 +532,22 @@ fn payload(data: Term) -> Result<Value, Value> {
 
 #[rustler::nif(schedule = "DirtyCpu")]
 fn lemma_run<'a>(env: Env<'a>, resource: Handle, target: Term<'a>, options: Term<'a>) -> Term<'a> {
-    let Ok((book, spec, effective)) = decode_evaluate_target(target) else {
-        return failure(env, request("Invalid evaluation target"));
+    let run = || -> Result<Value, Error> {
+        let (book, spec, effective) = decode_evaluate_target(target)?;
+        let opts = decode_evaluate_options(options)?;
+        let engine = resource.snapshot();
+        let at = evaluation::effective_date(effective.as_deref())?;
+        let plan =
+            evaluation::Target::new(&engine, selected(book.as_deref(), &spec), &at.to_string())?;
+        let data = opts
+            .data
+            .map(payload)
+            .transpose()?
+            .unwrap_or_else(|| json!({}));
+        let inputs = evaluation::bind(&plan, data, &[]).map_err(evaluation::request_error)?;
+        let response = evaluation::Evaluation::run(&plan, inputs, &opts.rules)
+            .map_err(evaluation::request_error)?;
+        Ok(response.json(opts.explain))
     };
-    let Ok(opts) = decode_evaluate_options(options) else {
-        return failure(env, request("Invalid evaluation options"));
-    };
-    let engine = resource.snapshot();
-    let plan = match instant(effective.as_deref()).and_then(|at| {
-        evaluation::Target::new(&engine, selected(book.as_deref(), &spec), &at.to_string())
-    }) {
-        Ok(plan) => plan,
-        Err(error) => return failure(env, json!(error)),
-    };
-    let data = match opts.data.map(payload).transpose() {
-        Ok(Some(data)) => data,
-        Ok(None) => json!({}),
-        Err(error) => return failure(env, error),
-    };
-    match evaluation::bind(&plan, data, &[]).and_then(|data| {
-        evaluation::Evaluation::run(&plan, data, opts.rules.as_deref().unwrap_or_default())
-    }) {
-        Ok(response) => result(env, Ok(response.json(opts.explain))),
-        Err(error) => failure(
-            env,
-            match error.downcast::<Error>() {
-                Ok(error) => json!(error),
-                Err(error) => {
-                    let text = error.to_string();
-                    match text.split_once(": ") {
-                        Some((path, message)) => input_error(path, message),
-                        None => request(text),
-                    }
-                }
-            },
-        ),
-    }
+    result(env, run())
 }

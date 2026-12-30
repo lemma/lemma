@@ -49,7 +49,7 @@ impl Engine {
     }
 
     fn independent_rules(&self, root: Selection<'_>, at: &Span, first: Error) -> Error {
-        let Error::Source { .. } = first else {
+        let Error::Source(_) = first else {
             return first;
         };
         let mut errors = Vec::new();
@@ -57,9 +57,10 @@ impl Engine {
         let mut catalog = self.clone();
         let family = (root.book.map(str::to_owned), root.name.to_owned());
         loop {
-            let Error::Source { at: site, .. } = &error else {
+            let Error::Source(issue) = &error else {
                 break;
             };
+            let site = issue.at();
             let versions = Arc::make_mut(&mut catalog.specs)
                 .get_mut(&family)
                 .expect("BUG: validation selected a loaded family");

@@ -78,8 +78,8 @@ rule top_bonus:
 - Declare `uses employee` to bring the row Spec into scope. Then write `data staff: employee list` for a caller-owned list. With `uses worker: employee`, write `data staff: worker list`. A sealed catalog is a list-valued rule. Instance-list conditions are ordinary boolean expressions: `staff -> where(bonus > 500 eur or salary < 3_000 eur)`.
 - `bonus` runs once per row. Each row reads only its own Data.
 - In a command argument, both the row's names (`bonus`, `salary`) and the enclosing Spec's names are in scope. A name that exists in both places must be qualified with the list name, as in `staff.salary`. A path that starts with a list name and has more than one valid reading, such as `parts.share` inside `parts.parts -> sum ...`, is a planning error; write the list in full (`parts.parts.share`).
-- `top_earner` is a single row. Read its members with a dot, as you would on a `uses` instance.
-- A row member can itself be a `uses` instance. The returned value stays bound to that row, so `(lines -> first).item` returns a row value such as `lines.1.item`, and its Data and Rules can be read with another dot.
+- `top_earner` is a single row. Read its properties with a dot, as you would on a `uses` instance.
+- A row property can itself be a `uses` instance. The returned value stays bound to that row, so `(lines -> first).item` returns a row value such as `lines.1.item`, and its Data and Rules can be read with another dot.
 - Type position names the row field through the `uses` alias (`data ordered: menu_item.drink`) or through a caller-owned list (`data ordered: menu.drink`). A rule named `menu` is not a type path. When data of the row sizes a unit of the type, `data` names it through the `uses` alias only (see [Qualifying units](../reference/readme.md#qualifying-units)).
 
 An imported instance can seal one of its list slots from other named instances:
@@ -351,7 +351,7 @@ With no written rows, omitting `items` gives an empty list. Both omission and an
 
 A data list is one input. You may replace every row with one JSON array, or supply individual fields that no `uses -> with` binding seals with dotted keys that match ask keys (`staff.2.salary`). In a value list the cell is a row (`fares.2`).
 
-On a numbered list, array order becomes Lemma rows `1` to `n`: the first element is `staff.1`, not a 0-based host index. Ask keys, MissingData, `find`, and request errors such as `list item 2 is null` use those Lemma numbers. Keep the JSON array; do not send an object keyed by `"1"`, `"2"`, ….
+On a numbered list, array order becomes Lemma rows `1` to `n`: the first element is `staff.1`, not a 0-based host index. Ask keys, MissingData, `find`, and request error paths such as `staff.2` use those Lemma numbers. Keep the JSON array; do not send an object keyed by `"1"`, `"2"`, ….
 
 - Value list: an array of literal strings, `{"fares": ["89 eur", "120 eur"]}`.
 - Instance list: an array of objects, keyed by the row Spec's Data names: `{"staff": [{"name": "Linus", "salary": "7000 eur"}]}`.
@@ -369,7 +369,7 @@ echo '{"staff": [{"name": "Linus", "salary": "7000 eur"}, {"name": "Ada", "salar
 
 ## Results
 
-A Rule that returns a list has a `list` field with one entry per row. A Rule that returns a row has a `row` reference: the row Spec, the instance path (`staff.2` or `lines.1`) and an `index`. `instance` is the Lemma path, 1-based where it names a row. `index` is a 0-based offset into the response's `rows` array, not the Lemma row number. `rows` holds each referenced row once, with its Data and Rule results. A Rule that returns a `uses` instance has a `spec` reference with its Spec and instance path. Name a member such as `employee.bonus` in `--rules` to get its value. With `staff` supplied as evaluation data (abridged):
+A Rule that returns a list has a `list` field with one entry per row. A Rule that returns a row has a `row` reference: the row Spec, the instance path (`staff.2` or `lines.1`) and an `index`. `instance` is the Lemma path, 1-based where it names a row. `index` is a 0-based offset into the response's `rows` array, not the Lemma row number. `rows` holds each referenced row once, with its Data and Rule results. A Rule that returns a `uses` instance has a `spec` reference with its Spec and instance path. Name a property such as `employee.bonus` in `--rules` to get its value. With `staff` supplied as evaluation data (abridged):
 
 ```json
 {
@@ -475,7 +475,7 @@ rule total_cost:
 
 `total_cost` is 115: 95 for the van and 20 for the electric bicycle. Each row uses the `cost` of its own Spec, and `cheapest` is the row `courier`.
 
-- A member that you read must exist in every Spec that the rows can have, with types that meet. `vehicles -> sum payload` is a planning error, because `bicycle` has no `payload`. Members that you do not read may differ.
+- A property that you read must exist in every Spec that the rows can have, with compatible data types. `vehicles -> sum payload` is a planning error, because `bicycle` has no `payload`. Properties that you do not read may differ.
 - In a Rule, `spec list` takes named instances. To write field values, import the row Spec with `uses van` and write `van list -> add payload: 900`. A `van list` constructor accepts only vans.
 - `unless` branches may return lists of different Specs, and two versions of one Spec work the same way.
 - `-> key` needs rows of one Spec.

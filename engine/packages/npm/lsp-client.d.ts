@@ -9,6 +9,19 @@ export interface LspDiagnostic {
   message: string;
   severity?: number;
   source?: string;
+  code?: string;
+  data?: { details?: Record<string, unknown>; label?: string; help?: string; version: number | null };
+  relatedInformation?: Array<{ location: { uri: string; range: LspDiagnostic['range'] }; message: string }>;
+}
+
+export interface LspCodeAction {
+  title: string;
+  kind: 'quickfix';
+  diagnostics: LspDiagnostic[];
+  edit: { documentChanges: Array<{
+    textDocument: { uri: string; version: number | null };
+    edits: Array<{ range: LspDiagnostic['range']; newText: string }>;
+  }> };
 }
 
 export interface LspCompletion {
@@ -37,7 +50,8 @@ export class LspClient {
   formatting(uri: string, tabSize: number, insertSpaces: boolean): Promise<unknown>;
   semanticTokensFull(uri: string): Promise<{ data: number[] } | null>;
   completion(uri: string, line: number, character: number): Promise<{ isIncomplete: boolean; items: LspCompletion[] } | null>;
-  onDiagnostics(callback: (uri: string, diagnostics: LspDiagnostic[]) => void): void;
+  codeActions(uri: string, range: LspDiagnostic['range'], diagnostics?: LspDiagnostic[]): Promise<LspCodeAction[]>;
+  onDiagnostics(callback: (uri: string, diagnostics: LspDiagnostic[], version?: number) => void): void;
   sendRequest(method: string, params: unknown): Promise<unknown>;
   sendNotification(method: string, params: unknown): void;
   stop(): void;

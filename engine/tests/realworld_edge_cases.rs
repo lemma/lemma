@@ -317,9 +317,11 @@ data base: number
 rule bad: base - discount
 "#;
     engine.load(("ratio.lemma", code)).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("ratio_math") else {
+    let Err(lemma_engine::Error::Source(issue)) = engine.plan("ratio_math") else {
         panic!("expected a planning diagnostic")
     };
+    let at = issue.source.as_ref().unwrap();
+    let message = issue.summary();
     assert_eq!(&code[at.start..at.end], "base - discount");
     assert_eq!(
         message,

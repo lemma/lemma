@@ -45,7 +45,7 @@ data staff: employee list
 "#,
     );
     assert!(
-        matches!(result, Err(Error::Source { message, .. }) if message == "Unknown list element employee. Declare uses employee or use its local import name.")
+        matches!(result, Err(Error::Source(issue)) if issue.summary() == "Unknown list element employee. Declare uses employee or use its local import name.")
     );
 }
 
@@ -62,7 +62,7 @@ data staff: employee list
 "#,
     );
     assert!(
-        matches!(result, Err(Error::Source { message, .. }) if message == "Unknown list element employee. Declare uses employee or use its local import name.")
+        matches!(result, Err(Error::Source(issue)) if issue.summary() == "Unknown list element employee. Declare uses employee or use its local import name.")
     );
 }
 
@@ -103,7 +103,7 @@ fn typed_rule_lists_require_the_local_import_even_inside_a_projection() {
     ] {
         let result = load(&format!("spec employee\ndata salary: number\nspec team\nuses e: employee\nrule staff: {expression}"));
         assert!(
-            matches!(result, Err(Error::Source { message, .. }) if message == "Unknown list element employee. Declare uses employee or use its local import name.")
+            matches!(result, Err(Error::Source(issue)) if issue.summary() == "Unknown list element employee. Declare uses employee or use its local import name.")
         );
     }
 }
@@ -162,7 +162,7 @@ uses carrier bus -> with vehicles: van",
     )?;
     let result = engine.plan(("dispatch", "fleet"));
     assert!(
-        matches!(result, Err(Error::Source { message, .. }) if message == "row type or key does not match the receiving list")
+        matches!(result, Err(Error::Source(issue)) if issue.message == "The row spec or key does not match the receiving list.")
     );
     Ok(())
 }

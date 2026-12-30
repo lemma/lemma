@@ -573,9 +573,11 @@ data amount: number
 rule bad: amount - 10%
 "#;
     engine.load(("pct_ops.lemma", code)).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("percent_ops") else {
+    let Err(lemma_engine::Error::Source(issue)) = engine.plan("percent_ops") else {
         panic!("expected a planning diagnostic")
     };
+    let at = issue.source.as_ref().unwrap();
+    let message = issue.summary();
     assert_eq!(&code[at.start..at.end], "amount - 10%");
     assert_eq!(
         message,

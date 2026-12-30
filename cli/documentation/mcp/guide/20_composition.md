@@ -63,10 +63,10 @@ rule has_discount:
 ```
 
 - `uses alias: target_spec`: imports that spec from the book, whichever file declared it.
-- Reference members: `alias.field` or `alias.rule_name`.
+- Reference properties: `alias.field` or `alias.rule_name`.
 - Imported types need the alias: `data country: iso.code`, not bare `code`. A bare name that an import declares is a planning error naming the qualified form(s). Prefer `units.mass` / `units.duration` after `uses lemma units` (see **Units**).
 - Under `uses`, `  -> with path: value` sets imported data (path relative to imported spec). Several pairs on one line are comma-separated (`-> with qty: 3, sku: "latte"`). Do not use `data alias.field`. Standalone `with alias.field: …` is a parse error; nest under `uses`. Local slots use `data`.
-- A rule may return a `uses` alias (`rule chosen: basic unless flag then higher`). Dot on that rule reads the chosen instance (`chosen.rate`). The branches may return instances of different specs or versions; a member that is read must exist in each of them, with types that meet. Do not add, compare, or `with` a spec instance. `is veto` inspects the instance itself without reading its members. The result JSON includes `spec` (name, effective, instance path, `data` evaluation-data texts, `rules`). Feeding `data` back into that spec at the same effective instant reproduces the rules. A bare alias reads the whole imported spec for unpinned drift checks.
+- A rule may return a `uses` alias (`rule chosen: basic unless flag then higher`). Dot on that rule reads the chosen instance (`chosen.rate`). The branches may return instances of different specs or versions; a property that is read must exist in each of them, with compatible data types. Do not add, compare, or `with` a spec instance. `is veto` inspects the instance itself without reading its properties. The result JSON includes `spec` (name, effective, instance path, `data` evaluation-data texts, `rules`). Feeding `data` back into that spec at the same effective instant reproduces the rules. A bare alias reads the whole imported spec for unpinned drift checks.
 
 **LemmaBase: shared books**
 
@@ -97,6 +97,6 @@ Forms:
 - `uses alias: @user/book spec_name`: import with alias (`iso.field`)
 - `uses @user/book spec_name 2026-01-01`: pin effective date
 
-Reference imported members: `iso.code`. Detail: [LemmaBase](https://lemma.run/reference/registry).
+Reference imported properties: `iso.code`. Detail: [LemmaBase](https://lemma.run/reference/registry).
 
 `book` blocks are a second namespace (e.g., `book accounting`). Skip `book` unless a second namespace is required. Details: [Composing specs](https://lemma.run/learn/composing_specs).

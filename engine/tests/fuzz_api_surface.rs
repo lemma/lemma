@@ -202,7 +202,7 @@ rule total: items -> sum price
         .err()
         .expect("unknown input");
     assert!(
-        matches!(&error,Error::InvalidPath(path) if path=="nosuch"),
+        matches!(&error,Error::UnknownInput{path,suggestion:None} if path=="nosuch"),
         "{error:?}"
     );
     let answer = engine

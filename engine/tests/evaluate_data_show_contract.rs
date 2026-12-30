@@ -164,7 +164,7 @@ fn evaluate_bindings_validate_against_show() {
         .err()
         .expect("a measure accepts a single unit");
     assert!(
-        matches!(&error, Error::InvalidPath(path) if path=="money.1.eur"),
+        matches!(&error, Error::UnknownInput{path,suggestion:None} if path=="money.1.eur"),
         "{error:?}"
     );
     let answer = plan
@@ -193,7 +193,7 @@ fn unknown_top_level_key_is_ignored() {
         .err()
         .expect("unknown path");
     assert!(
-        matches!(&error,Error::InvalidPath(path) if path=="nope"),
+        matches!(&error,Error::UnknownInput{path,suggestion:None} if path=="nope"),
         "{error:?}"
     );
     let answer = engine

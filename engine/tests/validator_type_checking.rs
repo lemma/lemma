@@ -15,9 +15,10 @@ rule result: 5 and true
         .and_then(|()| engine.plan("test").map(drop));
     assert!(result.is_err(), "Should reject non-boolean in 'and'");
     let errs = result.unwrap_err();
-    let lemma_engine::Error::Source { message, .. } = errs else {
+    let lemma_engine::Error::Source(issue) = errs else {
         panic!("expected operand diagnostic")
     };
+    let message = issue.message;
     assert_eq!(message, "and requires boolean operand 1, got number");
 }
 
@@ -64,7 +65,7 @@ rule value: "default"
     let errs = result.unwrap_err();
     assert_eq!(
         errs.to_string(),
-        "source-1.lemma:68..70: branch result differs from the rule type"
+        "source-1.lemma:68..70: The branch returns a different data type from the rule."
     );
 }
 
@@ -86,9 +87,10 @@ rule result: time1 and time2
         "Should reject time values in logical operators"
     );
     let errs = result.unwrap_err();
-    let lemma_engine::Error::Source { message, .. } = errs else {
+    let lemma_engine::Error::Source(issue) = errs else {
         panic!("expected operand diagnostic")
     };
+    let message = issue.message;
     assert_eq!(message, "and requires boolean operand 1, got time");
 }
 
@@ -110,8 +112,9 @@ rule bad: sqrt price
         "sqrt(measure) should be rejected at planning"
     );
     let errs = result.unwrap_err();
-    let lemma_engine::Error::Source { message, .. } = errs else {
+    let lemma_engine::Error::Source(issue) = errs else {
         panic!("expected sqrt diagnostic")
     };
+    let message = issue.message;
     assert_eq!(message, "sqrt requires a number, got measure");
 }

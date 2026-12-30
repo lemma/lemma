@@ -316,7 +316,7 @@ uses global policy
 rule amount: policy.rate",
     )?;
     assert!(
-        matches!(engine.plan("payroll"),Err(Error::Source{message,..}) if message.contains("ambiguous book input"))
+        matches!(engine.plan("payroll"),Err(Error::Source(issue)) if issue.message.contains("ambiguous book input"))
     );
     Ok(())
 }
@@ -723,7 +723,7 @@ fn a_request_replaces_the_written_rows_of_a_global() -> Result<(), Error> {
         .expect("the list has no third row");
     assert_eq!(
         error.to_string(),
-        "the request has no row settings.intervals.3: supply the list with all of its rows"
+        "The request has no row 'settings.intervals.3'. Supply the list with all of its rows."
     );
     Ok(())
 }

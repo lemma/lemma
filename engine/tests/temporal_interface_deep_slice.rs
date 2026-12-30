@@ -34,7 +34,9 @@ rule out: M.m
                 .and_then(|plan| plan.show(at).map(drop))
                 .expect_err("incompatible leaf");
             assert!(
-                error.to_string().contains("one common result type"),
+                error
+                    .to_string()
+                    .contains("a common data type for the result"),
                 "{error}"
             );
         }

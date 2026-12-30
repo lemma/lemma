@@ -33,12 +33,14 @@ uses f
     engine.load(("workspace.lemma", source)).unwrap();
     let result = engine.plan("d23d23");
     let err = result.err().expect("dangling uses must fail");
-    let lemma_engine::Error::Source { at, message } = err else {
+    let lemma_engine::Error::Source(issue) = err else {
         panic!("{err:?}")
     };
+    let at = issue.source.unwrap();
+    let message = issue.message;
     assert_eq!(at.file, "workspace.lemma");
     assert_eq!(&source[at.start..at.end], "uses f");
-    assert_eq!(message, "unknown spec f required by d23d23");
+    assert_eq!(message, "Spec 'd23d23' requires the unknown spec 'f'.");
 }
 
 #[test]

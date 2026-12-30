@@ -88,7 +88,7 @@ rule check:
         )
         .err()
         .expect("expected input error");
-    assert_eq!(err.to_string(), "invalid request: Intake");
+    assert_eq!(err.to_string(), "The request could not be processed.");
 }
 
 #[test]
@@ -165,7 +165,7 @@ rule check:
         )
         .err()
         .expect("expected input error");
-    assert_eq!(err.to_string(), "invalid request: Intake");
+    assert_eq!(err.to_string(), "The request could not be processed.");
 }
 
 #[test]
@@ -317,7 +317,7 @@ rule z: b.a.x
         .evaluate("c", "2026", "2026", data)
         .err()
         .expect("sealed uses key is a request error");
-    assert_eq!(err.to_string(), "invalid request: Intake");
+    assert_eq!(err.to_string(), "The request could not be processed.");
 }
 
 #[test]
@@ -345,7 +345,7 @@ rule r: i.slot
         .evaluate("outer", "2026", "2026", data)
         .err()
         .expect("sealed uses wire is a request error");
-    assert_eq!(err.to_string(), "invalid request: Intake");
+    assert_eq!(err.to_string(), "The request could not be processed.");
 }
 
 #[test]
@@ -369,7 +369,7 @@ rule direct_read: i.slot
         .evaluate("outer", "2026", "2026", data)
         .err()
         .expect("sealed uses key is a request error");
-    assert_eq!(err.to_string(), "invalid request: Intake");
+    assert_eq!(err.to_string(), "The request could not be processed.");
 }
 
 #[test]
@@ -525,7 +525,7 @@ rule winners:
             ("items.1.bonus", InputValue::Integer(50)),
         ]),
     );
-    assert_eq!(err.to_string(), "invalid request: DuplicateKey(4)");
+    assert_eq!(err.to_string(), "Duplicate input key at index 4.");
 }
 
 #[test]
@@ -552,7 +552,7 @@ rule winners:
         .expect("expected input error");
     assert_eq!(
         err.to_string(),
-        "the request has no row items.9: supply the list with all of its rows"
+        "The request has no row 'items.9'. Supply the list with all of its rows."
     );
 }
 
@@ -573,7 +573,7 @@ rule winners:
     };
     let engine = load_ok(source("name: \"Ben\", score: 1500, bonus: 50"));
     let err = evaluate_err(&engine, "cart", data([("items.1.ath", 1.into())]));
-    assert_eq!(err.to_string(), "unknown input path items.1.ath");
+    assert_eq!(err.to_string(), "Unknown input path 'items.1.ath'.");
     assert_eq!(
         load_planning_err(&source("name: \"Ben\", score: 1500, bonus: 50, ath: 1200")),
         "source-1.lemma:257..266: expected an open row field ath"
@@ -619,7 +619,7 @@ rule winners:
             ])]),
         )]),
     );
-    assert_eq!(with_ath.to_string(), "unknown input path items.1.ath");
+    assert_eq!(with_ath.to_string(), "Unknown input path 'items.1.ath'.");
 }
 
 #[test]
@@ -910,9 +910,11 @@ rule winners:
 "
     );
     let error = document::plan_all(&mut Engine::new(), &code).unwrap_err();
-    let lemma_engine::Error::Source { at, message } = error else {
+    let lemma_engine::Error::Source(issue) = error else {
         panic!("{error}")
     };
+    let at = issue.source.unwrap();
+    let message = issue.message;
     assert_eq!(message, "winners row 1 leaves bonus open");
     assert_eq!(
         code[at.start..at.end].split_whitespace().next(),
@@ -1289,7 +1291,7 @@ uses o: order
     );
     assert_eq!(
         &err,
-        "source-1.lemma:208..232: row type or key does not match the receiving list"
+        "source-1.lemma:208..232: The row spec or key does not match the receiving list."
     );
 }
 
@@ -1325,7 +1327,7 @@ rule out: c.total
         )
         .err()
         .expect("expected input error");
-    assert_eq!(err.to_string(), "invalid request: Intake");
+    assert_eq!(err.to_string(), "The request could not be processed.");
 }
 
 #[test]
@@ -1399,7 +1401,7 @@ rule out: a.items -> count
     );
     assert_eq!(
         &err,
-        "Circular dependency at source-1.lemma:101..120 at source-1.lemma:138..157"
+        "source-1.lemma:101..120: Circular dependency\nsource-1.lemma:138..157: Related dependency"
     );
 }
 

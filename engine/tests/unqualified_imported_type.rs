@@ -16,7 +16,10 @@ uses lemma units
 data age: calendar
 rule value: age as year"#,
     );
-    assert_eq!(joined, "source-1.lemma:27..45: unknown type calendar");
+    assert_eq!(
+        joined,
+        "source-1.lemma:27..45: Unknown data type 'calendar'."
+    );
 }
 
 #[test]
@@ -41,7 +44,7 @@ rule ok: production.heavy"#,
         .expect("bare imported type");
     assert_eq!(
         error.to_string(),
-        "production.lemma:33..59: unknown type mass"
+        "production.lemma:33..59: Unknown data type 'mass'."
     );
 }
 
@@ -91,7 +94,7 @@ rule value: elapsed"#;
     let error = engine.plan("consumer").err().expect("bare imported type");
     assert_eq!(
         error.to_string(),
-        "consumer.lemma:36..58: unknown type duration"
+        "consumer.lemma:36..58: Unknown data type 'duration'."
     );
 }
 
@@ -128,7 +131,7 @@ rule r: x"#;
     let joined = document::load_err(code);
     assert_eq!(
         joined,
-        "source-1.lemma:27..40: units does not declare a type"
+        "source-1.lemma:27..40: 'units' does not declare data."
     );
 }
 
@@ -142,7 +145,10 @@ uses lemma units
 data x: nonexistent
 rule r: x"#;
     let joined = document::load_err(code);
-    assert_eq!(joined, "source-1.lemma:27..46: unknown type nonexistent");
+    assert_eq!(
+        joined,
+        "source-1.lemma:27..46: Unknown data type 'nonexistent'."
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -212,7 +218,7 @@ fn same_named_local_and_imported_types_are_distinct_families() {
     ));
     assert_eq!(
         joined,
-        "source-1.lemma:221..226: Cannot add unrelated measure types: a and b."
+        "source-1.lemma:221..226: Cannot add unrelated measures: a and b."
     );
 }
 
@@ -244,7 +250,10 @@ data zz: a.x
 rule z: zz
 "#,
     );
-    assert_eq!(joined, "source-1.lemma:31..43: unknown type owner a");
+    assert_eq!(
+        joined,
+        "source-1.lemma:31..43: Unknown spec or row list 'a'."
+    );
 }
 
 #[test]
@@ -307,5 +316,8 @@ data zz: a.x
 rule z: zz
 "#,
     );
-    assert_eq!(joined, "source-1.lemma:43..55: unknown type owner a");
+    assert_eq!(
+        joined,
+        "source-1.lemma:43..55: Unknown spec or row list 'a'."
+    );
 }

@@ -345,11 +345,11 @@ impl<T: Into<InputValue>> From<std::ops::Range<T>> for InputValue {
 impl super::Plan {
     /// Search only the receiving instance's open inputs. Plan references
     /// name row fields without positions, while requests identify each row.
-    fn input_suggestion(
+    pub(super) fn input_suggestion(
         &self,
         parts: &[Segment],
         instant: u64,
-        supplied: &Input,
+        supplied: Option<&Input>,
         mut pending: impl Iterator<Item = String>,
     ) -> Option<String> {
         let (Segment::Member(name), owner) = parts.split_last()? else {
@@ -371,13 +371,15 @@ impl super::Plan {
         path.push(Segment::Member(field.to_owned()));
         let key = self.execution.key_at(instant, &path)?;
         let suggestion = path_string(&path);
-        if supplied.entries.iter().any(|&(i, _)| {
-            let path = supplied.path_from_root(i);
-            path.len() == key.len()
-                && key
-                    .iter()
-                    .zip(&path)
-                    .all(|(&a, &b)| crate::runtime::eval::heap::same_seg(a, b))
+        if supplied.is_some_and(|supplied| {
+            supplied.entries.iter().any(|&(i, _)| {
+                let path = supplied.path_from_root(i);
+                path.len() == key.len()
+                    && key
+                        .iter()
+                        .zip(&path)
+                        .all(|(&a, &b)| crate::runtime::eval::heap::same_seg(a, b))
+            })
         }) || pending.any(|path| path.eq_ignore_ascii_case(&suggestion))
         {
             return None;
@@ -864,7 +866,10 @@ impl Data {
             {
                 (vec![Seg::Label(label)], None, Some((0, label)))
             } else {
-                let parts = segments(name).ok_or_else(|| Error::InvalidPath(name.to_string()))?;
+                let parts = segments(name).ok_or_else(|| Error::UnknownInput {
+                    path: name.to_string(),
+                    suggestion: None,
+                })?;
                 let key = plan.execution.key_at(instant, &parts).ok_or_else(|| {
                     // The last holder is that of the entry itself.
                     let held = holders.iter().rev().skip(1).copied();
@@ -873,12 +878,9 @@ impl Data {
                         .rev()
                         .zip(held.chain(std::iter::repeat(None)))
                         .map(|((name, _), row)| rows.name(row, name));
-                    match plan.input_suggestion(&parts, instant, &input, pending) {
-                        Some(suggestion) => Error::UnknownMember {
-                            path: name.to_string(),
-                            suggestion,
-                        },
-                        None => Error::InvalidPath(name.to_string()),
+                    Error::UnknownInput {
+                        path: name.to_string(),
+                        suggestion: plan.input_suggestion(&parts, instant, Some(&input), pending),
                     }
                 })?;
                 let target = match key.split_last() {

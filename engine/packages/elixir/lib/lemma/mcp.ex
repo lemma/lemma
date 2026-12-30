@@ -35,45 +35,43 @@ defmodule Lemma.Mcp do
     Lemma.Native.mcp_read_resource(uri)
   end
 
-  @spec evaluate(engine(), args()) ::
+  @type tool_result ::
           {:ok, String.t()}
-          | {:error, :invalid_arguments | :not_found | :diagnostics, String.t()}
+          | {:error, :invalid_arguments, String.t()}
+          | {:error, :diagnostics, [map()]}
+
+  defp decode_result({:error, :diagnostics, json}),
+    do: {:error, :diagnostics, Jason.decode!(json)}
+
+  defp decode_result(result), do: result
+
+  @spec evaluate(engine(), args()) :: tool_result()
   def evaluate(engine, args) when is_map(args) do
-    Lemma.Native.mcp_evaluate(engine, Jason.encode!(args))
+    decode_result(Lemma.Native.mcp_evaluate(engine, Jason.encode!(args)))
   end
 
-  @spec specs(engine(), args()) ::
-          {:ok, String.t()}
-          | {:error, :invalid_arguments | :not_found | :diagnostics, String.t()}
+  @spec specs(engine(), args()) :: tool_result()
   def specs(engine, args) when is_map(args) do
-    Lemma.Native.mcp_specs(engine, Jason.encode!(args))
+    decode_result(Lemma.Native.mcp_specs(engine, Jason.encode!(args)))
   end
 
-  @spec show(engine(), args()) ::
-          {:ok, String.t()}
-          | {:error, :invalid_arguments | :not_found | :diagnostics, String.t()}
+  @spec show(engine(), args()) :: tool_result()
   def show(engine, args) when is_map(args) do
-    Lemma.Native.mcp_show(engine, Jason.encode!(args))
+    decode_result(Lemma.Native.mcp_show(engine, Jason.encode!(args)))
   end
 
-  @spec source(engine(), args()) ::
-          {:ok, String.t()}
-          | {:error, :invalid_arguments | :not_found | :diagnostics, String.t()}
+  @spec source(engine(), args()) :: tool_result()
   def source(engine, args) when is_map(args) do
-    Lemma.Native.mcp_source(engine, Jason.encode!(args))
+    decode_result(Lemma.Native.mcp_source(engine, Jason.encode!(args)))
   end
 
-  @spec check(args()) ::
-          {:ok, String.t()}
-          | {:error, :invalid_arguments | :not_found | :diagnostics, String.t()}
+  @spec check(args()) :: tool_result()
   def check(args) when is_map(args) do
-    Lemma.Native.mcp_check(Jason.encode!(args))
+    decode_result(Lemma.Native.mcp_check(Jason.encode!(args)))
   end
 
-  @spec guide(args()) ::
-          {:ok, String.t()}
-          | {:error, :invalid_arguments | :not_found | :diagnostics, String.t()}
+  @spec guide(args()) :: tool_result()
   def guide(args) when is_map(args) do
-    Lemma.Native.mcp_guide(Jason.encode!(args))
+    decode_result(Lemma.Native.mcp_guide(Jason.encode!(args)))
   end
 end

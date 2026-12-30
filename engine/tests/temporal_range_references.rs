@@ -32,7 +32,7 @@ rule v: 42
     assert_eq!(at.file, "t.lemma");
     assert_eq!(
         message,
-        "'consumer' starts at 2025-01-01, but no version of 'dep' is active until 2025-08-01"
+        "'consumer' starts at 2025-01-01, but no version of 'dep' is active until 2025-08-01."
     );
     assert_eq!(suggestion,"Give 'consumer' an effective_from on or after 2025-08-01, or add a 'dep' without effective_from.");
 }
@@ -62,7 +62,7 @@ rule v: 42
         panic!("expected an uncovered dependency");
     };
     assert_eq!(at.file, "t.lemma");
-    assert_eq!(message,"'consumer' depends on 'dep', but 'consumer' has no effective date and the first 'dep' starts at 2025-08-01");
+    assert_eq!(message,"'consumer' depends on 'dep', but 'consumer' has no effective date and the first 'dep' starts at 2025-08-01.");
     assert_eq!(suggestion,"Give 'consumer' an effective_from on or after 2025-08-01, or add a 'dep' without effective_from.");
 }
 

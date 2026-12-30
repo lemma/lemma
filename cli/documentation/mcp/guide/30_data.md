@@ -79,7 +79,7 @@ Name booleans for the fact you mean; prefer the natural predicate with `-> sugge
 
 **Constraints**
 
-**Types**
+**Data types**
 
 Primitives: `boolean`, `number`, `text`, `measure`, `ratio`, `date`, `time`, and `number range`, `measure range`, `date range`, `time range`, `ratio range`. Named parents (`data money: measure`) inherit constraints; see [Reference](https://lemma.run/reference#extending-data).
 
@@ -111,7 +111,7 @@ On range types, `lower` / `upper` bound endpoints; `minimum` / `maximum` bound *
 
 **Lists**
 
-A list holds ordered values of one type or ordered Spec instances. `data fares: money list` holds values; `data staff: employee list` holds instances of Spec `employee` (import the row Spec with `uses employee`), whose `data` are the columns and whose rules are computed per row. No list literals: each `-> add` adds rows, comma-separated. A list without rows is empty, never missing data. Evaluation data may replace a whole list with one JSON array (strings for values, objects keyed by row data names for instances) or supply fields that no `uses -> with` binding seals with dotted keys (`staff.2.salary`, or `fares.2` for a row of a value list). Do not name data, rules, specs, aliases, or units after list keywords (see **Syntax**).
+A list holds ordered values of one data type or ordered Spec instances. `data fares: money list` holds values; `data staff: employee list` holds instances of Spec `employee` (import the row Spec with `uses employee`), whose `data` are the columns and whose rules are computed per row. No list literals: each `-> add` adds rows, comma-separated. A list without rows is empty, never missing data. Evaluation data may replace a whole list with one JSON array (strings for values, objects keyed by row data names for instances) or supply fields that no `uses -> with` binding seals with dotted keys (`staff.2.salary`, or `fares.2` for a row of a value list). Do not name data, rules, specs, aliases, or units after list keywords (see **Syntax**).
 
 On any data list, `-> minimum 1` and `-> maximum 12` require one to twelve rows inclusive. Use nonnegative whole numbers. Put limits on the element type to constrain each value. The input schema exposes list limits as `minItems` and `maxItems`.
 
@@ -152,5 +152,5 @@ rule total:
 - Inside `spec part` with `data components: part list`, `uses part -> with x: y` binds `x` in its own rows, at every level.
 - A spec may hold a list of its own rows (`data components: part list` inside `spec part`); rows come from evaluation data only.
 - `data vehicles: spec list -> options van, bicycle` accepts rows such as `{"spec":"van","payload":900}`. Each option names a local `uses` import. Repeating `-> option` once per import means the same thing.
-- A rule list may hold instances of different specs: `rule vehicles: spec list -> add transporter, courier` names `uses` instances. A member that is read (`vehicles -> sum cost`) must exist in every spec that the rows can have, with types that meet. In a rule, `spec list` takes named instances only. Field pairs need a spec (`van list -> add payload: 900`). `-> key` needs rows of one spec.
+- A rule list may hold instances of different specs: `rule vehicles: spec list -> add transporter, courier` names `uses` instances. A property that is read (`vehicles -> sum cost`) must exist in every spec that the rows can have, with compatible data types. In a rule, `spec list` takes named instances only. Field pairs need a spec (`van list -> add payload: 900`). `-> key` needs rows of one spec.
 - List commands (`find`, `sum`, `where`, ...) are rule expressions, never `data` commands (see **Rules**).

@@ -33,17 +33,16 @@ rule sy: b.y
     let errors = engine.validate().unwrap_err();
     assert_eq!(
         errors.iter().map(ToString::to_string).collect::<Vec<_>>(),
-        ["consumer.lemma:26..54: unknown spec helper required by consumer","consumer.lemma:129..132: consumer effective 2025-01-01T00:00:00Z reads b.y from unstable_dep and unstable_dep effective 2025-06-01T00:00:00Z. The selected versions need one common result type"]
+        ["consumer.lemma:26..54: Book '@org/absent' is not loaded. Load it to use spec 'helper'.","consumer.lemma:129..132: consumer effective 2025-01-01T00:00:00Z reads b.y from unstable_dep and unstable_dep effective 2025-06-01T00:00:00Z. The selected versions need a common data type for the result"]
     );
     assert_eq!(
         serde_json::to_value(&errors[0]).unwrap(),
-        serde_json::json!({
-            "kind":"missing_book",
-            "message":"consumer.lemma:26..54: unknown spec helper required by consumer",
-            "book":"@org/absent",
-            "spec":"helper",
+        serde_json::json!([{
+            "code":"missing_book","label":null,"related":[],"help":null,"suggestions":[],
+            "message":"Book '@org/absent' is not loaded. Load it to use spec 'helper'.",
+            "details":{"book":"@org/absent","spec":"helper"},
             "source":{"file":"consumer.lemma","start":26,"end":54}
-        })
+        }])
     );
     for at in ["2025-01-01", "2025-06-01"] {
         assert!(engine

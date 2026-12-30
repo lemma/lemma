@@ -22,21 +22,42 @@ use tracing::{error, info, warn};
 /// Readers keep a consistent snapshot while a replacement is validated.
 type SharedEngine = Arc<RwLock<Engine>>;
 
-type HttpError = (StatusCode, Json<ErrorResponse>);
+type HttpError = (StatusCode, Json<serde_json::Value>);
 
-fn bad_request(error: impl std::fmt::Display) -> HttpError {
+fn http_error(status: StatusCode, message: impl std::fmt::Display) -> HttpError {
     (
-        StatusCode::BAD_REQUEST,
-        Json(ErrorResponse {
-            error: error.to_string(),
-        }),
+        status,
+        Json(
+            serde_json::json!({"diagnostics":[{"code":"http_error","message":message.to_string()}]}),
+        ),
     )
+}
+
+fn bad_request(message: impl std::fmt::Display) -> HttpError {
+    http_error(StatusCode::BAD_REQUEST, message)
+}
+
+fn engine_error(error: lemma_engine::Error) -> HttpError {
+    let status = match error {
+        lemma_engine::Error::SpecNotFound { .. } => StatusCode::NOT_FOUND,
+        _ => StatusCode::BAD_REQUEST,
+    };
+    (
+        status,
+        Json(serde_json::json!(crate::diagnostics::Diagnostics::from(
+            error
+        ))),
+    )
+}
+
+fn request_error(error: anyhow::Error) -> HttpError {
+    engine_error(crate::evaluation::request_error(error))
 }
 
 fn parse_spec_path(path: &str) -> Result<String, HttpError> {
     let name = path.trim_matches('/').trim();
     if name.split_whitespace().count() != 1 || name.contains(['~', '^']) {
-        return Err(bad_request("Expected a single specification name"));
+        return Err(bad_request("Expected a single spec name."));
     }
     Ok(name.to_owned())
 }
@@ -46,31 +67,18 @@ fn plan(
     name: &str,
     effective: &DateTimeValue,
 ) -> Result<crate::evaluation::Target, HttpError> {
-    crate::evaluation::Target::new(engine, name, &effective.to_string()).map_err(|error| {
-        let status = match error {
-            lemma_engine::Error::SpecNotFound { .. } => StatusCode::NOT_FOUND,
-            _ => StatusCode::BAD_REQUEST,
-        };
-        (
-            status,
-            Json(ErrorResponse {
-                error: error.to_string(),
-            }),
-        )
-    })
+    crate::evaluation::Target::new(engine, name, &effective.to_string()).map_err(engine_error)
 }
 
 /// Read Accept-Datetime (RFC 7089) from headers; fallback to now.
-fn accept_datetime_from_headers(
-    headers: &HeaderMap,
-) -> Result<DateTimeValue, (StatusCode, Json<ErrorResponse>)> {
+fn accept_datetime_from_headers(headers: &HeaderMap) -> Result<DateTimeValue, HttpError> {
     let raw = headers
         .get("Accept-Datetime")
         .map(|v| v.to_str())
         .transpose()
         .map_err(bad_request)?
         .map(|s| s.trim());
-    resolve_effective(raw)
+    resolve_effective(raw, "Accept-Datetime")
 }
 
 #[derive(Deserialize, Default)]
@@ -83,11 +91,14 @@ struct SpecQuery {
     rules: Option<String>,
 }
 
-fn resolve_effective(
-    raw: Option<&str>,
-) -> Result<DateTimeValue, (StatusCode, Json<ErrorResponse>)> {
+fn resolve_effective(raw: Option<&str>, argument: &str) -> Result<DateTimeValue, HttpError> {
     match raw.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(value) => lemma_engine::parsing::parser::selection_date(value).map_err(bad_request),
+        Some(value) => lemma_engine::parsing::parser::selection_date(value).map_err(|error| {
+            engine_error(lemma_engine::Error::invalid_argument(
+                error.message(),
+                Some(argument),
+            ))
+        }),
         None => Ok(crate::openapi::now()),
     }
 }
@@ -102,11 +113,6 @@ struct AppState {
 /// Read guard for request handlers; held for the duration of the call.
 async fn engine_read(state: &AppState) -> tokio::sync::RwLockReadGuard<'_, Engine> {
     state.engine.read().await
-}
-
-#[derive(Debug, serde::Serialize)]
-struct ErrorResponse {
-    error: String,
 }
 
 /// Build Memento-Datetime, Vary for the resolved spec.
@@ -206,6 +212,7 @@ pub async fn start_server(
         .route("/favicon.svg", get(favicon_svg))
         .route("/{*path}", get(spec_get_show).post(spec_post_evaluate))
         .fallback(fallback_404)
+        .method_not_allowed_fallback(method_not_allowed)
         .layer(DefaultBodyLimit::max(max_request_bytes));
     let router = if cors {
         info!("Permissive CORS enabled (--cors): cross-origin browser requests allowed");
@@ -301,9 +308,7 @@ fn shutdown_signal() -> anyhow::Result<impl std::future::Future<Output = ()>> {
 // Meta routes
 // -----------------------------------------------------------------------
 
-async fn specs(
-    State(state): State<AppState>,
-) -> Result<impl IntoResponse, (StatusCode, Json<ErrorResponse>)> {
+async fn specs(State(state): State<AppState>) -> Result<impl IntoResponse, HttpError> {
     let engine = engine_read(&state).await;
     Ok(Json(serde_json::json!(crate::catalog::books(
         &engine, false
@@ -319,24 +324,30 @@ async fn health_check() -> impl IntoResponse {
 }
 
 /// Fallback when no route matches — return 404 with JSON body (never empty).
-async fn fallback_404() -> (StatusCode, Json<ErrorResponse>) {
-    (
+async fn fallback_404() -> HttpError {
+    http_error(
         StatusCode::NOT_FOUND,
-        Json(ErrorResponse {
-            error: "Not found. Use GET / for loaded specs, GET /docs for API docs.".to_string(),
-        }),
+        "Not found. Use GET / for loaded specs, GET /docs for API docs.",
+    )
+}
+
+async fn method_not_allowed() -> HttpError {
+    http_error(
+        StatusCode::METHOD_NOT_ALLOWED,
+        "Method not allowed for this route.",
     )
 }
 
 async fn openapi_spec(
     State(state): State<AppState>,
-    Query(q): Query<EffectiveQuery>,
-) -> Result<impl IntoResponse, (StatusCode, Json<ErrorResponse>)> {
-    let effective = resolve_effective(q.effective.as_deref())?;
+    query: Result<Query<EffectiveQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<impl IntoResponse, HttpError> {
+    let Query(q) = query.map_err(bad_request)?;
+    let effective = resolve_effective(q.effective.as_deref(), "effective")?;
     let engine = engine_read(&state).await;
     let mut spec =
         crate::openapi::try_generate_openapi_effective(&engine, state.explain, &effective)
-            .map_err(bad_request)?;
+            .map_err(engine_error)?;
     crate::openapi::suggest_now(&mut spec, &crate::openapi::now());
     Ok(Json(spec))
 }
@@ -483,19 +494,13 @@ async fn favicon_svg() -> impl IntoResponse {
 
 async fn spec_get_show(
     State(state): State<AppState>,
-    Path(path): Path<String>,
+    path: Result<Path<String>, axum::extract::rejection::PathRejection>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
-) -> Result<impl IntoResponse, (StatusCode, Json<ErrorResponse>)> {
+) -> Result<impl IntoResponse, HttpError> {
+    let Path(path) = path.map_err(bad_request)?;
     if let Some(query) = query.filter(|query| !query.is_empty()) {
-        return Err((
-                StatusCode::BAD_REQUEST,
-                Json(ErrorResponse {
-                    error: format!(
-                        "GET /{path} shows the interface and takes no query parameters (got '{query}'); POST data as a JSON or form body to evaluate"
-                    ),
-                }),
-            ));
+        return Err(bad_request(format!("GET /{path} shows the interface and takes no query parameters (got '{query}'). POST data as a JSON or form body to evaluate.")));
     }
     let spec_name = parse_spec_path(&path)?;
     let effective = accept_datetime_from_headers(&headers)?;
@@ -523,11 +528,9 @@ fn parse_post_evaluate_body(
         None => None,
         Some(value) => {
             let text = value.to_str().map_err(|_| {
-                (
+                http_error(
                     StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                    Json(ErrorResponse {
-                        error: "Content-Type must be ASCII".to_string(),
-                    }),
+                    "Content-Type must be ASCII.",
                 )
             })?;
             Some(
@@ -541,42 +544,16 @@ fn parse_post_evaluate_body(
     };
 
     let data_values = match content_type.as_deref() {
-        Some("application/json") => {
-            let value: serde_json::Value = serde_json::from_slice(body).map_err(|e| {
-                (
-                    StatusCode::BAD_REQUEST,
-                    Json(ErrorResponse {
-                        error: format!("invalid JSON body: {e}"),
-                    }),
-                )
-            })?;
-            if !value.is_object() {
-                return Err(bad_request("Expected a JSON object"));
-            }
-            value
-        }
-        Some("application/x-www-form-urlencoded") => {
-            crate::data_json::form_urlencoded_to_data_values(body)
-                .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?
-        }
-        None => {
-            return Err((
-                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                    Json(ErrorResponse {
-                        error: "Expected request with Content-Type: application/json or application/x-www-form-urlencoded".to_string(),
-                    }),
-                ));
-        }
-        Some(other) => {
-            return Err((
-                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                    Json(ErrorResponse {
-                        error: format!(
-                            "Unsupported Content-Type '{other}'; expected application/json or application/x-www-form-urlencoded"
-                        ),
-                    }),
-                ));
-        }
+        Some("application/json") => crate::data_json::parse(body).map_err(engine_error)?,
+        Some("application/x-www-form-urlencoded") => crate::data_json::form_urlencoded_to_data_values(body).map_err(engine_error)?,
+        None => return Err(http_error(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "Expected request with Content-Type: application/json or application/x-www-form-urlencoded",
+        )),
+        Some(other) => return Err(http_error(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            format!("Unsupported Content-Type '{other}'. Expected application/json or application/x-www-form-urlencoded."),
+        )),
     };
 
     Ok(data_values)
@@ -585,32 +562,21 @@ fn parse_post_evaluate_body(
 /// `POST /{*path}` — evaluate; path = spec name. `Accept-Datetime` for temporal, `?rules=` to limit. Body = JSON or form data.
 async fn spec_post_evaluate(
     State(state): State<AppState>,
-    Path(path): Path<String>,
-    Query(q): Query<SpecQuery>,
+    path: Result<Path<String>, axum::extract::rejection::PathRejection>,
+    query: Result<Query<SpecQuery>, axum::extract::rejection::QueryRejection>,
     headers: HeaderMap,
-    body: Bytes,
-) -> Result<impl IntoResponse, (StatusCode, Json<ErrorResponse>)> {
+    body: Result<Bytes, axum::extract::rejection::BytesRejection>,
+) -> Result<impl IntoResponse, HttpError> {
+    let Path(path) = path.map_err(bad_request)?;
+    let Query(q) = query.map_err(bad_request)?;
+    let body = body.map_err(|e| http_error(e.status(), e.body_text()))?;
     let spec_name = parse_spec_path(&path)?;
     let effective = accept_datetime_from_headers(&headers)?;
 
     let data_values = parse_post_evaluate_body(&headers, &body)?;
 
-    let parsed_rules: Option<Vec<String>> = match q.rules.as_deref() {
-        None => None,
-        Some(rules_query) => {
-            let parsed = parse_rule_names(rules_query);
-            if parsed.is_empty() {
-                return Err((
-                    StatusCode::BAD_REQUEST,
-                    Json(ErrorResponse {
-                        error: "at least one rule required".to_string(),
-                    }),
-                ));
-            }
-            Some(parsed)
-        }
-    };
-
+    let parsed_rules =
+        crate::evaluation::comma_separated_rules(q.rules.as_deref()).map_err(engine_error)?;
     let include_explanations = want_explain(&state, &headers)?;
     let engine = Arc::clone(&state.engine);
 
@@ -620,10 +586,8 @@ async fn spec_post_evaluate(
     let eval_task = tokio::task::spawn_blocking(move || {
         let engine = engine.blocking_read();
         let selected = plan(&engine, &spec_name, &effective)?;
-        let data = bind(&selected, data_values, &[]).map_err(bad_request)?;
-        let evaluation =
-            Evaluation::run(&selected, data, parsed_rules.as_deref().unwrap_or_default())
-                .map_err(bad_request)?;
+        let data = bind(&selected, data_values, &[]).map_err(request_error)?;
+        let evaluation = Evaluation::run(&selected, data, &parsed_rules).map_err(request_error)?;
         let effective_from = selected.spec().declaration.effective_from().cloned();
         let payload = evaluation.json(include_explanations);
         Ok::<_, HttpError>((payload, effective_from))
@@ -636,14 +600,12 @@ async fn spec_post_evaluate(
                 "evaluation timed out after {}s",
                 state.eval_timeout.as_secs()
             );
-            return Err((
+            return Err(http_error(
                 StatusCode::SERVICE_UNAVAILABLE,
-                Json(ErrorResponse {
-                    error: format!(
-                        "evaluation timed out after {}s",
-                        state.eval_timeout.as_secs()
-                    ),
-                }),
+                format!(
+                    "evaluation timed out after {}s",
+                    state.eval_timeout.as_secs()
+                ),
             ));
         }
         Ok(Err(join_error)) => match join_error.try_into_panic() {
@@ -661,10 +623,7 @@ async fn spec_post_evaluate(
     Ok(axum_response)
 }
 
-fn want_explain(
-    state: &AppState,
-    headers: &HeaderMap,
-) -> Result<Explain, (StatusCode, Json<ErrorResponse>)> {
+fn want_explain(state: &AppState, headers: &HeaderMap) -> Result<Explain, HttpError> {
     if !state.explain {
         return Ok(Explain::Nothing);
     }
@@ -675,27 +634,16 @@ fn want_explain(
         value
             .to_str()
             .map(str::trim)
-            .map_err(|_| bad_request(format!("{name} header must be visible ASCII")))
+            .map_err(|_| bad_request(format!("{name} header must be visible ASCII.")))
     };
     let explain = !text("x-explain")?.is_empty();
-    let levels = match text("x-explain-levels")? {
-        "" => None,
-        levels => Some(levels.parse().map_err(|_| {
-            bad_request("x-explain-levels header must be a whole number of at least 1")
-        })?),
-    };
-    Explain::new(explain, levels).map_err(bad_request)
-}
-
-/// Parse comma-separated rule names from a URL path segment.
-/// Filters out empty strings and the literal `{rules}` placeholder that
-/// Scalar sends when the path parameter is left blank.
-fn parse_rule_names(rules_segment: &str) -> Vec<String> {
-    rules_segment
-        .split(',')
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty() && s != "{rules}")
-        .collect()
+    let levels = text("x-explain-levels")?;
+    Explain::from_text(
+        explain,
+        (!levels.is_empty()).then_some(levels),
+        "x-explain-levels",
+    )
+    .map_err(engine_error)
 }
 
 // -----------------------------------------------------------------------
@@ -741,20 +689,10 @@ fn start_file_watcher(
                 }
             };
 
-            runtime.block_on(async {
-                // Build scratch outside the write lock so HTTP readers
-                // are not blocked for the full workspace load.
-                match crate::workspace::compile_workspace(&workdir_clone) {
-                    Ok(scratch) => {
-                        let spec_count = crate::catalog::workspace_names(&scratch).len();
-                        *engine_clone.write().await = scratch;
-                        info!("Refreshed engine with {} spec(s)", spec_count);
-                    }
-                    Err(err) => {
-                        warn!("Refresh failed (keeping previous engine): {}", err);
-                    }
-                }
-            });
+            if let Err(message) = runtime.block_on(refresh_workspace(&engine_clone, &workdir_clone))
+            {
+                warn!("{message}");
+            }
         });
     };
 
@@ -773,14 +711,17 @@ fn start_file_watcher(
     Ok(guard)
 }
 
-/// Cold-load into a scratch engine; swap into `engine` only on success.
-#[cfg(test)]
-fn cold_load_into_live_or_keep(
-    engine: &mut Engine,
-    workdir: &std::path::Path,
-) -> anyhow::Result<()> {
-    *engine = crate::workspace::compile_workspace(workdir)
-        .map_err(|err| anyhow::anyhow!("{err}; previous engine kept"))?;
+/// Compile outside the write lock so a rejected revision leaves readers on the last valid one.
+async fn refresh_workspace(engine: &SharedEngine, workdir: &std::path::Path) -> Result<(), String> {
+    let scratch = crate::workspace::compile_workspace(workdir).map_err(|error| {
+        format!(
+            "Refresh failed, previous engine kept.\n{}",
+            crate::error_formatter::format_error(&error)
+        )
+    })?;
+    let spec_count = crate::catalog::workspace_names(&scratch).len();
+    *engine.write().await = scratch;
+    info!("Refreshed engine with {} spec(s)", spec_count);
     Ok(())
 }
 
@@ -793,40 +734,46 @@ mod refresh_tests {
         fs::write(dir.join(name), body).expect("write lemma");
     }
 
-    #[test]
-    fn broken_file_refresh_keeps_previously_loaded_specs() {
+    #[tokio::test]
+    async fn broken_file_refresh_keeps_previously_loaded_specs() {
         let root = tempfile::tempdir().expect("tempdir");
         write_lemma(
             root.path(),
             "good.lemma",
             "spec good\ndata v: 1\nrule r: v\n",
         );
-        let mut engine = crate::workspace::compile_workspace(root.path()).expect("initial load");
-        assert!(engine.plan("good").is_ok());
+        let engine = Arc::new(RwLock::new(
+            crate::workspace::compile_workspace(root.path()).expect("initial load"),
+        ));
+        assert!(engine.read().await.plan("good").is_ok());
 
         write_lemma(root.path(), "bad.lemma", "this is not valid lemma!!!\n");
 
-        let err = cold_load_into_live_or_keep(&mut engine, root.path())
+        let err = refresh_workspace(&engine, root.path())
+            .await
             .expect_err("cold load with bad file must fail");
         assert!(
-            err.to_string().contains("previous engine kept"),
-            "got: {err}"
+            err.contains("bad.lemma") && err.contains("[parsing]"),
+            "{err}"
         );
+        assert!(err.contains("previous engine kept"), "got: {err}");
         assert!(
-            engine.plan("good").is_ok(),
+            engine.read().await.plan("good").is_ok(),
             "previous good spec must still be served after failed refresh"
         );
     }
 
-    #[test]
-    fn failed_refresh_keeps_engine_when_disk_has_planning_errors() {
+    #[tokio::test]
+    async fn failed_refresh_keeps_engine_when_disk_has_planning_errors() {
         let root = tempfile::tempdir().expect("tempdir");
         write_lemma(
             root.path(),
             "good.lemma",
             "spec good\ndata v: 1\nrule r: v\n",
         );
-        let mut engine = crate::workspace::compile_workspace(root.path()).expect("initial load");
+        let engine = Arc::new(RwLock::new(
+            crate::workspace::compile_workspace(root.path()).expect("initial load"),
+        ));
 
         write_lemma(
             root.path(),
@@ -835,27 +782,32 @@ mod refresh_tests {
         );
         let result = crate::workspace::compile_workspace(root.path());
         assert!(result.is_err(), "broken dependency must fail refresh");
-        assert!(engine.plan("good").is_ok());
+        assert!(engine.read().await.plan("good").is_ok());
 
-        let err = cold_load_into_live_or_keep(&mut engine, root.path())
+        let err = refresh_workspace(&engine, root.path())
+            .await
             .expect_err("scratch cold load must also fail");
-        assert!(err.to_string().contains("previous engine kept"));
+        assert!(err.contains("previous engine kept"));
         assert!(
-            engine.plan("good").is_ok(),
+            engine.read().await.plan("good").is_ok(),
             "must not wipe engine on scratch failure"
         );
     }
 
-    #[test]
-    fn successful_scratch_swap_replaces_engine() {
+    #[tokio::test]
+    async fn successful_scratch_swap_replaces_engine() {
         let root = tempfile::tempdir().expect("tempdir");
         write_lemma(root.path(), "a.lemma", "spec a\ndata v: 1\nrule r: v\n");
-        let mut engine = crate::workspace::compile_workspace(root.path()).expect("initial load");
+        let engine = Arc::new(RwLock::new(
+            crate::workspace::compile_workspace(root.path()).expect("initial load"),
+        ));
 
         fs::remove_file(root.path().join("a.lemma")).expect("remove a");
         write_lemma(root.path(), "b.lemma", "spec b\ndata v: 2\nrule r: v\n");
-        cold_load_into_live_or_keep(&mut engine, root.path()).expect("scratch swap");
-        assert!(engine.plan("a").is_err());
-        assert!(engine.plan("b").is_ok());
+        refresh_workspace(&engine, root.path())
+            .await
+            .expect("scratch swap");
+        assert!(engine.read().await.plan("a").is_err());
+        assert!(engine.read().await.plan("b").is_ok());
     }
 }

@@ -160,7 +160,7 @@ fn a_key_naming_no_row_is_a_request_error() {
     ] {
         assert_request_error(
             data([(key, 5.into())]),
-            &format!("unknown input path {key}"),
+            &format!("Unknown input path '{key}'."),
         );
     }
 }
@@ -169,7 +169,7 @@ fn a_key_naming_no_row_is_a_request_error() {
 fn a_bound_list_takes_no_rows() {
     assert_request_error(
         data! {"sealed_trip.stops.1": "Zeist"},
-        "unknown input path sealed_trip.stops.1",
+        "Unknown input path 'sealed_trip.stops.1'.",
     );
 }
 
@@ -178,27 +178,27 @@ fn the_whole_list_and_a_dotted_key_are_a_request_error() {
     let texts = || InputValue::from(["a"]);
     assert_request_error(
         data! {"fares": numbers([1]), "fares.1": 5},
-        "invalid request: Intake",
+        "The request could not be processed.",
     );
     assert_request_error(
         data! {"fares.1": 5, "fares": numbers([1])},
-        "invalid request: Intake",
+        "The request could not be processed.",
     );
     assert_request_error(
         data! {"trip.stops": texts(), "trip.stops.1": "b"},
-        "invalid request: Intake",
+        "The request could not be processed.",
     );
     assert_request_error(
         data! {"legs": InputValue::Rows(Vec::new()), "legs.1.stops.1": "b"},
-        "the request has no row legs.1: supply the list with all of its rows",
+        "The request has no row 'legs.1'. Supply the list with all of its rows.",
     );
     assert_request_error(
         data! {"legs": [{"name": "only", "stops": texts(), "stops.1": "b"}]},
-        "invalid request: Intake",
+        "The request could not be processed.",
     );
     assert_request_error(
         data! {"legs": [{"name": "only", "halts": [{"fee": 2}], "halts.1.fee": 9}]},
-        "invalid request: DuplicateKey(4)",
+        "Duplicate input key at index 4.",
     );
 }
 
@@ -206,6 +206,6 @@ fn the_whole_list_and_a_dotted_key_are_a_request_error() {
 fn two_keys_for_one_row_are_a_request_error() {
     assert_request_error(
         data! {"fares.1": 5, "fares.01": 6},
-        "invalid request: DuplicateKey(1)",
+        "Duplicate input key at index 1.",
     );
 }

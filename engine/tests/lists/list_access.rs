@@ -208,11 +208,11 @@ rule rates:
   unless express then express_rates
 "#;
     let err = document::load_planning_err(code);
-    assert_eq!(err,"source-1.lemma:146..155: duplicate member rate. Rename the import to 'uses rate_spec: rate'.");
+    assert_eq!(err,"source-1.lemma:146..155: Property 'rate' is already declared. Rename the import to 'uses rate_spec: rate'.\nsource-1.lemma:58..67: First declaration");
     let single = code.replace("uses rate\ndata express_rates", "data express_rates");
     assert_eq!(
         document::load_planning_err(&single),
-        "source-1.lemma:282..295: branch result differs from the rule type"
+        "source-1.lemma:282..295: The branch returns a different data type from the rule."
     );
 }
 

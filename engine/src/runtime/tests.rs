@@ -15,6 +15,15 @@ use crate::verified::math::{
 };
 use crate::verified::plan::reports::{Rejection, Spot};
 
+#[test]
+fn utc_range_ends_at_jiffs_last_whole_microsecond() {
+    assert_eq!(date_at(0).unwrap().to_string(), "0001-01-01T00:00:00Z");
+    let last = date_at(END_OF_DATES as i64 - 1).unwrap();
+    assert_eq!(last.as_microsecond(), jiff::Timestamp::MAX.as_microsecond());
+    assert_eq!(date_at(END_OF_DATES as i64), Err(DateError::InvalidInstant));
+    assert_eq!(date_at(-1), Err(DateError::InvalidInstant));
+}
+
 const INCOME: usize = 10;
 const NET: usize = 11;
 pub(super) const FIRST: usize = 20;

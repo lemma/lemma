@@ -295,7 +295,7 @@ uses iso: alpha2
 rule chosen: iso.as_of
 "#,
     );
-    assert_eq!(err,"Circular dependency (rules: chosen) at source-1.lemma:90..175 at source-1.lemma:90..175 at source-1.lemma:189..198 at source-1.lemma:189..198");
+    assert_eq!(err,"source-1.lemma:90..175: Circular dependency (rules: chosen)\nsource-1.lemma:189..198: Related dependency");
 }
 
 #[test]
@@ -318,7 +318,7 @@ uses iso: alpha2
     );
     assert_eq!(
         err,
-        "source-1.lemma:180..195: unknown input label on alpha2 effective 2023-01-01T00:00:00Z"
+        "source-1.lemma:180..195: Unknown input 'label' on alpha2 effective 2023-01-01T00:00:00Z."
     );
 }
 
@@ -975,7 +975,7 @@ fn a_unit_named_only_in_a_literal_missing_on_one_version_is_error() {
     ));
     assert_eq!(
         err,
-        "source-1.lemma:209..214: fx effective 2026-01-01T00:00:00Z lacks eur required by invoice for selections from 2026-01-01T00:00:00Z"
+        "source-1.lemma:209..214: Spec 'fx effective 2026-01-01T00:00:00Z' has no property 'eur' required by 'invoice' for selections from 2026-01-01T00:00:00Z."
     );
 }
 

@@ -51,7 +51,10 @@ impl Plan {
 
         super::data::check_clock_path(path)?;
         let path = path.to_ascii_lowercase();
-        let invalid = || Error::InvalidPath(path.clone());
+        let invalid = || Error::UnknownInput {
+            path: path.clone(),
+            suggestion: None,
+        };
         let segments = super::data::segments(&path).ok_or_else(invalid)?;
         if supplied_lists.windows(2).any(|pair| pair[0] >= pair[1])
             || supplied_lists.iter().any(|&end| {
@@ -63,10 +66,13 @@ impl Plan {
         {
             return Err(invalid());
         }
-        let resolved = self
-            .execution
-            .key_at(instant, &segments)
-            .ok_or_else(invalid)?;
+        let resolved =
+            self.execution
+                .key_at(instant, &segments)
+                .ok_or_else(|| Error::UnknownInput {
+                    path: path.clone(),
+                    suggestion: self.input_suggestion(&segments, instant, None, std::iter::empty()),
+                })?;
         let mut key = self.member_at(&resolved).ok_or_else(invalid)?;
         // A numbered binding can be nested under an open row or a uses
         // alias. Resolve the whole path before exposing the terminal field.
@@ -92,7 +98,7 @@ impl Plan {
         {
             return Err(Error::InvalidValue {
                 path,
-                message: "member is sealed and cannot be supplied".into(),
+                message: "This property is sealed and cannot be supplied.".into(),
             });
         }
         if self.formats.rows.contains_key(&key) {

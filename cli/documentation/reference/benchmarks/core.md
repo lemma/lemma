@@ -10,7 +10,7 @@ These measurements cover shipping, pricing and order processing. Each evaluation
 
 ## Prepared evaluation
 
-Both sides construct inputs inside the timed call. Lemma evaluates all root members and reads the terminal rule. Python computes the dependencies of that rule. Both use exact rational arithmetic for these fixtures. A Python / Lemma ratio below 1 means Python took less time.
+Both sides construct inputs inside the timed call. Lemma evaluates all root properties and reads the terminal rule. Python computes the dependencies of that rule. Both use exact rational arithmetic for these fixtures. A Python / Lemma ratio below 1 means Python took less time.
 
 | Spec | Terminal rule | Lemma median | Lemma std dev | Python median | Python iter | Python std dev | Python / Lemma |
 |------|---------------|-------------:|--------------:|--------------:|------------:|---------------:|---------------:|

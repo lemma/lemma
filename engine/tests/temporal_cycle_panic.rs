@@ -27,7 +27,7 @@ data x: a.x
     let joined = err.to_string();
     assert_eq!(
         joined,
-        "Spec dependency cycle: b depends on a at cycle.lemma:1..7 at cycle.lemma:35..41"
+        "cycle.lemma:1..7: Spec dependency cycle: b depends on a\ncycle.lemma:35..41: Related dependency"
     );
 }
 
@@ -58,7 +58,7 @@ rule r: y
     let joined = err.to_string();
     assert_eq!(
         joined,
-        "Spec dependency cycle: a depends on b at cycle2.lemma:28..34 at cycle2.lemma:8..14"
+        "cycle2.lemma:28..34: Spec dependency cycle: a depends on b\ncycle2.lemma:8..14: Related dependency"
     );
 }
 

@@ -1,4 +1,4 @@
-use super::diagnostics::{diagnostics, Error};
+use lemma_engine::Diagnostic;
 use lemma_engine::{
     parsing::{parse, source::SourceType, ParseResult},
     Engine, ResourceLimits,
@@ -58,11 +58,12 @@ enum ParseOutcome {
     /// Parsing succeeded; books group specs as in source order.
     Success(ParseResult),
     /// Parsing failed with errors.
-    Failed(Vec<Error>),
+    Failed(Vec<Diagnostic>),
 }
 
 /// A single file tracked by the workspace.
 struct TrackedFile {
+    version: Option<i32>,
     /// The latest URL for this file (used for publishing diagnostics).
     url: Uri,
     /// The latest text content of the file (from the editor buffer or disk).
@@ -80,6 +81,7 @@ pub struct LoadedSource {
 
 /// Per-file diagnostic result after a full workspace validation pass.
 pub struct FileDiagnostics {
+    pub version: Option<i32>,
     /// The URL of the file.
     pub url: Uri,
     /// The latest text content (for byte-offset to LSP Range conversion).
@@ -87,7 +89,7 @@ pub struct FileDiagnostics {
     /// The source attribute used during parsing (maps to Error source locations).
     pub attribute: String,
     /// All errors for this file (parse errors + planning errors).
-    pub errors: Vec<Error>,
+    pub errors: Vec<Diagnostic>,
 }
 
 /// In-memory workspace model.
@@ -110,7 +112,7 @@ pub struct WorkspaceModel {
     limits: ResourceLimits,
     engine: Engine,
     dirty: bool,
-    diagnostics: HashMap<String, Vec<Error>>,
+    diagnostics: HashMap<String, Vec<Diagnostic>>,
 }
 
 impl Default for WorkspaceModel {
@@ -199,6 +201,14 @@ impl WorkspaceModel {
     /// Add or update a file in the workspace. Parses immediately.
     /// If a different URL maps to the same attribute (path), the old entry is replaced.
     pub fn update_file(&mut self, url: Uri, text: String) {
+        self.update_version(url, text, None)
+    }
+
+    pub(super) fn version(&self, url: &Uri) -> Option<i32> {
+        self.files.get(&Self::attribute_for_url(url))?.version
+    }
+
+    pub(super) fn update_version(&mut self, url: Uri, text: String, version: Option<i32>) {
         // Opening the navigation copy must not load it as a workspace spec.
         #[cfg(not(target_arch = "wasm32"))]
         if is_units_view(&url) {
@@ -211,13 +221,12 @@ impl WorkspaceModel {
             &self.limits,
         ) {
             Ok(result) => ParseOutcome::Success(result),
-            Err(error) => {
-                ParseOutcome::Failed(diagnostics(lemma_engine::Error::Parse(Box::new(error))))
-            }
+            Err(error) => ParseOutcome::Failed(vec![error.diagnostic()]),
         };
         self.files.insert(
             attribute.clone(),
             TrackedFile {
+                version,
                 url,
                 text,
                 parse_outcome,
@@ -417,38 +426,28 @@ impl WorkspaceModel {
                     SourceType::Volatile => unreachable!("BUG: workspace file has a source"),
                 };
                 if let Err(error) = loaded {
-                    if let lemma_engine::Error::DuplicateSpec { first, second } = &error {
-                        let spec = candidate
-                            .specs()
-                            .chain(candidate.test_specs())
-                            .find(|spec| spec.location == *first)
-                            .expect("BUG: duplicate has an earlier declaration");
-                        for (location, other) in [(first, second), (second, first)] {
-                            issues.push(Error {
-                                location: Some(location.clone()),
-                                message: format!(
-                                    "Spec '{}' also declared in {}",
-                                    spec.declaration.name, other.file
-                                ),
-                            });
-                        }
-                    } else {
-                        issues.extend(diagnostics(error));
-                    }
+                    issues.extend(error.diagnostics());
                 }
             }
             if let Err(errors) = candidate.validate() {
-                issues.extend(errors.into_iter().flat_map(diagnostics));
+                issues.extend(errors.iter().flat_map(lemma_engine::Error::diagnostics));
             }
             self.diagnostics.clear();
             if issues.is_empty() {
                 self.engine = candidate;
             }
-            for mut issue in issues {
-                if let Some(span) = &mut issue.location {
+            for mut issue in crate::diagnostics::unique(issues) {
+                for span in issue
+                    .source
+                    .iter_mut()
+                    .chain(issue.related.iter_mut().map(|r| &mut r.source))
+                    .chain(issue.suggestions.iter_mut().map(|s| &mut s.source))
+                {
                     if let Some(attribute) = labels.get(&span.file) {
-                        span.file = attribute.clone();
+                        span.file.clone_from(attribute);
                     }
+                }
+                if let Some(span) = &issue.source {
                     self.diagnostics
                         .entry(span.file.clone())
                         .or_default()
@@ -469,6 +468,7 @@ impl WorkspaceModel {
             .map(|attribute| {
                 let tracked = &self.files[attribute];
                 FileDiagnostics {
+                    version: tracked.version,
                     url: tracked.url.clone(),
                     text: tracked.text.clone(),
                     attribute: attribute.clone(),
@@ -547,17 +547,23 @@ mod tests {
         assert_eq!(results[0].errors.len(), 1);
         assert_eq!(
             results[0].errors[0].message,
-            format!(
-                "{}:17..28: Test 'fee' must return a boolean",
-                results[0].attribute
-            )
+            "Test 'fee' must return a boolean"
         );
         let text = "test spec prices\ntest free: true";
         workspace.update_file(first, text.into());
         workspace.update_file(url_from_path("/tmp/other_tests.lemma"), text.into());
         let results = workspace.validate_workspace();
         assert_eq!(results.len(), 2);
-        assert!(results.iter().all(|file| file.errors.len() == 1));
+        let issues = results
+            .iter()
+            .flat_map(|file| &file.errors)
+            .collect::<Vec<_>>();
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].related.len(), 1);
+        assert_ne!(
+            issues[0].source.as_ref().unwrap().file,
+            issues[0].related[0].source.file
+        );
     }
 
     #[test]
@@ -974,19 +980,16 @@ rule r: 1
         let [issue] = file.errors.as_slice() else {
             panic!("expected one invalid input diagnostic: {:?}", file.errors)
         };
-        assert_eq!(
-            issue.message,
-            format!("{}:40..55: unknown input sdfsdf", file.attribute)
-        );
+        assert_eq!(issue.message, "Unknown input 'sdfsdf'.");
         let span = issue
-            .location
+            .source
             .as_ref()
             .expect("invalid binding has a source span");
         assert_eq!(&file.text[span.start..span.end], "with sdfsdf: 34");
     }
 
     #[test]
-    fn validate_workspace_reports_duplicate_spec_on_both_files() {
+    fn duplicate_spec_links_both_files_in_one_diagnostic() {
         let mut workspace = WorkspaceModel::new();
         let url_a = url_from_path("/tmp/conflict_a.lemma");
         let url_b = url_from_path("/tmp/conflict_b.lemma");
@@ -1004,37 +1007,19 @@ rule r: 1
             .find(|r| r.url == url_b)
             .expect("file_b diagnostics");
 
-        assert!(
-            !file_a.errors.is_empty(),
-            "first declaring file must report duplicate spec conflict: {:?}",
-            file_a.errors
-        );
-        assert!(
-            !file_b.errors.is_empty(),
-            "second declaring file must report duplicate spec conflict: {:?}",
-            file_b.errors
-        );
-
-        let joined_a: String = file_a
-            .errors
-            .iter()
-            .map(|e| e.to_string())
-            .collect::<Vec<_>>()
-            .join("\n");
-        let joined_b: String = file_b
-            .errors
-            .iter()
-            .map(|e| e.to_string())
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(
-            joined_a.contains("conflict_test") && joined_a.contains("also declared"),
-            "expected conflict message on file_a, got:\n{joined_a}"
-        );
-        assert!(
-            joined_b.contains("conflict_test") && joined_b.contains("also declared"),
-            "expected conflict message on file_b, got:\n{joined_b}"
-        );
+        assert!(file_a.errors.is_empty());
+        let [issue] = file_b.errors.as_slice() else {
+            panic!("{:?}", file_b.errors)
+        };
+        assert!(issue.message.contains("conflict_test") && issue.message.contains("also declared"));
+        let [first] = issue.related.as_slice() else {
+            panic!("{issue:?}")
+        };
+        assert_eq!(first.source.file, file_a.attribute);
+        let converted = super::super::diagnostics::errors_to_diagnostics(file_b, &results);
+        let related = converted[0].related_information.as_ref().unwrap();
+        assert_eq!(related[0].location.uri, url_a);
+        assert_eq!(related[0].message, "First declaration");
     }
 
     #[test]

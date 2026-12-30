@@ -39,9 +39,11 @@ data bins: bin list
     )
     .err()
     .expect("depth limit");
-    let lemma_engine::Error::Source { at, message } = err else {
+    let lemma_engine::Error::Source(issue) = err else {
         panic!("{err}")
     };
+    let at = issue.source.unwrap();
+    let message = issue.message;
     assert_eq!(
         message,
         "spec dependency depth exceeds the configured limit"
@@ -86,9 +88,11 @@ rule extended:
     )
     .err()
     .expect("depth limit");
-    let lemma_engine::Error::Source { at, message } = err else {
+    let lemma_engine::Error::Source(issue) = err else {
         panic!("{err}")
     };
+    let at = issue.source.unwrap();
+    let message = issue.message;
     assert_eq!(
         message,
         "spec dependency depth exceeds the configured limit"
@@ -256,7 +260,7 @@ rule total: mix.unit_cost
         "recipe",
         data([("mix.components", InputValue::Rows(Vec::new()))]),
     );
-    assert_eq!(err.to_string(), "invalid request: Intake");
+    assert_eq!(err.to_string(), "The request could not be processed.");
 }
 
 #[test]
@@ -275,7 +279,7 @@ uses sugar: ingredient
     ));
     assert_eq!(
         &err,
-        "source-1.lemma:317..334: row type or key does not match the receiving list"
+        "source-1.lemma:317..334: The row spec or key does not match the receiving list."
     );
 }
 
@@ -294,7 +298,7 @@ rule total: mix.unit_cost
     ));
     assert_eq!(
         &err,
-        "Circular dependency at source-1.lemma:282..298 at source-1.lemma:355..370"
+        "source-1.lemma:282..298: Circular dependency\nsource-1.lemma:355..370: Related dependency"
     );
 }
 
@@ -399,7 +403,7 @@ uses child: part
     );
     assert_eq!(
         &err,
-        "part cannot reference itself at source-1.lemma:1..10 at source-1.lemma:11..27"
+        "source-1.lemma:1..10: part cannot reference itself\nsource-1.lemma:11..27: Related dependency"
     );
 }
 
@@ -417,7 +421,7 @@ data items: a list
     );
     assert_eq!(
         &err,
-        "Spec dependency cycle: b depends on a at source-1.lemma:1..7 at source-1.lemma:41..47"
+        "source-1.lemma:1..7: Spec dependency cycle: b depends on a\nsource-1.lemma:41..47: Related dependency"
     );
 }
 
@@ -433,7 +437,7 @@ rule unit_cost:
     );
     assert_eq!(
         &err,
-        "Circular dependency (rules: unit_cost) at source-1.lemma:56..69 at source-1.lemma:56..65"
+        "source-1.lemma:56..69: Circular dependency (rules: unit_cost)\nsource-1.lemma:56..65: Related dependency"
     );
 }
 
@@ -449,7 +453,7 @@ rule unit_cost:
     );
     assert_eq!(
         &err,
-        "source-1.lemma:56..94: cannot infer the type of this recursive member"
+        "source-1.lemma:56..94: Cannot determine the data type of this recursive property."
     );
 }
 
@@ -1198,7 +1202,13 @@ data lines: line list
         .iter()
         .map(|d| format!("{}:{}..{}", d.span.file, d.span.start, d.span.end))
         .collect::<Vec<_>>();
-    assert_eq!(rendered.lines().skip(1).collect::<Vec<_>>(), locations);
+    assert_eq!(
+        rendered
+            .lines()
+            .map(|line| line.split_once(": ").unwrap().0)
+            .collect::<Vec<_>>(),
+        locations
+    );
     assert!(reports.iter().any(|d| matches!(
         d.report.reason,
         lemma_engine::core::plan::reports::Reason::KeyNotPart
@@ -1548,7 +1558,7 @@ rule unit_cost:
     );
     assert_eq!(
         &err,
-        "source-1.lemma:206..214: branch result differs from the rule type"
+        "source-1.lemma:206..214: The branch returns a different data type from the rule."
     );
 }
 

@@ -7,6 +7,26 @@ nav_order: 90
 
 Change the specs first, then the calls that evaluate them. `lemma specs` loads a workspace and reports what does not parse; `lemma show <spec>` reports the planning errors of one spec. The [changelog](../../../CHANGELOG.md) lists every change.
 
+## Engine diagnostics
+
+Read `code` in place of `kind`. For example, a missing spec now has `code: "unknown_spec"` and the requested name in `details.spec`. A misspelt input gives `unknown_input` and a misspelt rule gives `unknown_rule`. Both have `details.path` and an optional `details.suggestion`.
+
+Planning errors have specific codes. For a misspelled property in a rule, read `details.spec` and `details.property` on `unknown_property`. An edit in `suggestions` replaces its own source range with `replacement`. Apply it only to the same document revision. A hint in `help` may have no corresponding edit.
+
+In Rust, match `Error::Source(diagnostic)` for a source error and `Error::UnknownInput { path, suggestion }` for an unknown input path. `Answer::rule` returns a `Result` with `Error::UnknownRule { path, suggestion }` for a failed lookup.
+
+The primary `source` and each `related` location use `file` and a UTF-8 byte range from `start` (inclusive) to `end` (exclusive). A request without an authored location has `source: null`. Display `message` once and use `help` for advice. Rust serialises an `Error` as a flat array of diagnostics, even for one problem. JavaScript throws that array and Elixir returns `{:error, diagnostics}`. Iterate over the list in every case.
+
+## Reading diagnostics in clients
+
+| Client | Change |
+| --- | --- |
+| CLI | With `--json`, read `diagnostics` on standard output. For failed test assertions, read `tests`. |
+| HTTP | Read `diagnostics` for all errors. Transport failures have code `http_error`. |
+| MCP | Read `result.structuredContent.diagnostics`. The text in `result.content` is for display. |
+| Elixir MCP | Match `{:error, :diagnostics, diagnostics}` directly. The list is already decoded. |
+| LSP | Read `relatedInformation` for other locations of the same error. Request quick fixes with `textDocument/codeAction`. |
+
 ## Specs
 
 | 0.11 | 0.12 |
@@ -124,7 +144,7 @@ Use `Lemma.specs(engine)` in Elixir or `engine.specs()` in JavaScript. Each vers
 | `measure: { "eur": "950" }` | `measure: { "eur": { "negative": false, "numerator": "950", "denominator": "1" } }` |
 | `rule_type`: the name of the type | `rule_type`: the kind, such as `measure` |
 | `spec` with the data and rules of a written row | `row`, a reference into `rows` |
-| `spec` with the data and rules of a `uses` instance | `spec` with its name and path; request a member such as `employee.bonus` as a rule |
+| `spec` with the data and rules of a `uses` instance | `spec` with its name and path; request a property such as `employee.bonus` as a rule |
 
 `result` holds the text, as before. Read `result` with `preferred_unit` when you only show the value.
 

@@ -487,29 +487,19 @@ fn lsp_duplicate_spec_reports_conflict_on_discovered_files() {
     let diagnostics_a = notification_a["params"]["diagnostics"]
         .as_array()
         .expect("diagnostics array");
-    assert!(
-        !diagnostics_a.is_empty(),
-        "workspace must publish duplicate spec diagnostic on first file, got: {notification_a}"
-    );
-    assert_eq!(
-        diagnostics_a[0]["severity"].as_i64(),
-        Some(LSP_ERROR_SEVERITY),
-        "expected Error severity on first file"
-    );
-    let message_a = diagnostics_a[0]["message"].as_str().unwrap_or("");
-    assert!(
-        message_a.contains("conflict_test") && message_a.contains("also declared"),
-        "expected conflict message on first file, got: {message_a}"
-    );
-
+    assert!(diagnostics_a.is_empty(), "{notification_a}");
     let notification_b = session.wait_for_diagnostics(&uri_b);
     let diagnostics_b = notification_b["params"]["diagnostics"]
         .as_array()
         .expect("diagnostics array");
-    assert!(
-        !diagnostics_b.is_empty(),
-        "workspace must publish duplicate spec diagnostic on second file, got: {notification_b}"
-    );
+    assert_eq!(diagnostics_b.len(), 1);
+    let issue = &diagnostics_b[0];
+    assert_eq!(issue["severity"], LSP_ERROR_SEVERITY);
+    assert_eq!(issue["code"], "duplicate_spec");
+    let related = &issue["relatedInformation"][0];
+    assert_eq!(related["location"]["uri"], uri_a);
+    assert_eq!(related["location"]["range"]["start"]["line"], 0);
+    assert_eq!(related["message"], "First declaration");
     let message_b = diagnostics_b[0]["message"].as_str().unwrap_or("");
     assert!(
         message_b.contains("conflict_test") && message_b.contains("also declared"),
@@ -858,5 +848,44 @@ fn lsp_definition_unknown_name_and_keyword() {
     let keyword = definition_at(&mut session, &uri, source, find_nth(source, "rule", 0));
     assert!(keyword.is_null(), "keyword: {keyword}");
 
+    session.shutdown();
+}
+
+#[test]
+fn quick_fixes_use_utf16_and_only_current_diagnostics() {
+    let mut session = LspSession::spawn_lemma_lsp();
+    assert_eq!(
+        session.initialize(None)["capabilities"]["codeActionProvider"],
+        true
+    );
+    session.initialized();
+    let uri = "file:///pricing.lemma";
+    let text = "spec pricing\ndata currency: text\nrule euro: \"💶\" is currncy";
+    session.did_open(uri, text);
+    let notification = session.wait_for_diagnostics(uri);
+    let issue = &notification["params"]["diagnostics"][0];
+    assert_eq!(issue["code"], "unknown_property", "{notification}");
+    assert_eq!(issue["data"]["version"], 1);
+    assert_eq!(issue["data"]["details"]["property"], "currncy");
+    assert_eq!(
+        issue["range"],
+        json!({"start":{"line":2,"character":19},"end":{"line":2,"character":26}})
+    );
+    let params = json!({"textDocument":{"uri":uri},"range":issue["range"],"context":{"diagnostics":[issue],"only":["quickfix"]}});
+    let method = "textDocument/codeAction";
+    let actions = session.request(method, params.clone());
+    let change = &actions[0]["edit"]["documentChanges"][0];
+    assert_eq!(change["textDocument"]["version"], 1, "{actions}");
+    assert_eq!(change["edits"][0]["newText"], "currency");
+    assert_eq!(change["edits"][0]["range"], issue["range"]);
+    let mut unrelated = params.clone();
+    unrelated["context"]["only"] = json!(["source"]);
+    assert_eq!(session.request(method, unrelated), json!([]));
+    session.send_notification(
+        "textDocument/didChange",
+        json!({"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":text}]}),
+    );
+    assert_eq!(session.wait_for_diagnostics(uri)["params"]["version"], 2);
+    assert_eq!(session.request(method, params), json!([]));
     session.shutdown();
 }

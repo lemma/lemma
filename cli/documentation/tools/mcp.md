@@ -128,6 +128,16 @@ Once connected, ask the assistant in natural language, for example:
 
 The server already ships authoring and evaluate guidance for the model. For learning the language yourself, see [Learn](../learn/readme.md) and [LLMs.txt](../llms.md).
 
+## Handling errors
+
+When a tool reports a Lemma error, `result.isError` is true. Show the text in `result.content` or read `result.structuredContent.diagnostics` to handle each problem by code. Malformed tool arguments produce a JSON-RPC error.
+
+For `duplicate_document`, `details.path` identifies the repeated document label.
+
+Omit `rules` to evaluate all rules. An empty list or a blank rule name gives an `invalid_argument` diagnostic. For `unknown_rule` and `unknown_input`, check `details.path` and the optional `details.suggestion`.
+
+For a source you supplied to `check`, `source.line` and `source.column` count from one. Columns count UTF-16 code units. To apply a suggestion, replace the UTF-8 bytes from its own `source.start` up to but excluding `source.end`. Use the same revision you checked.
+
 ## Read-only vs write
 
 By default the server is read-only: evaluate and inspect, no changes to the engine or disk.

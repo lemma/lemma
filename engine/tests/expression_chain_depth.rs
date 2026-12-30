@@ -161,11 +161,10 @@ fn mixed_unit_chain_matches_parenthesized_left_fold() {
 fn chain_type_error_location_spans_from_chain_start_to_failing_operand() {
     let code = "spec chain\nrule r: 1 + 1 + 1 + true\n";
     let mut engine = Engine::new();
-    let Err(Error::Source { at: source, .. }) =
-        engine.load(code).and_then(|()| engine.plan("chain"))
-    else {
+    let Err(Error::Source(issue)) = engine.load(code).and_then(|()| engine.plan("chain")) else {
         panic!("expected a type error with a source location")
     };
+    let source = issue.source.unwrap();
     let chain_start = code.find("1 + 1").expect("chain start");
     let operand_end = code.find("true").expect("operand") + "true".len();
     assert_eq!(source.start, chain_start);

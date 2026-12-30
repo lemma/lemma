@@ -26,7 +26,7 @@ impl SourceType {
     /// Decode a binding-layer source label (JS/Hex `load` labeled form) into a [`SourceType`].
     pub fn from_binding_label(label: &str) -> Result<Self, String> {
         if label.trim().is_empty() {
-            return Err("source label must be non-empty".to_string());
+            return Err("Expected a document label.".to_string());
         }
         if label.starts_with('@') {
             return Ok(SourceType::Dependency(label.to_string()));

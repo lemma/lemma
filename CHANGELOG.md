@@ -4,8 +4,11 @@ Releases cover the Lemma engine, `lemma` CLI, SDKs and editor extensions. They a
 
 ## [0.12.0]
 
+- **[breaking] Read structured engine diagnostics by `code`.** Error-specific fields now live under `details`. Source locations use `file`, `start` and `end` throughout Rust, JavaScript and Elixir.
+
 The [migration guide](cli/documentation/reference/migration_0_12.md) shows what to change in specs and in the code that evaluates them.
 
+- **[breaking] Use Jiff timestamps in the Rust API.** The last supported UTC instant is `9999-12-30T22:00:00.999999Z`. Dates and times require whole microseconds. The interactive CLI accepts a date directly or offers days for the entered month.
 - Reject leap seconds such as `23:59:60` in dates, times and spec selection.
 - Read original spec, data, rule and unit capitalization through `Spec::declared_names()` or the optional `declared` field in JavaScript, Elixir and `lemma specs --json`. Lookup keys remain lowercase.
 - Package the VS Code extension with the published VSCE tool instead of maintaining a local copy.

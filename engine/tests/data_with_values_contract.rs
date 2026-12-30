@@ -16,7 +16,10 @@ rule r: x
     data.insert("x", 1);
     data.insert("does_not_exist", 42);
 
-    let Err(lemma_engine::Error::InvalidPath(path)) = engine.evaluate("s", "2026", "2026", data)
+    let Err(lemma_engine::Error::UnknownInput {
+        path,
+        suggestion: None,
+    }) = engine.evaluate("s", "2026", "2026", data)
     else {
         panic!("expected invalid path")
     };

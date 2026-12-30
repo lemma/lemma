@@ -414,7 +414,7 @@ rule result: t - 9999999999999 second
 
 #[test]
 fn time_plus_convertible_duration_time_overflow() {
-    // Converts to chrono Duration (fits i64 micros) but overflows Time epoch arithmetic.
+    // Fits i64 microseconds but overflows Time epoch arithmetic.
     let code = r#"
 spec test
 uses lemma units
@@ -487,7 +487,7 @@ rule result: d - 9999999999999 second
 
 #[test]
 fn date_plus_convertible_duration_date_overflow() {
-    // Converts to chrono Duration (fits i64 micros) but overflows Date arithmetic.
+    // Fits i64 microseconds but overflows Date arithmetic.
     let code = r#"
 spec test
 uses lemma units

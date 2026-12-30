@@ -81,7 +81,10 @@ rule basis_eur_per_kg:
     let msg = document::plan_all(&mut engine, code)
         .expect_err("expected failure")
         .to_string();
-    assert_eq!(msg, "source-1.lemma:152..155: t lacks eur required by t");
+    assert_eq!(
+        msg,
+        "source-1.lemma:152..155: Spec 't' has no property 'eur'."
+    );
 }
 
 #[test]
@@ -105,7 +108,7 @@ uses amounts
         .to_string();
     assert_eq!(
         msg,
-        "source-1.lemma:158..161: amounts lacks eur required by amounts"
+        "source-1.lemma:158..161: Spec 'amounts' has no property 'eur'."
     );
 }
 
@@ -149,7 +152,7 @@ data money: measure
         .expect_err("expected failure")
         .to_string();
     assert!(
-        msg.to_lowercase().contains("ambiguous"),
+        msg.ends_with("'meter' could refer to a unit or a property."),
         "local data that also names a unit path must be rejected as ambiguous, got: {msg}"
     );
 }
@@ -237,7 +240,7 @@ fn ambiguous_scale_under_a_compound_unit_keeps_single_diagnostic() {
             "data track_length: number\nrule track_length: 400",
             LAP_PER_HOUR,
         ),
-        "duplicate member track_length",
+        "Property 'track_length' is already declared.",
     );
 }
 
@@ -2576,9 +2579,11 @@ rule line_count: lines -> count
     };
     assert_eq!(errors.len(), 2);
     for (error, field) in errors.iter().zip(["amount", "rate"]) {
-        let lemma_engine::Error::Source { at, message } = error else {
+        let lemma_engine::Error::Source(issue) = error else {
             panic!("expected a row assignment diagnostic: {error:?}")
         };
+        let at = issue.source.as_ref().unwrap();
+        let message = &issue.message;
         assert!(code[at.start..at.end].contains(field), "{at:?}");
         assert_eq!(message, &format!("expected an open row field {field}"));
     }
@@ -3407,7 +3412,7 @@ data y: lines.money
 "#,
     );
     assert!(
-        message.ends_with("each row of `lines` sizes unit `gbp`, and data has no row: name the type through the `uses` of the rows"),
+        message.ends_with("each row of `lines` sizes unit `gbp`, and data has no row: reference the data through the `uses` alias for the rows"),
         "{message}"
     );
 }

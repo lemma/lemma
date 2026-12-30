@@ -1,12 +1,22 @@
+use lemma_engine::Error;
 use serde_json::Value;
 
-pub fn form_urlencoded_to_data_values(body: &[u8]) -> Result<Value, String> {
-    let fields: Vec<(String, String)> =
-        serde_urlencoded::from_bytes(body).map_err(|e| format!("invalid form body: {e}"))?;
+pub fn parse(body: &[u8]) -> Result<Value, Error> {
+    let value: Value = serde_json::from_slice(body)
+        .map_err(|error| Error::invalid_argument(format!("Invalid JSON: {error}"), Some("data")))?;
+    if !value.is_object() {
+        return Err(crate::evaluation::invalid_option("data"));
+    }
+    Ok(value)
+}
+
+pub fn form_urlencoded_to_data_values(body: &[u8]) -> Result<Value, Error> {
+    let fields: Vec<(String, String)> = serde_urlencoded::from_bytes(body)
+        .map_err(|e| Error::invalid_argument(format!("Invalid form data: {e}"), Some("data")))?;
     let mut object = serde_json::Map::new();
     for (name, value) in fields {
         if object.insert(name.clone(), value.into()).is_some() {
-            return Err(format!("Duplicate data key '{name}'"));
+            return Err(crate::evaluation::duplicate_input(&name));
         }
     }
     Ok(Value::Object(object))

@@ -90,10 +90,10 @@ fn misspelled_row_field_is_an_invalid_path() {
         .expect("unknown path");
     assert_eq!(
         err.to_string(),
-        "unknown input path staff.1.nme. Did you mean `staff.1.name`?"
+        "Unknown input path 'staff.1.nme'. Did you mean `staff.1.name`?"
     );
     assert!(
-        matches!(err,lemma_engine::Error::UnknownMember{path,suggestion} if path=="staff.1.nme" && suggestion=="staff.1.name")
+        matches!(err,lemma_engine::Error::UnknownInput{path,suggestion:Some(suggestion)} if path=="staff.1.nme" && suggestion=="staff.1.name")
     );
 }
 
@@ -118,7 +118,7 @@ rule r: 1
         )
         .err()
         .expect("unknown path");
-    assert_eq!(err.to_string(), "unknown input path lineage.1.x");
+    assert_eq!(err.to_string(), "Unknown input path 'lineage.1.x'.");
 }
 
 #[test]
@@ -180,7 +180,7 @@ rule r: price
             ])]),
         )]),
     );
-    assert_eq!(&err.to_string(), "unknown input path price.1.eur");
+    assert_eq!(&err.to_string(), "Unknown input path 'price.1.eur'.");
 }
 
 #[test]
@@ -243,7 +243,7 @@ rule r: ada.name
             InputValue::Rows(vec![data([("name", InputValue::Text("Ada".into()))])]),
         )]),
     );
-    assert_eq!(&err.to_string(), "unknown input path ada.1.name");
+    assert_eq!(&err.to_string(), "Unknown input path 'ada.1.name'.");
 }
 
 #[test]
@@ -258,7 +258,7 @@ fn unknown_row_field_is_an_invalid_path() {
         )
         .err()
         .expect("unknown path");
-    assert_eq!(err.to_string(), "unknown input path staff.1.bonus");
+    assert_eq!(err.to_string(), "Unknown input path 'staff.1.bonus'.");
 }
 
 #[test]
@@ -419,7 +419,7 @@ fn row_parse_failure_identifies_invalid_input() {
     );
     assert_eq!(
         response.to_string(),
-        "invalid input at staff.1.salary: invalid measure literal"
+        "Invalid input at staff.1.salary: invalid measure literal."
     );
 }
 

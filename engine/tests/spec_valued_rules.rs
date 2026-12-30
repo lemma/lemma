@@ -499,7 +499,7 @@ fn unknown_member_is_a_planning_error() {
     ));
     assert_eq!(
         message,
-        "source-1.lemma:938..954: tax_bracket lacks nope required by income_tax"
+        "source-1.lemma:938..954: Spec 'tax_bracket' has no property 'nope' required by 'income_tax'."
     );
 }
 
@@ -517,7 +517,7 @@ uses other: item
     );
     assert_eq!(
         message,
-        "source-1.lemma:70..82: binding type mismatch: expected a number"
+        "source-1.lemma:70..82: binding data type mismatch: expected a number"
     );
 }
 
@@ -565,7 +565,7 @@ rule out: d.r
     );
     assert_eq!(
         errors,
-        "source-1.lemma:32..36: dep lacks nope required by dep"
+        "source-1.lemma:32..36: Spec 'dep' has no property 'nope'."
     );
 }
 
@@ -586,7 +586,7 @@ rule out: chosen.r
     );
     assert_eq!(
         errors,
-        "source-1.lemma:95..99: outer lacks nope required by outer"
+        "source-1.lemma:95..99: Spec 'outer' has no property 'nope'."
     );
 }
 
@@ -616,8 +616,8 @@ rule out: x
     assert_eq!(
         errors,
         [
-            "source-1.lemma:64..75: r is a local rule, not a data type",
-            "source-1.lemma:32..36: dep lacks nope required by dep"
+            "source-1.lemma:64..75: 'r' is a rule. Only data can be extended here.",
+            "source-1.lemma:32..36: Spec 'dep' has no property 'nope'."
         ]
     );
 }
@@ -644,7 +644,7 @@ rule b: n + true
     assert_eq!(
         errors,
         [
-            "source-1.lemma:35..39: s lacks nope required by s",
+            "source-1.lemma:35..39: Spec 's' has no property 'nope'.",
             "source-1.lemma:48..56: Cannot apply '+' to number and boolean."
         ]
     );

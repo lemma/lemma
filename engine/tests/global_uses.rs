@@ -168,7 +168,11 @@ fn global_data_through_a_slot_path_is_rejected() {
         assert!(
             matches!(
                 plan.evaluate("2026", "2026", inputs),
-                Err(lemma_engine::Error::Input(_) | lemma_engine::Error::InvalidPath(_))
+                Err(lemma_engine::Error::Input(_)
+                    | lemma_engine::Error::UnknownInput {
+                        path: _,
+                        suggestion: None
+                    })
             ),
             "{key}"
         );
@@ -231,7 +235,7 @@ rule kilo_price:
         .err()
         .expect("sealed input")
         .to_string();
-    assert_eq!(error, "invalid request: Intake");
+    assert_eq!(error, "The request could not be processed.");
 }
 
 // Forward the test values to each branch that participates in the calculation.
@@ -291,7 +295,7 @@ fn global_data_through_a_slot_under_a_provider_is_sealed() {
         .err()
         .expect("sealed input")
         .to_string();
-    assert_eq!(error, "invalid request: Intake");
+    assert_eq!(error, "The request could not be processed.");
 }
 
 #[test]
@@ -307,7 +311,7 @@ fn global_key_of_a_field_every_route_has_provided_is_sealed() {
         .err()
         .expect("sealed input")
         .to_string();
-    assert_eq!(error, "invalid request: Intake");
+    assert_eq!(error, "The request could not be processed.");
 }
 
 #[test]
@@ -402,7 +406,7 @@ rule n:
     let engine = load(&code);
     let plan = engine.plan("feest").unwrap();
     assert!(
-        matches!(plan.evaluate("2026","2026",data!{"porties.aantal":20}),Err(lemma_engine::Error::InvalidPath(path)) if path=="porties.aantal")
+        matches!(plan.evaluate("2026","2026",data!{"porties.aantal":20}),Err(lemma_engine::Error::UnknownInput{path,suggestion:None}) if path=="porties.aantal")
     );
     assert_eq!(plan.evaluate("2026", "2026", data! {}).unwrap()["n"], 3);
 }
@@ -986,7 +990,7 @@ fn an_effective_binding_must_exist_in_every_selected_version() {
     let message = document::load_planning_err(&code);
     assert_eq!(
         message,
-        "source-1.lemma:230..243: unknown input btw on tarief effective 2023-01-01T00:00:00Z"
+        "source-1.lemma:230..243: Unknown input 'btw' on tarief effective 2023-01-01T00:00:00Z."
     );
 }
 
@@ -1089,7 +1093,7 @@ rule vast_bedrag:
         )
         .err()
         .expect("the local binding is sealed");
-    assert_eq!(sealed.to_string(), "invalid request: Intake");
+    assert_eq!(sealed.to_string(), "The request could not be processed.");
 }
 
 // A unit sized by a global, reached through a provider of this spec and through a
@@ -1377,7 +1381,7 @@ fn a_provider_wired_to_a_slot_its_unit_sizes_is_a_planning_cycle() {
         "data pack_net_weight: scales.pack_mass",
     );
     let message = document::load_err(&code);
-    assert_eq!(message,"Circular dependency (data: component, scales.pack_weight) at source-1.lemma:32..60 at source-1.lemma:521..564 at source-1.lemma:521..564 at source-1.lemma:566..629 at source-1.lemma:586..629");
+    assert_eq!(message,"source-1.lemma:32..60: Circular dependency (data: component, scales.pack_weight)\nsource-1.lemma:521..564: Related dependency\nsource-1.lemma:566..629: Related dependency\nsource-1.lemma:586..629: Related dependency");
 }
 
 /// Rows read a global; whatever reads the rows needs it, once, at the top.

@@ -59,7 +59,11 @@ fn deep_list_amount_is_request_error_on_small_stack() {
 #[test]
 fn deep_map_amount_is_request_error_on_small_stack() {
     let error = evaluate_amount_on_small_stack(pricing_engine(), deep_map);
-    let Error::InvalidPath(path) = error else {
+    let Error::UnknownInput {
+        path,
+        suggestion: None,
+    } = error
+    else {
         panic!("{error:?}")
     };
     assert_eq!(path, "amount.1.n");

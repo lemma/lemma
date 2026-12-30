@@ -1,4 +1,4 @@
-//! Edit-distance typo hints for the input names on an import.
+//! Edit-distance typo hints for declared names.
 
 /// Levenshtein distance between two strings.
 fn levenshtein(left: &str, right: &str) -> usize {
@@ -26,7 +26,7 @@ fn levenshtein(left: &str, right: &str) -> usize {
     previous[right_len]
 }
 
-/// Suggest a name only when it is the unique nearest declared input.
+/// Suggest a name only when it is the unique nearest candidate.
 /// The parser already canonicalizes logical names.
 pub(crate) fn closest_name<'a>(
     needed: &str,

@@ -41,4 +41,4 @@ All aliases in each row are interchangeable.
 
 ## Next up
 
-[Types and units](types_and_units.md): literals, operators, quantities, conversions, ranges, dates, and Veto.
+[Data types and units](types_and_units.md): literals, operators, quantities, conversions, ranges, dates, and Veto.

@@ -26,6 +26,7 @@ test no_charge: 0 is 0";
     let output = run(source, &["--json"]);
     assert_eq!(output.status.code(), Some(1));
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["diagnostics"], serde_json::json!([]));
     assert_eq!(report["passed"], 3);
     assert_eq!(report["failed"], 1);
     assert_eq!(report["tests"][1]["name"], "incorrect");
@@ -57,7 +58,18 @@ fn empty_selections_fail() {
     ] {
         let output = run(source, &args);
         assert_eq!(output.status.code(), Some(1));
-        assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), message);
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8(output.stderr).unwrap().contains(message));
+        let mut json_args = args;
+        json_args.push("--json");
+        let failure = run(source, &json_args);
+        assert!(failure.stderr.is_empty());
+        let report: serde_json::Value = serde_json::from_slice(&failure.stdout).unwrap();
+        assert_eq!(report["diagnostics"][0]["code"], "invalid_argument");
+        assert!(report["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains(message));
     }
 }
 
@@ -68,7 +80,7 @@ fn invalid_assertions_fail_during_planning_with_a_json_diagnostic() {
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["tests"], serde_json::json!([]));
     assert!(
-        report["error"]
+        report["diagnostics"][0]["message"]
             .as_str()
             .unwrap()
             .ends_with("Test 'fee' must return a boolean"),
@@ -126,6 +138,14 @@ fn evaluation_skips_a_broken_local_test_while_the_runner_reports_it() {
     let tests = command("test", &["--json"]);
     assert_eq!(tests.status.code(), Some(1));
     let report: serde_json::Value = serde_json::from_slice(&tests.stdout).unwrap();
-    assert!(report["error"].is_string());
+    let message = report["diagnostics"][0]["message"]
+        .as_str()
+        .expect("command error");
+    assert!(message.contains("absent"), "{message}");
+    assert!(
+        !message.contains("╭") && !message.contains('\x1b'),
+        "{message}"
+    );
+    assert!(tests.stderr.is_empty());
     assert_eq!(report["tests"], serde_json::json!([]));
 }

@@ -72,9 +72,10 @@ uses broker: exchange
 rule fee: 2.5 broker.eur
 rule total: fee -> round",
     )?;
-    let Err(Error::Source { message, .. }) = engine.plan("order") else {
+    let Err(Error::Source(issue)) = engine.plan("order") else {
         panic!("an amount requires a rounding step");
     };
+    let message = issue.message;
     assert_eq!(message, "Cannot use 'round' on measure 'fee'. Round to a step instead, for example 'fee -> round 1 broker.money.eur'.");
     Ok(())
 }

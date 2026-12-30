@@ -135,31 +135,148 @@ fn answer(defs: &mut Value) {
 }
 
 fn errors() -> Value {
-    let diagnostic = |kind: &str, mut fields: Value, optional: &[&str]| {
-        fields["kind"] = json!({"const":kind});
-        fields["message"] = string();
-        record(fields, optional)
-    };
-    let location = object(
-        json!({"attribute":string(),"line":index(),"column":index(),"start":index(),"length":index()}),
-    );
     let span = reference("Span");
-    json!({"oneOf":[
-        diagnostic("multiple",json!({"errors":reference("Errors")}),&[]),
-        diagnostic("parsing",json!({"source":location,"suggestion":string()}),&["source","suggestion"]),
-        diagnostic("resource_limit",json!({"source":location,"suggestion":string(),"limit_name":string(),"limit_value":string(),"actual_value":string()}),&["source","suggestion"]),
-        diagnostic("registry",json!({"source":span,"book":string(),"registry_kind":{"enum":["not_found","unauthorized","network_error","server_error","other"]}}),&[]),
-        diagnostic("missing_book",json!({"source":span,"book":string(),"spec":string()}),&["source"]),
-        diagnostic("request",json!({"request_kind":{"const":"spec_not_found"},"book":nullable_string(),"spec":string()}),&[]),
-        diagnostic("request",json!({"request_kind":{"const":"invalid_path"},"path":string(),"suggestion":string()}),&["suggestion"]),
-        diagnostic("request",json!({"request_kind":{"enum":["invalid_value","missing_row"]},"path":string()}),&[]),
-        diagnostic("request",json!({"request_kind":{"enum":["invalid_path","invalid_value","duplicate_key"]},"index":index()}),&[]),
-        diagnostic("request",json!({"request_kind":{"enum":["selection","index_overflow","layout_overflow","allocation_refused","intake"]}}),&[]),
-        diagnostic("duplicate_spec",json!({"source":span,"first":span}),&[]),
-        diagnostic("validation",json!({"source":span,"suggestion":string()}),&["suggestion"]),
-        diagnostic("cycle",json!({"sources":array(span),"rules":array(string()),"data":array(string())}),&[]),
-        diagnostic("admission",json!({}),&[])
-    ]})
+    // Close the object only after combining the common fields and the selected variant.
+    let fields = |properties: Value| {
+        let mut schema = object(properties);
+        schema
+            .as_object_mut()
+            .expect("BUG: record schema")
+            .remove("additionalProperties");
+        schema
+    };
+    let common = fields(json!({
+        "message":string(),"source":{"anyOf":[span,{"type":"null"}]},
+        "label":nullable_string(),"help":nullable_string(),
+        "related":array(object(json!({"source":span,"label":string()}))),
+        "suggestions":array(object(json!({"source":span,"message":string(),"replacement":string()})))
+    }));
+    let variant = |code: &str, details: Value| {
+        let mut properties = json!({"code":{"const":code}});
+        if !details.is_null() {
+            properties["details"] = object(details);
+        }
+        fields(properties)
+    };
+    let variants = [
+        variant("parsing", Value::Null),
+        variant(
+            "resource_limit",
+            json!({"limit_name":string(),"limit_value":string(),"actual_value":string()}),
+        ),
+        variant(
+            "registry",
+            json!({"book":string(),"registry_kind":{"enum":["not_found","unauthorized","network_error","server_error","other"]}}),
+        ),
+        variant("missing_book", json!({"book":string(),"spec":string()})),
+        variant(
+            "unknown_spec",
+            json!({"book":nullable_string(),"spec":string()}),
+        ),
+        variant(
+            "unknown_rule",
+            json!({"path":string(),"suggestion":nullable_string()}),
+        ),
+        variant(
+            "unknown_input",
+            json!({"path":string(),"suggestion":nullable_string()}),
+        ),
+        variant("duplicate_document", json!({"path":string()})),
+        variant("invalid_input_value", json!({"path":string()})),
+        variant("invalid_argument", json!({"path":nullable_string()})),
+        variant(
+            "invalid_request",
+            json!({"request_kind":{"enum":["selection","index_overflow","layout_overflow","allocation_refused","intake"]},"path":{"type":"null"},"index":{"type":"null"}}),
+        ),
+        variant(
+            "invalid_request",
+            json!({"request_kind":{"enum":["invalid_path","invalid_value","duplicate_key"]},"path":{"type":"null"},"index":index()}),
+        ),
+        variant(
+            "invalid_request",
+            json!({"request_kind":{"const":"missing_row"},"path":string(),"index":{"type":"null"}}),
+        ),
+        variant("duplicate_spec", json!({"spec":string()})),
+        variant(
+            "unknown_property",
+            json!({"spec":string(),"property":string()}),
+        ),
+        variant(
+            "duplicate_property",
+            json!({"spec":string(),"property":string()}),
+        ),
+        variant("unknown_data_type", json!({"name":string()})),
+        variant(
+            "incompatible_operands",
+            json!({"operator":string(),"left":string(),"right":string()}),
+        ),
+        fields(json!({"code":{"enum":[
+            "ambiguous_input",
+            "ambiguous_property",
+            "ambiguous_unit",
+            "circular_data_extension",
+            "conflicting_book",
+            "conflicting_declaration",
+            "conflicting_keys",
+            "constant_division_by_zero",
+            "constant_domain",
+            "constraint_violation",
+            "duplicate_binding",
+            "duplicate_option",
+            "duplicate_unit",
+            "duplicate_version",
+            "exact_limit",
+            "incompatible_branches",
+            "incompatible_data_types",
+            "incompatible_units",
+            "incompatible_versions",
+            "insufficient_precision",
+            "invalid_binding",
+            "invalid_book_input",
+            "invalid_condition",
+            "invalid_constant",
+            "invalid_constraint",
+            "invalid_conversion",
+            "invalid_data_extension",
+            "invalid_fallback",
+            "invalid_history",
+            "invalid_import",
+            "invalid_list",
+            "invalid_list_key",
+            "invalid_measure",
+            "invalid_precision",
+            "invalid_range",
+            "invalid_rounding",
+            "invalid_row",
+            "invalid_selection",
+            "invalid_suggestion",
+            "invalid_test",
+            "invalid_unit",
+            "invalid_unit_size",
+            "missing_document",
+            "missing_unit",
+            "no_effective_version",
+            "planning_limit",
+            "reserved_book",
+            "unknown_document",
+            "unknown_list_element",
+            "unknown_row_field",
+            "unknown_unit",
+            "unresolved_data_type"
+        ]}})),
+        variant("missing_dependency_version", Value::Null),
+        variant(
+            "circular_dependency",
+            json!({"rules":array(string()),"data":array(string())}),
+        ),
+        variant("admission", Value::Null),
+        variant(
+            "missing_list_fallback",
+            json!({"definition":index(),"label":index()}),
+        ),
+        variant("rejected_program", json!({"secondary":{"type":"boolean"}})),
+    ];
+    json!({"type":"object","allOf":[common,{"oneOf":variants}],"unevaluatedProperties":false})
 }
 
 fn show(defs: &mut Value) {
@@ -328,6 +445,12 @@ fn declaration(root: &Value) -> String {
                     .collect::<Vec<_>>()
                     .join(" | "),
             );
+        } else if let Some(parts) = node["allOf"].as_array() {
+            for (i, part) in parts.iter().enumerate().rev() {
+                pending.push(Text(")".into()));
+                pending.push(Schema(part));
+                pending.push(Text(if i == 0 { "(" } else { " & (" }.into()));
+            }
         } else if let Some(variants) = node["oneOf"]
             .as_array()
             .or_else(|| node["anyOf"].as_array())

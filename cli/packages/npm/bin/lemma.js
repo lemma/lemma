@@ -30,12 +30,9 @@ let binPath;
 try {
   binPath = require.resolve(`${pkg}/bin/${exeName}`);
 } catch (err) {
-  console.error(
-    `lemma: failed to locate ${pkg}/bin/${exeName}. ` +
-      `The platform-specific package was not installed. ` +
-      `Try reinstalling: npm install lemma`
-  );
-  console.error(err.message);
+  console.error(err.code === 'MODULE_NOT_FOUND'
+    ? `lemma: Could not find ${pkg}. Reinstall lemma with optional dependencies enabled.`
+    : `lemma: Could not resolve ${pkg}. ${err.message}`);
   process.exit(1);
 }
 

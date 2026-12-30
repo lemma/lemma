@@ -268,7 +268,7 @@ rule extended: menu -> add drink: house, price: 2 -> count
     );
     assert_eq!(
         &message,
-        "source-1.lemma:209..214: binding type mismatch: expected text"
+        "source-1.lemma:209..214: binding data type mismatch: expected text"
     );
 }
 
@@ -288,7 +288,7 @@ data menu: menu_item list
     );
     assert_eq!(
         &message,
-        "source-1.lemma:171..192: binding type mismatch: expected text"
+        "source-1.lemma:171..192: binding data type mismatch: expected text"
     );
 }
 
@@ -769,7 +769,7 @@ rule shipping:
     );
     assert_eq!(
         &err,
-        "source-1.lemma:483..488: find argument differs from key type"
+        "source-1.lemma:483..488: The find argument and the key must have the same data type."
     );
 }
 
@@ -983,7 +983,7 @@ rule drinks:
 "#,
         ),
     ]);
-    assert_eq!(&err, "order.lemma:19..39: 'coffee_order' depends on 'menu_card', but 'coffee_order' has no effective date and the first 'menu_card' starts at 2024-01-01");
+    assert_eq!(&err, "order.lemma:19..39: 'coffee_order' depends on 'menu_card', but 'coffee_order' has no effective date and the first 'menu_card' starts at 2024-01-01. Give 'coffee_order' an effective_from on or after 2024-01-01, or add a 'menu_card' without effective_from.");
 }
 
 #[test]

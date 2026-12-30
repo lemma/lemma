@@ -163,16 +163,15 @@ mod imp {
     fn map_tool_result(result: Result<String, ToolError>) -> Result<serde_json::Value, McpError> {
         match result {
             Ok(text) => Ok(text_content(text)),
-            Err(ToolError::Diagnostics(text)) => Ok(serde_json::json!({
+            Err(ToolError::Diagnostics { report, text }) => Ok(serde_json::json!({
+                "structuredContent":report,
                 "content": [{
                     "type": "text",
                     "text": text
                 }],
                 "isError": true
             })),
-            Err(ToolError::InvalidArguments(message) | ToolError::NotFound(message)) => {
-                Err(McpError::invalid_params(message))
-            }
+            Err(ToolError::InvalidArguments(message)) => Err(McpError::invalid_params(message)),
         }
     }
 
@@ -668,14 +667,7 @@ mod imp {
             let exists = self.engine.specs().any(|spec| spec.location.file == label);
             if !update && (exists || path.is_file()) {
                 return map_tool_result(Err(ToolError::diagnostics(
-                    lemma_engine::Error::Source {
-                        at: lemma_engine::Span {
-                            file: label,
-                            start: 0,
-                            end: 0,
-                        },
-                        message: "Source already exists".into(),
-                    },
+                    lemma_engine::Error::DuplicateDocument { path: label },
                     &[],
                 )));
             }
@@ -691,7 +683,9 @@ mod imp {
                 .and_then(|()| candidate.validate().map_err(lemma_engine::Error::Multiple))
             };
             if let Err(error) = result {
-                return map_tool_result(Err(ToolError::diagnostics(error, &[doc])));
+                return map_tool_result(Err(ToolError::compilation(
+                    crate::workspace::CompilationFailure::rejected(&candidate, error, &label, code),
+                )));
             }
             if let Some(book) = args["book"]
                 .as_str()
@@ -711,9 +705,10 @@ mod imp {
             let formatted = Self::formatted_persist_source(code, &origin);
             if formatted != code {
                 if let Err(error) = candidate.replace(&label, &formatted) {
-                    return map_tool_result(Err(ToolError::diagnostics(
-                        error,
-                        &[(&label, &formatted)],
+                    return map_tool_result(Err(ToolError::compilation(
+                        crate::workspace::CompilationFailure::rejected(
+                            &candidate, error, &label, &formatted,
+                        ),
                     )));
                 }
             }
@@ -749,8 +744,10 @@ mod imp {
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
 
-            let effective = tools::resolve_effective(args)
-                .map_err(|e| McpError::invalid_params(e.to_string()))?;
+            let effective = match tools::resolve_effective(args) {
+                Ok(date) => date,
+                Err(error) => return map_tool_result(Err(error)),
+            };
             let target: lemma_engine::SpecName = match book {
                 Some(book) => (book, spec).into(),
                 None => spec.into(),
@@ -787,7 +784,11 @@ mod imp {
                 candidate.remove(label)
             };
             if let Err(error) = result {
-                return map_tool_result(Err(ToolError::diagnostics(error, &[(label, &remaining)])));
+                return map_tool_result(Err(ToolError::compilation(
+                    crate::workspace::CompilationFailure::rejected(
+                        &candidate, error, label, &remaining,
+                    ),
+                )));
             }
             if siblings {
                 atomic_write(&path, &remaining)
@@ -889,20 +890,16 @@ mod imp {
                 Ok(crate::install::InstallOutcome::Written { relative_path, .. }) => {
                     (relative_path, true)
                 }
-                Err(crate::install::InstallError::Plan(load_err)) => {
-                    return map_tool_result(Err(ToolError::diagnostics(
-                        lemma_engine::Error::Multiple(load_err),
-                        &[],
-                    )));
+                Err(
+                    crate::install::InstallError::Plan(load_err)
+                    | crate::install::InstallError::UnparseableRegistry(load_err)
+                    | crate::install::InstallError::UnparseableCache(load_err),
+                ) => {
+                    return map_tool_result(Err(ToolError::compilation(load_err)));
                 }
                 Err(crate::install::InstallError::Registry(error)) => {
                     return Err(McpError::internal_error(format!(
                         "LemmaBase error for {book}: {error}"
-                    )));
-                }
-                Err(crate::install::InstallError::UnparseableRegistry(error)) => {
-                    return Err(McpError::internal_error(format!(
-                        "LemmaBase returned unparseable book: {error}"
                     )));
                 }
                 Err(
@@ -914,8 +911,13 @@ mod imp {
                 }
             };
 
-            self.engine = crate::workspace::compile_workspace(&self.workdir)
-                .map_err(|error| McpError::internal_error(error.to_string()))?;
+            self.engine = match crate::workspace::compile_workspace(&self.workdir) {
+                Ok(engine) => engine,
+                Err(error) => match error.downcast::<crate::workspace::CompilationFailure>() {
+                    Ok(failure) => return map_tool_result(Err(ToolError::compilation(failure))),
+                    Err(error) => return Err(McpError::internal_error(error.to_string())),
+                },
+            };
             let message = if freshly_written {
                 format!("Installed {} -> {}", book, relative_path.display())
             } else {

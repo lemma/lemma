@@ -236,7 +236,7 @@ data staff: employee list",
         let mut inputs = lemma_engine::Data::new();
         inputs.insert(key, 1);
         assert!(
-            matches!(plan.evaluate("2026","2026",inputs), Err(Error::InvalidPath(name)) if name == key)
+            matches!(plan.evaluate("2026","2026",inputs), Err(Error::UnknownInput{path:name,suggestion:None}) if name == key)
         );
     }
     Ok(())
@@ -332,19 +332,22 @@ fn labelled_sources_and_typed_selection_preserve_identity_and_order() -> Result<
     let mut engine = Engine::new();
     let source = "spec payment 2026\ndata gross: number\nrule net: gross - fee\ndata fee: number";
     engine.load(("payment.lemma", source))?;
-    let Err(Error::DuplicateSpec { first, second }) = engine.load(("fees.lemma", source)) else {
+    let Err(Error::DuplicateSpec { first, second, .. }) = engine.load(("fees.lemma", source))
+    else {
         panic!("expected duplicate payment declaration")
     };
     assert_eq!(first.file, "payment.lemma");
     assert_eq!(second.file, "fees.lemma");
-    let date = chrono::DateTime::parse_from_rfc3339("2026-03-16T12:15:00+02:00").unwrap();
+    let date = "2026-03-16T12:15:00+02:00[+02:00]"
+        .parse::<jiff::ZonedDateTime>()
+        .unwrap();
     let plan = engine.plan("payment")?;
     assert!(std::ptr::eq(
-        plan.show(date)?,
+        plan.show(&date)?,
         plan.show("2026-03-16T10:15:00Z")?
     ));
-    assert_eq!(plan.show(date).unwrap().location.file, "payment.lemma");
-    let answer = plan.evaluate(date, date, data! {"fee":10,"gross":100})?;
+    assert_eq!(plan.show(&date).unwrap().location.file, "payment.lemma");
+    let answer = plan.evaluate(&date, &date, data! {"fee":10,"gross":100})?;
     assert_eq!(
         answer.iter().map(|(name, _)| name).collect::<Vec<_>>(),
         ["gross", "net", "fee"]
@@ -353,7 +356,7 @@ fn labelled_sources_and_typed_selection_preserve_identity_and_order() -> Result<
     assert!(engine
         .plan("payment")
         .and_then(|plan| plan
-            .show(date + chrono::TimeDelta::nanoseconds(1))
+            .show(date + jiff::SignedDuration::from_nanos(1))
             .map(drop))
         .is_err());
     Ok(())
@@ -539,10 +542,12 @@ fn suggestions_require_the_declared_range_type() -> Result<(), Error> {
         let mut engine = Engine::new();
         let code = format!("spec delivery\ndata mass: measure -> unit kilogram: 1\ndata band: {kind} range\n  -> suggest {suggestion}\nrule out: band");
         engine.load(code.as_str())?;
-        let Err(Error::Source { at, message }) = engine.plan("delivery") else {
+        let Err(Error::Source(issue)) = engine.plan("delivery") else {
             panic!("expected a planning diagnostic for {kind} range with {suggestion}");
         };
-        assert_eq!(message, format!("suggestion type mismatch: {reason}"));
+        let at = issue.source.unwrap();
+        let message = issue.message;
+        assert_eq!(message, format!("suggestion data type mismatch: {reason}"));
         assert_eq!(&code[at.start..at.end], format!("-> suggest {suggestion}"));
     }
     Ok(())
@@ -593,9 +598,11 @@ data hours: time range
   -> suggest 09:00Z...17:00+01:00
 rule open: 11:00 in hours";
     engine.load(code)?;
-    let Err(Error::Source { at, message }) = engine.plan("opening") else {
+    let Err(Error::Source(issue)) = engine.plan("opening") else {
         panic!("expected an offset mismatch on the suggested hours");
     };
+    let at = issue.source.unwrap();
+    let message = issue.message;
     assert_eq!(
         message,
         "time range endpoints must have the same timezone offset"
@@ -648,12 +655,10 @@ fn range_limits_are_checked_in_their_declared_units() -> Result<(), Error> {
         let code =
             format!("spec delivery\nuses lemma units\ndata band: {declaration}\nrule out: band");
         engine.load(code.as_str())?;
-        let Err(Error::Source {
-            message: actual, ..
-        }) = engine.plan("delivery")
-        else {
+        let Err(Error::Source(issue)) = engine.plan("delivery") else {
             panic!("expected invalid range constraint for {declaration}");
         };
+        let actual = issue.message;
         assert_eq!(actual, message, "{declaration}");
     }
     Ok(())

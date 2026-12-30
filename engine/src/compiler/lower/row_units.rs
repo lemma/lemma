@@ -5,6 +5,7 @@ use super::{
     Scope, Span,
 };
 use crate::runtime::math::rationals::same;
+use crate::DiagnosticKind as Code;
 
 /// A conversion to a unit of the rows of a list. The rules that lead to the row may not
 /// have been lowered yet, so it waits for the whole graph.
@@ -99,7 +100,7 @@ impl Graph {
         let member = target.members.last().copied();
         let unit = self.lookup_unit(scopes, target.owner, member, target.measure, name, at)?;
         if matches!(self.display_size(unit), Size::Instance(..)) {
-            return Err(error(
+            return Err(error(Code::InvalidUnit,
                 at,
                 format!("each row of `{list}` sizes unit `{name}`, and this value has no row: read it from one row, or name the unit through the `uses` of the rows"),
             ));
@@ -110,7 +111,7 @@ impl Graph {
             .find(|(_, &child)| std::ptr::eq(scopes[child].spec, scopes[row].spec));
         let Some((&alias, _)) = uses else {
             let rows = &scopes[row].spec.name;
-            return Err(error(
+            return Err(error(Code::InvalidUnit,
                 at,
                 format!("unit `{name}` of `{list}` needs an instance here: add `uses {rows}` and name the unit through it"),
             ));
@@ -229,9 +230,9 @@ impl Graph {
         {
             for (name, unit) in self.dynamic_units(owner, measure) {
                 if !self.global_size(scopes, unit.size) {
-                    return Err(error(
+                    return Err(error(Code::InvalidUnit,
                         &at,
-                        format!("each row of `{list}` sizes unit `{name}`, and data has no row: name the type through the `uses` of the rows"),
+                        format!("each row of `{list}` sizes unit `{name}`, and data has no row: reference the data through the `uses` alias for the rows"),
                     ));
                 }
             }

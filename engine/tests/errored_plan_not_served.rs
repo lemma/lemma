@@ -25,7 +25,10 @@ rule y: x + some_spec.value
     assert_eq!(book, "@missing/dep");
     assert_eq!(name, "some_spec");
     assert_eq!(&code[at.start..at.end], "uses @missing/dep some_spec");
-    assert_eq!(message, "unknown spec some_spec required by consumer");
+    assert_eq!(
+        message,
+        "Book '@missing/dep' is not loaded. Load it to use spec 'some_spec'."
+    );
     let err = engine.plan("consumer").err().expect("invalid plan");
     let lemma_engine::Error::MissingBook {
         at: Some(site),

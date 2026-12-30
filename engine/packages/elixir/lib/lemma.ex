@@ -7,6 +7,7 @@ defmodule Lemma do
       {:ok, response} = Lemma.evaluate(engine, %{spec: "order"}, %{data: %{now: "2026-03-15", quantity: 3}})
       %{"number" => "15"} = response["results"]["cost"]
 
+  Engine failures return `{:error, diagnostics}` with one map per problem.
   Results and diagnostics use string keys. Use `Lemma.Response.from_map/1`,
   `Lemma.Show.from_map/1` or `Lemma.EngineError.from_map/1` for typed access.
   """
@@ -23,11 +24,11 @@ defmodule Lemma do
   def version, do: Native.lemma_version()
 
   @doc "Creates an engine with the embedded standard library."
-  @spec new() :: {:ok, engine()} | {:error, map()}
+  @spec new() :: {:ok, engine()} | {:error, [map()]}
   def new, do: Native.lemma_new() |> Native.decode_error()
 
   @doc "Returns advisory recommendations for the loaded documents."
-  @spec quality(engine()) :: {:ok, [map()]} | {:error, map()}
+  @spec quality(engine()) :: {:ok, [map()]} | {:error, [map()]}
   def quality(engine), do: Native.lemma_quality(engine) |> Native.decode_json()
 
   @doc """
@@ -39,12 +40,12 @@ defmodule Lemma do
     do: Native.lemma_load(engine, sources) |> Native.decode_error()
 
   @doc "Replaces the document identified by its source label."
-  @spec update(engine(), String.t(), String.t()) :: :ok | {:error, map()}
+  @spec update(engine(), String.t(), String.t()) :: :ok | {:error, [map()]}
   def update(engine, label, code) when is_binary(label) and is_binary(code),
     do: Native.lemma_update(engine, label, code) |> Native.decode_error()
 
   @doc "Removes the document and all the spec versions declared in it."
-  @spec remove(engine(), String.t()) :: :ok | {:error, map()}
+  @spec remove(engine(), String.t()) :: :ok | {:error, [map()]}
   def remove(engine, label) when is_binary(label),
     do: Native.lemma_remove(engine, label) |> Native.decode_error()
 
@@ -81,18 +82,18 @@ defmodule Lemma do
   For example, `get_in(version, ["declared", "data", "annualincome"]) || "annualincome"`
   returns the spelling used in the declaration.
   """
-  @spec specs(engine()) :: {:ok, [map()]} | {:error, map()}
+  @spec specs(engine()) :: {:ok, [map()]} | {:error, [map()]}
   def specs(engine), do: Native.lemma_specs(engine) |> Native.decode_json()
 
   @doc "Returns the selected version's JSON Schema for inputs and its rule definitions."
   @spec show(engine(), book(), spec_name(), String.t() | nil) ::
-          {:ok, map()} | {:error, map()}
+          {:ok, map()} | {:error, [map()]}
   def show(engine, book, spec, effective \\ nil),
     do: Native.lemma_show(engine, book, spec, effective) |> Native.decode_json()
 
   @doc "Returns formatted source for a book or a selected spec version."
   @spec source(engine(), book(), spec_name() | nil, String.t() | nil) ::
-          {:ok, String.t()} | {:error, map()}
+          {:ok, String.t()} | {:error, [map()]}
   def source(engine, book, spec \\ nil, effective \\ nil),
     do: Native.lemma_source(engine, book, spec, effective) |> Native.decode_error()
 
@@ -109,11 +110,11 @@ defmodule Lemma do
   Use a string for a decimal. Omit an input or pass `nil` for missing data.
   Each result carries its own missing inputs and violations.
   """
-  @spec evaluate(engine(), map(), map()) :: {:ok, map()} | {:error, map()}
+  @spec evaluate(engine(), map(), map()) :: {:ok, map()} | {:error, [map()]}
   def evaluate(engine, target, options \\ %{}),
     do: Native.lemma_run(engine, target, options) |> Native.decode_json()
 
   @doc "Formats Lemma source without loading it."
-  @spec format(String.t()) :: {:ok, String.t()} | {:error, map()}
+  @spec format(String.t()) :: {:ok, String.t()} | {:error, [map()]}
   def format(code), do: Native.lemma_format(code) |> Native.decode_error()
 end

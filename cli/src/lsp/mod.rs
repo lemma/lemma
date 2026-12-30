@@ -32,12 +32,7 @@ fn lookup_name<'a>(book: Option<&'a str>, name: &'a str) -> SpecName<'a> {
 }
 
 fn at(date: Option<&DateTimeValue>) -> DateTimeValue {
-    date.cloned().unwrap_or_else(|| {
-        chrono::Utc::now()
-            .to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
-            .parse()
-            .expect("BUG: UTC timestamp must parse")
-    })
+    date.cloned().unwrap_or_else(crate::openapi::now)
 }
 
 trait Lookup {

@@ -92,7 +92,7 @@ rule ok: finance.rate
     );
     assert_eq!(
         joined,
-        "finance cannot reference itself at source-1.lemma:1..13 at source-1.lemma:28..40"
+        "source-1.lemma:1..13: finance cannot reference itself\nsource-1.lemma:28..40: Related dependency"
     );
 }
 
@@ -102,7 +102,7 @@ fn true_self_uses_implicit_alias_on_origin_is_rejected() {
     let joined = assert_rejected(&mut engine, "spec finance\nuses finance\nrule ok: 1");
     assert_eq!(
         joined,
-        "finance cannot reference itself at source-1.lemma:0..12 at source-1.lemma:13..25"
+        "source-1.lemma:0..12: finance cannot reference itself\nsource-1.lemma:13..25: Related dependency"
     );
 }
 
@@ -120,7 +120,7 @@ uses fin: finance 2027
     .err()
     .expect("expected rejection")
     .to_string();
-    assert_eq!(joined,"finance effective 2026-05-20T00:00:00Z cannot reference itself at finance_consumer.lemma:1..24 at finance_consumer.lemma:25..47");
+    assert_eq!(joined,"finance_consumer.lemma:1..24: finance effective 2026-05-20T00:00:00Z cannot reference itself\nfinance_consumer.lemma:25..47: Related dependency");
 }
 
 #[test]
@@ -137,7 +137,7 @@ uses finance 2027
     .err()
     .expect("expected rejection")
     .to_string();
-    assert_eq!(joined,"finance effective 2026-05-20T00:00:00Z cannot reference itself at finance_consumer.lemma:1..24 at finance_consumer.lemma:25..42");
+    assert_eq!(joined,"finance_consumer.lemma:1..24: finance effective 2026-05-20T00:00:00Z cannot reference itself\nfinance_consumer.lemma:25..42: Related dependency");
 }
 
 #[test]
@@ -158,7 +158,7 @@ uses prev: finance 2026-05-20
 rule y: prev.x
 "#,
     );
-    assert_eq!(joined,"finance effective 2026-05-20T00:00:00Z cannot reference itself at source-1.lemma:46..69 at source-1.lemma:70..92");
+    assert_eq!(joined,"source-1.lemma:46..69: finance effective 2026-05-20T00:00:00Z cannot reference itself\nsource-1.lemma:70..92: Related dependency");
 }
 
 #[test]
@@ -182,7 +182,7 @@ spec finance 2026-05-20
 uses fin: finance 2028
 "#,
     );
-    assert_eq!(joined,"finance effective 2026-05-20T00:00:00Z cannot reference itself at source-2.lemma:1..24 at source-2.lemma:25..47");
+    assert_eq!(joined,"source-2.lemma:1..24: finance effective 2026-05-20T00:00:00Z cannot reference itself\nsource-2.lemma:25..47: Related dependency");
 }
 
 #[test]
@@ -239,7 +239,7 @@ uses finance 2026-01-01
 rule ok: finance.rate
 "#,
     );
-    assert_eq!(joined,"finance effective 2026-01-01T00:00:00Z cannot reference itself at source-1.lemma:1..24 at source-1.lemma:39..62");
+    assert_eq!(joined,"source-1.lemma:1..24: finance effective 2026-01-01T00:00:00Z cannot reference itself\nsource-1.lemma:39..62: Related dependency");
 }
 
 #[test]
@@ -257,5 +257,5 @@ uses f26: finance 2026-01-01
 rule b: 1
 "#,
     );
-    assert_eq!(joined,"Spec dependency cycle: finance effective 2027-01-01T00:00:00Z depends on finance effective 2026-01-01T00:00:00Z at source-1.lemma:1..24 at source-1.lemma:89..117");
+    assert_eq!(joined,"source-1.lemma:1..24: Spec dependency cycle: finance effective 2027-01-01T00:00:00Z depends on finance effective 2026-01-01T00:00:00Z\nsource-1.lemma:89..117: Related dependency");
 }

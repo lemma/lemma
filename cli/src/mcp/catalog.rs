@@ -33,7 +33,7 @@ fn evaluate_input_schema() -> serde_json::Value {
         "properties": {
             "spec": {
                 "type": "string",
-                "description": "Spec set id, e.g. pricing"
+                "description": "Spec name, e.g. pricing"
             },
             "book": {
                 "type": "string",
@@ -89,7 +89,7 @@ pub fn list_tools() -> Vec<ToolDefinition> {
                 "properties": {
                     "spec": {
                         "type": "string",
-                        "description": "Spec set id, e.g. pricing"
+                        "description": "Spec name, e.g. pricing"
                     },
                     "book": {
                         "type": "string",
@@ -116,7 +116,7 @@ pub fn list_tools() -> Vec<ToolDefinition> {
                     },
                     "spec": {
                         "type": "string",
-                        "description": "Spec set id (default book when book omitted)"
+                        "description": "Spec name (default book when book omitted)"
                     },
                     "effective": {
                         "type": "string",
@@ -127,7 +127,7 @@ pub fn list_tools() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "check",
-            description: "Validate Lemma sources (does not load). On success returns JSON quality recommendations array (empty if none); `text: true` returns one recommendation per line, or `No recommendations.`. Call add_spec to load after check passes. On failure returns structured diagnostics (kind, message, suggestion, source line/column). Sources resolve cross-file `uses` within the batch. A leading `@` label loads as a dependency. Lemma has no `#` or `//` comments; commentary is valid only as a docstring immediately after the `spec` line. Before drafting new specs, call guide with topic full (or method then data). Finish Interrogate first: do not call check or add_spec in the same turn as the first policy questions; wait for answers or an explicit acceptance that the source already states the gaps.",
+            description: "Validate Lemma sources (does not load). On success returns JSON quality recommendations array (empty if none); `text: true` returns one recommendation per line, or `No recommendations.`. Call add_spec to load after check passes. On failure returns structured diagnostics (code, message, details, help, source line/column). Sources resolve cross-file `uses` within the batch. A leading `@` label loads as a dependency. Lemma has no `#` or `//` comments; commentary is valid only as a docstring immediately after the `spec` line. Before drafting new specs, call guide with topic full (or method then data). Finish Interrogate first: do not call check or add_spec in the same turn as the first policy questions; wait for answers or an explicit acceptance that the source already states the gaps.",
             input_schema: serde_json::json!({
                 "type": "object",
                 "properties": {

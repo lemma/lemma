@@ -19,13 +19,13 @@ Start with [Getting started](getting_started.md). It walks you through installin
 
 [Conditional logic](conditional_logic.md) covers Unless chains and boolean literals, which is how a Rule chooses between outcomes.
 
-### 4. Types and units
+### 4. Data types and units
 
-[Types and units](types_and_units.md) is the widest chapter. It covers literals, operators, the stdlib units, conversions, ranges, and dates, and it introduces [Veto](types_and_units.md#veto).
+[Data types and units](types_and_units.md) is the widest chapter. It covers literals, operators, the stdlib units, conversions, ranges, and dates, and it introduces [Veto](types_and_units.md#veto).
 
 ### 5. Extending Data
 
-[Extending Data](extending_data.md) shows how to build on parent types, apply Data commands, and reuse definitions across Specs.
+[Extending Data](extending_data.md) shows how to extend existing data, apply Data commands, and reuse definitions across Specs.
 
 ### 6. Composing Specs
 

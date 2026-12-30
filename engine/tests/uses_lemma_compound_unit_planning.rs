@@ -201,7 +201,7 @@ rule smoke: true
     document::file_error_contains(
         code,
         "compound_cycle.lemma",
-        "circular compound measure type dependency",
+        "circular dependency between compound measures",
     );
 }
 

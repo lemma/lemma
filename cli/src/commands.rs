@@ -86,8 +86,8 @@ enum Commands {
         #[arg(short = 'x', long)]
         explain: bool,
         /// Explain this many levels of rules. A rule marked `more` has steps that are left out: explain it with `--rules` and its path
-        #[arg(long, value_name = "LEVELS", requires = "explain")]
-        explain_levels: Option<std::num::NonZeroUsize>,
+        #[arg(long, value_name = "LEVELS")]
+        explain_levels: Option<String>,
         /// Output results as JSON
         #[arg(long)]
         json: bool,
@@ -229,7 +229,10 @@ fn parse_evaluate_args(arguments: &[String]) -> Result<EvaluateArgs> {
             data.push(argument.clone());
         } else if argument == "-" {
             if stdin_data {
-                anyhow::bail!("`-` given more than once");
+                anyhow::bail!(lemma_engine::Error::invalid_argument(
+                    "Use `-` only once to read standard input.",
+                    Some("data")
+                ));
             }
             stdin_data = true;
         } else {
@@ -237,16 +240,16 @@ fn parse_evaluate_args(arguments: &[String]) -> Result<EvaluateArgs> {
         }
     }
     if positionals.len() > 2 {
-        anyhow::bail!(
-            "Too many positional arguments; expected [book] [spec], [spec], or [book] with --interactive (use `--path` for workspace path)"
-        );
+        anyhow::bail!(lemma_engine::Error::invalid_argument(
+            "Expected a spec name, optionally preceded by a book name. Use --path for the workspace directory.",None
+        ));
     }
     for pos in &positionals {
         if Path::new(pos).exists() {
-            anyhow::bail!(
-                "Workspace path must be passed with --path {}, not as a bare positional",
-                pos
-            );
+            anyhow::bail!(lemma_engine::Error::invalid_argument(
+                format!("Use --path {pos} to select the workspace directory."),
+                Some("path")
+            ));
         }
     }
     Ok(EvaluateArgs {
@@ -274,37 +277,118 @@ pub fn dispatch(command: &mut Command, mut matches: ArgMatches) -> ExitCode {
     match execute(command, &cli.command) {
         Ok(status) => status,
         Err(error) => {
-            output::note(format_args!("{error}"));
+            if matches!(
+                cli.command,
+                Commands::Test { json: true, .. }
+                    | Commands::Evaluate { json: true, .. }
+                    | Commands::Show { json: true, .. }
+                    | Commands::Specs { json: true, .. }
+            ) {
+                report_json_error(error, matches!(cli.command, Commands::Test { .. }));
+            } else {
+                output::note(format_args!("{}", error_formatter::format_error(&error)));
+            }
             ExitCode::FAILURE
         }
     }
 }
 
-fn test_command(path: &Path, suite: Option<&str>, json: bool) -> Result<ExitCode> {
-    let run = crate::workspace::compile_into(path, lemma_engine::Engine::with_tests())
-        .and_then(|engine| Ok(engine.run_tests(suite)?));
-    let tests = match run {
-        Ok(tests) => tests,
-        Err(error) if json => {
-            let report =
-                serde_json::json!({"passed":0,"failed":0,"tests":[],"error":error.to_string()});
-            output::print(format_args!("{report}\n"))?;
-            return Ok(ExitCode::FAILURE);
-        }
-        Err(error) => return Err(error),
+fn report_json_error(error: anyhow::Error, test: bool) {
+    match error.downcast::<crate::workspace::CompilationFailure>() {
+        Ok(failure) => write_json_diagnostics(failure.located().0.diagnostics, test),
+        Err(error) => write_json_diagnostics(
+            crate::diagnostics::unique(crate::evaluation::request_error(error).diagnostics()),
+            test,
+        ),
+    }
+}
+
+fn write_json_diagnostics<T: serde::Serialize>(diagnostics: Vec<T>, test: bool) {
+    let report = if test {
+        serde_json::json!({"passed":0,"failed":0,"tests":[],"diagnostics":diagnostics})
+    } else {
+        serde_json::json!({"diagnostics":diagnostics})
     };
+    if let Err(failure) = output::print(format_args!("{report}\n")) {
+        output::note(format_args!("{failure}"));
+    }
+}
+
+/// Keep argument errors machine-readable even when clap rejects a command before dispatch.
+pub fn run() -> ExitCode {
+    let mut command = command();
+    let args: Vec<_> = std::env::args_os().collect();
+    match command.try_get_matches_from_mut(&args) {
+        Ok(matches) => dispatch(&mut command, matches),
+        Err(error)
+            if error.use_stderr()
+                && args
+                    .iter()
+                    .skip(1)
+                    .take_while(|arg| *arg != "--")
+                    .any(|arg| arg == "--json") =>
+        {
+            use clap::error::{ContextKind, ErrorKind};
+            let argument = error
+                .get(ContextKind::InvalidArg)
+                .or_else(|| error.get(ContextKind::InvalidSubcommand))
+                .map(ToString::to_string);
+            let message = match error.kind() {
+                ErrorKind::UnknownArgument => "Unknown argument.".to_owned(),
+                ErrorKind::InvalidSubcommand => "Unknown command.".to_owned(),
+                ErrorKind::MissingRequiredArgument => "Required argument missing.".to_owned(),
+                ErrorKind::ArgumentConflict => {
+                    let prior = error
+                        .get(ContextKind::PriorArg)
+                        .expect("BUG: conflicting argument missing")
+                        .to_string();
+                    if argument.as_ref() == Some(&prior) {
+                        "Supply this argument only once.".to_owned()
+                    } else {
+                        format!("Cannot be used with {prior}.")
+                    }
+                }
+                ErrorKind::InvalidValue | ErrorKind::ValueValidation => {
+                    match error.get(ContextKind::InvalidValue) {
+                        Some(value) if !value.to_string().is_empty() => {
+                            format!("Invalid value '{value}'.")
+                        }
+                        _ => "Expected a value.".to_owned(),
+                    }
+                }
+                _ => error
+                    .kind()
+                    .as_str()
+                    .map_or_else(|| error.render().to_string(), str::to_owned),
+            };
+            let mut diagnostics =
+                lemma_engine::Error::invalid_argument(message, argument.as_deref()).diagnostics();
+            if let Some(name) = error.get(ContextKind::SuggestedArg) {
+                diagnostics[0].help = Some(format!("Did you mean `{name}`?"));
+            }
+            write_json_diagnostics(diagnostics, args.get(1).is_some_and(|arg| arg == "test"));
+            ExitCode::from(2)
+        }
+        Err(error) => error.exit(),
+    }
+}
+
+fn test_command(path: &Path, suite: Option<&str>, json: bool) -> Result<ExitCode> {
+    let engine = crate::workspace::compile_into(path, lemma_engine::Engine::with_tests())?;
+    let tests = engine.run_tests(suite)?;
+    if tests.is_empty() {
+        let message = match suite {
+            Some(name) => format!("No test spec named '{name}'."),
+            None => "No test specs found.".to_owned(),
+        };
+        return Err(lemma_engine::Error::invalid_argument(message, suite.map(|_| "suite")).into());
+    }
     let failed = tests.iter().filter(|t| t.failure.is_some()).count();
     let passed = tests.len() - failed;
-    let empty = tests.is_empty().then(|| match suite {
-        Some(name) => format!("No test spec named '{name}'"),
-        None => "No test specs found".to_owned(),
-    });
     if json {
         let report =
-            serde_json::json!({"passed":passed,"failed":failed,"tests":tests,"error":empty});
+            serde_json::json!({"passed":passed,"failed":failed,"tests":tests,"diagnostics":[]});
         output::print(format_args!("{report}\n"))?;
-    } else if let Some(message) = &empty {
-        output::print(format_args!("{message}\n"))?;
     } else {
         for test in &tests {
             let status = if test.failure.is_none() {
@@ -335,7 +419,7 @@ fn test_command(path: &Path, suite: Option<&str>, json: bool) -> Result<ExitCode
         }
         output::print(format_args!("{passed} passed, {failed} failed\n"))?;
     }
-    Ok(if failed == 0 && !tests.is_empty() {
+    Ok(if failed == 0 {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
@@ -363,7 +447,11 @@ fn execute(command: &mut Command, selected: &Commands) -> Result<ExitCode> {
                 rules: rules.as_ref(),
                 data: &parsed.data,
                 stdin_data: parsed.stdin_data,
-                explain: crate::evaluation::Explain::new(*explain, *explain_levels)?,
+                explain: crate::evaluation::Explain::from_text(
+                    *explain,
+                    explain_levels.as_deref(),
+                    "explain_levels",
+                )?,
                 interactive: *interactive,
                 effective: effective.as_ref(),
                 json: *json,
@@ -416,7 +504,10 @@ fn execute(command: &mut Command, selected: &Commands) -> Result<ExitCode> {
             force,
         } => {
             if book.is_some() && *all {
-                anyhow::bail!("Cannot specify both a book and --all");
+                anyhow::bail!(lemma_engine::Error::invalid_argument(
+                    "Choose a book or --all.",
+                    Some("book")
+                ));
             }
             if book.is_none() && !*all {
                 let install_cmd = command
@@ -448,6 +539,13 @@ struct EvaluateOptions<'a> {
     json: bool,
 }
 
+pub(crate) fn no_specs() -> lemma_engine::Error {
+    lemma_engine::Error::invalid_argument(
+        "No specs found. Add a .lemma file or use --path to select a workspace.",
+        Some("spec"),
+    )
+}
+
 /// Load a CLI workspace and select a plan using the same rules as `show` and `evaluate`.
 pub fn select_plan(
     source_path: &Path,
@@ -460,32 +558,29 @@ pub fn select_plan(
     let target: lemma_engine::SpecName = match (book_qualifier, specification_name) {
         (Some(book), Some(name)) => (book, name).into(),
         (Some(name), None) if !names.contains(name) && engine.specs_in(name).next().is_some() => {
-            anyhow::bail!("Book positional requires a specification name (second argument)")
+            anyhow::bail!(lemma_engine::Error::invalid_argument(
+                format!("Specify a spec after the book '{name}'."),
+                Some("spec")
+            ))
         }
         (Some(name), None) | (None, Some(name)) => name.into(),
         (None, None) => match names.len() {
-            0 => anyhow::bail!("No specs found in source"),
+            0 => anyhow::bail!(no_specs()),
             1 => (*names.first().expect("BUG: single spec")).into(),
-            _ => anyhow::bail!(
-                "Workspace contains multiple specs: {}",
-                names.into_iter().collect::<Vec<_>>().join(", ")
-            ),
+            _ => anyhow::bail!(lemma_engine::Error::invalid_argument(
+                format!(
+                    "Choose one of the available specs: {}.",
+                    names.into_iter().collect::<Vec<_>>().join(", ")
+                ),
+                Some("spec")
+            )),
         },
     };
     let plan = match effective {
         Some(instant) => crate::evaluation::Target::new(&engine, target, instant),
-        None => crate::evaluation::Target::new(
-            &engine,
-            target,
-            chrono::SubsecRound::trunc_subsecs(chrono::Utc::now(), 6),
-        ),
+        None => crate::evaluation::Target::new(&engine, target, crate::evaluation::now()),
     };
-    plan.map_err(|error| match error {
-        lemma_engine::Error::SpecNotFound { name, .. } => {
-            anyhow::anyhow!("Specification '{name}' not found")
-        }
-        other => other.into(),
-    })
+    Ok(plan?)
 }
 
 /// Select the same plan and fixed input object as non-interactive evaluation.
@@ -527,10 +622,7 @@ fn request_payload(stdin_data: bool, data: &[String]) -> Result<serde_json::Valu
 
 fn evaluate_command(options: EvaluateOptions<'_>) -> Result<()> {
     let mut payload = request_payload(options.stdin_data, options.data)?;
-    let mut rules = options
-        .rules
-        .map(|names| parse_rule_names(names))
-        .unwrap_or_default();
+    let mut rules = crate::evaluation::comma_separated_rules(options.rules.map(String::as_str))?;
     let plan = if options.interactive {
         let engine = crate::workspace::compile_workspace(options.source)?;
         let plan = interactive::select_plan(&engine, options.positionals, options.effective)?;
@@ -574,17 +666,14 @@ fn read_stdin_data() -> Result<serde_json::Value> {
         .read_to_string(&mut text)
         .map_err(|e| anyhow::anyhow!("failed to read stdin: {e}"))?;
     if text.trim().is_empty() {
-        anyhow::bail!("stdin is empty");
+        anyhow::bail!(lemma_engine::Error::invalid_argument(
+            "Standard input is empty. Supply a JSON object or omit `-`.",
+            Some("data")
+        ));
     }
-    let value: serde_json::Value =
-        serde_json::from_str(&text).map_err(|e| anyhow::anyhow!("invalid JSON on stdin: {e}"))?;
-    if !value.is_object() {
-        anyhow::bail!("stdin must contain a JSON object");
-    }
-    Ok(value)
+    Ok(crate::data_json::parse(text.as_bytes())?)
 }
 
-/// Stdin JSON object (when `-` is given) plus `name=value` literals. A key given twice (case-insensitive): Error.
 fn show_command(
     source_path: &Path,
     book_qualifier: Option<&str>,
@@ -694,13 +783,7 @@ fn install_book(
             ));
             Ok(())
         }
-        Err(ref e @ install::InstallError::Plan(ref load_err)) => {
-            for err in load_err.iter() {
-                output::note(format_args!("{err}"));
-            }
-            Err(anyhow::anyhow!("{e}"))
-        }
-        Err(error) => Err(anyhow::anyhow!("{error}")),
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -715,10 +798,14 @@ fn install_workspace_deps(
     for path in &discovered.workspace_paths {
         let code = fs::read_to_string(path)?;
         let label = crate::workspace::workspace_path_label(workdir, path);
-        engine.load((label.to_string_lossy().as_ref(), code.as_str()))?;
+        let label = label.to_string_lossy();
+        engine
+            .load((label.as_ref(), code.as_str()))
+            .map_err(|error| {
+                crate::workspace::CompilationFailure::rejected(&engine, error, &label, &code)
+            })?;
     }
-    let sources =
-        install::resolve(&mut engine, transport).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let sources = install::resolve(&mut engine, transport)?;
     let mut installed_count = 0u32;
     let mut skipped_count = 0u32;
     let installed = install::persist_dependencies(workdir, &sources, force)?;
@@ -758,19 +845,6 @@ fn install_workspace_deps(
     }
 
     Ok(())
-}
-
-/// Load specs from a workspace directory (recursive walk) or a single `.lemma` path.
-/// `lemma_deps/` `.lemma` paths load as dependencies with identifiers derived from paths under
-/// `lemma_deps/` (e.g. `lemma_deps/@org/book.lemma` -> `"@org/book"`).
-///
-/// Returns the loaded source batch (empty when the workspace has no `.lemma` files).
-fn parse_rule_names(comma_separated_rules: &str) -> Vec<String> {
-    comma_separated_rules
-        .split(',')
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect()
 }
 
 /// Collect every `.lemma` filesystem path rooted at the given files or directories.
@@ -882,7 +956,7 @@ fn format_command(paths: &[PathBuf], check: bool, stdout: bool) -> Result<ExitCo
             Err(e) => {
                 output::note(format_args!(
                     "{}",
-                    error_formatter::format_parse_error(&e, file_path, &source)
+                    error_formatter::format_parse_error(&e, file_path, &source, 0)
                 ));
                 parse_errors += 1;
                 continue;
@@ -912,16 +986,12 @@ fn format_command(paths: &[PathBuf], check: bool, stdout: bool) -> Result<ExitCo
             Ok(s) => s,
             Err(failure) => {
                 output::note(format_args!(
-                    "{}:{}: ```lemma fence format failed",
-                    file_path.display(),
-                    failure.fence_line
-                ));
-                output::note(format_args!(
                     "{}",
                     error_formatter::format_parse_error(
                         &failure.error,
                         file_path,
-                        &failure.fence_source
+                        &source,
+                        failure.body_start
                     )
                 ));
                 parse_errors += 1;

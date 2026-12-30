@@ -39,7 +39,7 @@ rule total: quantity * price`,
 }
 ```
 
-Each call takes independent inputs. Use `book` for a named book and `effective` to select a version at a particular instant. An omitted instant uses the current UTC time. `now` in `data` is required: the moment of the calculation. Use `new Date().toISOString()` for the current moment. Omit `rules` to evaluate all rules.
+Each call takes independent inputs. Use `book` for a named book and `effective` to select a version at a particular instant. An omitted instant uses the current UTC time. `now` in `data` is required: the moment of the calculation. Use `new Date().toISOString()` for the current moment. Omit `rules` to evaluate all rules. An empty list or a blank rule name gives an `invalid_argument` diagnostic. For `unknown_rule` and `unknown_input`, check `details.path` and the optional `details.suggestion`.
 
 ## Node and bundled deployments
 
@@ -74,14 +74,14 @@ For a value list, supply an array such as `{ fares: ['89 eur', '120 eur'] }`. Fo
 
 ## Documents and metadata
 
-- `engine.load(sources)` accepts inline text, an object mapping labels to source text, or an array of label and text pairs. A batch with a duplicate label or invalid source leaves the catalog unchanged.
+- `engine.load(sources)` accepts inline text, an object mapping labels to source text, or an array of label and text pairs. A batch with a duplicate label or invalid source leaves the catalog unchanged. A repeated label gives `duplicate_document` with the label in `details.path`.
 - `engine.update(book, code, label)` replaces a labeled document. Pass `null` for the workspace. A new workspace label adds a document.
 - `engine.specs()` groups spec versions by book. Families retain document order and versions are chronological within a family.
 - `engine.show(book, spec, effective)` returns a JSON Schema. Inputs appear in `properties`, row schemas in `$defs`, rule expressions in `x-lemma-rules`, and the selected version window in `x-lemma-effective-from` and `x-lemma-effective-to`.
 - `engine.source(book, spec, effective)` returns formatted source. Omit the spec for the whole book. `engine.format(code, label)` formats source without loading it.
 - `engine.quality()` reports recommendations with source locations.
 
-Loading and updating throw arrays of diagnostics. A planning error can surface on `show` or `evaluate`. Check the diagnostic's `kind`, `message` and `source`. A spec admitted on a 64-bit platform may exceed the 32-bit Wasm allocation bounds.
+Engine methods throw a flat array of diagnostics, even for one problem. The `install` promise rejects with the same array. A planning error can surface on `show` or `evaluate`. Check the diagnostic's `code`, `message`, `source` and any code-specific `details`. A spec admitted on a 64-bit platform may exceed the 32-bit Wasm allocation bounds.
 
 ## Install from LemmaBase
 

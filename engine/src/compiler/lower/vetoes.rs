@@ -1,6 +1,7 @@
 //! A rule that is always a veto has no type of its own. Every place that reads it
 //! gives it the type that place needs: the type of a sibling branch or operand.
 use super::{error, Error, Form, Graph, MemberId, Op};
+use crate::DiagnosticKind as Code;
 use crate::Rational;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -263,8 +264,9 @@ impl Graph {
             };
             if let Some(at) = at {
                 return Err(error(
+                    Code::UnresolvedDataType,
                     at,
-                    "a rule needs a value branch to determine its result type",
+                    "A rule needs a branch that returns a value to determine its data type.",
                 ));
             }
         }

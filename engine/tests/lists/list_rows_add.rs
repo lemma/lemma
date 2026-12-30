@@ -245,9 +245,11 @@ data staff: employee list
     let paths = errors
         .iter()
         .map(|error| {
-            let lemma_engine::Error::Source { at, message } = error else {
+            let lemma_engine::Error::Source(issue) = error else {
                 panic!("{error}")
             };
+            let at = issue.source.as_ref().unwrap();
+            let message = &issue.message;
             assert_eq!(message, "expected an open row field salry");
             &code[at.start..at.end]
         })

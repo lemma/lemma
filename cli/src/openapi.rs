@@ -31,8 +31,8 @@ pub fn temporal_api_sources(engine: &Engine) -> Vec<ApiSource> {
 }
 
 pub fn now() -> DateTimeValue {
-    chrono::Utc::now()
-        .to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
+    crate::evaluation::now()
+        .to_string()
         .parse()
         .expect("BUG: UTC timestamp must parse")
 }

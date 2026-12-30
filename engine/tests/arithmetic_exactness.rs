@@ -113,9 +113,11 @@ fn constant_beyond_magnitude_limit_is_planning_error() {
         let code = format!("spec exactness\ndata x: number\nrule huge: {expression}\n");
         let mut engine = lemma_engine::Engine::new();
         let err = document::plan_all(&mut engine, &code).unwrap_err();
-        let lemma_engine::Error::Source { at, message } = err else {
+        let lemma_engine::Error::Source(issue) = err else {
             panic!("expected a constant expression error: {err}")
         };
+        let at = issue.source.unwrap();
+        let message = issue.message;
         assert_eq!(
             message,
             "constant expression exceeds the exact limit of 32768 bits"

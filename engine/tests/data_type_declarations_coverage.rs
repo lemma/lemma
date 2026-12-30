@@ -37,9 +37,8 @@ fn assert_duplicate_constraint_error(joined: &str, command: &str) {
 }
 
 fn assert_inverted_bounds_error(joined: &str, type_name: &str, min: &str, max: &str) {
-    let expected = format!(
-        "Type '{type_name}' has invalid range: minimum {min} is greater than maximum {max}"
-    );
+    let expected =
+        format!("Invalid range for '{type_name}': minimum {min} is greater than maximum {max}");
     assert_eq!(joined.split_once(": ").unwrap().1, expected);
 }
 
@@ -535,7 +534,7 @@ rule r: x
         .to_string();
     assert_eq!(
         joined,
-        "source-1.lemma:8..32: unknown type nonexistent_type"
+        "source-1.lemma:8..32: Unknown data type 'nonexistent_type'."
     );
 }
 
@@ -553,7 +552,7 @@ data x: answer
         .expect_err("expected failure")
         .to_string();
     assert!(
-        joined.contains("answer") && joined.contains("local rule"),
+        joined.ends_with("'answer' is a rule. Only data can be extended here."),
         "error must name parent 'answer' as a local rule, got: {joined}"
     );
 }

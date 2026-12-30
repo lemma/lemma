@@ -12,7 +12,7 @@ const UNNUMBERED: &str = "expanded program or evidence exceeds the data format";
 fn invalid(reason: Invalid) -> LoadError {
     LoadError::Representation(match reason {
         Invalid::Program => "program exceeds the data format",
-        Invalid::Member => "invalid member or key representation",
+        Invalid::Member => "invalid property or key representation",
         Invalid::Tables => "too many tables",
         Invalid::Rows => "too many unit rows",
         Invalid::Table => "invalid unit table",

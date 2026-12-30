@@ -18,8 +18,8 @@ pub struct LemmaFence {
 pub struct FenceFormatError {
     /// 1-based line of the opening fence marker.
     pub fence_line: usize,
-    /// Body that failed to format (trimmed).
-    pub fence_source: String,
+    /// Start of the parsed text in the original document, in UTF-8 bytes.
+    pub body_start: usize,
     pub error: Error,
 }
 
@@ -94,46 +94,33 @@ pub fn group_whitespace_adjacent_fences(file: &str, fences: Vec<LemmaFence>) -> 
 /// The returned document always ends with a trailing newline when it contains
 /// at least one line (same as walking `lines()` and re-joining).
 pub fn format_lemma_fences_in_text(content: &str) -> Result<String, FenceFormatError> {
-    let lines: Vec<&str> = content.lines().collect();
+    let mut lines = content.split_inclusive('\n').enumerate().peekable();
     let mut out = String::new();
-    let mut i = 0usize;
-    while i < lines.len() {
-        let trimmed = lines[i].trim();
-        if trimmed == "```lemma" {
-            out.push_str(lines[i]);
-            out.push('\n');
-            let fence_line = i + 1;
-            i += 1;
-            let mut body = String::new();
-            while i < lines.len() && lines[i].trim() != "```" {
-                body.push_str(lines[i]);
-                body.push('\n');
-                i += 1;
-            }
-            let trimmed_body = body.trim();
-            if trimmed_body.is_empty() {
-                out.push_str(&body);
-            } else {
-                let formatted =
-                    format_source(trimmed_body, SourceType::Volatile).map_err(|error| {
-                        FenceFormatError {
-                            fence_line,
-                            fence_source: trimmed_body.to_string(),
-                            error,
-                        }
-                    })?;
-                out.push_str(&formatted);
-            }
-            if i < lines.len() {
-                out.push_str(lines[i]);
-                out.push('\n');
-                i += 1;
-            }
+    let mut offset = 0;
+    while let Some((index, line)) = lines.next() {
+        offset += line.len();
+        out.push_str(line.trim_end_matches(['\r', '\n']));
+        out.push('\n');
+        if line.trim() != "```lemma" {
             continue;
         }
-        out.push_str(lines[i]);
-        out.push('\n');
-        i += 1;
+        let start = offset;
+        while let Some((_, body_line)) = lines.next_if(|(_, text)| text.trim() != "```") {
+            offset += body_line.len();
+        }
+        let body = &content[start..offset];
+        let trimmed = body.trim();
+        if trimmed.is_empty() {
+            out.push_str(&body.replace("\r\n", "\n"));
+        } else {
+            let formatted =
+                format_source(trimmed, SourceType::Volatile).map_err(|error| FenceFormatError {
+                    fence_line: index + 1,
+                    body_start: start + body.len() - body.trim_start().len(),
+                    error,
+                })?;
+            out.push_str(&formatted);
+        }
     }
     if content.is_empty() {
         return Ok(String::new());

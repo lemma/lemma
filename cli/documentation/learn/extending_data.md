@@ -5,11 +5,11 @@ nav_order: 50
 
 # Extending Data
 
-Lemma has no separate type system. Types are declared inline on Data slots and extended with `->` commands. This chapter covers declaring parent types and reusing them across Specs.
+Use `data` to define data once and reuse it across Specs. You can extend a declaration with `->` commands.
 
-## Declaring parent types
+## Defining reusable data
 
-Declare a primitive or parent Data name on the right-hand side, then chain `->` Data commands. Other Data extend it by naming it:
+After the colon, write a primitive data type or the name of existing data. The commands below define units and constrain the minimum value of `money`.
 
 ```lemma
 spec warehouse_types
@@ -30,7 +30,7 @@ data weight: 75 kilogram
 
 ## Reuse across Specs
 
-Import a Spec with Uses and reference its Data declarations as parent types with the alias (`alias.field`):
+Import a Spec with `uses` and extend its data through the alias (`alias.field`).
 
 ```lemma
 spec base_types

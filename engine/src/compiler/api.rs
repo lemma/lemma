@@ -2,6 +2,7 @@
 mod answer;
 mod data;
 mod metadata;
+use crate::DiagnosticKind as Code;
 pub use metadata::InputKind;
 mod rules;
 mod schema;
@@ -59,10 +60,14 @@ impl<'a> From<(&'a str, &'a str)> for Document<'a> {
 #[derive(Clone, Copy)]
 pub enum Effective<'a> {
     Literal(&'a str),
-    Instant(chrono::DateTime<chrono::FixedOffset>),
+    Instant(jiff::Timestamp, jiff::tz::Offset),
 }
 
 impl Effective<'_> {
+    fn zoned(value: &jiff::ZonedDateTime) -> Self {
+        Self::Instant(value.timestamp(), value.offset())
+    }
+
     fn resolve(self) -> Result<(u64, lower::display::Format), Error> {
         use super::literals::{DateGranularity, TimezoneValue};
         let (instant, precision, zone) = match self {
@@ -80,19 +85,21 @@ impl Effective<'_> {
                     date.timezone,
                 )
             }
-            Self::Instant(date) => {
-                let offset = TimezoneValue::from_offset_seconds(date.offset().local_minus_utc())
-                    .ok_or_else(|| Error::InvalidValue {
-                        path: "date".into(),
-                        message: "expected a whole-minute UTC offset".into(),
-                    })?;
-                (
-                    resolve::instant_at(date.naive_utc(), 0).map_err(|message| {
+            Self::Instant(date, zone) => {
+                let offset =
+                    TimezoneValue::from_offset_seconds(zone.seconds()).ok_or_else(|| {
                         Error::InvalidValue {
                             path: "date".into(),
-                            message: message.into(),
+                            message: "expected a whole-minute UTC offset".into(),
                         }
-                    })?,
+                    })?;
+                (
+                    resolve::instant_at(jiff::tz::Offset::UTC.to_datetime(date), 0).map_err(
+                        |message| Error::InvalidValue {
+                            path: "date".into(),
+                            message: message.into(),
+                        },
+                    )?,
                     DateGranularity::DateTime,
                     Some(offset),
                 )
@@ -102,13 +109,11 @@ impl Effective<'_> {
     }
 }
 
-impl TryFrom<Effective<'_>> for chrono::DateTime<chrono::Utc> {
+impl TryFrom<Effective<'_>> for jiff::Timestamp {
     type Error = Error;
     fn try_from(date: Effective<'_>) -> Result<Self, Error> {
         let instant = date.resolve()?.0;
-        Ok(crate::runtime::date_at(instant as i64)
-            .expect("BUG: checked instant must be in range")
-            .to_utc())
+        Ok(crate::runtime::date_at(instant as i64).expect("BUG: checked instant must be in range"))
     }
 }
 
@@ -124,9 +129,21 @@ impl<'a> From<&'a String> for Effective<'a> {
     }
 }
 
-impl<T: chrono::TimeZone> From<chrono::DateTime<T>> for Effective<'_> {
-    fn from(value: chrono::DateTime<T>) -> Self {
-        Self::Instant(value.fixed_offset())
+impl From<jiff::Timestamp> for Effective<'_> {
+    fn from(value: jiff::Timestamp) -> Self {
+        Self::Instant(value, jiff::tz::Offset::UTC)
+    }
+}
+
+impl From<&jiff::ZonedDateTime> for Effective<'_> {
+    fn from(value: &jiff::ZonedDateTime) -> Self {
+        Self::zoned(value)
+    }
+}
+
+impl From<jiff::ZonedDateTime> for Effective<'_> {
+    fn from(value: jiff::ZonedDateTime) -> Self {
+        Self::zoned(&value)
     }
 }
 
@@ -316,6 +333,7 @@ impl Engine {
         });
         if changed.is_empty() {
             return Err(crate::compiler::error(
+                Code::UnknownDocument,
                 &Span {
                     file: label.into(),
                     start: 0,
@@ -390,6 +408,7 @@ impl Engine {
                         let existing = spec.dependency.as_deref().unwrap_or("the workspace");
                         let added = versions.values().next().expect("BUG: empty spec family");
                         return Err(crate::compiler::error(
+                            Code::ConflictingBook,
                             &added.location,
                             format!("book {book} already belongs to {existing}"),
                         ));
@@ -402,12 +421,14 @@ impl Engine {
                         first.declaration.test_suite != added.declaration.test_suite
                     }) {
                         return Err(super::error(
+                            Code::ConflictingDeclaration,
                             &added.location,
                             "A test spec and a production spec cannot share a name",
                         ));
                     }
                     if let Some(first) = existing.get(start) {
                         return Err(Error::DuplicateSpec {
+                            name: added.declaration.name.clone(),
                             first: first.location.clone(),
                             second: added.location.clone(),
                         });
@@ -1065,9 +1086,11 @@ rule previous: original_items -> sum amount";
             ))
             .unwrap();
         let error = engine.replace("rates.lemma", rates).unwrap_err();
-        let super::Error::Source { at, message } = error else {
+        let super::Error::Source(issue) = error else {
             panic!("expected a missing levy, got {error:?}");
         };
+        let at = issue.source.unwrap();
+        let message = issue.message;
         assert_eq!(at.file, "bill.lemma");
         assert!(message.contains("levy"));
         engine.remove("bill.lemma").unwrap();
@@ -1108,20 +1131,20 @@ rule previous: original_items -> sum amount";
         fresh.load(("invoice.lemma", invoice)).unwrap();
         fresh.load(("revision.lemma", revision)).unwrap();
         let diagnostics = fresh.validate().unwrap_err();
-        let [super::Error::Source { at, message }] = diagnostics.as_slice() else {
+        let [super::Error::Source(issue)] = diagnostics.as_slice() else {
             panic!("expected a missing rate at the new boundary, got {diagnostics:?}");
         };
+        let at = issue.source.as_ref().unwrap();
+        let message = &issue.message;
         assert_eq!(at.file, "invoice.lemma");
         assert!(message.contains("rate"));
         for _ in 0..2 {
             let errors = engine.validate().unwrap_err();
-            let [super::Error::Source {
-                at: site,
-                message: detail,
-            }] = errors.as_slice()
-            else {
+            let [super::Error::Source(issue)] = errors.as_slice() else {
                 panic!("expected the same missing rate, got {errors:?}");
             };
+            let site = issue.source.as_ref().unwrap();
+            let detail = &issue.message;
             assert_eq!((site, detail), (at, message));
         }
         original.validate().unwrap();
@@ -1193,9 +1216,10 @@ rule previous: original_items -> sum amount";
         engine.validate().unwrap();
         let original = engine.plan("bill").unwrap();
         let error = engine.remove("revision.lemma").unwrap_err();
-        let super::Error::Source { at, .. } = error else {
+        let super::Error::Source(issue) = error else {
             panic!("expected an invalid rate reference, got {error:?}");
         };
+        let at = issue.source.unwrap();
         assert_eq!(at.file, "bill.lemma");
         assert!(Arc::ptr_eq(
             &original.execution,

@@ -6,7 +6,7 @@
 ![Documentation](https://docs.rs/lemma-engine/badge.svg)
 ![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)
 
-Lemma is a declarative language for business rules. A **spec** declares the data it accepts and the rules it calculates. Each use of a spec creates an isolated instance, including each row of a list.
+Lemma is a declarative language for business rules. A **spec** has named **properties**. These include the data it accepts, the rules it calculates and the other specs it uses. Each use of a spec creates an isolated instance, including each row of a list.
 
 Select a spec by book, name and date. Planning resolves imports and validates the calculation. Each evaluation starts with its own inputs. An invalid request returns an error. For an accepted request, each rule produces a value or a violation that identifies the unmet requirements.
 

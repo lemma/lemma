@@ -129,7 +129,13 @@ export class LspClient {
     async initialize() {
         await this.sendRequest('initialize', {
             processId: null,
-            capabilities: {},
+            capabilities: {
+                textDocument: {
+                    publishDiagnostics: { relatedInformation: true, versionSupport: true, dataSupport: true },
+                    codeAction: { codeActionLiteralSupport: { codeActionKind: { valueSet: ['quickfix'] } } },
+                },
+                workspace: { workspaceEdit: { documentChanges: true } },
+            },
             rootUri: null,
         });
         this.sendNotification('initialized', {});
@@ -195,9 +201,15 @@ export class LspClient {
         });
     }
 
+    async codeActions(uri, range, diagnostics = []) {
+        return this.sendRequest('textDocument/codeAction', {
+            textDocument: { uri }, range, context: { diagnostics, only: ['quickfix'] },
+        });
+    }
+
     /**
      * Register a callback for textDocument/publishDiagnostics notifications.
-     * @param {Function} callback  Receives (uri, diagnostics)
+     * @param {Function} callback  Receives (uri, diagnostics, version)
      */
     onDiagnostics(callback) {
         this._diagnosticsCallback = callback;
@@ -301,7 +313,7 @@ export class LspClient {
 
         if (msg.method === 'textDocument/publishDiagnostics' && msg.params) {
             if (this._diagnosticsCallback) {
-                this._diagnosticsCallback(msg.params.uri, msg.params.diagnostics || []);
+                this._diagnosticsCallback(msg.params.uri, msg.params.diagnostics || [], msg.params.version);
             }
             return;
         }
@@ -326,6 +338,16 @@ export class LspClient {
                 endLineNumber: d.range.end.line + 1,
                 endColumn: d.range.end.character + 1,
                 message: d.message,
+                code: d.code,
+                source: d.source,
+                relatedInformation: d.relatedInformation?.map(({ location, message }) => ({
+                    resource: monaco.Uri.parse(location.uri),
+                    message,
+                    startLineNumber: location.range.start.line + 1,
+                    startColumn: location.range.start.character + 1,
+                    endLineNumber: location.range.end.line + 1,
+                    endColumn: location.range.end.character + 1,
+                })),
                 severity: lspSeverityToMonaco(monaco, d.severity),
             };
         });

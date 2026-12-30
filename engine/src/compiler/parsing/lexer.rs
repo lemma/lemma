@@ -869,7 +869,7 @@ macro_rules! lemma_keywords {
         /// Keyword spellings recognised by the lexer.
         pub const COMPLETION_KEYWORD_LABELS: &[&str] = &[$($spell),+];
 
-        fn keyword_from_identifier(text: &str) -> TokenKind {
+        pub(crate) fn keyword_from_identifier(text: &str) -> TokenKind {
             match text {
                 $(s if s.eq_ignore_ascii_case($spell) => TokenKind::$kind,)+
                 _ => TokenKind::Identifier,

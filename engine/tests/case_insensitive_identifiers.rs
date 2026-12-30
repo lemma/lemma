@@ -53,10 +53,7 @@ data Age: number
     let msg = document::plan_all(&mut engine, code)
         .expect_err("expected failure")
         .to_string();
-    assert!(
-        msg.to_lowercase().contains("duplicate") || msg.to_lowercase().contains("already used"),
-        "expected duplicate data error, got: {msg}"
-    );
+    assert_eq!(msg, "source-1.lemma:25..41: Property 'age' is already declared.\nsource-1.lemma:8..24: First declaration");
 }
 
 #[test]

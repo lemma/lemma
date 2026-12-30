@@ -26,14 +26,10 @@ use lemma_engine::parsing::{DataValue, SpecRef};
 
 async fn publish_workspace_diagnostics(client: &Client, workspace: &mut WorkspaceModel) {
     let file_diagnostics = workspace.validate_workspace();
-    for file_diag in file_diagnostics {
-        let lsp_diagnostics = diagnostics::errors_to_diagnostics(
-            &file_diag.errors,
-            &file_diag.text,
-            &file_diag.attribute,
-        );
+    for file in &file_diagnostics {
+        let items = diagnostics::errors_to_diagnostics(file, &file_diagnostics);
         client
-            .publish_diagnostics(file_diag.url, lsp_diagnostics, None)
+            .publish_diagnostics(file.url.clone(), items, file.version)
             .await;
     }
 }
@@ -304,6 +300,7 @@ impl LanguageServer for LemmaLanguageServer {
                         work_done_progress: Some(false),
                     },
                 }),
+                code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
                 hover_provider: Some(HoverProviderCapability::Simple(true)),
                 definition_provider: Some(OneOf::Left(true)),
                 completion_provider: Some(CompletionOptions {
@@ -364,6 +361,19 @@ impl LanguageServer for LemmaLanguageServer {
         Ok(())
     }
 
+    async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
+        if params
+            .context
+            .only
+            .as_ref()
+            .is_some_and(|kinds| !kinds.contains(&CodeActionKind::QUICKFIX))
+        {
+            return Ok(Some(Vec::new()));
+        }
+        let files = self.state.workspace.write().await.validate_workspace();
+        Ok(Some(diagnostics::quick_fixes(&params, &files)))
+    }
+
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
         let uri = params.text_document.uri;
         let text = params.text_document.text;
@@ -375,7 +385,7 @@ impl LanguageServer for LemmaLanguageServer {
         }
         {
             let mut workspace = self.state.workspace.write().await;
-            workspace.update_file(uri.clone(), text);
+            workspace.update_version(uri.clone(), text, Some(params.text_document.version));
         }
 
         #[cfg(not(target_arch = "wasm32"))]
@@ -391,7 +401,11 @@ impl LanguageServer for LemmaLanguageServer {
         if let Some(change) = params.content_changes.into_iter().last() {
             {
                 let mut workspace = self.state.workspace.write().await;
-                workspace.update_file(uri.clone(), change.text);
+                workspace.update_version(
+                    uri.clone(),
+                    change.text,
+                    Some(params.text_document.version),
+                );
             }
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -405,7 +419,8 @@ impl LanguageServer for LemmaLanguageServer {
         {
             let mut workspace = self.state.workspace.write().await;
             if let Some(text) = params.text {
-                workspace.update_file(uri.clone(), text);
+                let version = workspace.version(&uri);
+                workspace.update_version(uri.clone(), text, version);
             }
             workspace.record_saved_baseline(&uri);
         }
@@ -671,23 +686,8 @@ fn location_for_site(
     let uri = uri_for_definition(sources, &site.source_type)?;
     Some(Location {
         uri,
-        range: definition_range(text, site.start, site.end),
+        range: diagnostics::span_to_range(text, site.start, site.end),
     })
-}
-
-/// Byte span as an LSP range. An exclusive end that lands on a newline stays at
-/// the end of that line. [`diagnostics::span_to_range`] reports that offset as
-/// the first column of the next line, which pulls the newline into the range.
-fn definition_range(text: &str, start: usize, end: usize) -> Range {
-    let mut range = diagnostics::span_to_range(text, start, end);
-    if text.as_bytes().get(end) == Some(&b'\n') {
-        let line_start = text[..end].rfind('\n').map(|index| index + 1).unwrap_or(0);
-        range.end = Position {
-            line: range.end.line.saturating_sub(1),
-            character: text[line_start..end].encode_utf16().count() as u32,
-        };
-    }
-    range
 }
 
 fn uri_for_definition(

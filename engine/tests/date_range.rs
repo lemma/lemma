@@ -457,7 +457,7 @@ fn j3_time_plus_calendar_rejected() {
     let code = r#"spec test
 uses lemma units
 rule total: 1 week + 1 month"#;
-    assert_eq!(document::load_planning_err(code),"source-1.lemma:39..55: Cannot add unrelated measure types: measure and measure. Combining duration and calendar amounts requires a reference date.");
+    assert_eq!(document::load_planning_err(code),"source-1.lemma:39..55: Cannot add unrelated measures: measure and measure. Combining duration and calendar amounts requires a reference date.");
 }
 
 #[test]
@@ -485,7 +485,7 @@ fn j6_duration_slot_rejects_calendar() {
 uses lemma units
 data duration: units.duration
 data x: duration -> suggest 1 month"#;
-    assert_eq!(document::load_planning_err(code),"source-1.lemma:74..92: Unit 'month' is for calendar data. suggestion type mismatch: expected a compatible measure unit. Valid 'duration' units are second, millisecond, microsecond, nanosecond, minute, hour, day, week.");
+    assert_eq!(document::load_planning_err(code),"source-1.lemma:74..92: Unit 'month' is for calendar data. suggestion data type mismatch: expected a compatible measure unit. Valid 'duration' units are second, millisecond, microsecond, nanosecond, minute, hour, day, week.");
 }
 
 // =============================================================================
@@ -499,7 +499,7 @@ uses lemma units
 data elapsed: duration -> suggest 2024-01-01...2024-01-02"#;
     assert_eq!(
         document::load_planning_err(code),
-        "source-1.lemma:27..84: unknown type duration"
+        "source-1.lemma:27..84: Unknown data type 'duration'."
     );
 }
 

@@ -1,5 +1,6 @@
 use super::{error, Elem, Error, Format, Graph, Meas, Scope};
 use crate::compiler::parsing::{arena::ExprId, display_expression, Expression, RoundingMode};
+use crate::DiagnosticKind as Code;
 use std::sync::Arc;
 
 // Render the operand only on failure. Nested rounding operations share one table.
@@ -43,7 +44,7 @@ impl Bare {
                         })
                         .collect::<Vec<_>>()
                         .join(" * ");
-                    return error(
+                    return error(Code::InvalidRounding,
                         &node.at,
                         format!("Cannot use '{mode}' on '{operand}'. Round to a step instead, in a unit with dimensions {dimensions}."),
                     );
@@ -61,7 +62,7 @@ impl Bare {
             }
             _ => unreachable!("BUG: rounding step suggestions require an amount"),
         };
-        error(
+        error(Code::InvalidRounding,
             &node.at,
             format!("Cannot use '{mode}' on {kind} '{operand}'. Round to a step instead, for example '{operand} -> {mode} 1 {unit}'."),
         )

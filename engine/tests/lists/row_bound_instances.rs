@@ -320,7 +320,7 @@ fn assert_missing_caller_rule(code: &str) {
     let end = start + "no_such_rule".len();
     assert_eq!(
         load_err(code),
-        format!("source-1.lemma:{start}..{end}: calc lacks no_such_rule required by calc")
+        format!("source-1.lemma:{start}..{end}: Spec 'calc' has no property 'no_such_rule'.")
     );
 }
 

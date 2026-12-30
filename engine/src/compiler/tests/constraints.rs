@@ -157,12 +157,12 @@ rule result: filed";
     let p = load(artifact(src).expect("filing dates"));
     let a = p.evaluate(Input::default()).expect("filing date");
     assert_eq!(
-        a.date(label(&p, "result")).expect("date").to_rfc3339(),
-        "2025-01-01T00:00:00+00:00"
+        a.date(label(&p, "result")).expect("date").to_string(),
+        "2025-01-01T00:00:00Z"
     );
     assert!(matches!(
         artifact(&src.replace("option 2026-01-01", "option 2026-13-01")),
-        Err(Error::Parse(_)) | Err(Error::Source { .. })
+        Err(Error::Parse(_)) | Err(Error::Source(_))
     ));
 }
 
@@ -186,7 +186,7 @@ fn scalar_constraint_validation_rejects_bad_types_and_option_sources() {
         "spec annual_return\ndata band: number range -> options 1...4 -> default 1...5".into(),
     ] {
         assert!(
-            matches!(artifact(&invalid), Err(Error::Source { .. })),
+            matches!(artifact(&invalid), Err(Error::Source(_))),
             "expected a located error for {invalid}"
         );
     }
@@ -311,7 +311,7 @@ rule discount_amount: (50 discount.point as number) * 100";
     assert_eq!(integer(&a, label(&p, "discount_amount")), 50);
     assert!(matches!(
         artifact(&source.replace("50 shop.point", "50 point")),
-        Err(Error::Source { .. })
+        Err(Error::Source(_))
     ));
 }
 
@@ -325,7 +325,7 @@ fn only_positive_literal_factors_can_declare_ratio_units() {
     ] {
         let source = format!("spec annual_return\ndata factor: 100\ndata fee: {declaration}");
         assert!(
-            matches!(artifact(&source), Err(Error::Source { .. })),
+            matches!(artifact(&source), Err(Error::Source(_))),
             "expected a located error for {declaration}"
         );
     }
@@ -383,7 +383,7 @@ rule amount: sample";
             "data units: minimum_units -> maximum 12",
             "data units: text"
         )),
-        Err(Error::Source { .. })
+        Err(Error::Source(_))
     ));
 }
 
@@ -531,7 +531,7 @@ fn strict_bounds_check_samples_and_empty_intersections() {
         let source =
             format!("spec annual_return\ndata payment: {declaration}\nrule result: payment");
         assert!(
-            matches!(artifact(&source), Err(Error::Source { .. })),
+            matches!(artifact(&source), Err(Error::Source(_))),
             "{declaration}"
         );
     }

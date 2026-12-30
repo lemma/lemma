@@ -1,15 +1,15 @@
 ---
-nav_title: Types and units
+nav_title: Data types and units
 nav_order: 40
 ---
 
-# Types and units
+# Data types and units
 
-Lemma has a rich type system built from primitives, quantities with units, ratios, and ranges. This chapter covers literals, operators, the standard library, conversions, ranges, dates, and Veto (the domain outcome when a Rule cannot produce a value).
+A data type describes the values a property can have. For example, `data weight: mass` accepts values such as `75 kilogram` when `mass` defines that unit. This chapter covers literals, operators, the standard library, conversions, ranges, dates, and Veto (the domain outcome when a Rule cannot produce a value).
 
-## Literal types
+## Data types of literals
 
-| Type | Example | Notes |
+| Data type | Example | Notes |
 |------|---------|-------|
 | Number | `42`, `3.14`, `1.23e10` | Exact rational arithmetic |
 | Text | `"hello"` | String literals |
@@ -469,4 +469,4 @@ Veto is only for domain-level "no value", not for type errors or invalid operati
 
 ## Next up
 
-[Extending Data](extending_data.md): parent types, Data commands, and reuse across Specs.
+[Extending Data](extending_data.md): reusable data, Data commands, and reuse across Specs.

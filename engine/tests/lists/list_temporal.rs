@@ -170,5 +170,5 @@ data staff: employee list
 "#,
         ),
     ]);
-    assert_eq!(&err, "payroll.lemma:14..27: 'payroll' depends on 'employee', but 'payroll' has no effective date and the first 'employee' starts at 2024-01-01");
+    assert_eq!(&err, "payroll.lemma:14..27: 'payroll' depends on 'employee', but 'payroll' has no effective date and the first 'employee' starts at 2024-01-01. Give 'payroll' an effective_from on or after 2024-01-01, or add a 'employee' without effective_from.");
 }

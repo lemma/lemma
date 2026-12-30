@@ -6,20 +6,29 @@ use lemma_engine::{Engine, Error, Requirement};
 
 fn source_error(file: &str, code: &str, message: &str) {
     let err = document::plan_all(&mut Engine::new(), (file, code)).unwrap_err();
-    let Error::Source {
-        at,
-        message: actual,
-    } = &err
-    else {
+    let Error::Source(issue) = &err else {
         panic!("expected source diagnostic: {err:?}")
     };
+    let at = issue.source.as_ref().unwrap();
+    let actual = &issue.message;
     assert_eq!(at.file, file);
     assert!(at.start < at.end && at.end <= code.len());
     assert_eq!(actual, message);
-    assert_eq!(
-        err.to_string(),
-        format!("{file}:{}..{}: {message}", at.start, at.end)
-    );
+    let mut expected = format!("{file}:{}..{}: {message}", at.start, at.end);
+    if let lemma_engine::DiagnosticKind::DuplicateProperty { property, .. } = &issue.kind {
+        let [first] = issue.related.as_slice() else {
+            panic!("{issue:?}")
+        };
+        let site = &first.source;
+        assert_eq!(site.file, file);
+        assert!(site.end <= at.start);
+        assert!(code[site.start..site.end].contains(property));
+        expected.push_str(&format!(
+            "\n{file}:{}..{}: First declaration",
+            site.start, site.end
+        ));
+    }
+    assert_eq!(err.to_string(), expected);
 }
 
 #[test]
@@ -29,7 +38,7 @@ fn test_duplicate_data_definition_error() {
         data salary: 50000
         data salary: 60000
     "#;
-    source_error("test.lemma", code, "duplicate member salary");
+    source_error("test.lemma", code, "Property 'salary' is already declared.");
 }
 
 #[test]
@@ -50,12 +59,13 @@ data age: number
         ))
         .unwrap();
     let err = document::plan_all(&mut engine, code).unwrap_err();
-    let Error::Source { message, .. } = err else {
+    let Error::Source(issue) = err else {
         panic!("{err:?}")
     };
+    let message = issue.summary();
     assert_eq!(
         message,
-        "duplicate member age. Rename the import to 'uses age_spec: age'."
+        "Property 'age' is already declared. Rename the import to 'uses age_spec: age'."
     );
 }
 
@@ -67,7 +77,7 @@ fn test_duplicate_rule_definition_error() {
         rule total: x * 2
         rule total: x * 3
     "#;
-    source_error("test.lemma", code, "duplicate member total");
+    source_error("test.lemma", code, "Property 'total' is already declared.");
 }
 
 #[test]
@@ -78,7 +88,7 @@ fn test_duplicate_data_shows_name() {
         data age: 30
         data name: "Bob"
     "#;
-    source_error("test.lemma", code, "duplicate member name");
+    source_error("test.lemma", code, "Property 'name' is already declared.");
 }
 
 #[test]
@@ -116,7 +126,11 @@ fn test_duplicate_error_contains_data_name() {
         data price: 100
         data price: 200
     "#;
-    source_error("my_file.lemma", code, "duplicate member price");
+    source_error(
+        "my_file.lemma",
+        code,
+        "Property 'price' is already declared.",
+    );
 }
 
 #[test]
@@ -126,7 +140,7 @@ fn test_duplicate_error_is_reported() {
         data x: 10
         data x: 20
     "#;
-    source_error("test.lemma", code, "duplicate member x");
+    source_error("test.lemma", code, "Property 'x' is already declared.");
 }
 
 #[test]
@@ -139,7 +153,7 @@ fn test_duplicate_in_second_spec_is_caught() {
         data b: 2
         data b: 3
     "#;
-    source_error("multi.lemma", code, "duplicate member b");
+    source_error("multi.lemma", code, "Property 'b' is already declared.");
 }
 
 #[test]
@@ -149,7 +163,7 @@ fn test_error_display_contains_duplicate_info() {
         data value: 100
         data value: 200
     "#;
-    source_error("test.lemma", code, "duplicate member value");
+    source_error("test.lemma", code, "Property 'value' is already declared.");
 }
 
 #[test]
@@ -188,7 +202,7 @@ data line2: 1
 data line3: 2
 data line4: 3
 data line4: 4"#;
-    source_error("test.lemma", code, "duplicate member line4");
+    source_error("test.lemma", code, "Property 'line4' is already declared.");
 }
 
 #[test]
@@ -198,7 +212,11 @@ fn test_duplicate_detected_from_database_source() {
         data amount: 1000
         data amount: 2000
     "#;
-    source_error("db://contracts/123", code, "duplicate member amount");
+    source_error(
+        "db://contracts/123",
+        code,
+        "Property 'amount' is already declared.",
+    );
 }
 
 #[test]
@@ -228,7 +246,9 @@ fn test_multiple_error_phases_reported_together() {
     let messages = errors
         .iter()
         .map(|error| match error {
-            Error::Source { at, message } => {
+            Error::Source(issue) => {
+                let at = issue.source.as_ref().unwrap();
+                let message = &issue.message;
                 assert_eq!(at.file, "pricing.lemma");
                 message.as_str()
             }
@@ -238,8 +258,8 @@ fn test_multiple_error_phases_reported_together() {
     assert_eq!(
         messages,
         [
-            "branch result differs from the rule type",
-            "pricing lacks non_existent_rule required by pricing"
+            "The branch returns a different data type from the rule.",
+            "Spec 'pricing' has no property 'non_existent_rule'."
         ]
     );
 }
@@ -251,7 +271,11 @@ spec app
 uses z: no_such_dep
 rule r: 1
 "#;
-    source_error("t.lemma", code, "unknown spec no_such_dep required by app");
+    source_error(
+        "t.lemma",
+        code,
+        "Spec 'app' requires the unknown spec 'no_such_dep'.",
+    );
 }
 
 #[test]
@@ -269,7 +293,7 @@ data x: 1
         panic!("{err:?}")
     };
     assert_eq!(at.file, "gap.lemma");
-    assert_eq!(message,"'app' depends on 'dep', but 'app' has no effective date and the first 'dep' starts at 2025-12-01");
+    assert_eq!(message,"'app' depends on 'dep', but 'app' has no effective date and the first 'dep' starts at 2025-12-01.");
 }
 
 #[test]

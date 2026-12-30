@@ -38,7 +38,7 @@ total = Lemma.Response.from_map(raw).results["total"]
 %{"name" => "total", "graph" => graph} = total.explanation
 ```
 
-The target requires a spec name. Add `book: "sales"` for a named book and `effective: "2026-03-01"` to select a version by date. Omitting `:rules` evaluates all rules. Each evaluation takes independent inputs. `now` is required: the moment of the calculation. Use `DateTime.to_iso8601(DateTime.utc_now())` for the current moment.
+The target requires a spec name. Add `book: "sales"` for a named book and `effective: "2026-03-01"` to select a version by date. Omitting `:rules` evaluates all rules. An empty list or a blank rule name gives an `invalid_argument` diagnostic. For `unknown_rule` and `unknown_input`, check `details.path` and the optional `details.suggestion`. Each evaluation takes independent inputs. `now` is required: the moment of the calculation. Use `DateTime.to_iso8601(DateTime.utc_now())` for the current moment.
 
 Use integers, decimal strings, booleans and single-unit maps such as `%{"eur" => "12.50"}`. Lists accept values or maps for individual rows. Use `"items.2.price"` to address the second row's price. An omitted or `nil` field supplies no value. A float, a `nil` list item or an attempt to override a field sealed by `with` produces a request error.
 
@@ -55,11 +55,13 @@ Missing inputs and violations are part of the evaluation result.
   response["results"]["total"]["violations"]
 ```
 
-Invalid source, selection or input returns `{:error, diagnostic}`. Loading and installation return a list of diagnostics. Use `Lemma.EngineError.from_map/1` for typed access to each diagnostic.
+For `Lemma.Mcp` calls, match `{:error, :diagnostics, diagnostics}`. Each item in the list is a map with string keys.
+
+Engine failures return `{:error, diagnostics}`. The list contains one map per problem. Use `Lemma.EngineError.from_map/1` for typed access to `code`, `message`, `source` and code-specific `details`.
 
 ## Manage documents
 
-`Lemma.load/2` accepts inline text, a list of `{label, text}` pairs in caller order or a map in lexicographic label order. Each label identifies one document, including all its spec versions. If a batch fails, the engine keeps its original documents.
+`Lemma.load/2` accepts inline text, a list of `{label, text}` pairs in caller order or a map in lexicographic label order. Each label identifies one document, including all its spec versions. If a batch fails, the engine keeps its original documents. A repeated label gives `duplicate_document` with the label in `details.path`.
 
 ```elixir
 {:ok, groups} = Lemma.specs(engine)

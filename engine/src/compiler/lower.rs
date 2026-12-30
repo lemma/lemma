@@ -19,6 +19,7 @@ use crate::runtime::{
     },
 };
 use crate::runtime::{Artifact, Span};
+use crate::DiagnosticKind as Code;
 use std::collections::BTreeMap;
 
 pub(crate) mod branch_units;
@@ -248,6 +249,7 @@ fn check_constraints(
     if constraints(first).ne(constraints(other)) {
         let name = &scopes[first.0].spec.data[first.1].reference.name;
         return Err(error(
+            Code::IncompatibleVersions,
             at,
             format!(
                 "{} requires common constraints on {name} across {} and {}",
@@ -479,6 +481,7 @@ fn list_field(
         + usize::from(resolves(scopes, d, reference));
     if count > 1 {
         return Err(error(
+            Code::AmbiguousProperty,
             at,
             format!("qualify ambiguous row field {reference}"),
         ));
@@ -552,7 +555,11 @@ fn row_field(
         context = binding.parent;
     }
     if ambiguous {
-        return Err(error(at, format!("qualify ambiguous row field {head}")));
+        return Err(error(
+            Code::AmbiguousProperty,
+            at,
+            format!("qualify ambiguous row field {head}"),
+        ));
     }
     Ok(found)
 }
@@ -656,7 +663,11 @@ fn input_type(base: &ParentType, at: &Span) -> Result<Elem, Error> {
         ParentType::Primitive {
             primitive: PrimitiveKind::Date | PrimitiveKind::Time,
         } => Ok(dates::duration()),
-        _ => Err(error(at, "unsupported input type")),
+        _ => Err(error(
+            Code::IncompatibleDataTypes,
+            at,
+            "unsupported input data type",
+        )),
     }
 }
 impl Graph {
@@ -718,7 +729,13 @@ impl Graph {
                     .insert(id, Format::Time(t.timezone.clone()).into());
                 return Ok(id);
             }
-            ParsedValue::Range(..) => return Err(error(at, "a range endpoint must be a scalar")),
+            ParsedValue::Range(..) => {
+                return Err(error(
+                    Code::InvalidRange,
+                    at,
+                    "a range endpoint must be a scalar",
+                ))
+            }
             ParsedValue::Boolean(v) => return Ok(self.push(at, Form::Boolean(v.into()), vec![])),
             ParsedValue::Text(v) => {
                 return Ok(self.push(at, Form::Text(v.chars().map(u32::from).collect()), vec![]))
@@ -738,7 +755,11 @@ impl Graph {
                     let crate::runtime::math::rationals::Exact::Value(q) =
                         crate::runtime::math::rationals::divide(&magnitude, &factor)
                     else {
-                        return Err(error(at, "the ratio exceeds the exact limit of 32768 bits"));
+                        return Err(error(
+                            Code::ExactLimit,
+                            at,
+                            "the ratio exceeds the exact limit of 32768 bits",
+                        ));
                     };
                     let value = self.push(at, Form::Number(q), vec![]);
                     let id = self.push(at, Form::Primitive(Op::ToRatio), vec![value]);
@@ -783,7 +804,11 @@ impl Graph {
         }
         if r.name == "now" {
             if !r.segments.is_empty() {
-                return Err(error(at, "use bare now instead of std.now"));
+                return Err(error(
+                    Code::InvalidImport,
+                    at,
+                    "use bare now instead of std.now",
+                ));
             }
             return Ok(self.clock(scopes, d, at));
         }
@@ -827,6 +852,7 @@ impl Graph {
                         break;
                     } else {
                         return Err(error(
+                            Code::InvalidImport,
                             at,
                             format!("expected a statically selected import at {part}"),
                         ));
@@ -946,12 +972,14 @@ impl Graph {
             .is_some_and(|open| !open.contains(&label))
         {
             return Err(error(
+                Code::InvalidRow,
                 at,
-                format!("the open row cannot read configured member {name}"),
+                format!("The open row cannot read configured property '{name}'."),
             ));
         }
         if scope.recursive_template == Some(label) {
             return Err(error(
+                Code::InvalidRow,
                 at,
                 format!("{name} configures recursive rows and is not an instance"),
             ));
@@ -999,10 +1027,25 @@ impl Graph {
         let caller = &scopes[d];
         for (position, name) in r.segments.iter().chain([&r.name]).enumerate() {
             let scope = &scopes[d];
-            let &label = scope
-                .labels
-                .get(name.as_str())
-                .ok_or_else(|| scope.missing(caller, name, at))?;
+            let &label = scope.labels.get(name.as_str()).ok_or_else(|| {
+                let mut issue = scope.missing_property(caller, name, at);
+                if base.is_none()
+                    && r.segments.is_empty()
+                    && at.end - at.start == name.len()
+                    && name.chars().count() >= 3
+                {
+                    let candidates = super::resolve::properties(scope.spec)
+                        .filter(|(_, loc)| {
+                            let site = span(loc);
+                            site.file != at.file || site.end <= at.start || at.end <= site.start
+                        })
+                        .map(|(name, _)| name.as_str());
+                    if let Some(candidate) = string_distance::closest_name(name, candidates) {
+                        issue.suggest_name(name, candidate, true);
+                    }
+                }
+                Error::from(issue)
+            })?;
             let (id, label) = self.member_of(scopes, d, label, name, at, base)?;
             if let Some(versions) = scope.alternatives.get(&label) {
                 if position == r.segments.len() {
@@ -1011,6 +1054,7 @@ impl Graph {
                 if let Some(rule) = self.history_rules.get(&d) {
                     if r.segments.len() != position + 1 || &r.name != rule {
                         return Err(error(
+                            Code::InvalidHistory,
                             at,
                             format!(
                                 "this history follows {rule}; use a separate history for {}",
@@ -1031,7 +1075,11 @@ impl Graph {
                 continue;
             }
             let Some(rows) = scope.row_results.get(&label) else {
-                return Err(error(at, format!("{name} is not a spec instance")));
+                return Err(error(
+                    Code::InvalidImport,
+                    at,
+                    format!("{name} is not a spec instance"),
+                ));
             };
             match definitions(scopes, rows)[..] {
                 [next] => d = next,
@@ -1112,6 +1160,7 @@ impl Graph {
                 .filter(|l| scope.children.contains_key(l))
             else {
                 return Err(error(
+                    Code::InvalidImport,
                     at,
                     format!("expected an imported instance at {segment}"),
                 ));
@@ -1121,25 +1170,19 @@ impl Graph {
         }
         let target = &scopes[child];
         let name = path.name.as_str();
-        let &label = target.labels.get(name).ok_or_else(|| {
-            let inputs = target.spec.data.iter().filter_map(|data| {
-                matches!(data.value, DataValue::Definition { .. })
-                    .then_some(data.reference.name.as_str())
-            });
-            let mut message = format!("unknown input {name}");
-            if target.effective.is_some() {
-                message.push_str(&format!(" on {}", target.identity()));
-            }
-            if let Some(key) = string_distance::closest_name(name, inputs) {
-                message.push_str(&format!(". Did you mean `{key}`?"));
-            }
-            error(at, message)
-        })?;
+        let &label = target
+            .labels
+            .get(name)
+            .ok_or_else(|| target.missing_input(name, at))?;
         if !matches!(
             target.spec.data.get(label).map(|d| &d.value),
             Some(DataValue::Definition { .. })
         ) {
-            return Err(error(at, format!("{name} is not a scalar input")));
+            return Err(error(
+                Code::InvalidBinding,
+                at,
+                format!("{name} is not a scalar input"),
+            ));
         }
         if target.global_alias.is_some()
             && entry != child
@@ -1154,7 +1197,11 @@ impl Graph {
                     && scopes[d].global_alias == target.global_alias
                     && std::ptr::eq(scopes[d].spec, target.spec)
             }) {
-                return Err(error(at, format!("duplicate binding for {name}")));
+                return Err(error(
+                    Code::DuplicateBinding,
+                    at,
+                    format!("duplicate binding for {name}"),
+                ));
             }
             self.book_bindings.insert((entry, child, label), arg);
             return Ok((child, label));
@@ -1169,7 +1216,11 @@ impl Graph {
             || self.local_amounts.contains_key(&(child, label))
             || self.bindings.insert((child, label), arg).is_some()
         {
-            return Err(error(at, format!("duplicate binding for {name}")));
+            return Err(error(
+                Code::DuplicateBinding,
+                at,
+                format!("duplicate binding for {name}"),
+            ));
         }
         if target.storage.is_some() {
             self.local_bindings.insert((child, label));
@@ -1237,7 +1288,11 @@ impl Graph {
                 .get(segment.as_str())
                 .and_then(|label| Some((label, scope.children.get(label)?)))
             else {
-                return Err(error(at, format!("unknown row import {segment}")));
+                return Err(error(
+                    Code::InvalidImport,
+                    at,
+                    format!("unknown row import {segment}"),
+                ));
             };
             route.push(((owner, field), child));
             owner = child;
@@ -1248,7 +1303,11 @@ impl Graph {
                 Some(DataValue::Definition { .. })
             )
         }) else {
-            return Err(error(at, format!("expected an open row field {path}")));
+            return Err(error(
+                Code::InvalidRow,
+                at,
+                format!("expected an open row field {path}"),
+            ));
         };
         let key = (owner, member);
         if let Some(&((root, port), flag)) = self.row_assignments.get(&key) {
@@ -1368,19 +1427,30 @@ impl Graph {
             let name = &binding.path.name;
             let Some(label) = scope.row_input(&binding.path) else {
                 return Err(error(
+                    Code::InvalidBinding,
                     &at,
                     format!("expected a direct data binding for {name}"),
                 ));
             };
             if !assigned.insert(label) {
-                return Err(error(&at, format!("duplicate binding for {name}")));
+                return Err(error(
+                    Code::DuplicateBinding,
+                    &at,
+                    format!("duplicate binding for {name}"),
+                ));
             }
             let arg = match &binding.rhs {
                 UsesBindingRhs::Literal(v) => self.literal(scopes, d, v, &at)?,
                 UsesBindingRhs::References { targets } if targets.len() == 1 => {
                     self.reference(scopes, d, &targets[0], &at)?
                 }
-                _ => return Err(error(&at, "a scalar binding requires one value")),
+                _ => {
+                    return Err(error(
+                        Code::InvalidBinding,
+                        &at,
+                        "a scalar binding requires one value",
+                    ))
+                }
             };
             let source = self.row_source(scopes, d, arg);
             for (&list, &row) in &scope.rows {
@@ -1420,10 +1490,14 @@ impl Graph {
             *parent_scope
                 .children
                 .get(&alias)
-                .ok_or_else(|| error(at, "expected a fixed row definition"))?
+                .ok_or_else(|| error(Code::InvalidRow, at, "expected a fixed row definition"))?
         };
         if !std::ptr::eq(scopes[definition].spec, scopes[row].spec) {
-            return Err(error(at, "row must be a use of the list element spec"));
+            return Err(error(
+                Code::InvalidRow,
+                at,
+                "row must be a use of the list element spec",
+            ));
         }
         let DataValue::Import { bindings, .. } = &parent_scope.spec.data[alias].value else {
             unreachable!("BUG: a named use is an import")
@@ -1463,10 +1537,9 @@ impl Graph {
         {
             let (label, marker) = if path.segments.is_empty() {
                 (
-                    *scopes[row]
-                        .labels
-                        .get(path.name.as_str())
-                        .ok_or_else(|| error(at, "expected a direct row binding"))?,
+                    *scopes[row].labels.get(path.name.as_str()).ok_or_else(|| {
+                        error(Code::InvalidBinding, at, "expected a direct row binding")
+                    })?,
                     None,
                 )
             } else {
@@ -1490,6 +1563,7 @@ impl Graph {
                     .is_some_and(|open| !open.contains(&label))
             {
                 return Err(error(
+                    Code::DuplicateBinding,
                     at,
                     format!(
                         "a value is filled once: {} is already bound by the list template",
@@ -1730,6 +1804,7 @@ impl Graph {
             let at = span(&binding.source_location);
             let Some(label) = scope.row_input(&binding.path) else {
                 return Err(error(
+                    Code::InvalidBinding,
                     &at,
                     format!("expected a direct data binding for {}", binding.path.name),
                 ));
@@ -1770,7 +1845,7 @@ impl Graph {
                                     .is_some_and(|open| !open.contains(&member))
                         })
                     {
-                        return Err(error(
+                        return Err(error(Code::InvalidBinding,
                             &at,
                             format!("{target} can depend on a list template and cannot fill the rows of a written row"),
                         ));
@@ -1781,7 +1856,13 @@ impl Graph {
                         self.path(scopes, owner, target, &at, Some(around.instance))?
                     }
                 }
-                _ => return Err(error(&at, "a scalar binding requires one value")),
+                _ => {
+                    return Err(error(
+                        Code::InvalidBinding,
+                        &at,
+                        "a scalar binding requires one value",
+                    ))
+                }
             };
             self.arguments.push(((row, label), value));
             values.push((label, value));
@@ -1823,7 +1904,7 @@ impl Graph {
         let list = self.push(at, Form::Items(Elem::Inst(vec![row])), items);
         if self.numbered.fixed(destination) || self.copied_lists.insert(destination, list).is_some()
         {
-            return Err(error(at, "duplicate list binding"));
+            return Err(error(Code::DuplicateBinding, at, "duplicate list binding"));
         }
         Ok(true)
     }
@@ -2032,6 +2113,7 @@ impl Graph {
                 }
                 if fixed.iter().any(|label| labels.contains(label)) {
                     return Err(error(
+                        Code::DuplicateBinding,
                         at,
                         "a value is filled once: duplicate row and template binding",
                     ));
@@ -2142,7 +2224,11 @@ impl Graph {
                     for b in bindings {
                         let at = span(&b.source_location);
                         if !assigned.insert(b.path.to_string()) {
-                            return Err(error(&at, "duplicate row assignment"));
+                            return Err(error(
+                                Code::DuplicateBinding,
+                                &at,
+                                "duplicate row assignment",
+                            ));
                         }
                         let template = [
                             &scope.templates,
@@ -2161,6 +2247,7 @@ impl Graph {
                             })
                         {
                             return Err(error(
+                                Code::DuplicateBinding,
                                 &at,
                                 format!(
                                     "a value is filled once: {} is bound by the list template",
@@ -2224,6 +2311,7 @@ impl Graph {
                                     .is_none_or(|open| open.contains(&l))
                         }) else {
                             row_errors.push(error(
+                                Code::InvalidRow,
                                 &at,
                                 format!("expected an open row field {}", b.path.name),
                             ));
@@ -2276,6 +2364,7 @@ impl Graph {
                             self.row_arguments(scopes, (d, row, id), template, false, None, site)?;
                         if fixed.iter().any(|label| labels.contains(label)) {
                             return Err(error(
+                                Code::DuplicateBinding,
                                 site,
                                 "a value is filled once: duplicate row and template binding",
                             ));
@@ -2370,6 +2459,7 @@ impl Graph {
                             Command::Add => {}
                             _ => {
                                 return Err(error(
+                                    Code::InvalidList,
                                     &span(&c.source_location),
                                     "invalid constraint on a list",
                                 ))
@@ -2378,7 +2468,11 @@ impl Graph {
                         let site = span(&c.source_location);
                         for arg in &c.args {
                             let crate::compiler::parsing::CommandArg::Literal(v) = arg else {
-                                return Err(error(&site, "expected a list literal"));
+                                return Err(error(
+                                    Code::InvalidList,
+                                    &site,
+                                    "expected a list literal",
+                                ));
                             };
                             values.push(self.literal(scopes, d, v, &site)?);
                         }
@@ -2386,6 +2480,7 @@ impl Graph {
                     if let Some(body) = list {
                         if body.key.is_some() || !body.option_rows.is_empty() {
                             return Err(error(
+                                Code::InvalidList,
                                 &at,
                                 "expected an unkeyed value list without options",
                             ));
@@ -2396,7 +2491,7 @@ impl Graph {
                                 source_location,
                             } = row
                             else {
-                                return Err(error(&at, "expected list values"));
+                                return Err(error(Code::InvalidList, &at, "expected list values"));
                             };
                             let site = span(source_location);
                             for v in items {
@@ -2432,7 +2527,13 @@ impl Graph {
                 let ty = match base {
                     Some(base) => Some(self.field_type(scopes, source, Some(field), base, &at)?.0),
                     None if value.is_some() => None,
-                    _ => return Err(error(&at, "unsupported input type")),
+                    _ => {
+                        return Err(error(
+                            Code::IncompatibleDataTypes,
+                            &at,
+                            "unsupported input data type",
+                        ))
+                    }
                 };
                 let fallback = if scope.selection_storage && ty.is_some() {
                     None
@@ -2483,6 +2584,7 @@ impl Graph {
                         assigned.insert((&b.path.segments, &b.path.name), source.clone())
                     {
                         return Err(error(
+                            Code::DuplicateBinding,
                             &source,
                             format!(
                                 "duplicate binding for {} (previously bound at {}:{}..{})",
@@ -2589,7 +2691,13 @@ impl Graph {
                                 None => value,
                             }
                         }
-                        _ => return Err(error(&source, "a scalar binding requires one value")),
+                        _ => {
+                            return Err(error(
+                                Code::InvalidBinding,
+                                &source,
+                                "a scalar binding requires one value",
+                            ))
+                        }
                     };
                     values.push((&b.path, arg, source));
                 }
@@ -2629,9 +2737,11 @@ impl Graph {
                     apply,
                 )
             }
-            DataValue::Definition { .. } => {
-                Err(error(&at, "expected a list type for written rows"))
-            }
+            DataValue::Definition { .. } => Err(error(
+                Code::InvalidList,
+                &at,
+                "Declare a list before adding rows.",
+            )),
             DataValue::ImportList { .. } => unreachable!("BUG: a use names one spec"),
         }
     }
@@ -3287,6 +3397,7 @@ impl Graph {
                                     .or_else(|| self.extra.get(owner)?.get(input))
                                     .expect("BUG: unbound input has a declaration");
                                 return Err(error(
+                                    Code::InvalidBinding,
                                     &self.nodes[*root].at,
                                     format!("{name} leaves {field} open"),
                                 ));
@@ -3421,11 +3532,11 @@ impl Graph {
                         reference.name.as_str()
                     }
                     ExpressionKind::ListType { .. } | ExpressionKind::List => rule,
-                    _ => return Err(error(at, "expected a row list")),
+                    _ => return Err(error(Code::InvalidList, at, "expected a row list")),
                 };
                 let rows = known_instances(&mut lists, &binders, context, *list, at)?
                     .filter(|found| found.list && !found.rows.is_empty())
-                    .ok_or_else(|| error(at, "expected a list of instances"))?
+                    .ok_or_else(|| error(Code::InvalidList, at, "expected a list of instances"))?
                     .rows;
                 Some((rows, name))
             } else {
@@ -3481,9 +3592,9 @@ impl Graph {
                         .map(|found| found.rows)
                         .filter(|rows| !rows.is_empty())
                         .ok_or_else(|| {
-                            error(
+                            error(Code::InvalidList,
                                 at,
-                                "`spec list` holds the instances that it names, as in `spec list -> add alpha, beta`. Write the type for any other list, as in `number list`",
+                                "`spec list` holds the instances that it names, as in `spec list -> add alpha, beta`. For other lists, specify the data type of the elements, as in `number list`",
                             )
                         })?;
                     let rows = definitions(scopes, &rows);
@@ -3505,6 +3616,7 @@ impl Graph {
                                     {
                                         if selected.is_some() {
                                             return Err(error(
+                                                Code::AmbiguousUnit,
                                                 at,
                                                 format!("ambiguous row unit {unit_name}"),
                                             ));
@@ -3605,13 +3717,21 @@ impl Graph {
                             target @ (crate::compiler::parsing::ConversionTypeKind::Date
                             | crate::compiler::parsing::ConversionTypeKind::Boolean
                             | crate::compiler::parsing::ConversionTypeKind::Measure),
-                        ) => return Err(error(at, format!("cannot convert a value to {target}"))),
+                        ) => {
+                            return Err(error(
+                                Code::InvalidConversion,
+                                at,
+                                format!("cannot convert a value to {target}"),
+                            ))
+                        }
                     }
                 }
                 ExpressionKind::ImplicitRowValue => {
                     let index = contexts[i.index()]
                         .filter(|&j| binders[j].row.is_none())
-                        .ok_or_else(|| error(at, "expected a value list predicate"))?;
+                        .ok_or_else(|| {
+                            error(Code::InvalidList, at, "expected a value list predicate")
+                        })?;
                     self.push(at, Form::Binder(ids[binders[index].operand], 0), vec![])
                 }
                 ExpressionKind::ResultIsVeto(operand) => {
@@ -3628,6 +3748,7 @@ impl Graph {
                                 if let Some(local) = self.local_amount(row, alias, v) {
                                     if receiver.is_some() {
                                         return Err(error(
+                                            Code::AmbiguousUnit,
                                             at,
                                             format!("qualify ambiguous row unit {name}"),
                                         ));
@@ -3788,7 +3909,7 @@ impl Graph {
                                 .as_ref()
                                 .is_some_and(|found| instances::mixed(scopes, &found.rows))
                             {
-                                return Err(error(at, "A typed list takes rows of one spec. Write `spec list` to combine instances of different specs."));
+                                return Err(error(Code::InvalidList, at, "A typed list takes rows of one spec. Write `spec list` to combine instances of different specs."));
                             }
                             let keyed = result.is_some_and(|found| {
                                 found.rows.iter().any(|&row| !scopes[row].fields.is_empty())
@@ -3884,7 +4005,11 @@ impl Graph {
                             .and_then(|found| found.rows.first().copied())
                             .filter(|&row| !scopes[row].fields.is_empty())
                             .ok_or_else(|| {
-                                error(at, "expected a local list of instances for a key")
+                                error(
+                                    Code::InvalidList,
+                                    at,
+                                    "expected a local list of instances for a key",
+                                )
                             })?;
                             views.insert(i);
                             let checked = self.check_unique(at, &scopes[row].fields, row, operand);
@@ -3900,9 +4025,15 @@ impl Graph {
                                 let Instances { rows, keyed, .. } =
                                     known_instances(&mut lists, &binders, context, start, at)?
                                         .filter(|found| found.list)
-                                        .ok_or_else(|| error(at, "expected a list of instances"))?;
+                                        .ok_or_else(|| {
+                                            error(
+                                                Code::InvalidList,
+                                                at,
+                                                "expected a list of instances",
+                                            )
+                                        })?;
                                 if rows.is_empty() || instances::mixed(scopes, &rows) {
-                                    return Err(error(
+                                    return Err(error(Code::InvalidRow,
                                         at,
                                         "a row of values needs the spec that it fills. Start the list with that spec, as in `alpha list`, or name an instance",
                                     ));
@@ -3989,15 +4120,17 @@ impl Graph {
                                         })
                                     else {
                                         return Err(error(
+                                            Code::InvalidRow,
                                             at,
                                             format!("expected an open row field {}", field.name),
                                         ));
                                     };
                                     if labels[..sealed].contains(&label) {
-                                        return Err(error(at,format!("a value is filled once: {} is bound by the list template", field.name)));
+                                        return Err(error(Code::DuplicateBinding, at,format!("a value is filled once: {} is bound by the list template", field.name)));
                                     }
                                     if labels.contains(&label) {
                                         return Err(error(
+                                            Code::DuplicateBinding,
                                             at,
                                             format!("duplicate row field {}", field.name),
                                         ));
@@ -4100,7 +4233,11 @@ impl Graph {
                                 target.filter(|&row| is_view || !scopes[row].fields.is_empty())
                             else {
                                 let [key] = keys.as_slice() else {
-                                    return Err(error(at, "numbered find requires one position"));
+                                    return Err(error(
+                                        Code::InvalidListKey,
+                                        at,
+                                        "numbered find requires one position",
+                                    ));
                                 };
                                 let n = ids[key.index()];
                                 let one = self.push(
@@ -4138,6 +4275,7 @@ impl Graph {
                             let fields = &scopes[row].fields;
                             if fields.len() != keys.len() {
                                 return Err(error(
+                                    Code::InvalidListKey,
                                     at,
                                     "find requires one argument per declared key field",
                                 ));
@@ -4178,12 +4316,18 @@ impl Graph {
                 }
                 ExpressionKind::Member { base, path } => {
                     if !row_lists.contains_key(base) {
-                        return Err(error(at, "expected a selected row"));
+                        return Err(error(Code::InvalidRow, at, "expected a selected row"));
                     }
                     let rows =
                         known_instances(&mut lists, &binders, contexts[i.index()], *base, at)?
                             .filter(|found| !found.list)
-                            .ok_or_else(|| error(at, "member access requires a list of instances"))?
+                            .ok_or_else(|| {
+                                error(
+                                    Code::InvalidList,
+                                    at,
+                                    "Reading a property requires a list of spec instances.",
+                                )
+                            })?
                             .rows;
                     self.read(scopes, d, &rows, path, at, ids[base.index()])?
                 }
@@ -4296,12 +4440,14 @@ impl Graph {
                                 ParsedValue::Number(_) | ParsedValue::NumberWithUnit(..),
                             ) => {
                                 return Err(error(
+                                    Code::InvalidRounding,
                                     &self.nodes[ids[step.index()]].at,
                                     "the rounding step must be greater than zero",
                                 ))
                             }
                             _ => {
                                 return Err(error(
+                                    Code::InvalidRounding,
                                     &self.nodes[ids[step.index()]].at,
                                     "the rounding step must be a literal",
                                 ))
@@ -4367,6 +4513,7 @@ impl Graph {
                 }
                 ExpressionKind::Veto(..) => {
                     return Err(error(
+                        Code::UnresolvedDataType,
                         at,
                         "a veto needs a typed value in another branch of the rule",
                     ))

@@ -3,6 +3,7 @@ use super::{error, span, Error, Form, Graph, Op, ParsedValue, Scope};
 use crate::compiler::parsing::{
     CommandArg, Constraint, DataValue, LogicalConnective, TypeConstraintCommand as Command,
 };
+use crate::DiagnosticKind as Code;
 use std::collections::BTreeMap;
 
 pub(super) fn calendar_input(elem: &super::Elem) -> bool {
@@ -223,12 +224,13 @@ impl Graph {
             }
             if let (Some((a, _, min)), Some((b, _, max))) = (lower, upper) {
                 if greater(&mut heap, a.value, b.value) {
-                    return Err(error(&self.nodes[id].at, format!("Type '{name}' has invalid range: minimum {min} is greater than maximum {max}")));
+                    return Err(error(Code::InvalidRange, &self.nodes[id].at, format!("Invalid range for '{name}': minimum {min} is greater than maximum {max}")));
                 }
                 if a.value == b.value && (a.strict || b.strict) {
                     return Err(error(
+                        Code::InvalidRange,
                         &self.nodes[id].at,
-                        format!("Type '{name}' has no values between its bounds"),
+                        format!("No values satisfy the bounds for '{name}'."),
                     ));
                 }
             }
@@ -250,6 +252,7 @@ impl Graph {
             };
             if !allowed.is_empty() && !allowed.contains(&value) {
                 return Err(error(
+                    Code::ConstraintViolation,
                     &self.nodes[id].at,
                     format!("{source} is outside the allowed options for {name}"),
                 ));
@@ -261,6 +264,7 @@ impl Graph {
                 {
                     if lengths.iter().any(|&bound| length != bound) {
                         return Err(error(
+                            Code::ConstraintViolation,
                             &self.nodes[id].at,
                             format!("{source} violates the length constraint for {name}"),
                         ));
@@ -276,6 +280,7 @@ impl Graph {
                 };
                 if bound.excludes(&mut heap, value, is_lower) {
                     return Err(error(
+                        Code::ConstraintViolation,
                         &self.nodes[id].at,
                         format!("{source} violates the {command} constraint"),
                     ));
@@ -324,6 +329,7 @@ impl Graph {
                 }
                 .ok_or_else(|| {
                     error(
+                        Code::InvalidConstraint,
                         &span(&c.source_location),
                         format!(
                             "list {} requires a whole number from 0 to {}",
@@ -342,6 +348,7 @@ impl Graph {
                 if let (Some((min, _)), Some((max, _))) = (lower, upper) {
                     if min > max {
                         return Err(error(
+                            Code::InvalidConstraint,
                             &span(&c.source_location),
                             format!("list minimum {min} is greater than maximum {max}"),
                         ));
@@ -401,6 +408,7 @@ impl Graph {
                     ) && !seen.insert(command.command)
                     {
                         return Err(error(
+                            Code::InvalidConstraint,
                             &span(&command.source_location),
                             format!("duplicate {} constraint", command.command),
                         ));
@@ -569,10 +577,18 @@ impl Graph {
                     literal @ (ParsedValue::Number(n) | ParsedValue::NumberWithUnit(n, _)),
                 )] = c.args.as_slice()
                 else {
-                    return Err(error(&site, "the precision step must be a number"));
+                    return Err(error(
+                        Code::InvalidPrecision,
+                        &site,
+                        "the precision step must be a number",
+                    ));
                 };
                 if n.is_sign_negative() || n.is_zero() {
-                    return Err(error(&site, "the precision step must be greater than zero"));
+                    return Err(error(
+                        Code::InvalidPrecision,
+                        &site,
+                        "the precision step must be greater than zero",
+                    ));
                 }
                 let source = selection.map_or(d, |case| case.version(scopes));
                 let imported = self
@@ -685,7 +701,11 @@ impl Graph {
                             .get(name.as_str())
                             .filter(|&&id| id >= scope.spec.data.len())
                             .ok_or_else(|| {
-                                error(&site, format!("options requires a list rule named {name}"))
+                                error(
+                                    Code::InvalidConstraint,
+                                    &site,
+                                    format!("options requires a list rule named {name}"),
+                                )
                             })?;
                         let choices = self.choices.entry((d, l)).or_default();
                         choices.selected |= selection.is_some();
@@ -725,16 +745,25 @@ impl Graph {
                         let CommandArg::Literal(v) = arg else {
                             if command == Command::Options {
                                 return Err(error(
+                                    Code::InvalidConstraint,
                                     &site,
                                     "options requires either a list rule or literal values",
                                 ));
                             }
-                            return Err(error(&site, "expected a literal constraint argument"));
+                            return Err(error(
+                                Code::InvalidConstraint,
+                                &site,
+                                "expected a literal constraint argument",
+                            ));
                         };
                         if matches!(command, Command::Option | Command::Options)
                             && !literals.insert(v)
                         {
-                            return Err(error(&site, "duplicate option literal"));
+                            return Err(error(
+                                Code::DuplicateOption,
+                                &site,
+                                "duplicate option literal",
+                            ));
                         }
                         if matches!(command, Command::Option | Command::Options) {
                             let choices = self.choices.entry((d, l)).or_default();
@@ -803,7 +832,11 @@ impl Graph {
                             ));
                         }
                         (Command::Lower | Command::Upper, _) if !range => {
-                            return Err(error(&site, "lower and upper require a range input"));
+                            return Err(error(
+                                Code::InvalidConstraint,
+                                &site,
+                                "lower and upper require a range input",
+                            ));
                         }
                         (
                             Command::Minimum | Command::Maximum | Command::Above | Command::Below,
@@ -835,12 +868,20 @@ impl Graph {
                         }
                         (Command::Length, [bound]) => {
                             let Form::Number(ref q) = self.nodes[*bound].form else {
-                                return Err(error(&site, "expected a whole nonnegative number"));
+                                return Err(error(
+                                    Code::InvalidConstraint,
+                                    &site,
+                                    "expected a whole nonnegative number",
+                                ));
                             };
                             crate::runtime::math::rationals::small_integer(q)
                                 .and_then(|n| u32::try_from(n).ok())
                                 .ok_or_else(|| {
-                                    error(&site, "expected a whole nonnegative number")
+                                    error(
+                                        Code::InvalidConstraint,
+                                        &site,
+                                        "expected a whole nonnegative number",
+                                    )
                                 })?;
                             if selection.is_none() {
                                 scalar_bounds.push((command, *bound, &c.args[0]));
@@ -868,7 +909,13 @@ impl Graph {
                             }
                             options.extend(args);
                         }
-                        _ => return Err(error(&site, "unsupported constraint or argument count")),
+                        _ => {
+                            return Err(error(
+                                Code::InvalidConstraint,
+                                &site,
+                                "unsupported constraint or argument count",
+                            ))
+                        }
                     }
                     if matches!(
                         command,

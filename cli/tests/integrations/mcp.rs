@@ -1033,7 +1033,11 @@ fn test_mcp_show_missing_spec() {
     let result = &responses[1]["result"];
     assert_eq!(result["isError"], true, "missing spec must be isError");
     let text = result["content"][0]["text"].as_str().expect("diagnostics");
-    let diagnostics: serde_json::Value = serde_json::from_str(text).expect("EngineError JSON");
+    let diagnostics = &result["structuredContent"]["diagnostics"];
+    assert!(
+        text.contains(diagnostics[0]["message"].as_str().unwrap()),
+        "{result}"
+    );
     assert!(diagnostics.is_array() && !diagnostics.as_array().unwrap().is_empty());
 }
 
@@ -1132,7 +1136,11 @@ fn test_mcp_evaluate_missing_spec() {
     let text = result["content"][0]["text"]
         .as_str()
         .expect("diagnostics text");
-    let diagnostics: serde_json::Value = serde_json::from_str(text).expect("EngineError JSON");
+    let diagnostics = &result["structuredContent"]["diagnostics"];
+    assert!(
+        text.contains(diagnostics[0]["message"].as_str().unwrap()),
+        "{result}"
+    );
     assert!(diagnostics.is_array() && !diagnostics.as_array().unwrap().is_empty());
 }
 
@@ -1162,11 +1170,7 @@ fn test_mcp_evaluate_empty_spec_name() {
         error.is_object(),
         "Should return an error for empty spec name"
     );
-    assert!(
-        error["message"].as_str().unwrap().contains("empty"),
-        "Error should mention empty, got: {}",
-        error["message"]
-    );
+    assert_eq!(error["message"], "Expected a spec name.");
 }
 
 #[test]
@@ -1990,8 +1994,11 @@ fn test_mcp_add_spec_invalid_code() {
     let text = result["content"][0]["text"]
         .as_str()
         .expect("diagnostics text");
-    let diagnostics: serde_json::Value =
-        serde_json::from_str(text).expect("diagnostics should be JSON");
+    let diagnostics = &result["structuredContent"]["diagnostics"];
+    assert!(
+        text.contains(diagnostics[0]["message"].as_str().unwrap()),
+        "{result}"
+    );
     assert!(
         diagnostics.as_array().is_some_and(|a| !a.is_empty()),
         "Should return at least one diagnostic, got: {text}"
@@ -3000,7 +3007,11 @@ fn test_mcp_source_missing_spec() {
     let result = &responses[1]["result"];
     assert_eq!(result["isError"], true, "missing spec must be isError");
     let text = result["content"][0]["text"].as_str().expect("diagnostics");
-    let diagnostics: serde_json::Value = serde_json::from_str(text).expect("EngineError JSON");
+    let diagnostics = &result["structuredContent"]["diagnostics"];
+    assert!(
+        text.contains(diagnostics[0]["message"].as_str().unwrap()),
+        "{result}"
+    );
     assert!(diagnostics.is_array() && !diagnostics.as_array().unwrap().is_empty());
 }
 
@@ -3041,10 +3052,15 @@ fn test_mcp_evaluate_invalid_effective() {
         "Should return isError for invalid effective datetime"
     );
     let text = result["content"][0]["text"].as_str().expect("diagnostics");
+    let diagnostics = &result["structuredContent"]["diagnostics"];
     assert!(
-        text.contains("Invalid effective"),
-        "Error should mention invalid effective, got: {text}"
+        text.contains(diagnostics[0]["message"].as_str().unwrap()),
+        "{result}"
     );
+    assert_eq!(diagnostics[0]["code"], "invalid_argument");
+    assert_eq!(diagnostics[0]["details"]["path"], "effective");
+    assert_eq!(diagnostics[0]["message"], "Expected a selection date.");
+    assert!(diagnostics[0]["source"].is_null());
 }
 
 #[test]
@@ -3235,8 +3251,14 @@ fn test_mcp_check_invalid_returns_diagnostics() {
     let result = &responses[1]["result"];
     assert_eq!(result["isError"], true);
     let text = result["content"][0]["text"].as_str().expect("text");
-    let diagnostics: serde_json::Value = serde_json::from_str(text).expect("JSON diagnostics");
+    let diagnostics = &result["structuredContent"]["diagnostics"];
+    assert!(
+        text.contains(diagnostics[0]["message"].as_str().unwrap()),
+        "{result}"
+    );
     let first = &diagnostics[0];
+    assert_eq!(first["code"], "parsing");
+    assert_eq!(first["source"]["file"], "new_spec");
     assert!(first["message"].as_str().is_some());
     assert!(
         first["source"]["line"].as_u64().is_some(),
@@ -3539,10 +3561,13 @@ fn test_mcp_check_rejects_duplicate_source_label() {
     assert!(responses.len() >= 2);
     let result = &responses[1]["result"];
     assert_eq!(result["isError"], true, "duplicate source label must fail");
-    let text = result["content"][0]["text"].as_str().expect("text");
-    assert!(
-        text.to_lowercase().contains("duplicate") || text.to_lowercase().contains("repeated"),
-        "diagnostic must mention duplicate source, got: {text}"
+    let issue = &result["structuredContent"]["diagnostics"][0];
+    assert_eq!(issue["code"], "duplicate_document");
+    assert_eq!(issue["details"]["path"], "base");
+    assert!(issue["source"].is_null());
+    assert_eq!(
+        result["content"][0]["text"],
+        "Duplicate document label 'base'."
     );
 }
 
@@ -3807,4 +3832,71 @@ fn request_line_above_the_limit_is_rejected_and_the_next_is_answered() {
         .as_str()
         .unwrap()
         .starts_with("Parse error"));
+}
+
+#[test]
+fn mcp_reports_input_paths_and_source_edits_without_parsing_text() {
+    let dir = tempfile::tempdir().unwrap();
+    write_spec(
+        dir.path(),
+        "payroll.lemma",
+        "spec payroll\ndata hours: number\nrule pay: hours * 20",
+    );
+    let responses = mcp_session(
+        Some(dir.path()),
+        false,
+        &[
+            make_request(1, "server/discover", json!({})),
+            make_request(
+                2,
+                "tools/call",
+                json!({"name":"evaluate","arguments":{"spec":"payroll","data":{"hourz":"3"}}}),
+            ),
+            make_request(
+                3,
+                "tools/call",
+                json!({"name":"check","arguments":{"sources":[["pricing.lemma","spec pricing\ndata currency: text\nrule euro: \"💶\" is currncy\n"]]}}),
+            ),
+            make_request(
+                4,
+                "tools/call",
+                json!({"name":"check","arguments":{"sources":[["first.lemma","spec first\ndata quantity:"],["second.lemma","spec second\nrule cost:"]]}}),
+            ),
+            make_request(
+                5,
+                "tools/call",
+                json!({"name":"evaluate","arguments":{"spec":"payroll","rules":[]}}),
+            ),
+            make_request(
+                6,
+                "tools/call",
+                json!({"name":"evaluate","arguments":{"spec":"payroll","rules":"pax"}}),
+            ),
+        ],
+    );
+    let empty = &responses[4]["result"]["structuredContent"]["diagnostics"][0];
+    assert_eq!(empty["details"]["path"], "rules", "{empty}");
+    let rule = &responses[5]["result"]["structuredContent"]["diagnostics"][0];
+    assert_eq!(rule["code"], "unknown_rule", "{rule}");
+    assert_eq!(rule["details"]["suggestion"], "pay");
+    let evaluate = &responses[1]["result"];
+    assert_eq!(evaluate["isError"], true, "{responses:?}");
+    let input = &evaluate["structuredContent"]["diagnostics"][0];
+    assert_eq!(input["code"], "unknown_input", "{evaluate}");
+    assert_eq!(input["details"]["path"], "hourz");
+    assert_eq!(input["details"]["suggestion"], "hours");
+    let check = &responses[2]["result"];
+    let issue = &check["structuredContent"]["diagnostics"][0];
+    assert_eq!(issue["code"], "unknown_property", "{check}");
+    assert_eq!(issue["source"]["line"], 3);
+    assert_eq!(issue["source"]["column"], 20);
+    assert_eq!(issue["suggestions"][0]["source"], issue["source"]);
+    assert_eq!(issue["suggestions"][0]["replacement"], "currency");
+    assert!(check["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .starts_with("pricing.lemma:3:20: "));
+    let both = &responses[3]["result"]["structuredContent"]["diagnostics"];
+    assert_eq!(both[0]["source"]["file"], "first.lemma", "{both}");
+    assert_eq!(both[1]["source"]["file"], "second.lemma");
 }

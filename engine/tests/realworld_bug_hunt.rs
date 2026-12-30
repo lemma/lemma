@@ -56,9 +56,11 @@ data burn_rate: 10000 eur_per_month
 rule runway: balance / burn_rate as month
 "#;
     engine.load(("as_div_prec.lemma", code)).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("burn") else {
+    let Err(lemma_engine::Error::Source(issue)) = engine.plan("burn") else {
         panic!("expected a planning diagnostic")
     };
+    let at = issue.source.unwrap();
+    let message = issue.message;
     assert_eq!(&code[at.start..at.end], "burn_rate as month");
     assert_eq!(message,"Cannot convert 'burn_rate as month': units belong to different measure families with incompatible unit dimensions");
 }
@@ -449,7 +451,7 @@ rule value: value * 2
     let err = document::plan_all(&mut engine, ("collision.lemma", code)).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "collision.lemma:33..54: duplicate member value"
+        "collision.lemma:33..54: Property 'value' is already declared.\ncollision.lemma:17..31: First declaration"
     );
 }
 

@@ -11,6 +11,8 @@ Lemma syntax is meant to be hard to misuse. It favours readable keywords over pu
 
 Lemma can be written in `.lemma` files however you like. The CLI ignores file names and reads only what those files contain. A file may hold one `spec` or many, optionally organized under a `book`. Inside a spec, after an optional commentary, `data`, `uses` (optional `  -> with` bindings), `rule`, and `meta` may appear in any order.
 
+A **property** is a name declared by `data`, `rule` or `uses`. For example, `uses customer` makes `customer` a property of the current spec. In `customer.age`, `age` is a property of the used spec.
+
 ### `book`
 
 A `book <name>` declaration groups the specs that follow, until the next `book` line. You can leave out a `book` statement and the specs in your file join the default book with everything else that has no name. The name `lemma` is reserved for the embedded units stdlib (`uses lemma units`). See [Composing specs: Books](../learn/composing_specs.md#books).
@@ -95,7 +97,7 @@ The right-hand side is a literal. Duplicate meta keys fail planning.
 
 ### `data`
 
-`data` declares every input slot and every named type in the spec: a literal value, an open typed input, or a parent type other data can extend. Constraints and units chain with `->`. Details are under [Data](#data) and [Extending data](#extending-data).
+`data` declares an input, a value or a definition that other data can extend. In `data age: number`, `age` names the data and `number` is its **data type**. If the caller supplies `42`, that is its **value**. Constraints and units chain with `->`. Details are under [Data](#data) and [Extending data](#extending-data).
 
 ### `rule`
 
@@ -379,7 +381,7 @@ A saved plan has the same behavior. When working directly with `ExecutionPlan`, 
 
 ### `uses` and imported types
 
-Bring another spec into scope with `uses <alias>: <target>` (optional effective datetime on the target). Reference data types defined there as a parent type with the alias: `data x: alias.name`. A bare name that an import declares is a planning error naming the qualified form(s). Temporal pins belong on the `uses` line.
+Bring another spec into scope with `uses <alias>: <target>` (optional effective datetime on the target). Extend data declared there through the alias, as in `data x: alias.name`. A bare name that an import declares is a planning error naming the qualified form(s). Temporal pins belong on the `uses` line.
 
 ```lemma
 spec base_types
@@ -469,7 +471,7 @@ A different book has its own inputs. Use `-> with` to supply a field to a branch
 
 ### A rule can return a spec instance
 
-A rule body may be a `uses` alias. The result is that instance. Dot on the rule reads the chosen instance's data or rules, the same way dot reads a `uses` alias. A name read through the rule (`top_bracket.rate`) must exist in every spec version the branches can select, with types that meet there (see [Interface compatibility](../learn/composing_specs.md#interface-compatibility-contract-changes)), else planning fails. A spec instance is not a number or text: arithmetic, comparison, and `with` reject it.
+A rule body may be a `uses` alias. The result is that instance. Dot on the rule reads the chosen instance's data or rules, the same way dot reads a `uses` alias. A name read through the rule (`top_bracket.rate`) must exist in every spec version the branches can select, with compatible data types there (see [Interface compatibility](../learn/composing_specs.md#interface-compatibility-contract-changes)), else planning fails. A spec instance is not a number or text: arithmetic, comparison, and `with` reject it.
 
 ```lemma
 spec tax_bracket
@@ -755,7 +757,7 @@ For duration quantities, import SI types with `uses lemma units` so literals lik
 
 ## Lists
 
-A list is an ordered sequence of rows. Its rows are values of one type, or spec instances, which may have different Specs. See [Lists](../learn/lists.md) in the learn guide for a walkthrough.
+A list is an ordered sequence of rows. Its rows are values of one data type, or spec instances, which may have different Specs. See [Lists](../learn/lists.md) in the learn guide for a walkthrough.
 
 ### Declarations
 
@@ -794,7 +796,7 @@ data fares: money list
 - On a value list, `-> add` takes comma-separated values: literals, or names of data and rules.
 - On an instance list, `-> add field: value, field: value` adds one inline row. Fields are paths relative to the row Spec (`product.price`). On a data list these values are defaults. For example, `items.1.product.price` replaces only the price in the first row. A row may also continue over several lines after each comma.
 - `-> add ada, grace` adds named instances, declared with `uses`, as rows. Open fields inherit inputs from the named instance. A row override such as `staff.1.salary` takes precedence over `ada.salary`. Bindings on the list template apply to every row. Writing the same field on both the template and the source is a planning error. One `-> add` cannot mix field pairs and references.
-- In a Rule, `spec list` can combine named instances of different Specs, and `unless` branches may return lists of different Specs. Each row keeps its own Spec. A member that is read (`vehicles -> sum cost`) must exist in every Spec that the rows can have, with types that meet; otherwise planning fails and names the member and the Spec. Members are matched by name. A name that only some of the Specs have is not a row member when the enclosing Spec defines that name: it then means the enclosing value.
+- In a Rule, `spec list` can combine named instances of different Specs, and `unless` branches may return lists of different Specs. Each row keeps its own Spec. A property that is read (`vehicles -> sum cost`) must exist in every Spec that the rows can have, with compatible data types; otherwise planning fails and names the property and the Spec. Properties are matched by name. A name that only some of the Specs have is not a row property when the enclosing Spec defines that name: it then means the enclosing value.
 - In Data, `spec list` requires one or more local import names. Write `-> options van, bicycle` or repeat `-> option van` and `-> option bicycle`. Each supplied row names its import in `spec`, as in `{"spec":"van","payload":900}`. The import keeps its version selection and bindings. Only the selected import receives that row's inputs.
 - In a Rule, `spec list` holds the named instances of its `-> add` lines and is an error without them. A typed constructor such as `van list -> add payload: 900` accepts field pairs and instances of that selected Spec only.
 - `-> add` only appends; it never replaces a row. In a Rule, `fares -> add 64 eur` appends to the current value of `fares`.
@@ -831,7 +833,7 @@ List commands are postfix `->` expressions in Rules and `unless` results. On a `
 - A value-list condition is a comparison with the row value as left operand: `fares -> where >= 100 eur`, `fares -> where in 100 eur...200 eur`, `codes -> any is "A1"`. Compound `and` / `or` needs call form: `fares -> where(> 5 or is 3)`, `fares -> where((> 5 and < 10) or is 3)`. Bare `where > 5 or is 3` is a parse error. Chained `where` commands still mean conjunction. An instance-list predicate is an ordinary boolean row expression: `people -> where(adult or guardian)`. Commas are not disjunction.
 - In an instance-list argument, the row's Data and Rules and the enclosing Spec's names are in scope. A name defined on both sides must be qualified with the list name (`components.quantity`). A path that starts with a list name and has more than one valid reading, such as `parts.share` inside `parts.parts -> sum ...`, is a planning error; write the list in full (`parts.parts.share`).
 - `top n` takes a literal or a reference of type `number`. A reference that is not a whole number of at least 0 vetoes.
-- Row values are read with a dot: `selected_drink.price`, `(staff -> sort salary desc -> first).bonus`. If that member is a `uses` instance, it remains bound to the selected row and can be read or returned: `(lines -> first).item.price`, `(lines -> first).item`.
+- Row values are read with a dot: `selected_drink.price`, `(staff -> sort salary desc -> first).bonus`. If that property is a `uses` instance, it remains bound to the selected row and can be read or returned: `(lines -> first).item.price`, `(lines -> first).item`.
 - Veto: `avg`, `product`, `min`, `max`, `first`, `last` on an empty list; `find` with no row. If any row vetoes, the reduction or filter vetoes with the first such row's reason. `sum` over no rows is 0, `count` is 0, `any` is false, `all` is true, `where` gives an empty list.
 
 ### Reserved keywords
@@ -1331,6 +1333,8 @@ does not evaluate each element.
 ## Date and time formats
 
 ### Dates and datetimes
+
+Dates use whole microseconds. The earliest instant is `0001-01-01T00:00:00Z` and the latest is `9999-12-30T22:00:00.999999Z`. The bound applies after conversion to UTC. For example, `9999-12-31T00:00:00+02:00` is within range, while `9999-12-31T00:00:00Z` is outside it.
 
 `2025-01-01T00:15:00+02:00 as time` yields `00:15:00+02:00`. Date comparisons use the instant, so that date equals `2024-12-31T22:15:00Z`. Calendar membership uses the offset of the calculation's `now`.
 

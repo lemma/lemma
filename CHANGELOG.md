@@ -6,6 +6,13 @@ Releases cover the Lemma engine, `lemma` CLI, SDKs and editor extensions. They a
 
 The [migration guide](cli/documentation/reference/migration_0_12.md) shows what to change in specs and in the code that evaluates them.
 
+- Reject leap seconds such as `23:59:60` in dates, times and spec selection.
+- Read original spec, data, rule and unit capitalization through `Spec::declared_names()` or the optional `declared` field in JavaScript, Elixir and `lemma specs --json`. Lookup keys remain lowercase.
+- Package the VS Code extension with the published VSCE tool instead of maintaining a local copy.
+- Pass an instance to a nested import with `-> with rates: contract`. A nested instance or an instance-valued rule can also supply one row of an imported list.
+- Editor links to `uses lemma units` open a versioned copy of `units.lemma` in the user cache, keeping project directories clean.
+- Write Boolean assertions in [test specs](cli/documentation/reference/readme.md#test-spec-and-test) and run them with `lemma test` or `Engine::with_tests()` and `run_tests`. Production loading skips test suites.
+
 - **[breaking] Use `-> with` only on `uses`.** Write list rows with `-> add` and overridable scalar values with `-> default`.
 - **[breaking] Install the engine and CLI from two Cargo packages.** `lemma-engine` provides the `core`, `runtime` and `compiler` features. `lemma` includes the language server and OpenAPI support.
 - Find the source of each Spec version through `specs()` in JavaScript and Elixir or `Spec::provenance()` in Rust. Each entry gives the document label and the full declaration range.
@@ -17,8 +24,8 @@ The [migration guide](cli/documentation/reference/migration_0_12.md) shows what 
 
 - **[breaking] Use the shared calculation clock.** Remove `rule now: std.now`, replace `std.now` with `now` in expressions, and rename unrelated declarations called `now` to `observed_at`. An evaluation such as `lemma evaluate invoice now=2024-01-03 --effective 2026` selects the 2026 rules and uses the supplied 2024 date for relative predicates.
 - **[breaking] Supply `now` with every HTTP, JavaScript and Elixir evaluation.** Include `now` in the data even when the spec does not read it. The CLI, the forms in `/docs` and MCP `evaluate` use the current UTC time if you omit it. Pass `now=2026-03-15T12:00:00Z` to `lemma evaluate` to fix the calculation time.
-- **[breaking] Declare shared inputs on a named `global spec`.** Replace `uses global rates` with `uses rates` after marking the declaration global. A binding affects its own import. Move a binding to the consumer that reads it or pass it explicitly through that consumer. See [book inputs](cli/documentation/learn/composing_specs.md#book-inputs).
-- **[breaking] Import `uses units: lemma std` in place of `uses lemma units`.** This preserves the `units` qualifier. A bare unit comes from the current scope, direct imports or explicitly exposed types. Qualify competing units, for instance `price as bank.money.usd`. A conversion between unrelated dimensions such as `5 eur as kg` fails during planning.
+- **[breaking] Share inputs by alias within a book.** Write `uses global purchasing: rates` and supply `purchasing.rate`. An ordinary `uses rates` stays local. See [book inputs](cli/documentation/learn/composing_specs.md#book-inputs).
+- **Import the built-in measures with `uses lemma units`.** A bare unit comes from the current scope, direct imports or explicitly exposed types. Qualify competing units, for instance `price as bank.money.usd`. A conversion between unrelated dimensions such as `5 eur as kg` fails during planning.
 - **[breaking] `-> precision <step>` replaces `-> decimals <n>`.** A supplied value is rounded to the nearest whole multiple of the step and is no longer rejected: write `-> precision 0.01` for `-> decimals 2` and `-> precision 1` for `-> decimals 0`. Any positive step works, such as `0.25` or `50`. Measures and ratios take a step with a unit, for instance `-> precision 0.05 eur`, `-> precision 15 minute` or `-> precision 0.1 percent`, and round a value in any unit. The other constraints check the rounded value. The requirement `Decimals` is gone.
 - **[breaking] Convert clock times explicitly.** For clock subtraction, `(2024-01-01T03:30:00Z as time - 01:00:00) as minute` gives 150 minutes.
 - **[breaking] Read explanation text through methods in Rust.** `Explanation::expression`, `Explanation::instance` and `ExplanationGraph::row_keys` are methods that build their text when called, and `Explanation::body` returns a `String`. The memory of an explanation no longer grows with the length of its paths. The JSON and the printed text are unchanged.
@@ -48,7 +55,7 @@ The [migration guide](cli/documentation/reference/migration_0_12.md) shows what 
 - Amounts written in a `with` or a bound such as `-> minimum 5 usd` take the unit size of the data that receives them.
 - **[breaking] Data cannot take a type through a list name when a row sizes one of its units.** Write `data fee: line.price` in place of `data fee: lines.price`.
 - `data vehicles: spec list -> options van, bicycle` lets callers choose a declared import per row with the `spec` field. A list in a rule can hold instances of different specs. `rule vehicles: spec list -> add transporter, courier` names them, and `unless` branches can return lists or instances of different specs or versions. A member that is read must exist in each spec, with types that meet.
-- A list in a `global spec` is supplied once, and every spec that uses the global reads those rows. Rows the global writes itself are a default that a request can replace as a whole.
+- A list exposed through a global alias is supplied once per book and version. Rows declared by the imported spec are a default that a request can replace as a whole.
 - A unit with a fixed size can be named through a list anywhere, such as `price as lines.money.eur`. A unit that each row sizes needs a row.
 - A written list of rows can name data and rules that hold a row. The fields of such a row are supplied where the row comes from, not through the position in the list.
 - A request for a field of a row that the request does not hold is the error `missing_row`, with the path of the row.

@@ -9,7 +9,7 @@ impl Graph {
     // Forward presence separately so Core evaluates that default in its owner.
     pub(super) fn prepare_book_defaults(&mut self, scopes: &[Scope]) {
         for (d, s) in scopes.iter().enumerate().skip(1) {
-            if d == s.request_root || !s.global || s.open_fields.is_some() {
+            if d == s.request_root || s.global_alias.is_none() || s.open_fields.is_some() {
                 continue;
             }
             for (l, data) in s.spec.data.iter().enumerate() {
@@ -221,7 +221,10 @@ impl Graph {
         } else {
             format!("{}.", book.as_deref().unwrap_or("local"))
         };
-        name.push_str(&s.spec.name);
+        name.push_str(
+            s.global_alias
+                .expect("BUG: shared inputs require a global alias"),
+        );
         if let Some(date) = s.effective {
             name.push_str(&format!("@{date}"))
         }
@@ -247,7 +250,7 @@ impl Graph {
             owners = next;
         }
         if owners.iter().any(|&i| {
-            !std::ptr::eq(scopes[i].spec, s.spec) && scopes[i].labels.contains_key(field.as_str())
+            scopes[i].global_alias.is_none() && scopes[i].labels.contains_key(field.as_str())
         }) || self
             .extra
             .get(&root)
@@ -337,7 +340,7 @@ impl Graph {
     }
 
     pub(super) fn share_inputs(&mut self, scopes: &[Scope]) -> Result<(), Error> {
-        if self.clocks.is_empty() && !scopes.iter().skip(1).any(|s| s.global) {
+        if self.clocks.is_empty() && !scopes.iter().skip(1).any(|s| s.global_alias.is_some()) {
             return Ok(());
         }
         let mut apps = vec![vec![]; scopes.len()];
@@ -361,7 +364,7 @@ impl Graph {
         let mut sources = BTreeMap::new();
         let mut forwarded = BTreeMap::new();
         for (d, s) in scopes.iter().enumerate().skip(1) {
-            if d == s.request_root || !s.global || s.open_fields.is_some() {
+            if d == s.request_root || s.global_alias.is_none() || s.open_fields.is_some() {
                 continue;
             }
             let owner = s.parent.unwrap_or(0);
@@ -389,7 +392,8 @@ impl Graph {
                             .range((caller, 0, 0)..=(caller, usize::MAX, usize::MAX))
                         {
                             let other = &scopes[target];
-                            if other.spec.name == s.spec.name
+                            if other.global_alias == s.global_alias
+                                && other.spec.name == s.spec.name
                                 && other.book == s.book
                                 && other.effective == s.effective
                                 && field == l
@@ -428,7 +432,7 @@ impl Graph {
                         ancestors.push(caller);
                         caller = scopes[caller].parent.unwrap_or(0);
                     }
-                    let id = (s.request_root, book, &s.book, &s.spec.name, s.effective, l);
+                    let id = (s.request_root, book, s.global_alias, s.effective, l);
                     if let Some(&read) = sources.get(&id) {
                         read
                     } else {

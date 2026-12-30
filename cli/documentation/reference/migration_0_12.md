@@ -16,9 +16,8 @@ Change the specs first, then the calls that evaluate them. `lemma specs` loads a
 | `data fares: number list -> with 12, 15` | `data fares: number list -> add 12, 15` |
 | `-> decimals 2` | `-> precision 0.01` |
 | `-> decimals 0` | `-> precision 1` |
-| `uses lemma units` | `uses units: lemma std` |
 | `std.now` | `now` |
-| `uses global rates` | `uses rates`, with `global spec rates` at the definition |
+| `global.rates.eur_per_usd` | `rates.eur_per_usd` for `uses global rates` |
 
 ### Decimals
 
@@ -26,17 +25,17 @@ Change the specs first, then the calls that evaluate them. `lemma specs` loads a
 
 ### Shared inputs
 
-Mark the definition as global and import it like any other spec. Every import reads the same supplied values.
+Use the same global alias in each spec that shares an input in a book.
 
 ```lemma
-global spec rates
+spec rates
 
 data eur_per_usd: number
 
 
 spec line
 
-uses rates
+uses global rates
 
 data price_usd: number
 
@@ -54,7 +53,7 @@ rule total:
   lines -> sum price_eur
 ```
 
-Evaluation data names the spec without a prefix: `rates.eur_per_usd` in place of `global.rates.eur_per_usd`. A `-> with` on such an import now affects that import only.
+Evaluation data names the alias without a prefix: `rates.eur_per_usd` in place of `global.rates.eur_per_usd`. A `-> with` on such an import now affects that import only.
 
 ### A missing input is not a veto
 

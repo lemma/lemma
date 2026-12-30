@@ -4,7 +4,6 @@
     "dependency": null,
     "name": "sample",
     "effective_from": "2024-01-01",
-    "global": false,
     "location": {
       "file": "sample.lemma",
       "start": 1,

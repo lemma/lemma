@@ -70,7 +70,7 @@ fn dropped_scale_rule_reports_conversion_error() {
     let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec t
-uses lemma std
+uses lemma units
 data money: measure
     -> unit eur: 1
 data price: measure
@@ -81,7 +81,7 @@ rule basis_eur_per_kg:
     let msg = document::plan_all(&mut engine, code)
         .expect_err("expected failure")
         .to_string();
-    assert_eq!(msg, "source-1.lemma:150..153: t lacks eur required by t");
+    assert_eq!(msg, "source-1.lemma:152..155: t lacks eur required by t");
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn dropped_scale_rule_on_used_spec_reports_conversion_error() {
     let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec amounts
-uses lemma std
+uses lemma units
 data money: measure
     -> unit eur: 1
 data price: measure
@@ -105,7 +105,7 @@ uses amounts
         .to_string();
     assert_eq!(
         msg,
-        "source-1.lemma:156..159: amounts lacks eur required by amounts"
+        "source-1.lemma:158..161: amounts lacks eur required by amounts"
     );
 }
 
@@ -372,7 +372,7 @@ fn amounts_price_per_mass_with_dynamic_compound_units_loads() {
         &mut engine,
         r#"
 spec amounts
-uses lemma std
+uses lemma units
 data usd_rate: number
 data gbp_rate: number
 data money: measure
@@ -396,7 +396,7 @@ fn dynamic_unit_in_compound_unit_loads() {
         &mut engine,
         r#"
 spec t
-uses lemma std
+uses lemma units
 data rate: number
 data money: measure
     -> unit eur: 1
@@ -434,13 +434,13 @@ fn two_distinct_dynamic_units_in_compound_loads() {
         &mut engine,
         r#"
 spec bedragen
-uses lemma std
+uses lemma units
 data eur_usd_rate: number
 data pack_in_kilogram: number
 data money: measure
     -> unit eur: 1.00
     -> unit usd: eur_per_usd
-data pack_mass: std.mass
+data pack_mass: units.mass
     -> unit pack: pack_in_kilogram
 data mass_price: measure
     -> unit eur_per_kg: eur/kilogram
@@ -461,13 +461,13 @@ fn convert_two_distinct_dynamic_compound_units() {
         .load(
             r#"
 spec bedragen
-uses lemma std
+uses lemma units
 data usd_rate: number
 data pack_in_kilogram: number
 data money: measure
     -> unit eur: 1.00
     -> unit usd: usd_rate
-data pack_mass: std.mass
+data pack_mass: units.mass
     -> unit pack: pack_in_kilogram
 data mass_price: measure
     -> unit eur_per_kg: eur/kilogram
@@ -503,13 +503,13 @@ fn unbound_either_scale_on_two_dynamic_compound_is_missing_data() {
         .load(
             r#"
 spec bedragen
-uses lemma std
+uses lemma units
 data usd_rate: number
 data pack_in_kilogram: number
 data money: measure
     -> unit eur: 1.00
     -> unit usd: usd_rate
-data pack_mass: std.mass
+data pack_mass: units.mass
     -> unit pack: pack_in_kilogram
 data mass_price: measure
     -> unit usd_per_ce: usd/pack
@@ -544,13 +544,13 @@ fn zero_either_scale_on_two_dynamic_compound_vetoes() {
         .load(
             r#"
 spec bedragen
-uses lemma std
+uses lemma units
 data usd_rate: number
 data pack_in_kilogram: number
 data money: measure
     -> unit eur: 1.00
     -> unit usd: usd_rate
-data pack_mass: std.mass
+data pack_mass: units.mass
     -> unit pack: pack_in_kilogram
 data mass_price: measure
     -> unit usd_per_ce: usd/pack
@@ -607,13 +607,13 @@ fn two_uses_two_dynamic_compound_settles_each_instance() {
 book r
 
 spec bedragen
-uses lemma std
+uses lemma units
 data eur_usd_rate: number
 data pack_in_kilogram: number
 data money: measure
     -> unit eur: 1.00
     -> unit usd: eur_per_usd
-data pack_mass: std.mass
+data pack_mass: units.mass
     -> unit pack: pack_in_kilogram
 data mass_price: measure
     -> unit eur_per_kg: eur/kilogram
@@ -949,7 +949,7 @@ fn convert_between_literal_and_dynamic_compound_units() {
         .load(
             r#"
 spec amounts
-uses lemma std
+uses lemma units
 data gbp_rate: number
 data money: measure
     -> unit eur: 1
@@ -988,7 +988,7 @@ fn milliscale_dynamic_compound_cancels_rate() {
         .load(
             r#"
 spec amounts
-uses lemma std
+uses lemma units
 data gbp_rate: number
 data money: measure
     -> unit eur: 1
@@ -1022,7 +1022,7 @@ fn unbound_scale_on_dynamic_compound_is_missing_data() {
         .load(
             r#"
 spec amounts
-uses lemma std
+uses lemma units
 data gbp_rate: number
 data money: measure
     -> unit eur: 1
@@ -1047,7 +1047,7 @@ fn zero_scale_on_dynamic_compound_vetoes() {
         .load(
             r#"
 spec amounts
-uses lemma std
+uses lemma units
 data gbp_rate: number
 data money: measure
     -> unit eur: 1
@@ -1084,7 +1084,7 @@ fn minimum_on_literal_sibling_enforces_with_dynamic_compounds() {
         .load(
             r#"
 spec amounts
-uses lemma std
+uses lemma units
 data gbp_rate: number
 data money: measure
     -> unit eur: 1
@@ -1945,9 +1945,9 @@ fn qualified_compound_unit_without_numeric_prefix_stays_compound() {
     let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec t
-uses lemma std
+uses lemma units
 data pay: measure
-    -> unit my_hour: std.duration.hour
+    -> unit my_hour: units.duration.hour
 "#;
     let msg = document::plan_all(&mut engine, code)
         .expect_err("expected failure")
@@ -1960,7 +1960,7 @@ data pay: measure
     );
     assert!(
         !msg.contains("nested uses hops"),
-        "must not treat std.duration.hour as a scale reference, got: {msg}"
+        "must not treat units.duration.hour as a scale reference, got: {msg}"
     );
 }
 
@@ -2018,7 +2018,7 @@ fn show_lists_unbound_uses_qualified_fx_scales_statically() {
 book r
 
 spec fx
-uses lemma std
+uses lemma units
 data usd_rate: number
   -> minimum 0
 data gbp_rate: number
@@ -2067,7 +2067,7 @@ fn show_omits_with_bound_gbp_fx_but_still_settles() {
 book r
 
 spec fx
-uses lemma std
+uses lemma units
 data gbp_rate: number
   -> minimum 0
 data money: measure
@@ -2102,7 +2102,7 @@ fn show_includes_uses_qualified_data_scale_of_imported_amount() {
     let engine = document::load_ok(
         r#"
 spec priced
-uses lemma std
+uses lemma units
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -2259,7 +2259,7 @@ fn uses_fx_money_with_data_and_rule_scales_loads() {
 book r
 
 spec fx
-uses lemma std
+uses lemma units
 data usd_rate: number
   -> minimum 0
 data gbp_rate: number
@@ -2741,7 +2741,7 @@ fn nested_uses_compound_dynamic_unit_settles_through_alias() {
 book r
 
 spec amounts
-uses lemma std
+uses lemma units
 data gbp_rate: number
 data money: measure
     -> unit eur: 1
@@ -2829,7 +2829,7 @@ fn unbound_scale_on_uses_imported_money_must_not_add_as_eur() {
         .load(
             r#"
 spec amounts
-uses lemma std
+uses lemma units
 data gbp_rate: number
 data money: measure
   -> unit eur: 1
@@ -2863,7 +2863,7 @@ fn unbound_scale_cast_as_literal_unit_must_be_missing_data_not_panic() {
         .load(
             r#"
 spec amounts
-uses lemma std
+uses lemma units
 data gbp_rate: number
 data money: measure
   -> unit eur: 1
@@ -2891,7 +2891,7 @@ fn unbound_scale_same_spec_arithmetic_is_missing_data() {
         .load(
             r#"
 spec fx
-uses lemma std
+uses lemma units
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -2918,7 +2918,7 @@ fn unbound_scale_cast_family_is_missing_data() {
         .load(
             r#"
 spec fx
-uses lemma std
+uses lemma units
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -2950,7 +2950,7 @@ fn unbound_scale_compound_cast_as_literal_unit_is_missing_data() {
         .load(
             r#"
 spec amounts
-uses lemma std
+uses lemma units
 data gbp_rate: number
 data money: measure
   -> unit eur: 1
@@ -2981,7 +2981,7 @@ fn unbound_scale_uses_read_without_arithmetic_is_missing_data() {
         .load(
             r#"
 spec priced
-uses lemma std
+uses lemma units
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -3014,7 +3014,7 @@ fn unbound_scale_data_reference_chain_is_missing_data() {
 book r
 
 spec src
-uses lemma std
+uses lemma units
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -3040,7 +3040,7 @@ fn unbound_scale_comparison_is_missing_data() {
         .load(
             r#"
 spec fx
-uses lemma std
+uses lemma units
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -3068,7 +3068,7 @@ fn maximum_in_dynamic_unit_enforces_once_rate_settled() {
         .load(
             r#"
 spec fx
-uses lemma std
+uses lemma units
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -3116,7 +3116,7 @@ fn unbound_scale_with_maximum_in_dynamic_unit_is_missing_data() {
         .load(
             r#"
 spec fx
-uses lemma std
+uses lemma units
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -3145,7 +3145,7 @@ fn unbound_scale_with_minimum_in_dynamic_unit_is_missing_data() {
         .load(
             r#"
 spec fx
-uses lemma std
+uses lemma units
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -3174,7 +3174,7 @@ fn unbound_scale_abs_is_missing_data() {
         .load(
             r#"
 spec fx
-uses lemma std
+uses lemma units
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -3194,7 +3194,7 @@ fn unbound_scale_step_rounding_is_missing_data() {
         .load(
             r#"
 spec fx
-uses lemma std
+uses lemma units
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -3214,7 +3214,7 @@ fn unbound_scale_nonempty_list_sum_is_missing_data() {
         .load(
             r#"
 spec fx
-uses lemma std
+uses lemma units
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -3245,7 +3245,7 @@ fn unbound_scale_on_one_list_row_is_missing_data() {
 book fx_book
 
 spec line
-uses lemma std
+uses lemma units
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -3275,7 +3275,7 @@ fn unbound_scale_milliscale_compound_is_missing_data() {
         .load(
             r#"
 spec amounts
-uses lemma std
+uses lemma units
 data gbp_rate: number
 data money: measure
   -> unit eur: 1
@@ -3301,7 +3301,7 @@ fn vetoed_scale_on_cast_propagates_veto() {
         .load(
             r#"
 spec amounts
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
   -> unit gbp: gbp_rate
@@ -3343,7 +3343,7 @@ fn vetoed_scale_on_uses_imported_add_propagates_veto() {
         .load(
             r#"
 spec amounts
-uses lemma std
+uses lemma units
 data blocked: true
 rule gbp_rate: 0.86 unless blocked then veto "rate unavailable"
 data money: measure
@@ -3565,17 +3565,17 @@ fn wired_scale_input_resolves_when_row_context_opens_for_another_scale() {
             r#"
 spec units_of_trade
 
-uses lemma std
+uses lemma units
 
 data usd_per_eur: number
 
-data piece_weight: std.mass
+data piece_weight: units.mass
 
 data money: measure
     -> unit eur: 1
     -> unit usd: eur_per_usd
 
-data mass: std.mass
+data mass: units.mass
     -> unit piece: piece_in_kilogram
 
 data unit_price: measure
@@ -3643,37 +3643,37 @@ fn compound_unit_on_dynamic_unit_of_extended_imported_measure_keeps_scale() {
         r#"
 spec currencies
 
-uses lemma std
+uses lemma units
 
 data money: measure
     -> unit eur: 1
 
 data weight_price: measure
-    -> unit eur_per_kg: eur/std.kilogram
+    -> unit eur_per_kg: eur/units.kilogram
 
 spec storage
 
-uses lemma std
+uses lemma units
 
 uses currencies
 
-data pallet_weight: std.mass
+data pallet_weight: units.mass
 
-data weight: std.mass
+data weight: units.mass
     -> unit pallet: pallet_in_kilogram
 
 data price: currencies.weight_price
     -> unit eur_per_pallet: eur/pallet
 
 data weekly_price: measure
-    -> unit eur_per_pallet_per_week: eur_per_pallet/std.week
+    -> unit eur_per_pallet_per_week: eur_per_pallet/units.week
 
-data term: std.duration
+data term: units.duration
 
 data weekly: weekly_price
 
 rule pallet_in_kilogram:
-    pallet_weight as std.kilogram as number
+    pallet_weight as units.kilogram as number
 
 rule storage_cost:
     term * weekly
@@ -3792,36 +3792,36 @@ fn compound_unit_on_own_compound_unit_of_extended_imported_measure_is_an_error()
         r#"
 spec currencies
 
-uses lemma std
+uses lemma units
 
 data money: measure
     -> unit eur: 1
 
 data weight_price: measure
-    -> unit eur_per_kg: eur/std.kilogram
+    -> unit eur_per_kg: eur/units.kilogram
 
 spec storage
 
-uses lemma std
+uses lemma units
 
 uses currencies
 
-data pallet_weight: std.mass
+data pallet_weight: units.mass
 
-data weight: std.mass
+data weight: units.mass
     -> unit pallet: pallet_in_kilogram
 
 data price: currencies.weight_price
     -> unit eur_per_pallet: eur/pallet
-    -> unit eur_per_pallet_per_week: eur_per_pallet/std.week
+    -> unit eur_per_pallet_per_week: eur_per_pallet/units.week
 
 rule pallet_in_kilogram:
-    pallet_weight as std.kilogram as number
+    pallet_weight as units.kilogram as number
 "#,
     );
     assert_eq!(
         msg,
-        "source-1.lemma:361..417: inconsistent unit dimensions with the row at source-1.lemma:105..141"
+        "source-1.lemma:371..429: inconsistent unit dimensions with the row at source-1.lemma:107..145"
     );
 }
 
@@ -3968,15 +3968,15 @@ rule one_delivery_each:
 const SELF_SIZING_INPUT: &str = r#"
 spec sizes
 
-uses lemma std
+uses lemma units
 
-data pallet_weight: std.mass
+data pallet_weight: units.mass
 
-data weight: std.mass
+data weight: units.mass
     -> unit pallet: pallet_in_kg
 
 rule pallet_in_kg:
-    pallet_weight as std.kilogram as number
+    pallet_weight as units.kilogram as number
 
 
 spec step
@@ -4003,22 +4003,22 @@ fn input_that_sizes_its_own_unit_cannot_bind_to_a_field_without_that_unit() {
 const SIZED_AND_PLAIN_MASS: &str = r#"
 spec sizes
 
-uses lemma std
+uses lemma units
 
 data size: number
 
-data weight: std.mass
+data weight: units.mass
     -> unit pallet: size
 
 
 spec reader
 
-uses lemma std
+uses lemma units
 
-data mass: std.mass
+data mass: units.mass
 
 rule kilograms:
-    mass as std.kilogram as number
+    mass as units.kilogram as number
 
 
 spec step
@@ -4056,17 +4056,17 @@ fn bound_value_is_sized_by_the_type_of_the_field_that_holds_it() {
             "
 spec sizes
 
-uses lemma std
+uses lemma units
 
 data size: number
 
-data weight: std.mass
+data weight: units.mass
     -> unit pallet: size
 
 
 spec taker
 
-uses lemma std
+uses lemma units
 
 uses c: sizes
     -> with size: 100
@@ -4074,7 +4074,7 @@ uses c: sizes
 data mass: c.weight
 
 rule kilograms:
-    mass as std.kilogram as number
+    mass as units.kilogram as number
 
 rule pallets:
     mass as c.weight.pallet as number
@@ -4118,17 +4118,17 @@ fn value_in_a_unit_without_a_size_is_missing_data() {
         r#"
 spec sizes
 
-uses lemma std
+uses lemma units
 
 data size: number
 
-data weight: std.mass
+data weight: units.mass
     -> unit pallet: size
 
 
 spec step
 
-uses lemma std
+uses lemma units
 
 data size: number
 
@@ -4138,7 +4138,7 @@ uses a: sizes
 data load: a.weight
 
 rule kilograms:
-    load as std.kilogram as number
+    load as units.kilogram as number
 "#,
     );
     let response = run(&engine, "step", data! {"load": "2 pallet"});
@@ -4254,17 +4254,17 @@ fn supplying_the_asked_size_of_a_uses_gives_the_value() {
 /// A literal bound to a field is an amount in the unit of that field.
 const PALLETS: &str = r#"
 spec sizes
-uses lemma std
+uses lemma units
 data size: number
-data weight: std.mass
+data weight: units.mass
   -> unit pallet: size
 
 spec taker
-uses lemma std
+uses lemma units
 uses c: sizes
   -> with size: 100
 data mass: c.weight
-rule kilograms: mass as std.kilogram as number
+rule kilograms: mass as units.kilogram as number
 
 spec wrap
 uses b: taker

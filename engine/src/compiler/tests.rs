@@ -1624,6 +1624,59 @@ fn datetime_literals_cannot_silently_discard_a_fraction() {
 }
 
 #[test]
+fn the_root_and_two_imports_fit_exactly_three_scopes() {
+    let compile_return = |max_dag_specs| {
+        compile(
+            "income.lemma",
+            RETURN,
+            Selection {
+                book: None,
+                name: "annual_return",
+                instant: 0,
+            },
+            &ResourceLimits {
+                max_dag_specs,
+                ..ResourceLimits::representation()
+            },
+        )
+    };
+    compile_return(3).expect("one scope per tax instance and the root");
+    let Err(Error::Source { at, message }) = compile_return(2) else {
+        panic!("expected the second tax instance to exceed the limit");
+    };
+    assert_eq!(
+        message,
+        "expanded calculation exceeds configured size limits"
+    );
+    assert!(RETURN[at.start..at.end].contains("federal_tax"));
+}
+
+#[test]
+fn a_sealed_row_error_precedes_a_dictated_row_cycle() {
+    let source = "spec line
+data rate: number
+data price: number
+rule gross: price * rate
+
+spec annual_return
+uses line
+  -> with rate: total
+data lines: line list
+rule total: lines -> sum price
+uses charge: line
+rule fees: charge list -> add price: 5 -> sum gross";
+    let Err(Error::Source { at, message }) = artifact(source) else {
+        panic!("expected an open field on the added row");
+    };
+    assert_eq!(message, "fees row 1 leaves rate open");
+    assert!(source[at.start..at.end].contains("add price: 5"));
+    assert!(matches!(
+        artifact(&source.replace("add price: 5", "add price: 5, rate: 2")),
+        Err(Error::Cycle(_))
+    ));
+}
+
+#[test]
 fn specialization_respects_the_hosts_expansion_limits() {
     for limits in [
         ResourceLimits {
@@ -4541,10 +4594,10 @@ fn root_explanations_keep_the_same_ordered_reads_after_dependency_queries() {
 
 #[test]
 fn book_input_is_one_core_key() {
-    let source = "global spec settings
+    let source = "spec settings
 data rate: number
 spec tax
-uses settings
+uses global settings
 rule due: settings.rate * 2
 spec annual_return
 uses local_tax: tax
@@ -4656,7 +4709,7 @@ fn calendar_artifact_shares_evidence_and_reserves_unit_nodes_for_preparation() {
     use crate::runtime::ir::program::Node;
     let a = artifact(
         "spec annual_return
-uses lemma std
+uses lemma units
 data filed: 2024-01-31
 rule deadline: filed + 1 month",
     )

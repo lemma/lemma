@@ -9,6 +9,22 @@ See [Installation](../installation.md) for install options.
 
 ## Commands
 
+### `lemma test`
+
+Run [test specs](readme.md#test-spec-and-test) from a local workspace or a single file.
+
+```bash
+lemma test
+lemma test shipping_tests
+lemma test --path rates/shipping.lemma --json
+```
+
+The optional name selects every matching suite across books. Each declared version runs once with empty input. Its effective start determines both version selection and `now`. An undated suite starts at 0001-01-01 UTC. Date the suite to test a particular instant. Installed books provide dependencies, and their tests are excluded.
+
+The command reports each assertion with its source location and explains failures. It continues after a failed assertion. The exit code is zero only when at least one assertion ran and all passed. An invalid workspace or an empty selection fails the command.
+
+`--json` writes `passed` and `failed` counts, a `tests` array and an `error` field for command errors. Each passing test has `failure: null`. A failure contains an explanation and the ordered violations. A false result has an empty list of violations.
+
 ### `lemma evaluate`: evaluate a spec
 
 ```bash
@@ -90,7 +106,7 @@ lemma specs [--path PATH] [--json] [--all]
 
 **Options:**
 - `--path <path>`: workspace directory or `.lemma` file (default: current directory)
-- `--json`: output `Engine::specs()` JSON filtered the same way as the text view: array of `Book` (`book`, `specs`) where each spec is a `SpecVersion` (`name`, optional `effective_from` / `effective_to`, optional `dependencies`). `--all` includes lemma and lemma_deps.
+- `--json`: output `Engine::specs()` JSON filtered the same way as the text view: array of `Book` (`book`, `specs`) where each spec is a `SpecVersion` (`name`, optional `effective_from` / `effective_to`, optional `dependencies`). The optional `declared` object records spellings that differ from the lowercase lookup keys. It can contain `name`, `data`, `rules` and `units` grouped by measure. For example, `declared.units.energy.kwh` gives `kWh` when the author declared that spelling. `--all` includes lemma and lemma_deps.
 - `-a, --all`: every loaded book; text omits nested uses
 
 **Examples:**
@@ -176,6 +192,8 @@ curl -X POST http://localhost:8012/payroll \
 ### `lemma lsp`: start language server
 
 Starts the Language Server Protocol server over stdio for editor integration (diagnostics, completion, go to definition, formatting, semantic tokens). The VS Code/Cursor and Zed extensions invoke this automatically; a globally installed `lemma` CLI is the only requirement.
+
+For navigation into `uses lemma units`, the language server writes a copy of the embedded source to `lemma/<version>/units.lemma` under your operating system’s user cache directory. All projects using that version share the copy. Editing or deleting it has no effect on evaluation. If the cache is unavailable, the editor cannot jump to the built-in units.
 
 Workspace file discovery uses the same policy as `lemma specs` / `lemma evaluate`: project `.gitignore` rules, plus always loading `<workdir>/lemma_deps/**/*.lemma`. The CLI injects that discovery and a filesystem watch into the LSP. The watch covers discovered workspace `.lemma` files and `lemma_deps/` only (not a recursive whole-tree watch), so disk changes such as `lemma install` update diagnostics without hanging on large build directories. Editor open/change/save/close remain the primary sync path for buffers.
 

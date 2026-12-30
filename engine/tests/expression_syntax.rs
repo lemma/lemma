@@ -124,7 +124,7 @@ bad place
 fn keyword_declaration_order_does_not_change_eval() {
     let ordered = r#"
 spec s
-uses lemma std
+uses lemma units
 meta title: "Order"
 data n: 2
 rule doubled: n * 2
@@ -134,7 +134,7 @@ spec s
 rule doubled: n * 2
 meta title: "Order"
 data n: 2
-uses lemma std
+uses lemma units
 "#;
     for source in [ordered, reordered] {
         let plan = document::load_ok(source).plan("s").unwrap();

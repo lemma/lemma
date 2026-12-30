@@ -7,7 +7,7 @@ fn standard_dimensions_and_compounds() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
         "spec trip
-uses lemma std
+uses lemma units
 data speed: measure -> unit mps: meter/second
 data distance: 100 meter
 data elapsed: 20 second
@@ -31,9 +31,9 @@ fn duration_and_calendar_are_distinct() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
         "spec trip
-uses lemma std
-data elapsed: std.duration -> default 2 hour
-data period: std.calendar -> default 2 year
+uses lemma units
+data elapsed: units.duration -> default 2 hour
+data period: units.calendar -> default 2 year
 rule minutes: elapsed as minute as number
 rule months: period as month as number",
     )?;
@@ -48,12 +48,12 @@ fn standard_amount_input() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
         "spec trip
-uses lemma std
-data distance: std.length
+uses lemma units
+data distance: units.length
 rule meters: distance as meter as number",
     )?;
     let plan = engine.plan("trip")?;
-    for unit in ["kilometer", "std.kilometer", "std.length.kilometer"] {
+    for unit in ["kilometer", "units.kilometer", "units.length.kilometer"] {
         let a = plan.evaluate(
             "2026",
             "2026",
@@ -65,7 +65,7 @@ rule meters: distance as meter as number",
         .evaluate(
             "2026",
             "2026",
-            data! {"distance":InputValue::Amount(2.into(),"std.mass.kilometer".into())}
+            data! {"distance":InputValue::Amount(2.into(),"units.mass.kilometer".into())}
         )
         .is_err());
     Ok(())
@@ -76,7 +76,7 @@ fn import_aliases_and_extended_units() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
         "spec payroll
-uses si: lemma std
+uses si: lemma units
 data working_time: si.duration
   -> unit workday: 8 hour
 rule shifts: 16 si.duration.hour as workday as number
@@ -93,7 +93,7 @@ rule power: 3 si.power.kilowatt as si.power.watt as number",
 #[test]
 fn embedded_source_has_a_reserved_identity() -> Result<(), Error> {
     let mut engine = Engine::new();
-    let standard = engine.plan(("lemma", "std"))?;
+    let standard = engine.plan(("lemma", "units"))?;
     assert_eq!(
         standard.show("2026").unwrap().book.as_deref(),
         Some("lemma")
@@ -104,7 +104,7 @@ fn embedded_source_has_a_reserved_identity() -> Result<(), Error> {
         .source
         .contains("trait duration"));
     assert!(engine
-        .load("book lemma\nspec std\ndata weight: number")
+        .load("book lemma\nspec units\ndata weight: number")
         .is_err());
     engine.load("spec trip\nrule distance: 1 kilometer")?;
     assert!(engine
@@ -141,12 +141,12 @@ fn copies_have_independent_duration_inputs() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
         "spec shift
-uses lemma std
-data duration: std.duration
+uses lemma units
+data duration: units.duration
 spec shifts
 uses day_shift: shift
 uses night_shift: shift
-rule total: (day_shift.duration + night_shift.duration) as day_shift.std.duration.hour as number",
+rule total: (day_shift.duration + night_shift.duration) as day_shift.units.duration.hour as number",
     )?;
     let plan = engine.plan("shifts")?;
     let a = plan.evaluate(

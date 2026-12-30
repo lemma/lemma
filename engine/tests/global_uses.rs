@@ -1,6 +1,6 @@
 #![cfg(feature = "compiler")]
 
-//! Book inputs are shared by declaration and version. Bindings belong to a branch.
+//! Book inputs are shared by alias and version. Bindings belong to a branch.
 
 use lemma_engine::{data, InputValue};
 
@@ -35,21 +35,21 @@ fn missing(answer: &Answer, name: &str) -> Vec<String> {
 }
 
 const SCALES: &str = r#"
-global spec scales
+spec scales
 
-uses lemma std
+uses lemma units
 
 data eur_usd_rate: number
   -> minimum 0
 
-data pack_weight: std.mass
+data pack_weight: units.mass
   -> minimum 0 gram
 
 data money: measure
   -> unit eur: 1.00
   -> unit usd: eur_per_usd
 
-data pack_mass: std.mass
+data pack_mass: units.mass
   -> unit pack: pack_in_kilogram
 
 data mass_price: measure
@@ -70,7 +70,7 @@ rule pack_in_kilogram:
 
 spec component
 
-uses scales
+uses global scales
 
 data price: scales.mass_price
 
@@ -80,7 +80,7 @@ rule price_per_pack:
 
 spec wrapping
 
-uses scales
+uses global scales
 
 data levy: scales.mass_price
 
@@ -91,7 +91,7 @@ rule levy_per_pack:
 const ARTICLE: &str = r#"
 spec article
 
-uses scales
+uses global scales
 
 uses filling: component
   -> with price: 3 scales.mass_price.usd_per_kg
@@ -202,7 +202,7 @@ fn a_provider_binds_its_own_data_and_reads_the_rest_from_the_global() {
     let consumer = r#"
 spec article
 
-uses kilo: scales
+uses global kilo: scales
   -> with pack_weight: 1 kilogram
 
 rule kilo_weight:
@@ -217,7 +217,7 @@ rule kilo_price:
             "article",
             "2026",
             "2026",
-            data! {"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())},
+            data! {"kilo.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())},
         )
         .unwrap();
     assert_eq!(response["kilo_weight"].format(), Some("1"));
@@ -225,9 +225,9 @@ rule kilo_price:
     let open = engine
         .evaluate("article", "2026", "2026", data! {})
         .unwrap();
-    assert_eq!(missing(&open, "kilo_price"), ["scales.eur_usd_rate"]);
+    assert_eq!(missing(&open, "kilo_price"), ["kilo.eur_usd_rate"]);
     let error = engine
-        .evaluate("article", "2026", "2026", data! {"kilo.eur_usd_rate":2})
+        .evaluate("article", "2026", "2026", data! {"kilo.pack_weight":2})
         .err()
         .expect("sealed input")
         .to_string();
@@ -239,10 +239,10 @@ rule kilo_price:
 const ARTICLE_TEST: &str = r#"
 spec article_test
 
-uses lemma std
-uses scales
+uses lemma units
+uses global scales
   -> with eur_usd_rate: 1.25
-  -> with pack_weight: 260 std.mass.gram
+  -> with pack_weight: 260 units.mass.gram
 
 uses article
   -> with scales.eur_usd_rate: scales.eur_usd_rate
@@ -317,14 +317,14 @@ fn a_provider_bound_to_a_rule_reads_data_its_parent_supplies() {
         r#"
 spec box_test
 
-uses lemma std
+uses lemma units
 
-data piece_weight: std.mass
+data piece_weight: units.mass
 
 rule ce_weight:
   piece_weight * 2
 
-uses scales
+uses global scales
   -> with pack_weight: ce_weight
 
 uses box: wrapping
@@ -361,7 +361,7 @@ rule box_per_ce:
 }
 
 const PORTIES: &str = r#"
-global spec porties
+spec porties
 
 data aantal: number
   -> minimum 1
@@ -369,7 +369,7 @@ data aantal: number
 
 spec meting
 
-uses porties
+uses global porties
 
 rule n:
   porties.aantal
@@ -377,7 +377,7 @@ rule n:
 
 spec regel
 
-uses porties
+uses global porties
   -> with aantal: 3
 
 uses meting
@@ -446,7 +446,7 @@ fn global_key_reaches_a_reader_outside_every_provider() {
         r#"
 spec heavy_filling
 
-uses scales
+uses global scales
   -> with pack_weight: 1 kilogram
 
 uses filling: component
@@ -486,7 +486,7 @@ fn binding_into_a_provided_global_is_a_planning_error() {
     let message = document::load_err(&code);
     assert_eq!(
         message,
-        "source-1.lemma:1215..1238: duplicate binding for eur_usd_rate"
+        "source-1.lemma:1244..1267: duplicate binding for eur_usd_rate"
     );
 }
 
@@ -497,7 +497,7 @@ fn a_nested_provider_wins_in_its_subtree_and_reads_the_rest_outside() {
         r#"
 spec heavy_filling
 
-uses scales
+uses global scales
   -> with pack_weight: 1 kilogram
 
 uses filling: component
@@ -510,7 +510,7 @@ rule per_ce:
 
 spec test
 
-uses scales
+uses global scales
   -> with eur_usd_rate: 1.25
   -> with pack_weight: 260 gram
 
@@ -557,8 +557,8 @@ rule own_weight:
 #[test]
 fn an_override_next_to_another_global_slot_leaves_it_open() {
     let consumer = ARTICLE.replace(
-        "uses scales\n",
-        "uses scales\n\nuses kilo: scales\n  -> with pack_weight: 1 scales.std.mass.kilogram\n\nrule fixed_weight: kilo.pack_in_kilogram\nrule shared_weight: scales.pack_in_kilogram\n",
+        "uses global scales\n",
+        "uses global scales\n\nuses global kilo: scales\n  -> with pack_weight: 1 scales.units.mass.kilogram\n\nrule fixed_weight: kilo.pack_in_kilogram\nrule shared_weight: scales.pack_in_kilogram\n",
     );
     let engine = load(source(&consumer));
     let a = engine
@@ -575,7 +575,7 @@ spec article
 uses filling: component
   -> with price: 2 eur_per_kg
 
-uses own: scales
+uses global own: scales
   -> with pack_weight: 500 gram
 
 rule filling_per_pack:
@@ -619,7 +619,7 @@ fn a_spec_valued_rule_reads_the_provider_around_it() {
     let consumer = r#"
 spec bron
 
-uses scales
+uses global scales
 
 rule instantie:
   scales
@@ -627,7 +627,7 @@ rule instantie:
 
 spec article
 
-uses scales
+uses global scales
   -> with pack_weight: 1 kilogram
 
 uses bron
@@ -664,7 +664,7 @@ fn a_provider_in_a_list_row_is_per_row() {
         r#"
 spec meting
 
-uses scales
+uses global scales
 
 rule kg:
   scales.pack_in_kilogram
@@ -672,11 +672,11 @@ rule kg:
 
 spec regel
 
-uses lemma std
+uses lemma units
 
-data weight: std.mass
+data weight: units.mass
 
-uses scales
+uses global scales
   -> with pack_weight: weight
 
 uses meting
@@ -716,7 +716,7 @@ rule total:
 }
 
 const LIBRARY: &str = r#"
-global spec rates
+spec rates
 
 data usd_per_eur: number
 
@@ -726,7 +726,7 @@ rule eur_per_usd:
 
 spec invoice
 
-uses rates
+uses global rates
 
 uses conversion: library conversion
   -> with amount_usd: 100
@@ -740,7 +740,7 @@ rule via_library:
 
 book library
 
-global spec rates
+spec rates
 
 data usd_per_eur: number
 
@@ -750,7 +750,7 @@ rule eur_per_usd:
 
 spec conversion
 
-uses rates
+uses global rates
 
 data amount_usd: number
 
@@ -775,29 +775,33 @@ fn a_library_book_keeps_its_own_global() {
 fn one_book_naming_two_bodies_for_one_global_is_a_planning_error() {
     let code = LIBRARY.replace(
         "uses conversion: library conversion",
-        "uses library_rates: library rates\n\nuses conversion: library conversion",
+        "uses exchange\n\nuses conversion: library conversion\n",
+    );
+    let code = code.replace(
+        "book library",
+        "spec exchange\nuses global library rates\n\nbook library",
     );
     let message = document::load_err(&code);
     assert_eq!(
         message,
-        "source-1.lemma:322..346: ambiguous book input rates.usd_per_eur"
+        "source-1.lemma:325..335: global alias rates refers to different specs in the same book"
     );
 }
 
 const VERSIONED: &str = r#"
-global spec tarief
+spec tarief
 
 data btw: ratio
 
 
-global spec tarief 2026-01-01
+spec tarief 2026-01-01
 
 data btw: ratio
 
 
 spec regel_a
 
-uses tarief 2025-06-01
+uses global tarief 2025-06-01
 
 rule a:
   100 * tarief.btw
@@ -805,7 +809,7 @@ rule a:
 
 spec regel_b
 
-uses tarief PIN_B
+uses global tarief PIN_B
 
 rule b:
   100 * tarief.btw
@@ -861,11 +865,11 @@ fn global_is_a_reserved_word() {
     let as_data = document::load_err("spec s\n\ndata global: 5\n");
     assert_eq!(as_data,"source-1.lemma:3:6: 'global' is a reserved keyword and cannot be used as a name Choose a different name that is not a reserved keyword");
     let as_alias = document::load_err("spec t\n\ndata x: 1\n\n\nspec s\n\nuses global: t\n");
-    assert_eq!(as_alias,"source-1.lemma:8:6: 'global' is a reserved keyword and cannot be used after 'uses' Declare 'global spec' at the definition and import it with 'uses'");
+    assert_eq!(as_alias, "source-1.lemma:8:12: Expected a name, found ':'");
 }
 
 const PINNED_GLOBAL: &str = r#"
-global spec tarief 2020-01-01
+spec tarief 2020-01-01
 
 data btw: ratio
 
@@ -873,7 +877,7 @@ rule bedrag:
   100 * btw
 
 
-global spec tarief 2023-01-01
+spec tarief 2023-01-01
 
 data btw_laag: ratio
 
@@ -885,7 +889,7 @@ spec regel
 
 data peildatum: date
 
-uses tarief
+uses global tarief
   -> effective peildatum
 
 rule bedrag:
@@ -902,7 +906,7 @@ uses laat: regel
 
 uses open: regel
 
-uses vast: tarief 2024-01-01
+uses global vast: tarief 2024-01-01
 
 rule vroeg_bedrag:
   vroeg.bedrag
@@ -929,6 +933,14 @@ fn pinned_global_slots_read_the_version_their_pin_selects() {
     let mut inputs = data! {"open.peildatum":InputValue::Date("2020-06-01".into())};
     inputs.insert(earlier, InputValue::Percent(21.into()));
     inputs.insert(later, InputValue::Percent(9.into()));
+    assert_eq!(
+        missing(&open, "vast_bedrag"),
+        ["vast@63808128000000000.btw_laag"]
+    );
+    inputs.insert(
+        "vast@63808128000000000.btw_laag",
+        InputValue::Percent(9.into()),
+    );
     let response = plan.evaluate("2026-06-01", "2026-06-01", inputs).unwrap();
     assert_eq!(response["vroeg_bedrag"], 21);
     assert_eq!(response["laat_bedrag"], 9);
@@ -968,21 +980,21 @@ fn pinned_global_lists_every_version_and_each_unset_pin() {
 #[test]
 fn an_effective_binding_must_exist_in_every_selected_version() {
     let code = PINNED_GLOBAL.replace(
-        "uses tarief\n  -> effective peildatum",
-        "uses tarief\n  -> effective peildatum\n  -> with btw: 21%",
+        "uses global tarief\n  -> effective peildatum",
+        "uses global tarief\n  -> effective peildatum\n  -> with btw: 21%",
     );
     let message = document::load_planning_err(&code);
     assert_eq!(
         message,
-        "source-1.lemma:237..250: unknown input btw on tarief effective 2023-01-01T00:00:00Z"
+        "source-1.lemma:230..243: unknown input btw on tarief effective 2023-01-01T00:00:00Z"
     );
 }
 
 #[test]
 fn a_fixed_override_leaves_dynamic_consumers_independent() {
     let code = PINNED_GLOBAL.replace(
-        "uses vast: tarief 2024-01-01\n",
-        "uses vast: tarief 2024-01-01\n  -> with btw_laag: 9%\n",
+        "uses global vast: tarief 2024-01-01\n",
+        "uses global vast: tarief 2024-01-01\n  -> with btw_laag: 9%\n",
     );
     let engine = load(code);
     let a = engine
@@ -1001,7 +1013,7 @@ fn a_fixed_override_leaves_dynamic_consumers_independent() {
 #[test]
 fn a_provider_of_one_version_does_not_seal_a_field_of_another() {
     let code = r#"
-global spec tarief 2020-01-01
+spec tarief 2020-01-01
 
 data btw: ratio
 
@@ -1009,7 +1021,7 @@ rule bedrag:
   100 * btw
 
 
-global spec tarief 2023-01-01
+spec tarief 2023-01-01
 
 data btw_laag: ratio
 
@@ -1021,7 +1033,7 @@ spec regel
 
 data peildatum: date
 
-uses tarief
+uses global tarief
   -> effective peildatum
 
 rule bedrag:
@@ -1030,7 +1042,7 @@ rule bedrag:
 
 spec vast
 
-uses tarief 2024-01-01
+uses global tarief 2024-01-01
   -> with btw_laag: 9%
 
 rule bedrag:
@@ -1081,12 +1093,12 @@ rule vast_bedrag:
 }
 
 // A unit sized by a global, reached through a provider of this spec and through a
-// consumer slot `uses x` whose instance is outside every provider: two instances,
+// consumer slot `uses global x` whose instance is outside every provider: two instances,
 // so a bare unit is ambiguous.
 #[test]
 fn a_bare_unit_of_a_provider_and_a_global_instance_is_ambiguous() {
     let code = r#"
-global spec rates
+spec rates
 
 data usd_per_eur: number
   -> minimum 0
@@ -1099,9 +1111,9 @@ rule eur_per_usd:
   1 / usd_per_eur
 
 
-global spec x
+spec x
 
-uses rates
+uses global rates
 
 data price: rates.money
 
@@ -1111,10 +1123,10 @@ rule price_usd:
 
 spec s
 
-uses p: rates
+uses global p: rates
   -> with usd_per_eur: 2
 
-uses x
+uses global x
 
 rule bare:
   10 eur as usd
@@ -1122,16 +1134,16 @@ rule bare:
     let message = document::load_err(code);
     assert_eq!(
         message,
-        "source-1.lemma:318..331: ambiguous unit usd, use p.money.usd or x.rates.money.usd"
+        "source-1.lemma:325..338: ambiguous unit usd, use p.money.usd or x.rates.money.usd"
     );
 }
 
-// A consumer slot `uses x` reads the global's instance, outside every provider:
+// A consumer slot `uses global x` reads the global's instance, outside every provider:
 // an `-> effective` slot inside it does not read this spec's provider.
 #[test]
 fn an_effective_global_inside_a_global_instance_is_not_under_the_provider() {
     let code = r#"
-global spec tarief 2020-01-01
+spec tarief 2020-01-01
 
 data btw: ratio
 
@@ -1139,7 +1151,7 @@ rule bedrag:
   100 * btw
 
 
-global spec tarief 2023-01-01
+spec tarief 2023-01-01
 
 data btw_laag: ratio
 
@@ -1147,11 +1159,11 @@ rule bedrag:
   100 * btw_laag
 
 
-global spec x
+spec x
 
 data peildatum: date
 
-uses tarief
+uses global tarief
   -> effective peildatum
 
 rule bedrag:
@@ -1160,10 +1172,10 @@ rule bedrag:
 
 spec s 2026-01-01
 
-uses p: tarief 2023-01-01
+uses global p: tarief 2023-01-01
   -> with btw_laag: 9%
 
-uses x
+uses global x
 
 rule own:
   p.bedrag
@@ -1188,7 +1200,7 @@ rule via_x:
 #[test]
 fn show_lists_the_pin_of_an_effective_global_in_a_used_spec() {
     let code = r#"
-global spec tarief 2020-01-01
+spec tarief 2020-01-01
 
 data btw: ratio
 
@@ -1196,7 +1208,7 @@ rule bedrag:
   100 * btw
 
 
-global spec tarief 2023-01-01
+spec tarief 2023-01-01
 
 data btw_laag: ratio
 
@@ -1208,7 +1220,7 @@ spec regel
 
 data peildatum: date
 
-uses tarief
+uses global tarief
   -> effective peildatum
 
 rule bedrag:
@@ -1240,16 +1252,16 @@ rule direct:
 // pack. The weight is plain data of `component`: no cycle.
 
 const PROVIDER_FROM_BELOW: &str = r#"
-global spec scales
+spec scales
 
-uses lemma std
+uses lemma units
 
-data pack_weight: std.mass
+data pack_weight: units.mass
 
 data money: measure
   -> unit eur: 1.00
 
-data pack_mass: std.mass
+data pack_mass: units.mass
   -> unit pack: pack_in_kilogram
 
 data mass_price: measure
@@ -1262,11 +1274,11 @@ rule pack_in_kilogram:
 
 spec component
 
-uses lemma std
+uses lemma units
 
-uses scales
+uses global scales
 
-data pack_net_weight: std.mass
+data pack_net_weight: units.mass
 
 data price: scales.mass_price
 
@@ -1276,7 +1288,7 @@ rule per_ce:
 
 spec article
 
-uses scales
+uses global scales
   -> with pack_weight: component.pack_net_weight
 
 uses component
@@ -1330,14 +1342,14 @@ fn an_ambiguous_unit_names_each_instance_once() {
         r#"
 spec processing
 
-uses scales
+uses global scales
 
 data tarief: scales.mass_price
 
 
 spec bon
 
-uses scales
+uses global scales
 
 uses filling: component
   -> with price: 3 usd_per_kg
@@ -1352,7 +1364,7 @@ rule pack_price:
 "#
     );
     let message = document::load_err(code);
-    assert_eq!(message,"source-1.lemma:1074..1093: ambiguous unit eur_per_pack, use scales.mass_price.eur_per_pack or filling.scales.mass_price.eur_per_pack");
+    assert_eq!(message,"source-1.lemma:1101..1120: ambiguous unit eur_per_pack, use scales.mass_price.eur_per_pack or filling.scales.mass_price.eur_per_pack");
 }
 
 // A provider wired to a slot below it whose own type carries the unit the provided
@@ -1361,23 +1373,23 @@ rule pack_price:
 #[test]
 fn a_provider_wired_to_a_slot_its_unit_sizes_is_a_planning_cycle() {
     let code = PROVIDER_FROM_BELOW.replace(
-        "data pack_net_weight: std.mass",
+        "data pack_net_weight: units.mass",
         "data pack_net_weight: scales.pack_mass",
     );
     let message = document::load_err(&code);
-    assert_eq!(message,"Circular dependency (data: component, scales.pack_weight) at source-1.lemma:37..63 at source-1.lemma:506..549 at source-1.lemma:506..549 at source-1.lemma:551..614 at source-1.lemma:571..614");
+    assert_eq!(message,"Circular dependency (data: component, scales.pack_weight) at source-1.lemma:32..60 at source-1.lemma:521..564 at source-1.lemma:521..564 at source-1.lemma:566..629 at source-1.lemma:586..629");
 }
 
 /// Rows read a global; whatever reads the rows needs it, once, at the top.
 const ROWS_READING_A_GLOBAL: &str = r#"
-global spec settings
+spec settings
 
 data factor: number
 
 
 spec line
 
-uses settings
+uses global settings
 
 data amount: number
 
@@ -1503,7 +1515,7 @@ fn show_lists_what_a_provider_reads_for_request_rows() {
 
 spec office
 
-uses settings
+uses global settings
   -> with factor: own_factor
 
 uses line
@@ -1528,7 +1540,7 @@ rule overall:
 #[test]
 fn show_lists_a_global_scale_of_a_unit_request_rows_read() {
     let code = r#"
-global spec scales
+spec scales
 
 data laps_per_meter: number
 
@@ -1542,7 +1554,7 @@ rule meter_per_lap:
 
 spec line
 
-uses scales
+uses global scales
 
 data amount: scales.distance
 
@@ -1616,7 +1628,7 @@ rule level:
   q + 1
 
 
-global spec settings
+spec settings
 
 uses deep
 
@@ -1644,7 +1656,7 @@ rule same:
 
 spec line
 
-uses settings
+uses global settings
 
 data amount: number
 
@@ -1680,11 +1692,6 @@ fn forwarded(prefix: &str) -> String {
     ["factor", "other", "deep.q"]
         .map(|field| format!("\n  -> with {prefix}settings.{field}: settings.{field}"))
         .concat()
-}
-
-/// Declares `more` a global as well.
-fn with_global_more() -> String {
-    PROVIDED.replace("\nspec more\n", "\nglobal spec more\n")
 }
 
 /// `key` is what rule `r` of `main`, with `provider`, misses over one request row, and
@@ -1727,7 +1734,7 @@ fn assert_provider_data_is_listed(provided: &str, provider: &str, member: &str, 
 fn show_lists_a_provider_field_bound_to_data() {
     assert_provider_data_is_listed(
         PROVIDED,
-        "uses settings\n  -> with factor: own\n  -> with other: 1\n\ndata own: number\n",
+        "uses global settings\n  -> with factor: own\n  -> with other: 1\n\ndata own: number\n",
         "by_factor",
         "own",
     );
@@ -1737,7 +1744,7 @@ fn show_lists_a_provider_field_bound_to_data() {
 fn show_lists_a_provider_field_bound_to_a_rule() {
     assert_provider_data_is_listed(
         PROVIDED,
-        "uses settings\n  -> with factor: own_factor\n  -> with other: 1\n\ndata own: number\n\nrule own_factor:\n  own + 1\n",
+        "uses global settings\n  -> with factor: own_factor\n  -> with other: 1\n\ndata own: number\n\nrule own_factor:\n  own + 1\n",
         "by_both",
         "own",
     );
@@ -1747,7 +1754,7 @@ fn show_lists_a_provider_field_bound_to_a_rule() {
 fn show_lists_a_provider_field_bound_to_data_of_an_import() {
     assert_provider_data_is_listed(
         PROVIDED,
-        "uses more\n\nuses settings\n  -> with factor: more.n\n  -> with other: 1\n",
+        "uses more\n\nuses global settings\n  -> with factor: more.n\n  -> with other: 1\n",
         "by_factor",
         "more.n",
     );
@@ -1757,7 +1764,7 @@ fn show_lists_a_provider_field_bound_to_data_of_an_import() {
 fn show_lists_a_provider_field_bound_to_a_rule_of_an_import() {
     assert_provider_data_is_listed(
         PROVIDED,
-        "uses more\n\nuses settings\n  -> with factor: more.next\n  -> with other: 1\n",
+        "uses more\n\nuses global settings\n  -> with factor: more.next\n  -> with other: 1\n",
         "by_both",
         "more.n",
     );
@@ -1767,7 +1774,7 @@ fn show_lists_a_provider_field_bound_to_a_rule_of_an_import() {
 fn show_lists_a_provider_field_bound_to_a_rule_over_rules_of_an_import() {
     assert_provider_data_is_listed(
         PROVIDED,
-        "uses more\n\nuses settings\n  -> with factor: more.same\n  -> with other: 1\n",
+        "uses more\n\nuses global settings\n  -> with factor: more.same\n  -> with other: 1\n",
         "by_factor",
         "more.n",
     );
@@ -1776,8 +1783,8 @@ fn show_lists_a_provider_field_bound_to_a_rule_over_rules_of_an_import() {
 #[test]
 fn show_lists_a_provider_field_bound_to_data_of_another_global() {
     assert_provider_data_is_listed(
-        &with_global_more(),
-        "uses more\n\nuses settings\n  -> with factor: more.n\n  -> with other: 1\n",
+        PROVIDED,
+        "uses global more\n\nuses global settings\n  -> with factor: more.n\n  -> with other: 1\n",
         "by_factor",
         "more.n",
     );
@@ -1786,8 +1793,8 @@ fn show_lists_a_provider_field_bound_to_data_of_another_global() {
 #[test]
 fn show_lists_a_provider_field_bound_to_a_rule_of_another_global() {
     assert_provider_data_is_listed(
-        &with_global_more(),
-        "uses more\n\nuses settings\n  -> with factor: more.next\n  -> with other: 1\n",
+        PROVIDED,
+        "uses global more\n\nuses global settings\n  -> with factor: more.next\n  -> with other: 1\n",
         "by_factor",
         "more.n",
     );
@@ -1797,7 +1804,7 @@ fn show_lists_a_provider_field_bound_to_a_rule_of_another_global() {
 fn show_lists_a_provider_field_of_an_import_of_the_global() {
     assert_provider_data_is_listed(
         PROVIDED,
-        "uses settings\n  -> with deep.q: own\n\ndata own: number\n",
+        "uses global settings\n  -> with deep.q: own\n\ndata own: number\n",
         "by_level",
         "own",
     );
@@ -1820,7 +1827,7 @@ fn assert_missing_through_import(provided: &str, uses: &str, expected: &str) {
 fn an_import_reading_a_provider_bound_to_a_rule_of_an_import_misses_its_data() {
     assert_missing_through_import(
         PROVIDED,
-        "uses more\n\nuses settings\n  -> with factor: more.next\n",
+        "uses more\n\nuses global settings\n  -> with factor: more.next\n",
         "more.n",
     );
 }
@@ -1828,8 +1835,8 @@ fn an_import_reading_a_provider_bound_to_a_rule_of_an_import_misses_its_data() {
 #[test]
 fn an_import_reading_a_provider_bound_to_a_rule_of_a_global_misses_its_data() {
     assert_missing_through_import(
-        &with_global_more(),
-        "uses more\n\nuses settings\n  -> with factor: more.next\n",
+        PROVIDED,
+        "uses global more\n\nuses global settings\n  -> with factor: more.next\n",
         "more.n",
     );
 }
@@ -1877,7 +1884,7 @@ fn assert_rows_as_result(provider: &str, inputs: &[(&str, i64)], by_factor: i64)
 #[test]
 fn rows_as_result_with_a_provider_bound_to_a_literal() {
     assert_rows_as_result(
-        "uses settings\n  -> with factor: 2\n  -> with other: 1\n  -> with deep.q: 1\n",
+        "uses global settings\n  -> with factor: 2\n  -> with other: 1\n  -> with deep.q: 1\n",
         &[],
         6,
     );
@@ -1886,7 +1893,7 @@ fn rows_as_result_with_a_provider_bound_to_a_literal() {
 #[test]
 fn rows_as_result_with_a_provider_bound_to_data() {
     assert_rows_as_result(
-        "uses settings\n  -> with factor: own\n  -> with other: 1\n  -> with deep.q: 1\n\ndata own: number\n",
+        "uses global settings\n  -> with factor: own\n  -> with other: 1\n  -> with deep.q: 1\n\ndata own: number\n",
         &[("own", 2)],
         6,
     );
@@ -1895,7 +1902,7 @@ fn rows_as_result_with_a_provider_bound_to_data() {
 #[test]
 fn rows_as_result_with_a_provider_bound_to_a_rule() {
     assert_rows_as_result(
-        "uses settings\n  -> with factor: own_factor\n  -> with other: 1\n  -> with deep.q: 1\n\ndata own: number\n\nrule own_factor:\n  own + 1\n",
+        "uses global settings\n  -> with factor: own_factor\n  -> with other: 1\n  -> with deep.q: 1\n\ndata own: number\n\nrule own_factor:\n  own + 1\n",
         &[("own", 1)],
         6,
     );
@@ -1904,7 +1911,7 @@ fn rows_as_result_with_a_provider_bound_to_a_rule() {
 #[test]
 fn rows_as_result_with_a_provider_bound_to_data_of_an_import() {
     assert_rows_as_result(
-        "uses more\n\nuses settings\n  -> with factor: more.n\n  -> with other: 1\n  -> with deep.q: 1\n",
+        "uses more\n\nuses global settings\n  -> with factor: more.n\n  -> with other: 1\n  -> with deep.q: 1\n",
         &[("more.n", 2)],
         6,
     );
@@ -1913,7 +1920,7 @@ fn rows_as_result_with_a_provider_bound_to_data_of_an_import() {
 #[test]
 fn rows_as_result_with_a_provider_bound_to_a_rule_of_an_import() {
     assert_rows_as_result(
-        "uses more\n\nuses settings\n  -> with factor: more.next\n  -> with other: 1\n  -> with deep.q: 1\n",
+        "uses more\n\nuses global settings\n  -> with factor: more.next\n  -> with other: 1\n  -> with deep.q: 1\n",
         &[("more.n", 1)],
         6,
     );
@@ -1922,7 +1929,7 @@ fn rows_as_result_with_a_provider_bound_to_a_rule_of_an_import() {
 #[test]
 fn rows_as_result_with_a_provider_that_leaves_a_field_to_the_global() {
     assert_rows_as_result(
-        "uses settings\n  -> with factor: 2\n",
+        "uses global settings\n  -> with factor: 2\n",
         &[("settings.other", 1), ("settings.deep.q", 1)],
         6,
     );
@@ -1933,19 +1940,19 @@ fn rows_as_result_with_a_provider_that_leaves_a_field_to_the_global() {
 fn rows_as_result_with_a_provider_that_misses_data() {
     for (provider, key) in [
         (
-            "uses settings\n  -> with factor: own\n\ndata own: number\n",
+            "uses global settings\n  -> with factor: own\n\ndata own: number\n",
             "own",
         ),
         (
-            "uses settings\n  -> with factor: own_factor\n\ndata own: number\n\nrule own_factor:\n  own + 1\n",
+            "uses global settings\n  -> with factor: own_factor\n\ndata own: number\n\nrule own_factor:\n  own + 1\n",
             "own",
         ),
         (
-            "uses more\n\nuses settings\n  -> with factor: more.n\n",
+            "uses more\n\nuses global settings\n  -> with factor: more.n\n",
             "more.n",
         ),
         (
-            "uses more\n\nuses settings\n  -> with factor: more.next\n",
+            "uses more\n\nuses global settings\n  -> with factor: more.next\n",
             "more.n",
         ),
     ] {
@@ -1968,7 +1975,7 @@ fn rows_as_result_with_a_provider_that_misses_data() {
 #[test]
 fn show_lists_what_rows_of_the_own_spec_read_outside_themselves() {
     let code = r#"
-global spec settings
+spec settings
 
 data factor: number
 
@@ -1980,7 +1987,7 @@ data size: number
 
 spec main
 
-uses settings
+uses global settings
 
 uses scale
 
@@ -2022,7 +2029,7 @@ fn a_provider_bound_to_a_rule_over_rows_that_read_it_is_a_planning_cycle() {
         "lines -> where by_factor > 0 -> count",
     ] {
         let message = document::load_planning_err(&format!(
-            "{PROVIDED}\nspec main\n\nuses settings\n  -> with factor: whole\n\nuses line\n  -> with settings.factor: settings.factor\n\ndata lines: line list\n\nrule whole:\n  {rule}\n"
+            "{PROVIDED}\nspec main\n\nuses global settings\n  -> with factor: whole\n\nuses line\n  -> with settings.factor: settings.factor\n\ndata lines: line list\n\nrule whole:\n  {rule}\n"
         ));
         assert!(
             message.contains("Circular dependency (rules: whole"),
@@ -2034,13 +2041,13 @@ fn a_provider_bound_to_a_rule_over_rows_that_read_it_is_a_planning_cycle() {
 /// A written row fills a global of its own, whichever version of its spec is selected.
 #[test]
 fn a_written_row_fills_a_global_in_the_selected_version() {
-    let component = "uses scales\ndata price: number\nrule scaled: price * scales.factor\n";
+    let component = "uses global scales\ndata price: number\nrule scaled: price * scales.factor\n";
     for (uses, list) in [
         ("uses c: component\n", "c"),
         ("uses component\n", "component"),
     ] {
         let code = format!(
-            "global spec scales\ndata factor: number\n\nspec component\n{component}\nspec component 2025-01-01\n{component}\nspec article\n{uses}data parts: {list} list\n  -> add scales.factor: 4, price: 5\n  -> add price: 5\nrule total: parts -> sum scaled\n"
+            "spec scales\ndata factor: number\n\nspec component\n{component}\nspec component 2025-01-01\n{component}\nspec article\n{uses}data parts: {list} list\n  -> add scales.factor: 4, price: 5\n  -> add price: 5\nrule total: parts -> sum scaled\n"
         );
         let answer = document::load_ok(&code)
             .evaluate("article", "2026", "2026", data! {"scales.factor": 2})
@@ -2056,7 +2063,7 @@ fn rows_of_a_recursive_list_read_the_shared_input() {
     let written = "data sheets: sheet list\n  -> add line.amount: 1\n  -> add line.amount: 2\n";
     for (tail, mut input, expected) in [
         (
-            "uses settings\nuses line\n  -> with settings.factor: 3\ndata lines: line list\nrule total: lines -> sum lines.total\n",
+            "uses global settings\nuses line\n  -> with settings.factor: 3\ndata lines: line list\nrule total: lines -> sum lines.total\n",
             data! {"lines":[{"amount":1,"parts":[{"amount":2,"parts":[{"amount":1}]}]}]},
             "33",
         ),

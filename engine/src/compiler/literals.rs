@@ -410,6 +410,15 @@ impl fmt::Display for Value {
 // FromStr (single source of truth per type)
 // -----------------------------------------------------------------------------
 
+fn literal_microseconds(time: &impl Timelike) -> Result<u32, String> {
+    // Chrono represents second 60 as second 59 with an extra billion nanoseconds.
+    let nanos = time.nanosecond();
+    if nanos >= 1_000_000_000 {
+        return Err("Leap seconds are not supported".into());
+    }
+    Ok(nanos / 1_000)
+}
+
 impl std::str::FromStr for DateTimeValue {
     type Err = String;
 
@@ -417,7 +426,7 @@ impl std::str::FromStr for DateTimeValue {
         if let Ok(dt) = s.parse::<chrono::DateTime<chrono::FixedOffset>>() {
             let timezone = TimezoneValue::from_offset_seconds(dt.offset().local_minus_utc())
                 .ok_or_else(|| format!("Invalid timezone offset in date: '{}'", s))?;
-            let microsecond = dt.nanosecond() / 1000 % 1_000_000;
+            let microsecond = literal_microseconds(&dt)?;
             return Ok(DateTimeValue {
                 year: dt.year(),
                 month: dt.month(),
@@ -431,7 +440,7 @@ impl std::str::FromStr for DateTimeValue {
             });
         }
         if let Ok(dt) = s.parse::<chrono::NaiveDateTime>() {
-            let microsecond = dt.nanosecond() / 1000 % 1_000_000;
+            let microsecond = literal_microseconds(&dt)?;
             return Ok(DateTimeValue {
                 year: dt.year(),
                 month: dt.month(),
@@ -527,34 +536,16 @@ impl std::str::FromStr for TimeValue {
             (trimmed, None)
         };
 
-        if let Ok(t) = chrono::NaiveTime::parse_from_str(time_text, "%H:%M:%S%.f") {
-            return Ok(TimeValue {
-                hour: t.hour() as u8,
-                minute: t.minute() as u8,
-                second: t.second() as u8,
-                microsecond: t.nanosecond() / 1000 % 1_000_000,
-                timezone,
-            });
-        }
-        if let Ok(t) = chrono::NaiveTime::parse_from_str(time_text, "%H:%M:%S") {
-            return Ok(TimeValue {
-                hour: t.hour() as u8,
-                minute: t.minute() as u8,
-                second: t.second() as u8,
-                microsecond: 0,
-                timezone,
-            });
-        }
-        if let Ok(t) = chrono::NaiveTime::parse_from_str(time_text, "%H:%M") {
-            return Ok(TimeValue {
-                hour: t.hour() as u8,
-                minute: t.minute() as u8,
-                second: 0,
-                microsecond: 0,
-                timezone,
-            });
-        }
-        Err(format!("Invalid time format: '{}'", s))
+        let time = chrono::NaiveTime::parse_from_str(time_text, "%H:%M:%S%.f")
+            .or_else(|_| chrono::NaiveTime::parse_from_str(time_text, "%H:%M"))
+            .map_err(|_| format!("Invalid time format: '{s}'"))?;
+        Ok(TimeValue {
+            hour: time.hour() as u8,
+            minute: time.minute() as u8,
+            second: time.second() as u8,
+            microsecond: literal_microseconds(&time)?,
+            timezone,
+        })
     }
 }
 

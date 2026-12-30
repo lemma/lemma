@@ -1,6 +1,6 @@
 book lemma
 
-global spec std
+spec units
 """
 SI bases, derived compounds, imperial, and information units.
 Singular names only; length uses American `meter` (not `metre`).

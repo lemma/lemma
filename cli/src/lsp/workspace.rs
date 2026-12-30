@@ -23,6 +23,36 @@ pub(crate) fn file_path_of(uri: &Uri) -> Option<std::borrow::Cow<'_, std::path::
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn cache_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let path = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    #[cfg(target_os = "macos")]
+    let path = std::env::home_dir().map(|home| home.join("Library/Caches"));
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let path = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .or_else(|| std::env::home_dir().map(|home| home.join(".cache")));
+    path.filter(|dir| dir.is_absolute())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn units_view_path(cache: &std::path::Path) -> PathBuf {
+    cache
+        .join("lemma")
+        .join(env!("CARGO_PKG_VERSION"))
+        .join("units.lemma")
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn is_units_view(uri: &Uri) -> bool {
+    file_path_of(uri).is_some_and(|path| {
+        path.ends_with("units.lemma")
+            && cache_dir().is_some_and(|cache| path.as_ref() == units_view_path(&cache))
+    })
+}
+
 /// Result of parsing a single file's content.
 enum ParseOutcome {
     /// Parsing succeeded; books group specs as in source order.
@@ -169,6 +199,11 @@ impl WorkspaceModel {
     /// Add or update a file in the workspace. Parses immediately.
     /// If a different URL maps to the same attribute (path), the old entry is replaced.
     pub fn update_file(&mut self, url: Uri, text: String) {
+        // Opening the navigation copy must not load it as a workspace spec.
+        #[cfg(not(target_arch = "wasm32"))]
+        if is_units_view(&url) {
+            return;
+        }
         let attribute = Self::attribute_for_url(&url);
         let parse_outcome = match parse(
             &text,
@@ -245,6 +280,10 @@ impl WorkspaceModel {
         let mut next_disk_texts = HashMap::new();
 
         for (url, text) in files {
+            #[cfg(not(target_arch = "wasm32"))]
+            if is_units_view(url) {
+                continue;
+            }
             let attribute = Self::attribute_for_url(url);
             next_disk_attributes.insert(attribute.clone());
             next_disk_texts.insert(attribute.clone(), text.clone());
@@ -323,7 +362,7 @@ impl WorkspaceModel {
     pub fn with_parsed_file<T>(
         &self,
         url: &Uri,
-        f: impl FnOnce(&str, &ParseResult, &Engine, &[LoadedSource], Option<&std::path::Path>) -> T,
+        f: impl FnOnce(&str, &ParseResult, &Engine, &[LoadedSource]) -> T,
     ) -> Option<T> {
         let sources = self.definition_sources();
         let attribute = Self::attribute_for_url(url);
@@ -331,13 +370,7 @@ impl WorkspaceModel {
         let ParseOutcome::Success(parse) = &file.parse_outcome else {
             return None;
         };
-        Some(f(
-            file.text.as_str(),
-            parse,
-            &self.engine,
-            &sources,
-            self.workspace_root.as_deref(),
-        ))
+        Some(f(file.text.as_str(), parse, &self.engine, &sources))
     }
 
     /// Successful parse tree for a tracked file, if any.
@@ -362,7 +395,7 @@ impl WorkspaceModel {
         let mut attributes: Vec<_> = self.files.keys().collect();
         attributes.sort();
         if self.dirty {
-            let mut candidate = Engine::new();
+            let mut candidate = Engine::with_tests();
             let mut issues = Vec::new();
             let mut labels = HashMap::new();
             for attribute in &attributes {
@@ -387,6 +420,7 @@ impl WorkspaceModel {
                     if let lemma_engine::Error::DuplicateSpec { first, second } = &error {
                         let spec = candidate
                             .specs()
+                            .chain(candidate.test_specs())
                             .find(|spec| spec.location == *first)
                             .expect("BUG: duplicate has an earlier declaration");
                         for (location, other) in [(first, second), (second, first)] {
@@ -502,6 +536,28 @@ mod tests {
             "Expected no errors, got: {:?}",
             results[0].errors
         );
+    }
+
+    #[test]
+    fn editor_validates_tests_and_reports_both_duplicate_suite_locations() {
+        let mut workspace = WorkspaceModel::new();
+        let first = url_from_path("/tmp/price_tests.lemma");
+        workspace.update_file(first.clone(), "test spec prices\ntest fee: 5".into());
+        let results = workspace.validate_workspace();
+        assert_eq!(results[0].errors.len(), 1);
+        assert_eq!(
+            results[0].errors[0].message,
+            format!(
+                "{}:17..28: Test 'fee' must return a boolean",
+                results[0].attribute
+            )
+        );
+        let text = "test spec prices\ntest free: true";
+        workspace.update_file(first, text.into());
+        workspace.update_file(url_from_path("/tmp/other_tests.lemma"), text.into());
+        let results = workspace.validate_workspace();
+        assert_eq!(results.len(), 2);
+        assert!(results.iter().all(|file| file.errors.len() == 1));
     }
 
     #[test]
@@ -873,7 +929,7 @@ mod tests {
         workspace.update_file(
             url,
             r#"spec contractor
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00
@@ -891,7 +947,7 @@ rule smoke: true
         assert_eq!(results.len(), 1);
         assert!(
             results[0].errors.is_empty(),
-            "uses lemma std must resolve stdlib duration units: {:?}",
+            "uses lemma units must resolve stdlib duration units: {:?}",
             results[0].errors
         );
     }
@@ -903,7 +959,7 @@ rule smoke: true
         workspace.update_file(
             url.clone(),
             r#"spec coffee_order
-uses lemma std
+uses lemma units
   -> with sdfsdf: 34
 rule r: 1
 "#
@@ -920,7 +976,7 @@ rule r: 1
         };
         assert_eq!(
             issue.message,
-            format!("{}:38..53: unknown input sdfsdf", file.attribute)
+            format!("{}:40..55: unknown input sdfsdf", file.attribute)
         );
         let span = issue
             .location

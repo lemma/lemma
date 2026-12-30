@@ -56,7 +56,7 @@ impl SelectionCase {
         } else {
             lower
         };
-        if let Some(receiver) = g.import_receiver(scopes, d, owner, None, at)? {
+        if let Some(receiver) = g.import_receiver(scopes, d, owner, at)? {
             let export = g.change_label(scopes, &[owner]);
             g.member(owner, export, format!("#in_force{export}"), active);
             Ok(g.push(at, Form::Projection((owner, export)), vec![receiver]))
@@ -91,7 +91,7 @@ impl SelectionCase {
             };
             g.member(v, export, format!("#bound{export}"), result);
         }
-        let receiver = match g.import_receiver(scopes, d, owner, None, at)? {
+        let receiver = match g.import_receiver(scopes, d, owner, at)? {
             Some(receiver) => g.push(at, Form::Projection(self.selector), vec![receiver]),
             None => g.push(at, Form::Name(self.selector), vec![]),
         };
@@ -535,7 +535,7 @@ impl Graph {
                         Form::Items(super::Elem::Range(_))
                     ));
             let supplied = if list {
-                self.push(at, Form::Binder(raw), vec![])
+                self.push(at, Form::Binder(raw, 0), vec![])
             } else {
                 raw
             };
@@ -576,7 +576,7 @@ impl Graph {
                 }
                 let source = selection.map_or(d, |case| case.version(scopes));
                 let imported = self
-                    .import_receiver(scopes, source, owner, None, at)?
+                    .import_receiver(scopes, source, owner, at)?
                     .map(|id| (owner, id));
                 let step = self.literal_in(scopes, source, imported, literal, &site)?;
                 rounded = match selection {
@@ -604,7 +604,7 @@ impl Graph {
             let item = if precise == raw {
                 supplied
             } else if list {
-                self.push(at, Form::Binder(precise), vec![])
+                self.push(at, Form::Binder(precise, 0), vec![])
             } else {
                 precise
             };
@@ -639,7 +639,7 @@ impl Graph {
             for (owner, commands, selection, endpoint, declaration) in groups {
                 let start = tests.len();
                 let source = selection.map_or(d, |case| case.version(scopes));
-                let receiver = self.import_receiver(scopes, source, owner, None, at)?;
+                let receiver = self.import_receiver(scopes, source, owner, at)?;
                 let mut selected_options = OptionChecks::default();
                 let OptionChecks {
                     options,
@@ -700,9 +700,9 @@ impl Graph {
                             Some(case) => case.project(self, scopes, d, offered, &site)?,
                             None => offered,
                         };
-                        let value = self.push(&site, Form::Binder(offered), vec![]);
+                        let value = self.push(&site, Form::Binder(offered, 0), vec![]);
                         let target = if list {
-                            self.push(&site, Form::OuterBinder(precise, 1), vec![])
+                            self.push(&site, Form::Binder(precise, 1), vec![])
                         } else {
                             item
                         };

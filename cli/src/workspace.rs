@@ -510,7 +510,13 @@ impl crate::lsp::workspace_files::WorkspaceFiles for CliWorkspaceFiles {
 /// Compile the whole workspace before selecting any root. A failed document
 /// or dependency leaves the caller without a partially loaded engine.
 pub fn compile_workspace(workdir: &Path) -> anyhow::Result<lemma_engine::Engine> {
-    let mut engine = lemma_engine::Engine::new();
+    compile_into(workdir, lemma_engine::Engine::new())
+}
+
+pub(crate) fn compile_into(
+    workdir: &Path,
+    mut engine: lemma_engine::Engine,
+) -> anyhow::Result<lemma_engine::Engine> {
     load_documents(&mut engine, read_sources(workdir, &[])?).map_err(|errors| {
         anyhow::anyhow!(
             "{}",

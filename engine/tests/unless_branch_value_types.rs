@@ -27,9 +27,9 @@ fn unless_both_money_arms_plans() {
         "cost_price",
         r#"
 spec cost_price
-uses lemma std
+uses lemma units
 
-data amount: std.mass
+data amount: units.mass
 data money: measure
   -> unit eur: 1.00
 data labor_cost: measure
@@ -56,9 +56,9 @@ fn unless_money_vs_eur_per_kg_is_rejected() {
         "cost_price",
         r#"
 spec cost_price
-uses lemma std
+uses lemma units
 
-data amount: std.mass
+data amount: units.mass
 data money: measure
   -> unit eur: 1.00
   -> unit inr: 0.0092
@@ -80,7 +80,7 @@ rule cost_price_per_quantity: cost_price * amount
     );
     assert_eq!(
         msg,
-        "unless_dims.lemma:527..539: branch result differs from the rule type"
+        "unless_dims.lemma:531..543: branch result differs from the rule type"
     );
 }
 

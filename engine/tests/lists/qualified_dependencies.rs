@@ -892,9 +892,6 @@ fn row_rule_through_row_import_on_sealed_field_explain() {
     );
 }
 
-// A row field cannot source a `uses` instance, so no sealed row field ends at an
-// import.
-
 fn row_field_sourcing_an_instance(source: &str) -> String {
     format!(
         r#"
@@ -928,9 +925,14 @@ rule r:
 }
 
 #[test]
-fn row_import_overlaid_with_consumer_instance_is_planning_error() {
-    let error = document::load_planning_err(&row_field_sourcing_an_instance("sub: other"));
-    assert_eq!(&error, "source-1.lemma:241..256: sub is not a scalar input");
+fn a_copied_row_keeps_its_bound_import() {
+    let source = row_field_sourcing_an_instance("sub: other");
+    let engine = load_ok(format!(
+        "{source}\nrule nested: holder.items -> sum holder.items.sub.x\n"
+    ));
+    let answer = evaluate(&engine, "test", Data::new());
+    assert_eq!(value(&answer, "r"), "1");
+    assert_eq!(value(&answer, "nested"), "3");
 }
 
 #[test]
@@ -1467,4 +1469,31 @@ rule r: parts -> sum {read}
         let response = document::evaluate(&spec(field, read), "root");
         assert_eq!(response["r"], expected, "{field}: {read}");
     }
+}
+
+#[test]
+fn nested_sums_keep_the_share_at_each_binder_depth() {
+    let source = "spec line
+data share: number
+
+spec order
+uses line
+data share: number
+data lines: line list
+  -> add share: 2
+  -> add share: 3
+
+spec batch
+uses order
+data share: number
+data orders: order list
+  -> add share: 10
+
+spec ledger
+uses batch
+data batches: batch list
+  -> add share: 100
+rule total: batches -> sum (orders -> sum (lines -> sum (batches.share + orders.share + lines.share)))";
+    let response = document::evaluate(source, "ledger");
+    assert_eq!(response["total"], 225);
 }

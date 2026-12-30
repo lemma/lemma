@@ -21,7 +21,7 @@ fn measure_range_compound_unit_row_is_rejected() {
     let code = r#"
 spec s
 
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00
@@ -47,7 +47,7 @@ fn measure_range_over_compound_measure_plans_and_evaluates() {
     let code = r#"
 spec s
 
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00

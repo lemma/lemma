@@ -61,6 +61,8 @@ struct PrefixTokens {
 }
 
 struct Classified {
+    after_uses: bool,
+    test_suite: bool,
     context: CompletionContext,
     replace_range: Range,
     spec: Option<(
@@ -152,6 +154,10 @@ fn classify_full(text: &str, position: Position, parse: Option<&ParseResult>) ->
     };
 
     Classified {
+        after_uses: matches!(tokens.kinds.as_slice(), [TokenKind::Uses])
+            || (cursor_ends_in_word(&tokens)
+                && matches!(tokens.kinds.as_slice(), [TokenKind::Uses, _])),
+        test_suite: enclosing.is_some_and(|(_, spec)| spec.test_suite),
         context,
         replace_range,
         spec,
@@ -169,9 +175,27 @@ fn collect(
 
     match &classified.context {
         CompletionContext::FileTop => {
-            push_keywords(&mut items, &["book", "global", "spec"], Group::Keyword);
+            push_keywords(&mut items, &["book", "spec"], Group::Keyword);
+            push_item(
+                &mut items,
+                "test spec".into(),
+                CompletionItemKind::KEYWORD,
+                Group::Keyword,
+                None,
+                None,
+            );
         }
         CompletionContext::SpecBody => {
+            if classified.test_suite {
+                push_item(
+                    &mut items,
+                    "test".into(),
+                    CompletionItemKind::KEYWORD,
+                    Group::Keyword,
+                    None,
+                    None,
+                );
+            }
             push_keywords(
                 &mut items,
                 &["data", "rule", "uses", "meta"],
@@ -297,6 +321,9 @@ fn collect(
             push_show(&mut items, classified, engine);
         }
         CompletionContext::UsesTarget => {
+            if classified.after_uses {
+                push_keywords(&mut items, &["global"], Group::Keyword);
+            }
             if let Some(engine) = engine {
                 for spec in engine
                     .specs()
@@ -462,7 +489,10 @@ fn context_from_prefix(
             Some(EnclosingStatement::Rule) => ArrowKind::RuleExpr,
             Some(EnclosingStatement::Data(_)) => ArrowKind::Data,
             _ => {
-                if kinds.contains(&TokenKind::Rule) {
+                if kinds
+                    .iter()
+                    .any(|k| matches!(k, TokenKind::Rule | TokenKind::Test))
+                {
                     ArrowKind::RuleExpr
                 } else {
                     ArrowKind::Data
@@ -475,7 +505,11 @@ fn context_from_prefix(
     if kinds.contains(&TokenKind::Data) && kinds.contains(&TokenKind::Colon) {
         return Some(CompletionContext::TypeAnnotation);
     }
-    if kinds.contains(&TokenKind::Rule) && kinds.contains(&TokenKind::Colon) {
+    if kinds
+        .iter()
+        .any(|k| matches!(k, TokenKind::Rule | TokenKind::Test))
+        && kinds.contains(&TokenKind::Colon)
+    {
         if let Some(alias) = member_access_alias(tokens) {
             return Some(CompletionContext::SpecMember { alias });
         }
@@ -543,7 +577,7 @@ fn list_cursor(text: &str, offset: usize) -> Option<ListCursor> {
                     result = Some(ListCursor::UsesCommand);
                 }
             }
-            TokenKind::Rule | TokenKind::Meta | TokenKind::Book => {
+            TokenKind::Rule | TokenKind::Test | TokenKind::Meta | TokenKind::Book => {
                 result = None;
                 i += 1;
             }
@@ -614,6 +648,7 @@ fn is_decl(kind: &TokenKind) -> bool {
         TokenKind::Spec
             | TokenKind::Data
             | TokenKind::Rule
+            | TokenKind::Test
             | TokenKind::Uses
             | TokenKind::Meta
             | TokenKind::Book
@@ -1440,6 +1475,21 @@ mod tests {
     }
 
     #[test]
+    fn test_declarations_are_contextual() {
+        assert!(labels_at("|", "|").iter().any(|label| label == "test spec"));
+        assert!(labels_at("test spec prices\n|", "|")
+            .iter()
+            .any(|label| label == "test"));
+        assert!(!labels_at("spec prices\n|", "|")
+            .iter()
+            .any(|label| label == "test"));
+        assert_eq!(
+            context_at("test spec prices\ntest free: |", "|"),
+            CompletionContext::Expression
+        );
+    }
+
+    #[test]
     fn file_top_offers_book_and_spec() {
         let labels = labels_at("|", "|");
         assert!(labels.contains(&"spec".to_string()));
@@ -1547,9 +1597,12 @@ mod tests {
     }
 
     #[test]
-    fn global_qualifies_a_spec_declaration() {
-        let labels = labels_at("|", "|");
+    fn global_qualifies_an_import() {
+        assert!(!labels_at("|", "|").contains(&"global".to_string()));
+        let labels = labels_at("spec shop\nuses |", "|");
         assert!(labels.contains(&"global".to_string()));
+        assert!(!labels_at("spec shop\nuses global |", "|").contains(&"global".to_string()));
+        assert!(!labels_at("spec shop\nuses purchase: |", "|").contains(&"global".to_string()));
     }
 
     #[test]

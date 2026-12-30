@@ -1,5 +1,5 @@
 spec fuzz_seed
-uses lemma std
+uses lemma units
 data weight: measure
   -> unit kilogram: 1
   -> unit gram: 0.001

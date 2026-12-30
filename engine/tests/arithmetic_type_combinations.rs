@@ -25,7 +25,7 @@ fn assert_money(outcome: &lemma_engine::Outcome, expected: i64) {
 #[test]
 fn number_add_number() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data a: 10
 data b: 3
 rule result: a + b"#;
@@ -36,7 +36,7 @@ rule result: a + b"#;
 #[test]
 fn number_subtract_number() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data a: 10
 data b: 3
 rule result: a - b"#;
@@ -47,7 +47,7 @@ rule result: a - b"#;
 #[test]
 fn number_multiply_number() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data a: 10
 data b: 3
 rule result: a * b"#;
@@ -58,7 +58,7 @@ rule result: a * b"#;
 #[test]
 fn number_divide_number() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data a: 12
 data b: 4
 rule result: a / b"#;
@@ -69,7 +69,7 @@ rule result: a / b"#;
 #[test]
 fn number_modulo_number() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data a: 10
 data b: 3
 rule result: a mod b"#;
@@ -80,7 +80,7 @@ rule result: a mod b"#;
 #[test]
 fn number_power_number() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data a: 2
 data b: 3
 rule result: a ^ b"#;
@@ -95,7 +95,7 @@ rule result: a ^ b"#;
 #[test]
 fn measure_add_number_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data price: 10 eur
 data n: 5
@@ -106,7 +106,7 @@ rule result: price + n"#;
 #[test]
 fn measure_subtract_number_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data price: 10 eur
 data n: 3
@@ -117,7 +117,7 @@ rule result: price - n"#;
 #[test]
 fn measure_multiply_number() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data price: 10 eur
 data n: 3
@@ -129,7 +129,7 @@ rule result: price * n"#;
 #[test]
 fn number_multiply_measure() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data n: 3
 data price: 10 eur
@@ -141,7 +141,7 @@ rule result: n * price"#;
 #[test]
 fn measure_divide_number() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data price: 12 eur
 data n: 4
@@ -154,7 +154,7 @@ rule result: price / n"#;
 fn measure_modulo_number_rejected() {
     document::expect_plan_error(
         r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data price: 10 eur
 data n: 3
@@ -167,7 +167,7 @@ rule result: price mod n"#,
 fn eur_cubed_without_declared_unit_is_rejected() {
     document::expect_plan_error(
         r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data price: 2 eur
 rule cubed: price ^ 3"#,
@@ -202,7 +202,7 @@ rule result: price ^ 0.5"#,
 fn meter_squared_is_square_meter() {
     let code = r#"spec tile
 
-uses lemma std
+uses lemma units
 
 data side: 2 meter
 
@@ -218,7 +218,7 @@ rule volume:
 fn meter_cubed_is_cubic_meter() {
     let code = r#"spec tile
 
-uses lemma std
+uses lemma units
 
 data side: 2 meter
 
@@ -234,7 +234,7 @@ rule volume:
 fn meter_to_the_first_stays_meter() {
     let code = r#"spec tile
 
-uses lemma std
+uses lemma units
 
 data side: 2 meter
 
@@ -247,7 +247,7 @@ rule length:
 fn meter_to_the_zero_is_one() {
     let code = r#"spec tile
 
-uses lemma std
+uses lemma units
 
 data side: 5 meter
 
@@ -261,7 +261,7 @@ rule one:
 fn hour_squared_uses_the_declared_unit() {
     let code = r#"spec shift
 
-uses lemma std
+uses lemma units
 
 data span: measure
   -> unit hour_squared: hour^2
@@ -280,7 +280,7 @@ rule squared:
 fn per_meter_uses_the_declared_unit() {
     let code = r#"spec tile
 
-uses lemma std
+uses lemma units
 
 data rate: measure
   -> unit per_meter: meter^-1
@@ -299,7 +299,7 @@ fn negative_power_without_declared_unit_is_rejected() {
     document::expect_plan_error(
         r#"spec tile
 
-uses lemma std
+uses lemma units
 
 data length: 2 meter
 
@@ -313,7 +313,7 @@ rule inverse:
 fn ambiguous_square_is_rejected() {
     let code = r#"spec tile
 
-uses lemma std
+uses lemma units
 
 data plot: measure
   -> unit garden: meter^2
@@ -331,13 +331,13 @@ rule area:
 fn meter_power_65_needs_a_declared_result_dimension() {
     let code = r#"spec tile
 
-uses lemma std
+uses lemma units
 
 data side: 2 meter
 
 rule result:
   side ^ 65"#;
-    assert_eq!(document::load_err(code), "source-1.lemma:62..71: anonymous intermediate at rule boundary: declare a measure with matching units");
+    assert_eq!(document::load_err(code), "source-1.lemma:64..73: anonymous intermediate at rule boundary: declare a measure with matching units");
     let ratio = code.replace("side ^ 65", "(side ^ 65) / (side ^ 64)");
     document::assert_amount(&document::evaluate(&ratio, "tile")["result"], "meter", 2, 1);
 }
@@ -349,7 +349,7 @@ rule result:
 #[test]
 fn measure_add_ratio_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data price: 100 eur
 data rate: 10%
@@ -360,7 +360,7 @@ rule result: price + rate"#;
 #[test]
 fn measure_subtract_ratio_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data price: 100 eur
 data discount: 25%
@@ -371,7 +371,7 @@ rule result: price - discount"#;
 #[test]
 fn ratio_add_measure_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data rate: 10%
 data price: 100 eur
@@ -382,7 +382,7 @@ rule result: rate + price"#;
 #[test]
 fn ratio_subtract_measure_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data discount: 25%
 data price: 100 eur
@@ -393,7 +393,7 @@ rule result: discount - price"#;
 #[test]
 fn measure_multiply_ratio() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data price: 100 eur
 data rate: 50%
@@ -405,7 +405,7 @@ rule result: price * rate"#;
 #[test]
 fn measure_divide_ratio() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data price: 100 eur
 data rate: 50%
@@ -427,7 +427,7 @@ fn measure_multiply_duration_rejected_at_rule_boundary() {
     // dimensions. These are forbidden at rule boundaries; give the rule a named measure type with units.
     document::expect_plan_error(
         r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data rate: 50 eur
 data hour: 8 hour
@@ -440,7 +440,7 @@ rule result: rate * hour"#,
 fn duration_multiply_measure_rejected_at_rule_boundary() {
     document::expect_plan_error(
         r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data hour: 8 hour
 data rate: 50 eur
@@ -453,7 +453,7 @@ rule result: hour * rate"#,
 fn measure_divide_duration_rejected_at_rule_boundary() {
     document::expect_plan_error(
         r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data total: 400 eur
 data hour: 8 hour
@@ -469,7 +469,7 @@ rule result: total / hour"#,
 #[test]
 fn duration_add_number_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data d: 10 hour
 data n: 5
 rule result: d + n"#;
@@ -479,7 +479,7 @@ rule result: d + n"#;
 #[test]
 fn duration_subtract_number_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data d: 10 hour
 data n: 3
 rule result: d - n"#;
@@ -489,7 +489,7 @@ rule result: d - n"#;
 #[test]
 fn duration_multiply_number() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data d: 10 hour
 data n: 3
 rule result: d * n"#;
@@ -500,7 +500,7 @@ rule result: d * n"#;
 #[test]
 fn number_multiply_duration() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data n: 3
 data d: 10 hour
 rule result: n * d"#;
@@ -511,7 +511,7 @@ rule result: n * d"#;
 #[test]
 fn duration_divide_number() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data d: 12 hour
 data n: 4
 rule result: d / n"#;
@@ -523,7 +523,7 @@ rule result: d / n"#;
 fn duration_modulo_number_rejected() {
     document::expect_plan_error(
         r#"spec t
-uses lemma std
+uses lemma units
 data d: 10 hour
 data n: 3
 rule result: d mod n"#,
@@ -536,7 +536,7 @@ fn hour_cubed_without_declared_unit_is_rejected() {
     document::expect_plan_error(
         r#"spec shift
 
-uses lemma std
+uses lemma units
 
 data shift: 2 hour
 
@@ -550,7 +550,7 @@ rule cubed:
 fn duration_power_variable_exponent_rejected() {
     document::expect_plan_error(
         r#"spec t
-uses lemma std
+uses lemma units
 data d: 2 hour
 data n: 3
 rule result: d ^ n"#,
@@ -565,7 +565,7 @@ rule result: d ^ n"#,
 #[test]
 fn duration_add_ratio_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data d: 10 hour
 data r: 50%
 rule result: d + r"#;
@@ -575,7 +575,7 @@ rule result: d + r"#;
 #[test]
 fn duration_subtract_ratio_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data d: 10 hour
 data r: 25%
 rule result: d - r"#;
@@ -585,7 +585,7 @@ rule result: d - r"#;
 #[test]
 fn ratio_add_duration_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data r: 50%
 data d: 10 hour
 rule result: r + d"#;
@@ -595,7 +595,7 @@ rule result: r + d"#;
 #[test]
 fn ratio_subtract_duration_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data r: 25%
 data d: 10 hour
 rule result: r - d"#;
@@ -605,7 +605,7 @@ rule result: r - d"#;
 #[test]
 fn duration_multiply_ratio() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data d: 10 hour
 data r: 50%
 rule result: d * r"#;
@@ -616,7 +616,7 @@ rule result: d * r"#;
 #[test]
 fn ratio_multiply_duration() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data r: 50%
 data d: 10 hour
 rule result: r * d"#;
@@ -627,7 +627,7 @@ rule result: r * d"#;
 #[test]
 fn duration_divide_ratio() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data d: 10 hour
 data r: 50%
 rule result: d / r"#;
@@ -642,7 +642,7 @@ rule result: d / r"#;
 #[test]
 fn calendar_add_ratio_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data c: 12 month
 data r: 50%
 rule result: c + r"#;
@@ -652,7 +652,7 @@ rule result: c + r"#;
 #[test]
 fn calendar_subtract_ratio_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data c: 12 month
 data r: 25%
 rule result: c - r"#;
@@ -662,7 +662,7 @@ rule result: c - r"#;
 #[test]
 fn ratio_add_calendar_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data r: 50%
 data c: 12 month
 rule result: r + c"#;
@@ -672,7 +672,7 @@ rule result: r + c"#;
 #[test]
 fn ratio_subtract_calendar_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data r: 25%
 data c: 12 month
 rule result: r - c"#;
@@ -686,7 +686,7 @@ rule result: r - c"#;
 #[test]
 fn ratio_multiply_number() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data r: 50%
 data n: 200
 rule result: r * n"#;
@@ -697,7 +697,7 @@ rule result: r * n"#;
 #[test]
 fn ratio_add_number_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data r: 10%
 data n: 100
 rule result: n + r"#;
@@ -707,7 +707,7 @@ rule result: n + r"#;
 #[test]
 fn number_subtract_ratio_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data n: 100
 data r: 10%
 rule result: n - r"#;
@@ -717,7 +717,7 @@ rule result: n - r"#;
 #[test]
 fn ratio_subtract_number_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data r: 10%
 data n: 100
 rule result: r - n"#;
@@ -731,7 +731,7 @@ rule result: r - n"#;
 #[test]
 fn measure_add_measure_same_family() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data a: 4 eur
 data b: 5 eur
@@ -743,7 +743,7 @@ rule result: a + b"#;
 #[test]
 fn measure_subtract_measure_same_family() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data a: 10 eur
 data b: 3 eur
@@ -755,7 +755,7 @@ rule result: a - b"#;
 #[test]
 fn measure_add_measure_result_used_in_comparison() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data a: 4 eur
 data b: 5 eur
@@ -772,7 +772,7 @@ rule over_threshold: total > threshold"#;
 #[test]
 fn measure_add_measure_result_in_further_arithmetic() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data a: 10 eur
 data b: 20 eur
@@ -790,7 +790,7 @@ rule total: subtotal + c"#;
 #[test]
 fn ratio_add_ratio() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data a: 10%
 data b: 5%
 rule result: a + b"#;
@@ -801,7 +801,7 @@ rule result: a + b"#;
 #[test]
 fn ratio_subtract_ratio() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data a: 25%
 data b: 10%
 rule result: a - b"#;
@@ -812,7 +812,7 @@ rule result: a - b"#;
 #[test]
 fn ratio_add_ratio_result_used_with_measure() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data base_rate: 10%
 data surcharge: 5%
@@ -830,7 +830,7 @@ rule discount: price * combined_rate"#;
 #[test]
 fn date_subtract_date_result_used_in_comparison_with_duration() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data start: 2024-01-01
 data end: 2024-01-10
 data limit: 5 day
@@ -847,7 +847,7 @@ rule over_limit: elapsed > limit"#;
 #[test]
 fn date_subtract_date() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data a: 2024-01-10
 data b: 2024-01-01
 rule result: (a - b) as day"#;
@@ -861,7 +861,7 @@ rule result: (a - b) as day"#;
 #[test]
 fn duration_add_duration() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data a: 10 hour
 data b: 5 hour
 rule result: a + b"#;
@@ -872,7 +872,7 @@ rule result: a + b"#;
 #[test]
 fn duration_subtract_duration() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data a: 10 hour
 data b: 3 hour
 rule result: a - b"#;
@@ -887,7 +887,7 @@ rule result: a - b"#;
 #[test]
 fn date_add_duration() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data d: 2024-01-01
 data dur: 7 day
 rule result: d + dur"#;
@@ -898,7 +898,7 @@ rule result: d + dur"#;
 #[test]
 fn date_subtract_duration() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data d: 2024-01-08
 data dur: 7 day
 rule result: d - dur"#;
@@ -909,7 +909,7 @@ rule result: d - dur"#;
 #[test]
 fn duration_add_date() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data dur: 7 day
 data d: 2024-01-01
 rule result: dur + d"#;
@@ -924,7 +924,7 @@ rule result: dur + d"#;
 #[test]
 fn same_family_parent_plus_child() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data budget: money -> unit jpy: 160.00 -> minimum 0 eur
 data price: 10 eur
@@ -937,7 +937,7 @@ rule result: price + allowance"#;
 #[test]
 fn same_family_siblings() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data income: money -> minimum 0 eur
 data expense: money -> minimum 0 eur
@@ -951,7 +951,7 @@ rule remaining: salary - rent"#;
 #[test]
 fn same_family_result_used_in_comparison() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data budget: money -> unit jpy: 160.00 -> minimum 0 eur
 data price: 4 eur
@@ -973,7 +973,7 @@ rule over_budget: total > limit"#;
 #[test]
 fn measure_divide_measure_returns_number() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data total: 10 eur
 data unit_price: 5 eur
@@ -984,7 +984,7 @@ rule price_ratio: total / unit_price"#;
 #[test]
 fn measure_divide_measure_result_usable_as_number() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data revenue: 100 eur
 data cost: 50 eur
@@ -1044,7 +1044,7 @@ rule multiplied: a * b"#,
 #[test]
 fn measure_multiply_measure_via_as_number_produces_number() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data a: 10 eur
 data b: 5 eur

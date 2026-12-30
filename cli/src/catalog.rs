@@ -14,6 +14,8 @@ pub struct Book<'a> {
 
 #[derive(Serialize)]
 pub struct Version<'a> {
+    #[serde(skip_serializing_if = "lemma_engine::parsing::DeclaredNames::is_empty")]
+    pub declared: &'a lemma_engine::parsing::DeclaredNames,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<lemma_engine::SpecSource<'a>>,
     pub name: &'a str,
@@ -65,6 +67,7 @@ fn collect_books(engine: &Engine, all: bool, include_sources: bool) -> Vec<Book<
             }
         }
         versions.push(Version {
+            declared: spec.declared_names(),
             source: include_sources.then(|| spec.provenance()),
             name: &declaration.name,
             effective_from: declaration.effective_from(),

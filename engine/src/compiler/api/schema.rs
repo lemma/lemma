@@ -118,7 +118,7 @@ fn resolved_type(plan: &Schema, key: Member) -> Value {
         let mut decomposition = Map::new();
         for &(m, power) in &ty.dimension {
             let family = if m == 0 {
-                "lemma std.duration"
+                "lemma units.duration"
             } else {
                 &plan.formats.families[&m]
             };

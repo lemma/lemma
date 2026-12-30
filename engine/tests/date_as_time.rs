@@ -18,7 +18,7 @@ fn eval_bool(code: &str, rule: &str, clock: &str) -> bool {
 #[test]
 fn now_as_time_projects_clock() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule clock: now as time"#;
     let out = document::with_clock(code, &effective_at(14, 30))["clock"]
         .format()
@@ -46,7 +46,7 @@ rule clock: 2024-06-01T09:15:00+02:00 as time"#;
 #[test]
 fn now_as_time_in_shift() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data shift: time range
 rule in_evening: now as time in shift"#;
 
@@ -57,7 +57,7 @@ rule in_evening: now as time in shift"#;
 #[test]
 fn now_in_shift_sugar() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data shift: time range
 rule in_evening: now in shift"#;
 
@@ -107,7 +107,7 @@ fn projection_uses_local_midnight_across_year_boundaries() {
             clock
         );
         let answer =
-            document::with_clock("spec test\nuses lemma std\nrule clock: now as time", date);
+            document::with_clock("spec test\nuses lemma units\nrule clock: now as time", date);
         assert_eq!(answer["clock"].format(), Some(clock));
     }
 }
@@ -139,7 +139,7 @@ rule display: schedule.clock";
 #[test]
 fn supplied_date_crossing_utc_midnight_compares_as_local_time() {
     let code = "spec test
-uses lemma std
+uses lemma units
 rule clock: now as time
 rule same: now as time is 00:15:00+02:00
 rule next_month: now + 1 month

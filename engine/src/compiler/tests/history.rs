@@ -1542,13 +1542,13 @@ rule amount: 3 band.money.gbp as band.money.eur as number";
 #[test]
 fn book_input_is_shared_after_history_reload() {
     let p = payroll(
-        "global spec policy
+        "spec policy
 data rate: number
 spec annual_return
-uses policy
+uses global policy
 rule amount: policy.rate
 spec annual_return 2026-07-01
-uses policy
+uses global policy
 rule amount: 2 * policy.rate",
         "amount",
     );
@@ -1578,13 +1578,13 @@ fn book_default_tracks_only_demanded_exchange_changes() {
 rule rate: 3
 spec exchange 2026-07-01
 rule rate: 4
-global spec pricing
+spec pricing
 uses exchange
 data money: measure -> unit eur: 1 -> unit gbp: exchange.rate
 data fee: money -> default 1 gbp
 rule euros: fee as eur as number
 spec annual_return
-uses pricing
+uses global pricing
 rule amount: pricing.euros",
         "amount",
     );

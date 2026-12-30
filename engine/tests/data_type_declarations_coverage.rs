@@ -95,8 +95,8 @@ rule r: d
 fn lemma_typedef_duration_missing_data_vetoes() {
     let code = r#"
 spec s
-uses lemma std
-data d: std.duration
+uses lemma units
+data d: units.duration
 rule r: d
 "#;
     let answer = document::evaluate(code, "s");
@@ -687,7 +687,7 @@ rule label: incoterm
 fn show_exposes_default_help_for_each_primitive() {
     let code = r#"
 spec help_defaults
-uses lemma std
+uses lemma units
 data flag: boolean
 data n: number
 data n_band: number range

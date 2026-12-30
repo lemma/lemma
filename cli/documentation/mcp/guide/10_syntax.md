@@ -11,6 +11,12 @@ rule ...
 
 Commentary after `uses` or `data` is invalid. Optional `meta key: value` after commentary (provenance, not policy). `rule name:` with the body on the next indented line. No `#`, `//`, `--` comments. Use descriptive names. Put user explanations outside code fences, never inside ` ```lemma ` blocks.
 
+**Testing calculations locally**
+
+Write `test spec shipping_tests` for a suite. Use `uses light: shipping -> with weight: 2` to supply a fixture and `test light_shipping: light.cost is 5` for a Boolean assertion. Ordinary rules can supply intermediate values. Only true passes. A missing input, a veto or false fails the assertion. To expect a veto, assert `order.total is veto`.
+
+Run `lemma test` in the workspace or `lemma test shipping_tests --json` for a named suite. Each version runs at its effective start, including for `now`. Undated suites start at 0001-01-01 UTC. Installed dependencies supply production specs only. Test specs cannot be imported.
+
 **Gotchas (parse errors)**
 
 - Constraints (`-> help`, `-> option`, `-> minimum`, etc.) apply to `data` only. Rules have no constraints.

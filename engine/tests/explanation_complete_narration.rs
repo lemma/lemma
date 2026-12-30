@@ -426,7 +426,7 @@ fn named_compound_measure_literal_explains_named_unit() {
     let answer = document::evaluate(
         r#"
 spec named_rate
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -577,8 +577,8 @@ fn measure_as_unit_conversion_narrated_when_folded() {
     let answer = document::load_ok(
         r#"
 spec measure_as
-uses lemma std
-data mass: std.mass
+uses lemma units
+data mass: units.mass
   -> suggest 2 kilogram
 rule out: mass as gram
 "#,
@@ -720,9 +720,9 @@ fn held_and_cause_stops_at_rule_ref_not_dependency_data() {
     let answer = document::load_ok(
         r#"
 spec premium_membership
-uses lemma std
+uses lemma units
 data start: date
-data length: std.calendar
+data length: units.calendar
 rule valid: now in start...start + length
 
 spec film_access

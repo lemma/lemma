@@ -28,7 +28,7 @@ rule r: n"#,
 fn fill_measure_is_unknown_command() {
     let joined = load_err_joined(
         r#"spec test
-uses lemma std
+uses lemma units
 data age: calendar -> fill 25 year
 rule r: age as year"#,
     );

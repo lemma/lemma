@@ -260,7 +260,7 @@ rule per_lap: total as kcal_per_lap";
 fn actual_storage_units_follow_the_supplied_pallet_weight() {
     let source = "spec currencies
 
-uses units: lemma std
+uses lemma units
 
 data money: measure
     -> unit eur: 1
@@ -270,7 +270,7 @@ data weight_price: measure
 
 spec storage
 
-uses units: lemma std
+uses lemma units
 
 uses currencies
 

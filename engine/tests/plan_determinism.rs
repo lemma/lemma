@@ -4,7 +4,7 @@ use lemma_engine::{data, Engine};
 const EFFECTIVE: &str = "2026-06-15T12:00:00Z";
 const SPEC: &str = r#"
 spec determinism_test
-uses lemma std
+uses lemma units
 
 data alpha: number
 data bravo: number

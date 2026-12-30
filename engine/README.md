@@ -79,7 +79,9 @@ Inspect a plan before supplying data. `plan.primitive(effective_at, "band")` rep
 
 For a single request, use `engine.evaluate("annual_return", effective_at, evaluation_at, data! { "local_tax.income": 100 })?`. A named book uses a pair such as `("regional", "annual_return")`. Use `engine.specs()` to list loaded declarations and `plan.show(effective_at)?` to inspect the selected declaration. Use `engine.specs_in("regional")` for all versions in one book or `engine.specs_in("lemma")` for the embedded standard library.
 
-For each version returned by `engine.specs()`, `spec.provenance()` gives the original document label and the declaration’s `start` and `end`. Lines and columns start at 1. Columns count Unicode scalar values. The range starts at `global` or `spec` and ends just after the last token. The engine records it during parsing, so listing versions needs no file access.
+For each version returned by `engine.specs()`, `spec.provenance()` gives the original document label and the declaration’s `start` and `end`. Lines and columns start at 1. Columns count Unicode scalar values. The range starts at `test` for a test spec or `spec` otherwise and ends just after the last token. The engine records it during parsing, so listing versions needs no file access.
+
+Use `spec.declared_names()` to display the spelling chosen by the author. For `data AnnualIncome: number`, the entry `data["annualincome"]` is `"AnnualIncome"`. The optional `name` gives the spec spelling. The `data` and `rules` maps use lowercase lookup keys. Units are grouped by measure, so `units["energy"]["kwh"]` can give `"kWh"`. When an entry is absent, use the lookup key itself. References never change these spellings.
 
 Use `engine.load(("tax.lemma", source))?` to identify a document in diagnostics. Both timestamps accept a Lemma date literal or a Chrono date and time with microsecond precision. `plan.show(effective_at)?` identifies the declaration in force at the requested instant.
 
@@ -88,6 +90,14 @@ Use `answer.iter()` to visit root outcomes in declaration order. Use `answer.get
 The engine sizes plans automatically. Core checks the program’s execution bound and storage requirements. For lists and rows, the engine counts the elements delivered to Core and reuses the most recent plan for that size. The original plan keeps its catalog snapshot even when documents change. A hosting service can enforce its own request and source quotas before calling the engine.
 
 For typed inputs, supply a fraction as `InputValue::Fraction(1, 3)`, a percentage as `InputValue::Percent(10.into())`, or a date as `InputValue::Date("2026-03-16".into())`. A string alone supplies text. Use `data! { "payments": [100, 50] }` for scalar lists and `data! { "staff": [{"salary": 100}, {}] }` for rows. The second row can ask for its own salary. An empty `[]` supplies zero rows. Use `InputValue::List(Vec::new())` for an empty scalar list.
+
+## Run test specs
+
+Create the engine with `Engine::with_tests()` before loading source. The default `Engine::new()` skips test bodies when loading documents. Test imports and assertions take no part in production planning. Both modes exclude tests from installed dependencies.
+
+Use `engine.test_specs()` to list local suites and `engine.run_tests(None)?` to run them. Pass `Some("shipping_tests")` to select a suite by name across books. Each version runs at its effective start with fresh input. The [test command](../cli/documentation/reference/cli.md#lemma-test) uses the same API.
+
+A planning error returns `Err`. The result vector contains one entry per assertion in book, suite, version and declaration order. Check `result.failure` for violations and an explanation. An empty vector means no matching tests. Production selection and `engine.specs()` exclude test suites.
 
 ## Describe inputs and results
 

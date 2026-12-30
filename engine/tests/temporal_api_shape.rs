@@ -383,12 +383,12 @@ fn catalogue_ranges_follow_each_edition_and_only_accepted_edits() {
 }
 
 #[test]
-fn catalogue_keeps_dependency_labels_and_global_modifiers() {
+fn catalogue_keeps_dependency_labels_and_declaration_positions() {
     let mut engine = Engine::new();
     engine
         .load_in(
             "@delivery/prices",
-            ("eu/fees.lemma", "  global spec fees\nrule cost: 5"),
+            ("eu/fees.lemma", "  spec fees\nrule cost: 5"),
         )
         .unwrap();
     let spec = engine.specs_in("@delivery/prices").next().unwrap();

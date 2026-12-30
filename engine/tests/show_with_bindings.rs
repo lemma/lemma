@@ -19,7 +19,7 @@ fn evaluate_omits_with_bound_rule_references_for_total_price() {
     let a = document::load_ok(
         r#"
 spec bag
-uses lemma std
+uses lemma units
 
 data weight: measure
   -> unit kg: 1
@@ -169,7 +169,7 @@ fn evaluate_prunes_inactive_kind_branches_when_kind_supplied() {
     let a = document::load_ok(
         r#"
 spec bag
-uses lemma std
+uses lemma units
 
 data weight: measure
   -> unit kg: 1

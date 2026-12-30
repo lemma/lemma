@@ -1,6 +1,6 @@
-**Standard library: `uses lemma std`**
+**Standard library: `uses lemma units`**
 
-Lemma embeds SI bases, derived compounds (force, pressure, energy, power, frequency, electrical), imperial, area/volume, and information (`bit`/`byte`) in `book lemma` / `spec units`. Import: `uses lemma std`. Reference types: `std.mass`, `std.duration`, `std.length`, `std.force`. Unit names: **singular only** (`8 hour`). Length uses American `meter`. After `uses lemma std`, duration literals (`hour`, `day`, `week`) work; `std.duration` is the type name when you declare a duration slot. No Celsius/Fahrenheit (kelvin only).
+Lemma embeds SI bases, derived compounds (force, pressure, energy, power, frequency, electrical), imperial, area/volume, and information (`bit`/`byte`) in `book lemma` / `spec units`. Import: `uses lemma units`. Reference types: `units.mass`, `units.duration`, `units.length`, `units.force`. Unit names: **singular only** (`8 hour`). Length uses American `meter`. After `uses lemma units`, duration literals (`hour`, `day`, `week`) work; `units.duration` is the type name when you declare a duration slot. No Celsius/Fahrenheit (kelvin only).
 
 ```lemma
 spec logistics
@@ -8,7 +8,7 @@ spec logistics
 Physical shipment constraints using SI units from the standard library.
 """
 
-uses lemma std
+uses lemma units
 
 data package_weight: 12 kilogram
 data shift_length:   8 hour
@@ -21,15 +21,15 @@ rule is_long_shift:
   shift_length >= 8 hour
 ```
 
-Prefer `std.mass`, `std.duration`, `std.length` over redefining units. Convert in family: `as <unit>`. Strip unit: `amount as eur as number`. Cross-family relabel: `5 eur as kg` -> `5 kg`. Name the concept, not the unit (see **Anti-patterns**).
+Prefer `units.mass`, `units.duration`, `units.length` over redefining units. Convert in family: `as <unit>`. Strip unit: `amount as eur as number`. Cross-family relabel: `5 eur as kg` -> `5 kg`. Name the concept, not the unit (see **Anti-patterns**).
 
 **Qualifying units**
 
-Bare unit when exactly one declarer is in scope (`5 kilogram`, `5 eur`). When two or more types declare the same name (local type beside `uses lemma std`, or two imports), bare use is a planning error: write `Type.unit` or `alias.Type.unit` (or `alias.unit` when unique in the imported spec), e.g. `std.mass.kilogram`, `crate_weight.kilogram`. Same rule for each factor in a compound unit. Builtin `percent` / `permille` (`%` / `%%`) are always bare primitives; `as percent` / `as permille` always works.
+Bare unit when exactly one declarer is in scope (`5 kilogram`, `5 eur`). When two or more types declare the same name (local type beside `uses lemma units`, or two imports), bare use is a planning error: write `Type.unit` or `alias.Type.unit` (or `alias.unit` when unique in the imported spec), e.g. `units.mass.kilogram`, `crate_weight.kilogram`. Same rule for each factor in a compound unit. Builtin `percent` / `permille` (`%` / `%%`) are always bare primitives; `as percent` / `as permille` always works.
 
 **Ranges: half-open intervals**
 
-Ranges: lower bound inclusive, upper bound exclusive (`lo...hi`). Test with `in`. Width: `lo...hi as <unit>` (duration/measure). Add `as number` only when a bare number is required. Bare `as number` on date/measure ranges fails. Read an endpoint with `lower` / `upper` (`lower 5...10`, `upper period`). `lower` is included; `upper` is excluded. `...` binds tighter than those operators. `-> lower` / `-> upper` still constrain a range slot; they are not the operators. `lower` and `upper` are reserved names. Typedefs: `number range`, `date range`, `measure range`, `ratio range`. Month/year intervals: `uses lemma std` and inline literals (`18 year...67 year`) or `std.calendar range`. Mathematical prefixes take one signed operand. `abs x + 1` adds to the result, `abs (x + 1)` takes the absolute value of the sum, and `sqrt abs -x` composes prefixes. Write `not(a) and b` or `not (a and b)` for logical negation. Rounding is postfix: `x -> round` or `price -> round 0.05 eur`.
+Ranges: lower bound inclusive, upper bound exclusive (`lo...hi`). Test with `in`. Width: `lo...hi as <unit>` (duration/measure). Add `as number` only when a bare number is required. Bare `as number` on date/measure ranges fails. Read an endpoint with `lower` / `upper` (`lower 5...10`, `upper period`). `lower` is included; `upper` is excluded. `...` binds tighter than those operators. `-> lower` / `-> upper` still constrain a range slot; they are not the operators. `lower` and `upper` are reserved names. Typedefs: `number range`, `date range`, `measure range`, `ratio range`. Month/year intervals: `uses lemma units` and inline literals (`18 year...67 year`) or `units.calendar range`. Mathematical prefixes take one signed operand. `abs x + 1` adds to the result, `abs (x + 1)` takes the absolute value of the sum, and `sqrt abs -x` composes prefixes. Write `not(a) and b` or `not (a and b)` for logical negation. Rounding is postfix: `x -> round` or `price -> round 0.05 eur`.
 
 The snippet below is a syntax sample, not one policy.
 
@@ -37,10 +37,10 @@ Working age (calendar range):
 ```lemma
 spec working_age
 
-uses lemma std
+uses lemma units
 
 data employee_age: 42 year
-data eligible_band: std.calendar range
+data eligible_band: units.calendar range
   -> suggest 18 year...67 year
 
 rule is_working_age:
@@ -53,12 +53,12 @@ Custom measure types can declare their own range (`data band: <type> range`) wit
 
 **Derived measures: compound units**
 
-Build compound units with `/`, `*`, `^`. Name derived unit, then give compound expression. Prior measure types must declare referenced base units. Import `uses lemma std` if using time (`eur/hour`).
+Build compound units with `/`, `*`, `^`. Name derived unit, then give compound expression. Prior measure types must declare referenced base units. Import `uses lemma units` if using time (`eur/hour`).
 
 ```lemma
 spec contractor
 
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00
@@ -96,7 +96,7 @@ Scales are evaluated before every rule that holds a value of that measure. A val
 
 **Date predicates relative to `now`**
 
-`now` reads the calculation clock. The effective date selects a spec version independently. Import `uses lemma std` for duration windows.
+`now` reads the calculation clock. The effective date selects a spec version independently. Import `uses lemma units` for duration windows.
 
 | Form | Meaning |
 |------|---------|
@@ -110,7 +110,7 @@ Scales are evaluated before every rule that holds a value of that measure. A val
 ```lemma
 spec recency
 
-uses lemma std
+uses lemma units
 
 data event_date: date
   -> help "When did the event happen?"

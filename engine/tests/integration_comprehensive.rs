@@ -7,7 +7,7 @@ fn test_employee_contract_comprehensive() {
 
     let base_contract = r#"
 spec base_contract
-uses lemma std
+uses lemma units
 data min_salary: 30000
 data max_salary: 200000
 data standard_vacation_days: 20 day
@@ -17,7 +17,7 @@ data min_age: 18 year
 
     let employment_terms = r#"
 spec employment_terms
-uses lemma std
+uses lemma units
 uses base: base_contract
 data salary: 75000
 data bonus_percentage: 10%
@@ -147,7 +147,7 @@ fn test_date_arithmetic_comprehensive() {
 
     let timeline_spec = r#"
 spec project_timeline
-uses lemma std
+uses lemma units
 data project_start: 2024-01-15
 data phase1_duration: 30 day
 data phase2_duration: 45 day
@@ -212,14 +212,14 @@ fn test_spec_ref_field_access_arithmetic() {
 
     let base_spec = r#"
 spec base
-uses lemma std
+uses lemma units
 data project_start: 2024-01-15
 data probation_period: 90 day
 "#;
 
     let child_spec = r#"
 spec child
-uses lemma std
+uses lemma units
 uses base_contract: base
 
 rule probation_end: base_contract.project_start + base_contract.probation_period

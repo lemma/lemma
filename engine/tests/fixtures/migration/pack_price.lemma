@@ -1,5 +1,5 @@
 spec bedragen
-uses units: lemma std
+uses lemma units
 data usd_rate: number
 data pack_in_kilogram: number
 data money: measure

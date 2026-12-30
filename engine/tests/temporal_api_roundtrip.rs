@@ -461,3 +461,85 @@ fn semantic_timezone_serde_is_iso_string() {
     let tz = TimezoneValue::from_str("Z").expect("parse");
     assert_serde_string_roundtrip(&tz, "Z");
 }
+
+#[test]
+fn leap_seconds_are_rejected_before_selecting_a_version() {
+    let engine = document::load_ok("spec tariff\nrule price: 10\nspec tariff 2017\nrule price: 12");
+    for date in [
+        "2016-12-31T23:59:60",
+        "2016-12-31T23:59:60Z",
+        "2017-01-01T00:59:60.5+01:00",
+    ] {
+        assert_eq!(
+            date.parse::<DateTimeValue>().unwrap_err(),
+            "Leap seconds are not supported"
+        );
+        assert!(
+            matches!(
+                engine.evaluate("tariff", date, "2017", lemma_engine::Data::new()),
+                Err(lemma_engine::Error::Parse(_))
+            ),
+            "{date}"
+        );
+        assert!(
+            matches!(
+                engine.evaluate("tariff", "2017", date, lemma_engine::Data::new()),
+                Err(lemma_engine::Error::Parse(_))
+            ),
+            "{date}"
+        );
+    }
+    for (date, price) in [
+        ("2016-12-31T23:59:59.999999Z", 10),
+        ("2017-01-01T00:00:00Z", 12),
+    ] {
+        let answer = engine
+            .evaluate("tariff", date, "2017", lemma_engine::Data::new())
+            .unwrap();
+        assert_eq!(answer["price"], price);
+    }
+}
+
+#[test]
+fn leap_seconds_are_invalid_in_source_and_input() {
+    use lemma_engine::{Engine, Error, InputValue};
+    let engine = document::load_ok(
+        "spec shift
+data start_date: date
+data start_time: time
+rule day: start_date
+rule opening: start_time",
+    );
+    for time in ["23:59:60", "23:59:60Z", "23:59:60.000001-03:00"] {
+        assert_eq!(
+            time.parse::<TimeValue>().unwrap_err(),
+            "Leap seconds are not supported"
+        );
+        let date = format!("2016-12-31T{time}");
+        for literal in [time, &date] {
+            let code = format!("spec shift\nrule opening: {literal}");
+            assert!(
+                matches!(
+                    Engine::new().load(("shift.lemma", code.as_str())),
+                    Err(Error::Parse(_))
+                ),
+                "{literal}"
+            );
+        }
+        for (field, value) in [
+            ("start_time", InputValue::Time(time.into())),
+            ("start_date", InputValue::Date(date)),
+        ] {
+            let mut data = lemma_engine::Data::new();
+            data.extend([(field, value)]);
+            assert!(
+                matches!(engine.evaluate("shift", "2017", "2017", data), Err(Error::InvalidValue { path, .. }) if path == field),
+                "{field}: {time}"
+            );
+        }
+    }
+    assert_eq!(
+        "23:59:59.999999".parse::<TimeValue>().unwrap().microsecond,
+        999999
+    );
+}

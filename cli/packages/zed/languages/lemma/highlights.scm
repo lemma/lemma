@@ -23,6 +23,18 @@
   "meta"
 ] @keyword
 
+(source_file
+  (identifier) @keyword
+  . (spec_header)
+  (#match? @keyword "^(?i)test$"))
+
+(source_file
+  (identifier) @keyword
+  . (identifier) @function
+  . (punctuation) @punctuation
+  (#match? @keyword "^(?i)test$")
+  (#eq? @punctuation ":"))
+
 (spec_list) @type
 (spec_header name: (logical_name) @type)
 (book_header name: (logical_name) @namespace)

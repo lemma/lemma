@@ -52,7 +52,7 @@ rule through_one_slot:
 rule other_first:
     middle.other_then_double
 spec tracks
-uses units: lemma std
+uses lemma units
 data track_length: units.length
 data distance: units.length
     -> unit lap: track_in_meter
@@ -65,7 +65,7 @@ rule track_in_meter:
     track_length as meter as number
 
 spec part
-uses units: lemma std
+uses lemma units
 uses tracks
     -> with track_length: track_length
 data track_length: units.length
@@ -74,7 +74,7 @@ rule effort:
     rate
 
 spec node
-uses units: lemma std
+uses lemma units
 uses part
     -> with track_length: track_length
 data segments: number
@@ -85,7 +85,7 @@ rule total:
     part.effort + (children -> sum children.total)
 
 spec node_data
-uses units: lemma std
+uses lemma units
 uses part
     -> with track_length: track_length
 data track_length: units.length
@@ -93,7 +93,7 @@ rule total:
     part.effort
 
 spec tree
-uses units: lemma std
+uses lemma units
 uses leaf: node
     -> with segments: 5
 uses trunk: node
@@ -287,14 +287,14 @@ rule total:
 /// rule of an import or a global that misses data.
 #[test]
 fn rule_made_rows_over_a_slot_bound_to_a_member_rule_name_its_data() {
-    for declaration in ["spec source", "global spec source"] {
+    for declaration in ["uses source", "uses global source"] {
         for read in [
             "(rows -> first).x",
             "rows -> sum double",
             "(rows -> first).double",
         ] {
             let code = format!(
-                "{declaration}\ndata n: number\nrule x:\n    n + 1\n\nspec inner\ndata x: number\nrule double:\n    x * 2\n\nspec middle\nuses inner\ndata x: number\nrule rows:\n    inner list\n    -> add x: x\nrule out:\n    {read}\n\nspec outer\nuses source\nuses middle\n    -> with x: source.x\nrule total:\n    middle.out\n"
+                "spec source\ndata n: number\nrule x:\n    n + 1\n\nspec inner\ndata x: number\nrule double:\n    x * 2\n\nspec middle\nuses inner\ndata x: number\nrule rows:\n    inner list\n    -> add x: x\nrule out:\n    {read}\n\nspec outer\n{declaration}\nuses middle\n    -> with x: source.x\nrule total:\n    middle.out\n"
             );
             let answer = document::load_ok(code)
                 .evaluate("outer", "2026", "2026", data! {})

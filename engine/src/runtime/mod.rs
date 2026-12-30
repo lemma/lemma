@@ -948,7 +948,7 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
 
     /// Read a date as a fixed-offset UTC instant. A violation ID refers to
     /// this answer's ordered sources. Durations have a distinct surface type.
-    pub fn date(&self, label: usize) -> Result<chrono::DateTime<chrono::FixedOffset>, DateError> {
+    pub fn date(&self, label: usize) -> Result<UtcInstant, DateError> {
         date_at(self.micros(label, Temporal::Date)?)
     }
 }
@@ -970,18 +970,44 @@ fn exact_micros(seconds: eval::heap::Number) -> Result<i64, DateError> {
         .ok_or(DateError::InvalidInstant)
 }
 
-/// Convert UTC microseconds since the start of year one to a fixed-offset date.
-pub fn date_at(micros: i64) -> Result<chrono::DateTime<chrono::FixedOffset>, DateError> {
-    use chrono::{NaiveDate, NaiveTime, TimeDelta};
+pub(crate) const ORIGIN: jiff::civil::DateTime = jiff::civil::datetime(1, 1, 1, 0, 0, 0, 0);
+
+/// A UTC instant covering every Lemma date, including the last day of year 9999.
+/// Jiff timestamps reserve room for timezone shifts at both ends of their range.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct UtcInstant(jiff::civil::DateTime);
+
+impl UtcInstant {
+    pub fn datetime(self) -> jiff::civil::DateTime {
+        self.0
+    }
+
+    pub fn to_rfc3339(self) -> String {
+        format!("{}+00:00", self.0)
+    }
+}
+
+impl std::fmt::Display for UtcInstant {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let nanos = self.0.subsec_nanosecond();
+        let digits = if nanos == 0 { 0 } else if nanos % 1_000_000 == 0 { 3 } else { 6 };
+        write!(f, "{:.digits$}Z", self.0)
+    }
+}
+
+impl serde::Serialize for UtcInstant {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+/// Convert UTC microseconds since the start of year one to a UTC date.
+pub fn date_at(micros: i64) -> Result<UtcInstant, DateError> {
     if !(0..END_OF_DATES as i64).contains(&micros) {
         return Err(DateError::InvalidInstant);
     }
-    let epoch = NaiveDate::from_ymd_opt(1, 1, 1)
-        .expect("BUG: valid origin")
-        .and_time(NaiveTime::MIN);
-    Ok((epoch + TimeDelta::microseconds(micros))
-        .and_utc()
-        .fixed_offset())
+    Ok(UtcInstant(ORIGIN.checked_add(jiff::SignedDuration::from_micros(micros))
+        .expect("BUG: admitted microseconds fit the civil date range")))
 }
 
 /// Labels in stated requirements emitted by the source compiler.

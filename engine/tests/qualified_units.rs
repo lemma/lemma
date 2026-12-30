@@ -10,29 +10,29 @@ pub mod document;
 #[test]
 fn import_alias_unit_resolves() {
     let code = r#"spec t
-uses lemma std
-rule r: 5 std.kilogram"#;
+uses lemma units
+rule r: 5 units.kilogram"#;
     assert_eq!(document::formatted(code, "t", "r"), "5 kilogram");
 }
 
 #[test]
 fn as_import_alias_unit_converts() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data x: 10 kilogram
-rule r: x as std.gram"#;
+rule r: x as units.gram"#;
     assert_eq!(document::formatted(code, "t", "r"), "10000 gram");
 }
 
 #[test]
 fn compound_factor_import_alias_unit_binds() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data rate: measure
-  -> unit eur_per_kg: eur/std.kilogram
-rule cost: 2 eur_per_kg * 3 std.kilogram"#;
+  -> unit eur_per_kg: eur/units.kilogram
+rule cost: 2 eur_per_kg * 3 units.kilogram"#;
     assert_eq!(document::formatted(code, "t", "cost"), "6 eur");
 }
 
@@ -40,19 +40,19 @@ rule cost: 2 eur_per_kg * 3 std.kilogram"#;
 fn imported_type_unit_without_alias_rejected() {
     let msg = document::load_err(
         r#"spec t
-uses lemma std
+uses lemma units
 rule r: 5 mass.kilogram"#,
     );
     assert_eq!(
         msg,
-        "source-1.lemma:30..45: Unknown unit 'mass.kilogram', unknown qualifier 'mass'"
+        "source-1.lemma:32..47: Unknown unit 'mass.kilogram', unknown qualifier 'mass'"
     );
 }
 
 #[test]
 fn bare_unique_still_ok() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 rule a: 5 kilogram"#;
     assert_eq!(document::formatted(code, "t", "a"), "5 kilogram");
 }
@@ -60,8 +60,8 @@ rule a: 5 kilogram"#;
 #[test]
 fn three_segment_import_ok() {
     let code = r#"spec t
-uses lemma std
-rule c: 5 std.mass.kilogram"#;
+uses lemma units
+rule c: 5 units.mass.kilogram"#;
     assert_eq!(document::formatted(code, "t", "c"), "5 kilogram");
 }
 
@@ -73,13 +73,13 @@ rule r: 5 money.eur"#;
     assert_eq!(document::formatted(code, "t", "r"), "5 eur");
 }
 const BAG_BESIDE_STDLIB: &str = r#"spec t
-uses lemma std
+uses lemma units
 data bag: measure -> unit kilogram: 999
 data load: bag
-data standard_mass: std.mass
+data standard_mass: units.mass
 rule load_total: load + 1 bag.kilogram
-rule std_total: standard_mass + 2 std.mass.kilogram
-rule gram_as_kilogram: 2000 gram as std.mass.kilogram
+rule std_total: standard_mass + 2 units.mass.kilogram
+rule gram_as_kilogram: 2000 gram as units.mass.kilogram
 "#;
 #[test]
 fn typed_input_resolves_unit_against_its_own_type() {
@@ -103,7 +103,7 @@ fn qualified_as_target_converts_within_its_family() {
         .expect("evaluate");
     assert_eq!(
         answer["gram_as_kilogram"].format(),
-        Some("2 std.mass.kilogram")
+        Some("2 units.mass.kilogram")
     );
 }
 
@@ -111,13 +111,13 @@ fn qualified_as_target_converts_within_its_family() {
 fn bare_as_target_with_two_declarers_must_be_qualified() {
     let msg = document::load_err(
         r#"spec t
-uses lemma std
+uses lemma units
 data bag: measure -> unit kilogram: 999
 rule r: 2000 gram as kilogram"#,
     );
     assert_eq!(
         msg,
-        "source-1.lemma:70..91: ambiguous unit kilogram, use bag.kilogram or std.mass.kilogram"
+        "source-1.lemma:72..93: ambiguous unit kilogram, use bag.kilogram or units.mass.kilogram"
     );
 }
 
@@ -125,26 +125,26 @@ rule r: 2000 gram as kilogram"#,
 fn adding_same_named_units_of_different_families_is_rejected() {
     let msg = document::load_err(
         r#"spec t
-uses lemma std
+uses lemma units
 data bag: measure -> unit kilogram: 999
-rule r: 1 bag.kilogram + 1 std.mass.kilogram"#,
+rule r: 1 bag.kilogram + 1 units.mass.kilogram"#,
     );
     assert_eq!(
         msg,
-        "source-1.lemma:70..106: Cannot add unrelated measure types: measure and measure."
+        "source-1.lemma:72..110: Cannot add unrelated measure types: measure and measure."
     );
 }
 
 #[test]
 fn compound_unit_with_qualified_factor_binds_that_family() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1
 data bag: measure -> unit kilogram: 999
 data bag_price: measure -> unit eur_per_bag_kilogram: eur/bag.kilogram
-data mass_price: measure -> unit eur_per_kilogram: eur/std.mass.kilogram
+data mass_price: measure -> unit eur_per_kilogram: eur/units.mass.kilogram
 rule bag_cost: 2 eur_per_bag_kilogram * 3 bag.kilogram
-rule mass_cost: 2 eur_per_kilogram * 3 std.mass.kilogram"#;
+rule mass_cost: 2 eur_per_kilogram * 3 units.mass.kilogram"#;
     let plan = document::load_ok(code).plan("t").expect("plan");
     assert_eq!(document::formatted(code, "t", "bag_cost"), "6 eur");
     assert_eq!(document::formatted(code, "t", "mass_cost"), "6 eur");
@@ -155,23 +155,23 @@ rule mass_cost: 2 eur_per_kilogram * 3 std.mass.kilogram"#;
 fn qualified_hour_spelling_matches_bare_hour_signature() {
     let message = document::load_err(
         r#"spec t
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data rate_a: measure
   -> unit eur_per_hour: eur/hour
 data rate_b: measure
-  -> unit pay: eur/std.duration.hour
+  -> unit pay: eur/units.duration.hour
 "#,
     );
-    assert_eq!(message, "source-1.lemma:136..170: ambiguous unit signature for 'rate_a.eur_per_hour' and 'rate_b.pay'");
+    assert_eq!(message, "source-1.lemma:138..174: ambiguous unit signature for 'rate_a.eur_per_hour' and 'rate_b.pay'");
 }
 
 #[test]
 fn same_qualified_kilogram_declared_twice_is_one_signature() {
     let message = document::load_err(
         r#"spec t
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data bag: measure
@@ -184,7 +184,7 @@ data price_b: measure
     );
     assert_eq!(
         message,
-        "source-1.lemma:181..212: ambiguous unit signature for 'price_a.per_a' and 'price_b.per_b'"
+        "source-1.lemma:183..214: ambiguous unit signature for 'price_a.per_a' and 'price_b.per_b'"
     );
 }
 
@@ -192,18 +192,18 @@ data price_b: measure
 fn compound_unit_with_ambiguous_bare_factor_must_be_qualified() {
     let msg = document::load_err(
         r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1
 data bag: measure -> unit kilogram: 999
 data price: measure -> unit eur_per_kilogram: eur/kilogram"#,
     );
     assert_eq!(
         msg,
-        "source-1.lemma:117..155: ambiguous factor kilogram, use bag.kilogram or std.mass.kilogram"
+        "source-1.lemma:119..157: ambiguous factor kilogram, use bag.kilogram or units.mass.kilogram"
     );
 }
 const SQUARED_MASS: &str = r#"spec area_mass
-uses lemma std
+uses lemma units
 data squared_mass: measure -> unit kilogram_squared: kilogram^2
 "#;
 #[test]
@@ -211,10 +211,10 @@ fn cross_family_product_is_not_promoted_by_shared_bare_signature() {
     let same = format!(
         "{SQUARED_MASS}
 spec t
-uses lemma std
+uses lemma units
 uses area_mass
 data bag: measure -> unit kilogram: 999
-rule same: 1 std.mass.kilogram * 1 std.mass.kilogram"
+rule same: 1 units.mass.kilogram * 1 units.mass.kilogram"
     );
     let plan = document::load_ok(&same).plan("t").expect("plan");
     assert_eq!(
@@ -223,13 +223,13 @@ rule same: 1 std.mass.kilogram * 1 std.mass.kilogram"
     );
 
     for rule in [
-        "rule mixed: 1 bag.kilogram * 1 std.mass.kilogram",
-        "rule mixed: (1 bag.kilogram * 1 std.mass.kilogram) as kilogram_squared",
+        "rule mixed: 1 bag.kilogram * 1 units.mass.kilogram",
+        "rule mixed: (1 bag.kilogram * 1 units.mass.kilogram) as kilogram_squared",
     ] {
         document::load_planning_err(&format!(
             "{SQUARED_MASS}
 spec t
-uses lemma std
+uses lemma units
 uses area_mass
 data bag: measure -> unit kilogram: 999
 {rule}"
@@ -240,9 +240,9 @@ data bag: measure -> unit kilogram: 999
 #[test]
 fn import_alias_unit_still_ok_beside_local_clash() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data bag: measure -> unit kilogram: 999
-rule sugar: 1 std.kilogram
+rule sugar: 1 units.kilogram
 rule local: 1 bag.kilogram"#;
     let plan = document::load_ok(code).plan("t").expect("plan");
     assert_eq!(plan.measure_name("2026-03-07", "sugar"), Some("mass"));
@@ -263,11 +263,11 @@ rule r: x as money_b.eur"#;
 #[test]
 fn local_second_beside_stdlib_duration_qualifies_at_use() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data tick: measure -> unit second: 1
 rule local: 5 tick.second
-rule stdlib: 5 std.duration.second
-rule alias_unit: 5 std.second"#;
+rule stdlib: 5 units.duration.second
+rule alias_unit: 5 units.second"#;
     let plan = document::load_ok(code).plan("t").expect("plan");
     assert_eq!(plan.measure_name("2026-03-07", "local"), Some("tick"));
     assert_eq!(plan.measure_name("2026-03-07", "stdlib"), Some("duration"));
@@ -278,7 +278,7 @@ rule alias_unit: 5 std.second"#;
     let error = document::plan_all(
         &mut lemma_engine::Engine::new(),
         r#"spec t
-uses lemma std
+uses lemma units
 data tick: measure -> unit second: 1
 rule r: 5 second"#,
     )
@@ -288,7 +288,7 @@ rule r: 5 second"#,
     };
     assert_eq!(
         message,
-        "ambiguous unit second, use tick.second or std.duration.second"
+        "ambiguous unit second, use tick.second or units.duration.second"
     );
 }
 

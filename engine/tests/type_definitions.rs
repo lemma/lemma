@@ -325,8 +325,8 @@ fn child_measure_may_add_new_unit() {
 
 #[test]
 fn type_path_with_an_empty_name_is_a_parse_error() {
-    for path in ["std.", "std..second", ".second", "std. list"] {
-        let source = format!("spec storage\nuses lemma std\ndata retention: {path}\n");
+    for path in ["units.", "units..second", ".second", "units. list"] {
+        let source = format!("spec storage\nuses lemma units\ndata retention: {path}\n");
         let error = lemma_engine::Engine::new()
             .load(source.as_str())
             .err()

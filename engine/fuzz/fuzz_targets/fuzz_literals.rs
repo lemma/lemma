@@ -186,7 +186,7 @@ fuzz_target!(|data: &[u8]| {
     let literal = build_literal(&mut cursor);
     // Keep the value on one line so newlines in the generator cannot escape the
     // data declaration into a second full-document parser.
-    let code = format!("spec fuzz_test\nuses lemma std\ndata test_value: {literal}\n");
+    let code = format!("spec fuzz_test\nuses lemma units\ndata test_value: {literal}\n");
 
     lemma_fuzz::exercise_source("fuzz_literal", &code);
 });

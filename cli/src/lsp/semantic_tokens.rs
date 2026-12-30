@@ -318,7 +318,7 @@ pub fn tokenize(text: &str) -> Vec<SemanticToken> {
         // `spec book` does not reinterpret the keyword as a new book declaration.
         // Returns (type_index, modifier_bits).
         let token_info: Option<(u32, u32)> = match tok.kind {
-            TokenKind::Global if matches!(lexer.peek(), Ok(next) if next.kind == TokenKind::Spec) => {
+            TokenKind::Test if matches!(lexer.peek(), Ok(next) if next.kind == TokenKind::Spec) => {
                 Some((IDX_DECLARATION, 0))
             }
             TokenKind::Spec if matches!(lexer.peek(), Ok(next) if next.kind == TokenKind::List) => {
@@ -359,7 +359,7 @@ pub fn tokenize(text: &str) -> Vec<SemanticToken> {
                 expect_opaque_name = false;
                 Some((IDX_DECLARATION, 0))
             }
-            TokenKind::Rule => {
+            TokenKind::Rule | TokenKind::Test => {
                 state = HeaderState::Rule;
                 row_mode = RowMode::None;
                 type_started = false;
@@ -731,11 +731,10 @@ mod tests {
     }
 
     #[test]
-    fn global_spec_reads_the_calculation_clock() {
+    fn spec_reads_the_calculation_clock() {
         assert_eq!(
-            token_types("global spec clock\ndata observed: date\nrule today: now"),
+            token_types("spec clock\ndata observed: date\nrule today: now"),
             vec![
-                IDX_DECLARATION,
                 IDX_DECLARATION,
                 IDX_CLASS,
                 IDX_DECLARATION,

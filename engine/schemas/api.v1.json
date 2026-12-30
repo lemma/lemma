@@ -106,9 +106,6 @@
             "null"
           ]
         },
-        "global": {
-          "type": "boolean"
-        },
         "location": {
           "$ref": "#/$defs/Span"
         },
@@ -145,7 +142,6 @@
         "book",
         "dependency",
         "effective_from",
-        "global",
         "location",
         "source",
         "commentary",

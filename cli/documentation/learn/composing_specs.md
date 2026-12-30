@@ -85,7 +85,7 @@ rule r:
 ```
 
 - `-> with x: 42` sets Data `x` on `inner` to `42`.
-- `-> with x: i` is an error: `i` is a Spec reference, not a value.
+- `-> with x: i` is an error because `x` expects a number and `i` is an instance.
 - A rule may return the alias: `rule chosen: i unless flag then other`. `chosen.x` reads `x` on whichever instance was chosen. It must exist in every spec the branches can select, with types that meet.
 - Standalone `with copy: i.x` is a parse error; nest `  -> with` under `uses` (see [Reference](../reference/readme.md#setting-data-on-an-imported-spec-uses-block)).
 
@@ -95,12 +95,53 @@ A slot bound under `uses` is sealed. A value (`-> with x: 42`) fixes `i.x`; a da
 
 See [Setting data on an imported spec](../reference/readme.md#setting-data-on-an-imported-spec-uses-block).
 
-### Book inputs
+### Passing an instance to another import
 
-Mark the declaration with `global spec` when several specs in the same book need the same external input. Each use still creates an isolated instance. In this order, purchase and shipping read the same exchange rate.
+When two calculations use the same rates, bind the rates once and pass that instance to each calculation.
 
 ```lemma
-global spec rates
+spec rates
+
+data price_per_box: number
+
+
+spec delivery
+
+uses rates
+
+data boxes: number
+
+rule cost:
+  boxes * rates.price_per_box
+
+
+spec order
+
+uses contract: rates
+  -> with price_per_box: 8
+
+uses outbound: delivery
+  -> with rates: contract
+  -> with boxes: 3
+
+uses returns: delivery
+  -> with rates: contract
+  -> with boxes: 1
+
+rule total:
+  outbound.cost + returns.cost
+```
+
+The total is 32. Each delivery keeps its own inputs. If you leave `contract.price_per_box` open, both deliveries ask for that one input when they need it. You can also supply a rule that selects an instance. Every possible selection must match the receiving import’s book, spec and effective version.
+
+If `delivery` already sets any input on `uses rates`, you cannot pass the whole `contract` instance. Bind the remaining open inputs individually instead.
+
+### Book inputs
+
+Use `uses global` when several specs in the same book need the same external input. Each use still creates an isolated instance. In this order, purchase and shipping read the same exchange rate.
+
+```lemma
+spec rates
 
 data usd_per_eur: number
   -> minimum 0
@@ -111,7 +152,7 @@ rule eur_per_usd:
 
 spec purchase
 
-uses rates
+uses global rates
 
 data price_usd: number
 
@@ -121,7 +162,7 @@ rule price_eur:
 
 spec shipping
 
-uses rates
+uses global rates
 
 data freight_usd: number
 
@@ -145,7 +186,7 @@ Evaluate `order` with `rates.usd_per_eur=1.25`. Both calculations use that rate 
 
 A binding such as `-> with rates.usd_per_eur: 1.25` on `uses purchase` supplies the purchase branch only. Shipping still asks for the rate. A nearer explicit binding wins within its branch.
 
-When migrating from `uses global rates`, declare `global spec rates` and write `uses rates` at each use. A binding on one import does not configure its siblings. To give both consumers a contracted rate without a request input, bind the rate in each branch. Add `-> with rates.usd_per_eur: 1.25` to both `uses purchase` and `uses shipping` in the order above.
+With `uses global purchasing: rates`, supply `purchasing.usd_per_eur` instead. A different alias can share a separate rate, and `uses rates` keeps a local rate. A binding on one import does not configure its siblings. To give both consumers a contracted rate without a request input, bind the rate in each branch. Add `-> with rates.usd_per_eur: 1.25` to both `uses purchase` and `uses shipping` in the order above.
 
 ## Temporal versions
 

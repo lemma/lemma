@@ -64,7 +64,7 @@ rule end: 17:00"#;
 #[test]
 fn measure_endpoint_keeps_written_unit() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule lo: lower (30 kilogram...35 kilogram)
 rule hi: upper (30 kilogram...35 kilogram)
 rule start: 30 kilogram
@@ -116,7 +116,7 @@ rule end: 50%"#;
 #[test]
 fn calendar_endpoints() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule lo: lower (18 year...67 year)
 rule hi: upper (18 year...67 year)
 rule start: 18 year
@@ -135,7 +135,7 @@ rule end: 67 year"#;
 #[test]
 fn past_window_endpoints_match_now() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule start: lower (past 7 day)
 rule from_now: now - 7 day
 rule end: upper (past 7 day)

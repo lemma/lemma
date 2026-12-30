@@ -486,7 +486,7 @@ fn date_relative_suffix_then_or_parses() {
     let engine = document::load_ok(
         r#"
 spec dates
-uses lemma std
+uses lemma units
 data x: boolean
 rule r: now in past 3 day or x
 "#,

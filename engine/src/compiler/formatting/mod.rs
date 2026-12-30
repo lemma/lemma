@@ -99,8 +99,8 @@ pub fn format_source(
 
 pub(crate) fn format_spec(spec: &LemmaSpec, max_cols: usize) -> String {
     let mut out = String::new();
-    if spec.global {
-        out.push_str("global ");
+    if spec.test_suite {
+        out.push_str("test ");
     }
     out.push_str("spec ");
     out.push_str(&spec.name);
@@ -374,14 +374,18 @@ fn emit_data_row_group(rows: &[&LemmaData], line_prefix: &str, max_cols: usize, 
 
 fn format_import_header(data: &LemmaData) -> String {
     let alias = &data.reference.name;
-    let DataValue::Import { spec_ref, .. } = &data.value else {
+    let DataValue::Import {
+        global, spec_ref, ..
+    } = &data.value
+    else {
         unreachable!("BUG: format_import_header called on non-Import data")
     };
+    let keyword = if *global { "uses global" } else { "uses" };
     let spec_name = &spec_ref.name;
     if alias == spec_name {
-        format!("uses {spec_ref}")
+        format!("{keyword} {spec_ref}")
     } else {
-        format!("uses {alias}: {spec_ref}")
+        format!("{keyword} {alias}: {spec_ref}")
     }
 }
 
@@ -649,7 +653,7 @@ fn format_rule(rule: &LemmaRule, max_cols: usize) -> String {
     let expr_indent = "  ";
     let body = format_expr_wrapped(&rule.expression, expr_indent.len(), max_cols, expr_indent);
     let mut out = String::new();
-    out.push_str("rule ");
+    out.push_str(if rule.assertion { "test " } else { "rule " });
     out.push_str(&rule.name);
     out.push_str(":\n");
     out.push_str(expr_indent);
@@ -1371,7 +1375,7 @@ rule total: price
     #[test]
     fn format_deprecated_unit_space_emits_assignment_colon() {
         let source = r#"spec test
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00
@@ -1404,7 +1408,7 @@ data rate: measure
     #[test]
     fn format_canonical_unit_colon_round_trips() {
         let source = r#"spec test
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00

@@ -95,7 +95,7 @@ rule rtm: tm
             "measures",
             r#"
 spec measures
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
   -> suggest 10 eur
@@ -110,7 +110,7 @@ rule rw: window
             "veto_and_range",
             r#"
 spec veto_and_range
-uses lemma std
+uses lemma units
 data mass: measure
   -> unit kilogram: 1
 data band: mass range
@@ -133,7 +133,7 @@ rule band_out: band
         let qualified;
         let code = if name == "veto_and_range" {
             assert_eq!(engine.plan(name).err().unwrap().to_string(),
-           "veto_and_range.lemma:101..135: ambiguous unit kilogram, use mass.kilogram or std.mass.kilogram");
+           "veto_and_range.lemma:103..137: ambiguous unit kilogram, use mass.kilogram or units.mass.kilogram");
             qualified = code.replace(
                 "1 kilogram...5 kilogram",
                 "1 mass.kilogram...5 mass.kilogram",
@@ -236,7 +236,7 @@ rule doubled: x * 2
 fn fuzz_expressions_typed_operand_loads_and_evaluates() {
     let code = r#"
 spec fuzz_test
-uses lemma std
+uses lemma units
 data x: 100
 data y: 50
 data flag: true
@@ -251,7 +251,7 @@ rule test_expr: (x + y) * 2
     engine.load(("fuzz_expr", code)).unwrap();
     assert_eq!(
         engine.plan("fuzz_test").err().unwrap().to_string(),
-        "fuzz_expr:148..169: ambiguous unit kilogram, use m.kilogram or std.mass.kilogram"
+        "fuzz_expr:150..171: ambiguous unit kilogram, use m.kilogram or units.mass.kilogram"
     );
     engine
         .replace("fuzz_expr", &code.replace("1 kilogram", "1 m.kilogram"))
@@ -302,7 +302,7 @@ fn data_binding_with_oversized_denominator_is_rejected_at_input() {
 fn fuzz_promoted_adversarial_literal_soup_no_panic() {
     let soup = "080-000000180-50000percent-percent-6day-60l0.-00/00000000000-50000180-50000181850percent-80calendar-00/00000000ercent-80";
     let code = format!(
-        "spec fuzz_test\nuses lemma std\ndata test_value: \"{soup}\"\nrule echo: test_value\n"
+        "spec fuzz_test\nuses lemma units\ndata test_value: \"{soup}\"\nrule echo: test_value\n"
     );
     let mut engine = Engine::new();
     engine.load(("fuzz_literal_soup", code.as_str())).unwrap();
@@ -396,7 +396,7 @@ fn fuzz_structured_literal_kinds_load() {
         ("range", "1...10"),
     ];
     for (name, literal) in cases {
-        let code = format!("spec fuzz_test\nuses lemma std\ndata test_value: {literal}\n");
+        let code = format!("spec fuzz_test\nuses lemma units\ndata test_value: {literal}\n");
         let mut engine = Engine::new();
         let file = format!("fuzz_literal_{name}");
         engine.load((file.as_str(), code.as_str())).unwrap();
@@ -416,7 +416,7 @@ data name: text
 data qty: number
 
 spec fuzz_test
-uses lemma std
+uses lemma units
 uses item
 data x: 100
 data y: 50

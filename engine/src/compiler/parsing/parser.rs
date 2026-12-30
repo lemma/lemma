@@ -87,6 +87,15 @@ pub fn parse(
     source_type: crate::compiler::parsing::source::SourceType,
     limits: &ResourceLimits,
 ) -> Result<ParseResult, Error> {
+    parse_document(content, source_type, limits, true)
+}
+
+pub(crate) fn parse_document(
+    content: &str,
+    source_type: crate::compiler::parsing::source::SourceType,
+    limits: &ResourceLimits,
+    include_tests: bool,
+) -> Result<ParseResult, Error> {
     if content.len() > limits.max_source_size_bytes {
         return Err(Error::resource_limit_exceeded(
             "max_source_size_bytes",
@@ -106,7 +115,7 @@ pub fn parse(
     }
 
     let mut parser = Parser::new(content, source_type, limits);
-    let books = parser.parse_file()?;
+    let books = parser.parse_file(include_tests)?;
     let mut result = ParseResult {
         books,
         expression_count: parser.expression_count,
@@ -306,7 +315,10 @@ impl Parser {
     // Top-level: file and spec
     // ========================================================================
 
-    fn parse_file(&mut self) -> Result<IndexMap<Arc<LemmaBook>, Vec<LemmaSpec>>, Error> {
+    fn parse_file(
+        &mut self,
+        include_tests: bool,
+    ) -> Result<IndexMap<Arc<LemmaBook>, Vec<LemmaSpec>>, Error> {
         let mut map: IndexMap<Arc<LemmaBook>, Vec<LemmaSpec>> = IndexMap::new();
         let mut current_book = Arc::new(LemmaBook::new(None));
 
@@ -330,7 +342,17 @@ impl Parser {
                 continue;
             }
 
-            if self.at_any(&[TokenKind::Global, TokenKind::Spec])? {
+            if !include_tests
+                && self.at(&TokenKind::Test)?
+                && self.lexer.peek_second()?.kind == TokenKind::Spec
+            {
+                self.next()?;
+                self.next()?;
+                self.lexer.skip_test_body()?;
+                continue;
+            }
+
+            if self.at_any(&[TokenKind::Test, TokenKind::Spec])? {
                 let spec = self.parse_spec()?;
                 map.entry(Arc::clone(&current_book)).or_default().push(spec);
                 continue;
@@ -352,8 +374,8 @@ impl Parser {
 
     fn parse_spec(&mut self) -> Result<LemmaSpec, Error> {
         let first = self.peek()?.span;
-        let global = self.at(&TokenKind::Global)?;
-        if global {
+        let test_suite = self.at(&TokenKind::Test)?;
+        if test_suite {
             self.next()?;
         }
         let spec_token = self.expect(&TokenKind::Spec)?;
@@ -371,10 +393,10 @@ impl Parser {
 
         let commentary = self.try_parse_commentary()?;
 
-        let mut spec = LemmaSpec::new(name.clone())
+        let mut spec = LemmaSpec::new(name)
             .with_source_type(self.source_type())
             .with_start_line(start_line);
-        spec.global = global;
+        spec.test_suite = test_suite;
         spec.effective_from =
             crate::compiler::parsing::ast::EffectiveDate::from_option(effective_from);
 
@@ -396,7 +418,12 @@ impl Parser {
                     let datum = self.parse_data()?;
                     data.push(datum);
                 }
-                TokenKind::Rule => {
+                TokenKind::Test if self.lexer.peek_second()?.kind == TokenKind::Spec => break,
+                TokenKind::Rule | TokenKind::Test => {
+                    if peek_kind == TokenKind::Test && !test_suite {
+                        let token = self.next()?;
+                        return Err(self.error_at_token(&token, "A test belongs in a test spec"));
+                    }
                     let rule = self.parse_rule()?;
                     rules.push(rule);
                 }
@@ -415,7 +442,7 @@ impl Parser {
                     let uses_data = self.parse_uses_statement()?;
                     data.push(uses_data);
                 }
-                TokenKind::Global | TokenKind::Spec | TokenKind::Book | TokenKind::Eof => break,
+                TokenKind::Spec | TokenKind::Book | TokenKind::Eof => break,
                 TokenKind::With => {
                     let token = self.next()?;
                     return Err(self.error_at_token_with_suggestion(
@@ -667,7 +694,8 @@ impl Parser {
         let data_token = self.expect(&TokenKind::Data)?;
         let start_span = data_token.span;
 
-        let reference = self.parse_reference()?;
+        let name = self.peek()?.text;
+        let mut reference = self.parse_reference()?;
         self.check_clock_name(&reference.name, &data_token)?;
         for segment in reference
             .segments
@@ -693,6 +721,11 @@ impl Parser {
         }
 
         let value = self.parse_data_value(&reference.name)?;
+        // Keep the declaration spelling until the complete spec is canonicalized.
+        let spelling = name.of(&self.source);
+        if spelling != reference.name {
+            reference.name = spelling.to_owned();
+        }
 
         let span = self.span_covering(&start_span, &self.last_span);
         let source = self.make_source(span);
@@ -941,10 +974,10 @@ impl Parser {
         Ok(())
     }
 
-    /// Parse a single `uses` item after `uses`: `[alias ':']` then
+    /// Parse a single import after `uses` or `uses global`: `[alias ':']` then
     /// [`Self::parse_spec_ref_target`] (optional book qualifier, spec name, optional
     /// effective date pin).
-    fn parse_uses_item(&mut self, start_span: &Span) -> Result<LemmaData, Error> {
+    fn parse_uses_item(&mut self, start_span: &Span, global: bool) -> Result<LemmaData, Error> {
         let first = *self.peek()?;
         let explicit_alias = if self.lexer.peek_second()?.kind == TokenKind::Colon {
             let peek = *self.peek()?;
@@ -1051,8 +1084,12 @@ impl Parser {
 
         let span = self.span_covering(start_span, &self.last_span);
         Ok(LemmaData::new(
-            Reference::local(alias),
+            Reference {
+                segments: Vec::new(),
+                name: alias,
+            },
             DataValue::Import {
+                global,
                 spec_ref,
                 bindings,
                 effective_ref,
@@ -1435,15 +1472,11 @@ impl Parser {
     fn parse_uses_statement(&mut self) -> Result<LemmaData, Error> {
         let uses_token = self.expect(&TokenKind::Uses)?;
         let start_span = uses_token.span;
-        if self.at(&TokenKind::Global)? {
-            let token = self.next()?;
-            return Err(self.error_at_token_with_suggestion(
-                &token,
-                "'global' is a reserved keyword and cannot be used after 'uses'",
-                "Declare 'global spec' at the definition and import it with 'uses'",
-            ));
+        let global = self.at(&TokenKind::Global)?;
+        if global {
+            self.next()?;
         }
-        self.parse_uses_item(&start_span)
+        self.parse_uses_item(&start_span, global)
     }
 
     // ========================================================================
@@ -1451,7 +1484,7 @@ impl Parser {
     // ========================================================================
 
     fn parse_rule(&mut self) -> Result<LemmaRule, Error> {
-        let rule_token = self.expect(&TokenKind::Rule)?;
+        let rule_token = self.next()?;
         let start_span = rule_token.span;
 
         let name_tok = self.next()?;
@@ -1506,6 +1539,7 @@ impl Parser {
 
         let span = self.span_covering(&start_span, &end_span);
         Ok(LemmaRule {
+            assertion: rule_token.kind == TokenKind::Test,
             name: rule_name,
             expression,
             unless_clauses,
@@ -2468,20 +2502,17 @@ impl Parser {
         let mut zone = String::new();
         self.try_consume_timezone(&mut zone)?;
         self.check_microseconds(&dt_str, start_span)?;
-        if let Ok(mut dtv) = dt_str.parse::<crate::compiler::literals::DateTimeValue>() {
-            if !zone.is_empty() {
-                dtv.timezone = Some(zone.parse().map_err(|e: String| {
-                    Error::parsing(e, self.make_source(start_span), None::<String>)
-                })?);
-            }
-            return Ok(Value::Date(dtv));
+        let mut date = dt_str
+            .parse::<crate::compiler::literals::DateTimeValue>()
+            .map_err(|message| {
+                Error::parsing(message, self.make_source(start_span), None::<String>)
+            })?;
+        if !zone.is_empty() {
+            date.timezone = Some(zone.parse().map_err(|e: String| {
+                Error::parsing(e, self.make_source(start_span), None::<String>)
+            })?);
         }
-
-        Err(Error::parsing(
-            format!("Invalid date/time format: '{}'", dt_str),
-            self.make_source(start_span),
-            None::<String>,
-        ))
+        Ok(Value::Date(date))
     }
 
     fn check_microseconds(&self, text: &str, start_span: Span) -> Result<(), Error> {
@@ -2574,21 +2605,12 @@ impl Parser {
         self.check_microseconds(&time_str, start_span)?;
         self.try_consume_timezone(&mut time_str)?;
 
-        if let Ok(t) = time_str.parse::<TimeValue>() {
-            return Ok(Value::Time(TimeValue {
-                hour: t.hour,
-                minute: t.minute,
-                second: t.second,
-                microsecond: t.microsecond,
-                timezone: t.timezone,
-            }));
-        }
-
-        Err(Error::parsing(
-            format!("Invalid time format: '{}'", time_str),
-            self.make_source(start_span),
-            None::<String>,
-        ))
+        time_str
+            .parse::<TimeValue>()
+            .map(Value::Time)
+            .map_err(|message| {
+                Error::parsing(message, self.make_source(start_span), None::<String>)
+            })
     }
 
     // ========================================================================

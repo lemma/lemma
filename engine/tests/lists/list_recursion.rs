@@ -345,7 +345,7 @@ fn shift_chain_all_rested() {
     let engine = load_ok(
         r#"
 spec shift
-uses lemma std
+uses lemma units
 data next: shift list
 data start: date
 data end: date

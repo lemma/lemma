@@ -6,7 +6,7 @@ Shows conditional logic with unless clauses.
 Easy to understand: books returned late incur fees.
 """
 
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00

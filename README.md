@@ -188,7 +188,7 @@ data discount: ratio
   -> maximum 100%
 ```
 
-**Primitive types:** `boolean`, `number`, `measure` (with units; elapsed time and calendar periods via `uses lemma std`: `std.duration`, `std.calendar`, …), `text`, `date`, `time`, `ratio`, **ranges** (`date range`, `number range`, `measure range`, …, plus named `<type> range`) and **lists** (`money list`, or a list of spec instances).
+**Primitive types:** `boolean`, `number`, `measure` (with units; elapsed time and calendar periods via `uses lemma units`: `units.duration`, `units.calendar`, …), `text`, `date`, `time`, `ratio`, **ranges** (`date range`, `number range`, `measure range`, …, plus named `<type> range`) and **lists** (`money list`, or a list of spec instances).
 
 ### Spec composition
 
@@ -366,6 +366,8 @@ lemma evaluate pricing now=2026-03-15 -x                      # show reasoning
 
 lemma show pricing                                            # inputs, types and rules of a spec
 lemma show pricing --json                                     # the same, as a JSON Schema for the evaluation data
+lemma test                                                    # run all local test specs
+lemma test shipping_tests --json                              # report one suite as JSON
 lemma specs                                                   # local specs and their uses
 lemma specs --all                                             # every loaded book
 lemma format                                                  # format .lemma files and 

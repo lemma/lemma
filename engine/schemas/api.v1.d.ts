@@ -28,7 +28,6 @@ export interface Spec {
   "book": string | null;
   "dependency": string | null;
   "effective_from": string | null;
-  "global": boolean;
   "location": Span;
   "source": SpecSource;
   "commentary": string | null;

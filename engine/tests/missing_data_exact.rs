@@ -347,7 +347,7 @@ fn a_spec_two_uses_deep_misses_the_same() {
 #[test]
 fn a_global_misses_the_same() {
     assert_missing(
-        "global spec inner\ndata x: number\ndata b: boolean\ndata c: boolean\nrule q: x\n  unless c then 5\n  unless b then 7\n\nspec main\nuses inner\nrule r: inner.q\n",
+        "spec inner\ndata x: number\ndata b: boolean\ndata c: boolean\nrule q: x\n  unless c then 5\n  unless b then 7\n\nspec main\nuses global inner\nrule r: inner.q\n",
         &[("inner.c", "true")],
         &["inner.b"],
     );

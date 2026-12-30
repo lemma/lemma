@@ -996,20 +996,23 @@ rule out: mass
     #[test]
     fn picker_label_uses_named_book_when_spec_name_is_unique() {
         let e = Engine::new();
-        let std = e
+        let units = e
             .specs_in("lemma")
-            .find(|s| s.declaration.name == "std")
+            .find(|s| s.declaration.name == "units")
             .unwrap();
-        assert!(std.declaration.rules.is_empty());
-        assert!(std
+        assert!(units.declaration.rules.is_empty());
+        assert!(units
             .declaration
             .data
             .iter()
             .any(|d| d.reference.name == "duration"));
-        assert!(std.declaration.data.len() > 1);
+        assert!(units.declaration.data.len() > 1);
         assert_eq!(
-            spec_picker_label(std),
-            format!("lemma std ({} data, 0 rules)", std.declaration.data.len())
+            spec_picker_label(units),
+            format!(
+                "lemma units ({} data, 0 rules)",
+                units.declaration.data.len()
+            )
         );
     }
 
@@ -1032,14 +1035,14 @@ rule out: mass
 spec interval
 data minutes: number
 
-global spec settings
+spec settings
 uses interval
 data factor: number
 data intervals: interval list
 rule minutes: intervals -> sum intervals.minutes
 
 spec line
-uses settings
+uses global settings
 data amount: number
 rule total: amount * settings.factor + settings.minutes
 

@@ -16,7 +16,7 @@ RIGHT (facts of the situation; duration keeps its unit):
 ```lemma
 spec library_return
 
-uses lemma std
+uses lemma units
 
 data due_date: date
   -> help "When was the book due?"
@@ -71,7 +71,7 @@ data invoice_total: money
 
 `-> unit` rows define which units the type accepts; literals and comparisons use those units (`50 eur`, not a bare `50`). Name the concept (`invoice_total`, `package_weight`), not the unit in the field name (`price_eur`, `weight_kg`).
 
-For physical quantities and time, import the standard library (`uses lemma std`) and prefer `std.mass`, `std.duration`, `std.length` over redefining SI units. Duration literals (`8 hour`, `25 year`), conversion (`as <unit>`), compound units (`eur/hour`), measure ranges, and calendar intervals are all covered in **Units**.
+For physical quantities and time, import the standard library (`uses lemma units`) and prefer `units.mass`, `units.duration`, `units.length` over redefining SI units. Duration literals (`8 hour`, `25 year`), conversion (`as <unit>`), compound units (`eur/hour`), measure ranges, and calendar intervals are all covered in **Units**.
 
 **Boolean naming**
 

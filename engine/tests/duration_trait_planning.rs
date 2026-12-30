@@ -6,7 +6,7 @@ pub mod document;
 #[test]
 fn planning_local_duration_typedef_accepts_plural_to_singular_conversion() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule value: 1 hour as hour"#;
     let value = document::formatted(code, "test", "value");
     assert_eq!(value, "1 hour");
@@ -15,12 +15,12 @@ rule value: 1 hour as hour"#;
 #[test]
 fn planning_imported_duration_typedef_exposes_units() {
     let code = r#"spec base_types
-uses lemma std
-data duration: std.duration
+uses lemma units
+data duration: units.duration
 
 spec test
 uses base_types
-uses lemma std
+uses lemma units
 data duration: base_types.duration
 rule value: 90 minute as hour as number"#;
     let value = document::formatted(code, "test", "value");
@@ -30,8 +30,8 @@ rule value: 90 minute as hour as number"#;
 #[test]
 fn planning_duration_name_is_ordinary_user_type_name_after_keyword_removal() {
     let code = r#"spec test
-uses lemma std
-data duration: std.duration
+uses lemma units
+data duration: units.duration
 data elapsed: duration -> suggest 2 hour
 rule value: elapsed as minute"#;
     let answer=document::load_ok(code).evaluate("test","2026-03-07","2026-03-07", lemma_engine::data!{"elapsed":lemma_engine::InputValue::Amount(2.into(),"hour".into())}).expect("evaluate");
@@ -41,8 +41,8 @@ rule value: elapsed as minute"#;
 #[test]
 fn planning_duration_trait_allows_extra_custom_units() {
     let code = r#"spec test
-uses lemma std
-data duration: std.duration
+uses lemma units
+data duration: units.duration
 data travel_duration: duration
   -> unit fortnight: 1209600
 data trip: 1 fortnight

@@ -84,7 +84,7 @@ rule extended: orders -> add amount: 9"#,
 fn conversions_keep_targets_in_application_order() {
     let rules = rules(
         r#"spec delivery
-uses lemma std
+uses lemma units
 data weight: 1500 gram
 rule kilos: (weight as kilogram as number) -> round 0.1"#,
         "delivery",
@@ -126,7 +126,7 @@ rule total: item.pair + item.price"#,
 fn literal_units_and_calendar_conditions_remain_structured() {
     let rules = rules(
         r#"spec pricing
-uses lemma std
+uses lemma units
 data order_date: date
 rule discount: 5%
     unless order_date in calendar year then 12.5%
@@ -227,7 +227,7 @@ rule adjustment: 25 rates.share.basis_points"#,
 
 #[test]
 fn versioned_rule_types_follow_the_effective_declaration() {
-    let mut source = String::from("spec catalog\nuses lemma std\nrule weight: 2 kilogram\n");
+    let mut source = String::from("spec catalog\nuses lemma units\nrule weight: 2 kilogram\n");
     for (version, multiplier, reference) in [
         ("", 2, "quantity"),
         (" 2098", 3, "order_date"),
@@ -236,7 +236,7 @@ fn versioned_rule_types_follow_the_effective_declaration() {
         source.push_str(&format!(
             r#"
 spec price{version}
-uses lemma std
+uses lemma units
 uses item: catalog
 data quantity: number
 data order_date: date

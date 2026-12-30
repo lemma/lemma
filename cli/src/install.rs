@@ -95,6 +95,7 @@ pub fn resolve(
     loop {
         let missing: Vec<_> = engine
             .specs()
+            .chain(engine.test_specs())
             .flat_map(|spec| &spec.declaration.data)
             .filter_map(|data| data.value.uses_spec_ref()?.book.as_ref())
             .filter(|book| {
@@ -208,7 +209,11 @@ fn spec_names_from_source(book: &str, source: &str) -> Result<HashSet<String>, I
     let specs = parsing::parse(source, SourceType::Dependency(book.to_string()), &limits)
         .map_err(InstallError::UnparseableRegistry)?
         .into_flattened_specs();
-    Ok(specs.into_iter().map(|spec| spec.name).collect())
+    Ok(specs
+        .into_iter()
+        .filter(|spec| !spec.test_suite)
+        .map(|spec| spec.name)
+        .collect())
 }
 
 fn persist_registry_dependency(

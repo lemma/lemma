@@ -30,8 +30,8 @@ Qualify a unit when its bare name is ambiguous in scope; otherwise qualification
 |------|---------|
 | `kilogram` | Bare: the one type in scope that declares the unit |
 | `my_weight.kilogram` | Extension (or owning) type |
-| `std.mass.kilogram` | Import alias + type |
-| `std.kilogram` | Short form when the import identifies a single matching unit |
+| `units.mass.kilogram` | Import alias + type |
+| `units.kilogram` | Short form when the import identifies a single matching unit |
 
 Bare `5 kilogram` binds the declarer. Use `Type.unit` locally and `alias.Type.unit` for an import. You can shorten the imported form to `alias.unit` when it is unambiguous. When two independent types in scope declare the same unit name, bare use is a planning error that lists the qualified forms; write one of them. Extensions inherit: bare stays on the declarer; use qualification or cast for the extension.
 
@@ -72,7 +72,7 @@ Scales are evaluated before every rule that holds a value of that measure. A val
 ```lemma
 spec packing
 
-uses lemma std
+uses lemma units
 
 data crate_weight: measure
   -> unit kilogram: 25
@@ -81,7 +81,7 @@ rule crates:
   4 crate_weight.kilogram
 
 rule net:
-  80 std.mass.kilogram
+  80 units.mass.kilogram
 ```
 ## Arithmetic
 
@@ -203,16 +203,16 @@ With 100 minute at 85.30 eur and 20.6% VAT, `billed_time` is 105 minute, `net` i
 - The step must be a positive literal of the same kind: a number for a number (`x -> round 0.01`), a ratio for a ratio, and a unit of the same measure for a measure.
 - A step followed by a comparison takes the call form: `total -> round(1 eur) > 100 eur`.
 
-## Standard library: `uses lemma std`
+## Standard library: `uses lemma units`
 
-Lemma embeds SI bases, derived compounds, imperial, and information units in the standard library (Book `lemma`, Spec `units`). Import with `uses lemma std`, then use units directly in literals or reference types as `std.mass`, `std.duration`, `std.length`, `std.calendar`, `std.force`, and others. When a local type reuses a stdlib unit name, qualify (`std.mass.kilogram`): see [Qualifying units](#qualifying-units).
+Lemma embeds SI bases, derived compounds, imperial, and information units in the standard library (Book `lemma`, Spec `units`). Import with `uses lemma units`, then use units directly in literals or reference types as `units.mass`, `units.duration`, `units.length`, `units.calendar`, `units.force`, and others. When a local type reuses a stdlib unit name, qualify (`units.mass.kilogram`): see [Qualifying units](#qualifying-units).
 
 Names are singular only (`8 hour`, not `8 hours`). Length uses American `meter` (not `metre`).
 
 ```lemma
 spec logistics
 
-uses lemma std
+uses lemma units
 
 data package_weight: 12 kilogram
 data shift_length:   8 hour
@@ -228,7 +228,7 @@ rule is_long_shift:
   shift_length >= 8 hour
 ```
 
-Duration units (`hour`, `day`, `week`, ...) come from `std.duration`; calendar periods (`year`, `month`) from `std.calendar`. Prefer the stdlib types over redefining kilogram or hour in every Spec.
+Duration units (`hour`, `day`, `week`, ...) come from `units.duration`; calendar periods (`year`, `month`) from `units.calendar`. Prefer the stdlib types over redefining kilogram or hour in every Spec.
 
 ## Unit conversions
 
@@ -255,7 +255,7 @@ Durations convert the same way:
 ```lemma
 spec schedule
 
-uses lemma std
+uses lemma units
 
 data workweek: 40 hour
 
@@ -272,7 +272,7 @@ Intervals use `lo...hi` (lower inclusive, upper exclusive). Test membership with
 ```lemma
 spec eligibility
 
-uses lemma std
+uses lemma units
 
 data age:   25 year
 data score: 50
@@ -304,7 +304,7 @@ Dates compare directly; spans between dates are ranges projected to a unit; dura
 ```lemma
 spec deadlines
 
-uses lemma std
+uses lemma units
 
 data today:    2024-09-30
 data deadline: 2024-12-31
@@ -327,12 +327,12 @@ Calendar units (`year`, `month`) use calendar-aware arithmetic; duration units (
 
 ### Relative to `now`
 
-`now` reads the shared calculation clock. Compare dates to it, or to a sliding window / calendar period (duration units from `uses lemma std`):
+`now` reads the shared calculation clock. Compare dates to it, or to a sliding window / calendar period (duration units from `uses lemma units`):
 
 ```lemma
 spec recency
 
-uses lemma std
+uses lemma units
 
 data event_date: date
 
@@ -412,9 +412,9 @@ rule is_adult:
 ```lemma
 spec shipping_estimate
 
-uses lemma std
+uses lemma units
 
-data weight: std.mass
+data weight: units.mass
   -> minimum 0 kilogram
 
 data use_estimated: boolean

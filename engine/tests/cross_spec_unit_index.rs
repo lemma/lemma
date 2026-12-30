@@ -5,13 +5,13 @@ pub mod document;
 use lemma_engine::{Data, Engine, InputValue};
 const UNITS_SPEC: &str = r#"
 spec units
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1"#;
 const WAREHOUSING_SPEC: &str = r#"
 spec warehousing
 uses units
-uses si: lemma std
+uses si: lemma units
 
 data units_per_pallet: number
   -> minimum 1

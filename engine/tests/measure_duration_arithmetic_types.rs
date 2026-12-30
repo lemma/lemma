@@ -12,7 +12,7 @@ pub mod document;
 #[test]
 fn measure_divide_measure_same_type_returns_number() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data a: 10 eur
 data b: 5 eur
@@ -24,7 +24,7 @@ rule result: a / b"#;
 #[test]
 fn measure_divide_measure_result_is_not_measure() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data a: 10 eur
 data b: 5 eur
@@ -41,7 +41,7 @@ rule result: a / b"#;
 fn measure_multiply_measure_same_family_rejected_by_planner() {
     let err = document::load_err(
         r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data a: 10 eur
 data b: 5 eur
@@ -56,7 +56,7 @@ rule result: a * b"#,
 #[test]
 fn measure_multiply_measure_via_as_number_allowed() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data a: 10 eur
 data b: 5 eur
@@ -72,7 +72,7 @@ rule result: (a as eur as number) * (b as eur as number)"#;
 #[test]
 fn duration_divide_duration_returns_number() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data a: 10 hour
 data b: 5 hour
 rule result: a / b"#;
@@ -83,7 +83,7 @@ rule result: a / b"#;
 #[test]
 fn duration_divide_duration_cross_unit_returns_number() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data a: 2 hour
 data b: 30 minute
 rule result: a / b"#;
@@ -94,7 +94,7 @@ rule result: a / b"#;
 #[test]
 fn duration_divide_duration_result_is_not_duration() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data a: 10 hour
 data b: 5 hour
 rule result: a / b"#;
@@ -110,7 +110,7 @@ rule result: a / b"#;
 fn duration_multiply_duration_rejected_by_planner() {
     let err = document::load_err(
         r#"spec t
-uses lemma std
+uses lemma units
 data a: 5 hour
 data b: 3 hour
 rule result: a * b"#,
@@ -147,7 +147,7 @@ rule result: n / d"#,
 #[test]
 fn number_divide_duration_promotes_to_frequency_when_in_scope() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data n: 10
 data d: 5 second
 rule result: n / d"#;
@@ -172,7 +172,7 @@ rule result: (n / d) * e"#;
 #[test]
 fn number_multiply_duration_returns_duration() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data n: 3
 data d: 5 hour
 rule result: n * d"#;
@@ -187,7 +187,7 @@ rule result: n * d"#;
 #[test]
 fn duration_divide_number_returns_duration() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data d: 10 hour
 data n: 2
 rule result: d / n"#;
@@ -199,7 +199,7 @@ rule result: d / n"#;
 fn duration_modulo_number_rejected_by_planner() {
     let err = document::load_err(
         r#"spec t
-uses lemma std
+uses lemma units
 data d: 7 hour
 data n: 3
 rule result: d mod n"#,
@@ -218,7 +218,7 @@ rule result: d mod n"#,
 fn measure_power_ratio_rejected_by_planner() {
     let err = document::load_err(
         r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data a: 100 eur
 data r: 50%
@@ -237,7 +237,7 @@ rule result: a ^ r"#,
 fn measure_modulo_ratio_rejected_by_planner() {
     let err = document::load_err(
         r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data a: 100 eur
 data r: 25%
@@ -256,7 +256,7 @@ rule result: a mod r"#,
 #[test]
 fn measure_as_number_strips_unit() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data a: 10 eur
 rule result: a as eur as number"#;
@@ -267,7 +267,7 @@ rule result: a as eur as number"#;
 #[test]
 fn duration_as_number_strips_unit() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data d: 5 hour
 rule result: d as hour as number"#;
     let val = document::formatted(code, "t", "result");
@@ -277,7 +277,7 @@ rule result: d as hour as number"#;
 #[test]
 fn ratio_as_number_strips_unit() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data r: 25%
 rule result: r as number"#;
     let val = document::formatted(code, "t", "result");

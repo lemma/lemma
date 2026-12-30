@@ -60,7 +60,7 @@ fn api_v1_schema() -> Value {
         "Declaration":object(json!({"name":string(),"source":string(),"location":reference("Span")})),
         "Spec": object(json!({
             "name":string(),"book":nullable_string(),"dependency":nullable_string(),
-            "effective_from":nullable_string(),"global":{"type":"boolean"},"location":reference("Span"),
+            "effective_from":nullable_string(),"location":reference("Span"),
             "source":reference("SpecSource"),
             "commentary":nullable_string(),"metadata":declarations,"data":declarations,"rules":declarations
         })),

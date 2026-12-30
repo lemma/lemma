@@ -1,5 +1,5 @@
 spec amounts
-uses units: lemma std
+uses lemma units
 data gbp_rate: number
 data money: measure
     -> unit eur: 1

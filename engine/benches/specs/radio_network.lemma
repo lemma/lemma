@@ -1,8 +1,8 @@
 spec radio
-uses lemma std
+uses lemma units
 data technology: text
 data band: text
-data bandwidth: std.frequency
+data bandwidth: units.frequency
   -> unit megahertz: 1000000 hertz
 data countries: text list
 

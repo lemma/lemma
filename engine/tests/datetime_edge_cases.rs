@@ -7,7 +7,7 @@ pub mod document;
 fn test_leap_year_feb_29_valid() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data leap_date: 2024-02-29
 rule check: leap_date
     "#;
@@ -22,7 +22,7 @@ rule check: leap_date
 fn test_leap_year_century_2000() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data leap_date: 2000-02-29
 rule check: leap_date
     "#;
@@ -37,7 +37,7 @@ rule check: leap_date
 fn test_non_leap_year_century_1900() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_date: 1900-02-28
 rule next_day: start_date + 1 day
     "#;
@@ -53,7 +53,7 @@ rule next_day: start_date + 1 day
 fn test_leap_year_century_2100_not_leap() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_date: 2100-02-28
 rule next_day: start_date + 1 day
     "#;
@@ -69,7 +69,7 @@ rule next_day: start_date + 1 day
 fn test_add_month_with_day_clamp_jan_31_to_feb() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_date: 2024-01-31
 rule next_month: start_date + 1 month
     "#;
@@ -86,7 +86,7 @@ rule next_month: start_date + 1 month
 fn test_add_month_with_day_clamp_jan_31_to_feb_non_leap() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_date: 2023-01-31
 rule next_month: start_date + 1 month
     "#;
@@ -103,7 +103,7 @@ rule next_month: start_date + 1 month
 fn test_add_year_to_feb_29_leap_to_non_leap() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data leap_date: 2024-02-29
 rule next_year: leap_date + 1 year
     "#;
@@ -119,7 +119,7 @@ rule next_year: leap_date + 1 year
 fn test_add_4_years_to_feb_29_leap_to_leap() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data leap_date: 2024-02-29
 rule four_years_later: leap_date + 4 year
     "#;
@@ -136,7 +136,7 @@ rule four_years_later: leap_date + 4 year
 fn test_subtract_months_cross_year_boundary() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_date: 2024-02-15
 rule three_months_ago: start_date - 3 month
     "#;
@@ -153,7 +153,7 @@ rule three_months_ago: start_date - 3 month
 fn test_add_months_cross_multiple_years() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_date: 2023-01-15
 rule twenty_months_later: start_date + 20 month
     "#;
@@ -170,7 +170,7 @@ rule twenty_months_later: start_date + 20 month
 fn test_subtract_year_from_year_boundary() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_date: 2024-01-01
 rule last_year: start_date - 1 year
     "#;
@@ -186,7 +186,7 @@ rule last_year: start_date - 1 year
 fn test_date_difference_across_leap_year() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_date: 2024-01-01
 data end_date: 2025-01-01
 rule days_diff: start_date...end_date as second as number
@@ -198,7 +198,7 @@ rule days_diff: start_date...end_date as second as number
 fn test_date_difference_non_leap_year() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_date: 2023-01-01
 data end_date: 2024-01-01
 rule days_diff: start_date...end_date as second as number
@@ -210,7 +210,7 @@ rule days_diff: start_date...end_date as second as number
 fn test_add_hours_crossing_midnight() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_datetime: 2024-03-15T22:00:00
 rule next_day: start_datetime + 5 hour
     "#;
@@ -228,7 +228,7 @@ rule next_day: start_datetime + 5 hour
 fn test_subtract_hours_crossing_midnight_backward() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_datetime: 2024-03-16T02:00:00
 rule prev_day: start_datetime - 5 hour
     "#;
@@ -246,7 +246,7 @@ rule prev_day: start_datetime - 5 hour
 fn test_add_minutes_precise() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_time: 2024-03-15T10:30:45
 rule later: start_time + 90 minute
     "#;
@@ -261,7 +261,7 @@ rule later: start_time + 90 minute
 fn test_add_seconds_carry_to_minutes() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_time: 2024-03-15T10:30:30
 rule later: start_time + 90 second
     "#;
@@ -276,7 +276,7 @@ rule later: start_time + 90 second
 fn test_time_arithmetic_crossing_midnight() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data evening_time: 23:30:00
 rule after_midnight: evening_time + 90 minute
     "#;
@@ -293,7 +293,7 @@ rule after_midnight: evening_time + 90 minute
 fn test_time_difference_in_seconds() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_time: 10:00:00
 data end_time: 15:30:00
 rule timespan: end_time - start_time
@@ -307,7 +307,7 @@ rule timespan: end_time - start_time
 fn test_negative_time_difference_in_seconds() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_time: 15:30:00
 data end_time: 10:00:00
 rule timespan: end_time - start_time
@@ -321,7 +321,7 @@ rule timespan: end_time - start_time
 fn test_add_large_duration_days() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_date: 2024-01-01
 rule later_date: start_date + 1000 day
     "#;
@@ -338,7 +338,7 @@ rule later_date: start_date + 1000 day
 fn test_fractional_hours() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_time: 2024-03-15T10:00:00
 rule later: start_time + 2.5 hour
     "#;
@@ -353,7 +353,7 @@ rule later: start_time + 2.5 hour
 fn test_datetime_comparison_across_years() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data date1: 2023-12-31T23:59:59
 data date2: 2024-01-01T00:00:00
 rule is_before: date1 < date2
@@ -365,7 +365,7 @@ rule is_before: date1 < date2
 fn test_month_31_to_30_day_month() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_date: 2024-03-31
 rule april: start_date + 1 month
     "#;
@@ -380,7 +380,7 @@ rule april: start_date + 1 month
 fn time_plus_extreme_duration_conversion_fails() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data t: 12:00:00+00:00
 rule result: t + 9999999999999 second
     "#;
@@ -398,7 +398,7 @@ rule result: t + 9999999999999 second
 fn time_minus_extreme_duration_conversion_fails() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data t: 12:00:00+00:00
 rule result: t - 9999999999999 second
     "#;
@@ -417,7 +417,7 @@ fn time_plus_convertible_duration_time_overflow() {
     // Converts to chrono Duration (fits i64 micros) but overflows Time epoch arithmetic.
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data t: 12:00:00+00:00
 rule result: t + 9223372036854 second
     "#;
@@ -435,7 +435,7 @@ rule result: t + 9223372036854 second
 fn time_minus_convertible_duration_time_overflow() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data t: 12:00:00+00:00
 rule result: t - 9223372036854 second
     "#;
@@ -453,7 +453,7 @@ rule result: t - 9223372036854 second
 fn date_plus_extreme_duration_conversion_fails() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data d: 2024-01-01
 rule result: d + 9999999999999 second
     "#;
@@ -471,7 +471,7 @@ rule result: d + 9999999999999 second
 fn date_minus_extreme_duration_conversion_fails() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data d: 2024-01-01
 rule result: d - 9999999999999 second
     "#;
@@ -490,7 +490,7 @@ fn date_plus_convertible_duration_date_overflow() {
     // Converts to chrono Duration (fits i64 micros) but overflows Date arithmetic.
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data d: 2024-01-01
 rule result: d + 9223372036854 second
     "#;
@@ -508,7 +508,7 @@ rule result: d + 9223372036854 second
 fn date_minus_convertible_duration_date_overflow() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data d: 2024-01-01
 rule result: d - 9223372036854 second
     "#;
@@ -527,7 +527,7 @@ fn date_plus_i32_max_months_calendar_offset_too_large() {
     // Fits i32 months, then year*12 + offset overflows i32 — must Veto, not panic.
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data d: 2024-01-01
 rule result: d + 2147483647 month
     "#;
@@ -546,7 +546,7 @@ fn date_minus_i32_min_months_calendar_offset_too_large() {
     // Negating i32::MIN overflows — must Veto, not panic.
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data d: 2024-01-01
 rule result: d - 2147483648 month
     "#;
@@ -564,7 +564,7 @@ rule result: d - 2147483648 month
 fn date_plus_huge_years_calendar_offset_too_large() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data d: 2024-01-01
 rule result: d + 999999999 year
     "#;
@@ -582,7 +582,7 @@ rule result: d + 999999999 year
 fn test_dec_31_plus_1_month() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_date: 2023-12-31
 rule january: start_date + 1 month
     "#;
@@ -597,7 +597,7 @@ rule january: start_date + 1 month
 #[test]
 fn propagated_calendar_violation_retains_the_imported_rule() {
     let code = r#"spec term
-uses lemma std
+uses lemma units
 data start: 9999-12-01
 rule expires: start + 1 month
 
@@ -615,7 +615,7 @@ rule renewal: term.expires"#;
         match step["spec"].as_str().unwrap() {
             "term" => assert_eq!(step["instance"], "term"),
             "policy" => assert_eq!(step["instance"], ""),
-            "std" => assert_eq!(step["instance"], "term.std"),
+            "units" => assert_eq!(step["instance"], "term.units"),
             spec => panic!("unexpected source spec {spec}"),
         }
         for violation in step["violations"].as_array().unwrap() {

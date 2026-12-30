@@ -281,7 +281,7 @@ rule r: t
 fn duration_literal_years_plural() {
     let code = r#"
 spec s
-uses lemma std
+uses lemma units
 data d: 5 year
 rule r: d
 "#;
@@ -292,7 +292,7 @@ rule r: d
 fn duration_literal_year_singular() {
     let code = r#"
 spec s
-uses lemma std
+uses lemma units
 data d: 1 year
 rule r: d
 "#;
@@ -303,7 +303,7 @@ rule r: d
 fn duration_literal_months() {
     let code = r#"
 spec s
-uses lemma std
+uses lemma units
 data d: 3 month
 rule r: d
 "#;
@@ -314,7 +314,7 @@ rule r: d
 fn duration_literal_weeks() {
     let code = r#"
 spec s
-uses lemma std
+uses lemma units
 data d: 2 week
 rule r: d
 "#;
@@ -325,7 +325,7 @@ rule r: d
 fn duration_literal_days() {
     let code = r#"
 spec s
-uses lemma std
+uses lemma units
 data d: 7 day
 rule r: d
 "#;
@@ -340,7 +340,7 @@ rule r: d
 fn duration_literal_hours() {
     let code = r#"
 spec s
-uses lemma std
+uses lemma units
 data d: 12 hour
 rule r: d
 "#;
@@ -351,7 +351,7 @@ rule r: d
 fn duration_literal_minutes() {
     let code = r#"
 spec s
-uses lemma std
+uses lemma units
 data d: 90 minute
 rule r: d
 "#;
@@ -362,7 +362,7 @@ rule r: d
 fn duration_literal_seconds() {
     let code = r#"
 spec s
-uses lemma std
+uses lemma units
 data d: 45 second
 rule r: d
 "#;
@@ -373,7 +373,7 @@ rule r: d
 fn duration_literal_negative_preserves_sign() {
     let code = r#"
 spec s
-uses lemma std
+uses lemma units
 data d: -5 day
 rule r: d
 "#;

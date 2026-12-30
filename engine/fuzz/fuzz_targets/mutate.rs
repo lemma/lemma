@@ -97,7 +97,7 @@ const EDITS: &[Edit] = &[
     edit_swap_idents,
     edit_spec_date,
     edit_date_window,
-    edit_uses_std,
+    edit_uses_units,
     edit_is_veto,
 ];
 
@@ -605,8 +605,8 @@ fn is_iso_date(bytes: &[u8]) -> bool {
         && bytes[8..10].iter().all(u8::is_ascii_digit)
 }
 
-fn edit_uses_std(source: &str, _tokens: Option<&[Tok]>, _rng: &mut Rng) -> Option<String> {
-    if source.to_ascii_lowercase().contains("uses lemma std") {
+fn edit_uses_units(source: &str, _tokens: Option<&[Tok]>, _rng: &mut Rng) -> Option<String> {
+    if source.to_ascii_lowercase().contains("uses lemma units") {
         return None;
     }
     map_lines(source, |lines| {
@@ -626,7 +626,7 @@ fn edit_uses_std(source: &str, _tokens: Option<&[Tok]>, _rng: &mut Rng) -> Optio
                 insert_at += 1;
             }
         }
-        lines.insert(insert_at, "uses lemma std".to_string());
+        lines.insert(insert_at, "uses lemma units".to_string());
         Some(())
     })
 }

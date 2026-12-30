@@ -129,6 +129,21 @@ Show the static catalog: Types (local data declarations), Data (inputs rules nee
 
 See [CLI reference](../reference/cli.md) for all commands and flags.
 
+## Check the result
+
+Add `shipping_tests.lemma` next to `shipping.lemma`.
+
+```text
+test spec shipping_tests
+
+uses shipping
+
+test express_delivery:
+  shipping.total_cost is 13.98 shipping.eur
+```
+
+Run `lemma test` from that directory. The package weighs 2.5 kilograms, so delivery costs 8.99 EUR plus the express fee of 4.99 EUR. If the total changes, the command shows which assertion failed and how Lemma calculated the result. See [test specs](../reference/readme.md#test-spec-and-test) for setting up different inputs.
+
 ## Next up
 
 [Specs, Data, and Rules](specs_data_rules.md): how Specs are structured, open inputs, constraints, and Rule references.

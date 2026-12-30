@@ -206,7 +206,7 @@ fn calendar_add_subtract_beyond_magnitude_limit_violates() {
     let a = document::load_ok(
         r#"
         spec exactness
-        uses lemma std
+        uses lemma units
         data two: number
         rule big: two ^ 32767 * 1 month
         rule at_limit: big + 1 month > big
@@ -229,7 +229,7 @@ fn measure_times_ratio_beyond_magnitude_limit_violates() {
     let a = document::load_ok(
         r#"
         spec exactness
-        uses lemma std
+        uses lemma units
         data two: number
         rule big: two ^ 32767 * 1 meter
         rule at_limit: big * 50% < big
@@ -326,7 +326,7 @@ fn integer_division_is_exact_rational_not_truncation() {
 fn hourly_rate_times_date_range_yields_eur_total() {
     let a = document::load_ok(
         r#"spec wage
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1.00
 data rate: measure

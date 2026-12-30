@@ -126,13 +126,13 @@ rule r: x
 fn stdlib_units_with_missing_with_target_is_rejected() {
     let code = r#"
 spec outer
-uses lemma std
+uses lemma units
   -> with non_existing_data: 1
 rule r: 1
 "#;
     assert_eq!(
         document::load_err(code),
-        "source-1.lemma:32..57: unknown input non_existing_data"
+        "source-1.lemma:34..59: unknown input non_existing_data"
     );
 }
 
@@ -140,13 +140,13 @@ rule r: 1
 fn stdlib_units_with_typo_with_target_suggests_did_you_mean() {
     let code = r#"
 spec outer
-uses lemma std
+uses lemma units
   -> with durration: 1
 rule r: 1
 "#;
     assert_eq!(
         document::load_err(code),
-        "source-1.lemma:32..49: unknown input durration. Did you mean `duration`?"
+        "source-1.lemma:34..51: unknown input durration. Did you mean `duration`?"
     );
 }
 

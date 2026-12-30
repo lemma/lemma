@@ -4,9 +4,9 @@
 pub mod document;
 const FILM_ACCESS: &str = r#"
 spec premium_membership
-uses lemma std
+uses lemma units
 data start: date
-data length: std.calendar
+data length: units.calendar
 rule valid: now in start...start + length
 
 spec film_access

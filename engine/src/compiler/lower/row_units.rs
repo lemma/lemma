@@ -200,7 +200,9 @@ impl Graph {
     fn global_size(&self, scopes: &[Scope], mut size: usize) -> bool {
         loop {
             match (&self.nodes[size].form, self.nodes[size].parts.as_slice()) {
-                (Form::Projection((owner, _)), _) if scopes[*owner].global => return true,
+                (Form::Projection((owner, _)), _) if scopes[*owner].global_alias.is_some() => {
+                    return true
+                }
                 (Form::Primitive(Op::Mul | Op::Div), [a, b]) => {
                     size = if matches!(self.nodes[*a].form, Form::Number(_)) {
                         *b
@@ -431,11 +433,7 @@ impl Graph {
                 (Form::Primitive(m), Form::Primitive(n)) => {
                     std::mem::discriminant(m) == std::mem::discriminant(n)
                 }
-                (Form::Binder(m), Form::Binder(n)) => {
-                    pending.push((*m, *n));
-                    true
-                }
-                (Form::OuterBinder(m, i), Form::OuterBinder(n, j)) => {
+                (Form::Binder(m, i), Form::Binder(n, j)) => {
                     pending.push((*m, *n));
                     i == j
                 }

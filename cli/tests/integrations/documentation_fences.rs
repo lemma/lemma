@@ -51,9 +51,22 @@ fn fence_label(path: &Path, line: usize) -> String {
 
 fn evaluate_fence(path: &Path, fence: &LemmaFence) -> anyhow::Result<()> {
     let label = fence_label(path, fence.line);
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_tests();
     engine.load((label.as_str(), fence.content.as_str()))?;
     lemma_cli::install::resolve(&mut engine, &FixtureTransport)?;
+    if engine.test_specs().next().is_some() {
+        for test in engine.run_tests(None)? {
+            if let Some(failure) = test.failure {
+                anyhow::bail!(
+                    "{}.{} at line {} in the code block failed\n{}",
+                    test.spec,
+                    test.name,
+                    test.line,
+                    failure.explanation
+                );
+            }
+        }
+    }
     for spec in engine.specs().filter(|spec| spec.dependency.is_none()) {
         let name = spec.declaration.name.as_str();
         let target: SpecName = match spec.book.as_deref() {

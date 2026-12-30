@@ -217,8 +217,8 @@ fn duration_minimum_violation_on_override() {
     let a = document::load_ok(
         r#"
 spec s
-uses lemma std
-data d: std.duration -> minimum 1 day
+uses lemma units
+data d: units.duration -> minimum 1 day
 rule r: d
 "#,
     )

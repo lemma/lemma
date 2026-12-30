@@ -25,7 +25,7 @@ rule result: base * (100% + markup)"#;
 fn complement_discount_measure() {
     let a = document::load_ok(
         r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data price: 100 eur
 data discount: 10%
@@ -223,7 +223,7 @@ rule result: price mod seats"#;
 #[test]
 fn ratio_divide_measure_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data price: 100 eur
 data r: 50%
@@ -234,7 +234,7 @@ rule bad: r / price"#;
 #[test]
 fn ratio_modulo_measure_rejected() {
     let code = r#"spec t
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data price: 100 eur
 data r: 50%

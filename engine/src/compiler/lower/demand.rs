@@ -376,7 +376,7 @@ impl Graph {
             Form::Number(_) => values.resize(self.nodes[items].parts.len(), body),
             Form::Projection((row, field)) => {
                 let receiver = self.nodes[body].parts[0];
-                if !matches!(self.nodes[receiver].form, Form::Binder(operand) if operand == self.nodes[id].parts[0])
+                if !matches!(self.nodes[receiver].form, Form::Binder(operand, 0) if operand == self.nodes[id].parts[0])
                 {
                     return false;
                 }
@@ -405,7 +405,7 @@ impl Graph {
         }
         let at = self.nodes[id].at.clone();
         let numbers = self.push(&at, Form::Items(Elem::Number), values);
-        let value = self.push(&at, Form::Binder(numbers), vec![]);
+        let value = self.push(&at, Form::Binder(numbers, 0), vec![]);
         self.nodes[id].parts = vec![numbers, value];
         true
     }

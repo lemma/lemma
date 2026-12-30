@@ -296,7 +296,7 @@ rule out: band
 fn date_range_accepts_all_four_commands() {
     let code = r#"
 spec s
-uses lemma std
+uses lemma units
 data window: date range
   -> lower 2020-01-01
   -> upper 2030-12-31
@@ -314,7 +314,7 @@ rule out: window
 fn time_range_accepts_duration_width() {
     let code = r#"
 spec s
-uses lemma std
+uses lemma units
 data shift: time range
   -> lower 09:00
   -> upper 17:00
@@ -382,7 +382,7 @@ rule out: window
 fn time_range_rejects_calendar_width() {
     let code = r#"
 spec s
-uses lemma std
+uses lemma units
 data shift: time range
   -> minimum 1 month
 
@@ -456,7 +456,7 @@ rule out: tier
 fn date_range_calendar_width_minimum() {
     let code = r#"
 spec s
-uses lemma std
+uses lemma units
 data window: date range
   -> minimum 1 month
   -> suggest 2024-01-01...2024-03-01
@@ -471,7 +471,7 @@ rule out: window
 fn date_range_duration_width_minimum() {
     let code = r#"
 spec s
-uses lemma std
+uses lemma units
 data window: date range
   -> minimum 7 day
   -> suggest 2024-01-01...2024-01-15
@@ -486,7 +486,7 @@ rule out: window
 fn date_range_rejects_mixed_calendar_and_duration_width() {
     let code = r#"
 spec s
-uses lemma std
+uses lemma units
 data window: date range
   -> minimum 1 month
   -> maximum 90 day
@@ -511,7 +511,7 @@ fn date_range_calendar_vs_duration_not_interchangeable() {
     // exceeds the actual second-span it must fail as default width.
     let calendar_ok = r#"
 spec s
-uses lemma std
+uses lemma units
 data window: date range
   -> minimum 2 month
   -> suggest 2024-01-15...2024-03-15
@@ -524,7 +524,7 @@ rule out: window
     // Same endpoints: ~60 days. Require 90 day minimum → default must fail.
     let duration_fail = r#"
 spec s
-uses lemma std
+uses lemma units
 data window: date range
   -> minimum 90 day
   -> suggest 2024-01-15...2024-03-15
@@ -713,7 +713,7 @@ fn date_range_temporal_width_uses_exact_rational_path() {
     // Regression: temporal width bounds must not require Decimal conversion for RuleResultValue.
     let code = r#"
 spec s
-uses lemma std
+uses lemma units
 data window: date range
   -> minimum 7 day
   -> maximum 90 day
@@ -769,13 +769,13 @@ fn assert_too_wide(answer: &lemma_engine::Answer, rule: &str) {
 }
 
 const WAGE_BAND: &str = r#"
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1
 
 data rate: measure
-  -> unit eur_per_hour: eur/std.hour
+  -> unit eur_per_hour: eur/units.hour
 
 data wage_band: rate range
 "#;
@@ -818,7 +818,7 @@ fn type_of_a_named_range_takes_its_own_value_in_a_compound_unit() {
 }
 
 const AMOUNT_BAND: &str = r#"
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1
@@ -867,14 +867,14 @@ fn imported_named_range_keeps_its_value() {
 fn type_of_a_named_range_converts_its_value_from_a_compound_unit() {
     let code = r#"spec s
 
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1
 
 data rate: measure
-  -> unit eur_per_hour: eur/std.hour
-  -> unit eur_per_day: eur/std.day
+  -> unit eur_per_hour: eur/units.hour
+  -> unit eur_per_day: eur/units.day
 
 data wage_band: rate range
 

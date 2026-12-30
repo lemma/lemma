@@ -8,7 +8,7 @@ fn hunt_compound_rate_times_hours_as_eur() {
     let mut engine = Engine::new();
     let code = r#"
 spec as_prec
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00
@@ -46,7 +46,7 @@ fn hunt_as_precedence_with_division() {
     let mut engine = Engine::new();
     let code = r#"
 spec burn
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -68,7 +68,7 @@ fn hunt_as_precedence_division_with_parentheses_evaluates() {
     let mut engine = Engine::new();
     let code = r#"
 spec burn
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -203,9 +203,9 @@ fn hunt_measure_comparison() {
     let mut engine = Engine::new();
     let code = r#"
 spec quantity_cmp
-uses lemma std
+uses lemma units
 
-data weight: std.mass
+data weight: units.mass
 
 rule over_five: weight > 5 kilogram
 rule under_one: weight < 1 kilogram
@@ -481,9 +481,9 @@ fn hunt_cross_unit_comparison_in_unless() {
     let mut engine = Engine::new();
     let code = r#"
 spec cross_unit
-uses lemma std
+uses lemma units
 
-data weight: std.mass
+data weight: units.mass
 
 rule category: "normal"
   unless weight > 5 kilogram then "heavy"

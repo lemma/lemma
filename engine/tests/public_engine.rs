@@ -443,7 +443,7 @@ fn explicit_range_conversion_precedes_products_and_quotients() -> Result<(), Err
         "(1...4) as hour",
     ] {
         let mut engine = Engine::new();
-        let code = format!("spec tariff\nuses lemma std\nrule fee: {expression}");
+        let code = format!("spec tariff\nuses lemma units\nrule fee: {expression}");
         engine.load(code.as_str())?;
         assert!(
             engine
@@ -462,7 +462,7 @@ fn calendar_comparisons_and_clock_membership_use_the_selected_span() -> Result<(
     let mut engine = Engine::new();
     engine.load(
         "spec booking
-uses lemma std
+uses lemma units
 data stay: date range
 data visit: date
 rule long_enough: 1 month <= stay
@@ -608,7 +608,7 @@ rule open: 11:00 in hours";
 fn range_limits_are_checked_in_their_declared_units() -> Result<(), Error> {
     for (declaration, message) in [
         (
-            "std.mass range -> lower 900 kilogram -> upper 1 tonne -> minimum 101 kilogram",
+            "units.mass range -> lower 900 kilogram -> upper 1 tonne -> minimum 101 kilogram",
             "range minimum exceeds the span from lower to upper",
         ),
         (
@@ -640,13 +640,13 @@ fn range_limits_are_checked_in_their_declared_units() -> Result<(), Error> {
             "range suggestion violates the maximum constraint",
         ),
         (
-            "std.mass range -> upper 1 tonne -> suggest 1001 kilogram...500 kilogram",
+            "units.mass range -> upper 1 tonne -> suggest 1001 kilogram...500 kilogram",
             "range suggestion violates the upper constraint",
         ),
     ] {
         let mut engine = Engine::new();
         let code =
-            format!("spec delivery\nuses lemma std\ndata band: {declaration}\nrule out: band");
+            format!("spec delivery\nuses lemma units\ndata band: {declaration}\nrule out: band");
         engine.load(code.as_str())?;
         let Err(Error::Source {
             message: actual, ..
@@ -664,7 +664,7 @@ fn equal_range_limits_allow_reversed_suggestions_without_supplying_data() -> Res
     let mut engine = Engine::new();
     engine.load(
         "spec booking
-uses lemma std
+uses lemma units
 data dates: date range
   -> minimum 1 month
   -> maximum 1 month

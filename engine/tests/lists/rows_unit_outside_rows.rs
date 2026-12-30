@@ -421,11 +421,11 @@ fn a_unit_a_global_sizes() {
     let spec = |rule: &str| {
         format!(
             r#"
-global spec rates
+spec rates
 data eur_per_usd: number
 
 spec line
-uses rates
+uses global rates
 data money: measure
   -> unit eur: 1
   -> unit usd: rates.eur_per_usd

@@ -25,7 +25,7 @@ rule net_multiplier: 1 - discount
 fn test_duration_operations() {
     let code = r#"
 spec scheduling
-uses lemma std
+uses lemma units
 data meeting_length: 30 minute
 rule double_meeting: meeting_length * 2
 "#;
@@ -47,7 +47,7 @@ fn test_date_arithmetic_with_duration() {
     let engine = document::load_ok(
         r#"
 spec dates
-uses lemma std
+uses lemma units
 data start: 2024-01-15
 rule end: start + 7 day
 "#,

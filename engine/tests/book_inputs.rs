@@ -7,21 +7,21 @@ fn global_observation_date_follows_book_boundaries() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
         "book tax
-global spec calendar
+spec calendar
 data observed: date
 spec threshold
-uses calendar
+uses global calendar
 rule recent: calendar.observed >= 2025-01-01
 spec income_tax
-uses calendar
+uses global calendar
 uses threshold
 rule recent: threshold.recent
 book payroll
-global spec calendar
+spec calendar
 data observed: date
 spec salary
-uses lemma std
-uses calendar
+uses lemma units
+uses global calendar
 uses current: tax income_tax -> with calendar.observed: calendar.observed
 uses independent: tax income_tax
 uses historical: tax income_tax 2021 -> with calendar.observed: 2021-06-01
@@ -51,10 +51,10 @@ rule length: 1 kilometer as meter as number",
 fn book_rate_and_independent_salaries() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
-        "global spec policy
+        "spec policy
 data rate: number
 spec employee
-uses policy
+uses global policy
 data salary: number
 rule tax: salary * policy.rate
 spec payroll
@@ -80,14 +80,18 @@ rule total: staff -> sum tax",
 fn shared_input_defaults_use_the_importing_instances_rate() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
-        "global spec pricing
+        "spec pricing
 data rate: number
 data money: measure -> unit eur: 1 -> unit gbp: rate
 data fee: money -> default 1 gbp
 rule euros: fee as eur as number
+spec bank
+data exchange: number
+uses global pricing -> with rate: exchange
+rule euros: pricing.euros
 spec bills
-uses first_bank: pricing -> with rate: 2
-uses second_bank: pricing -> with rate: 3
+uses first_bank: bank -> with exchange: 2
+uses second_bank: bank -> with exchange: 3
 rule total: first_bank.euros + second_bank.euros",
     )?;
     let plan = engine.plan("bills")?;
@@ -96,7 +100,7 @@ rule total: first_bank.euros + second_bank.euros",
         plan.evaluate(
             "2026",
             "2026",
-            data! {"pricing.fee":InputValue::Amount(4.into(),"first_bank.eur".into())}
+            data! {"pricing.fee":InputValue::Amount(4.into(),"first_bank.pricing.eur".into())}
         )?["total"],
         8
     );
@@ -108,24 +112,24 @@ fn closest_binding_wins_and_a_third_book_is_independent() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
         "book banking
-global spec policy
+spec policy
 data rate: number
 book savings
 spec account
-uses banking policy
+uses global banking policy
 rule interest: policy.rate
 book tax
 spec rebate
-uses banking policy -> with rate: 7
+uses global banking policy -> with rate: 7
 rule amount: policy.rate
 spec income
-uses banking policy
+uses global banking policy
 uses rebate
 uses savings account
 rule amount: policy.rate + rebate.amount + account.interest
 book payroll
 spec salary
-uses banking policy
+uses global banking policy
 uses tax income -> with policy.rate: policy.rate
 rule amount: income.amount",
     )?;
@@ -142,7 +146,7 @@ rule amount: income.amount",
 #[test]
 fn ten_consumers_need_one_input_on_each_evaluation() -> Result<(), Error> {
     let mut engine = Engine::new();
-    let mut source=String::from("global spec policy\ndata rate: number\nspec office\nuses levy: policy\nrule charge: levy.rate\nspec accounts\n");
+    let mut source=String::from("spec policy\ndata rate: number\nspec office\nuses global levy: policy\nrule charge: levy.rate\nspec accounts\n");
     let mut charges = vec![];
     for office in 1..=10 {
         source.push_str(&format!("uses office_{office}: office\n"));
@@ -152,16 +156,16 @@ fn ten_consumers_need_one_input_on_each_evaluation() -> Result<(), Error> {
     engine.load(&source)?;
     let plan = engine.plan("accounts")?;
     assert_eq!(
-        plan.evaluate("2026", "2026", data! {"policy.rate":3})?["total"],
+        plan.evaluate("2026", "2026", data! {"levy.rate":3})?["total"],
         30
     );
     assert!(plan.evaluate("2026", "2026", data! {})?["total"]
         .open()
-        .contains("policy.rate"));
+        .contains("levy.rate"));
     let missing = plan.evaluate("2026", "2026", data! {})?;
     let causes = missing["total"].violations();
     assert_eq!(causes.len(), 1);
-    assert_eq!(causes[0].path, "policy.rate");
+    assert_eq!(causes[0].path, "levy.rate");
     assert!(missing["total"]
         .explain()
         .iter()
@@ -180,13 +184,13 @@ fn ten_consumers_need_one_input_on_each_evaluation() -> Result<(), Error> {
 fn selected_version_uses_only_its_own_policy() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
-        "global spec policy
+        "spec policy
 data rate: number
 spec tariff
-uses policy
+uses global policy
 rule fee: policy.rate
 spec tariff 2025
-uses policy -> with rate: 9
+uses global policy -> with rate: 9
 rule fee: policy.rate
 spec invoice
 data filed: date
@@ -217,10 +221,10 @@ rule fee: band.fee",
 fn row_templates_inherit_the_shared_rate_unless_they_bind_it() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
-        "global spec policy
+        "spec policy
 data rate: number
 spec employee
-uses policy
+uses global policy
 data salary: number
 rule tax: salary * policy.rate
 spec payroll
@@ -250,10 +254,10 @@ rule total: staff -> sum tax",
 fn configured_template_passes_its_override_to_each_row() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
-        "global spec policy
+        "spec policy
 data rate: number
 spec employee
-uses policy
+uses global policy
 data salary: number
 rule tax: salary * policy.rate
 spec payroll
@@ -273,13 +277,13 @@ rule total: staff -> sum tax",
 fn book_versions_have_distinct_keys() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
-        "global spec policy
+        "spec policy
 data rate: number
-global spec policy 2025
+spec policy 2025
 data rate: number
 spec income
-uses previous: policy 2024
-uses current: policy 2025
+uses global previous: policy 2024
+uses global current: policy 2025
 rule total: previous.rate + current.rate",
     )?;
     let plan = engine.plan("income")?;
@@ -299,14 +303,17 @@ rule total: previous.rate + current.rate",
 fn book_input_cannot_shadow_an_ordinary_path() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
-        "global spec policy
+        "spec policy
 data rate: number
 spec contract
 data rate: number
 spec payroll
 uses policy: contract
-uses shared: policy
-rule total: policy.rate + shared.rate",
+uses billing
+rule total: policy.rate + billing.amount
+spec billing
+uses global policy
+rule amount: policy.rate",
     )?;
     assert!(
         matches!(engine.plan("payroll"),Err(Error::Source{message,..}) if message.contains("ambiguous book input"))
@@ -315,9 +322,9 @@ rule total: policy.rate + shared.rate",
 }
 
 #[test]
-fn global_declaration_survives_formatting_and_inspection() -> Result<(), Error> {
+fn global_alias_survives_formatting_and_inspection() -> Result<(), Error> {
     let mut engine = Engine::new();
-    let source="global spec settings\ndata rate: number\nspec invoice\nuses settings\nrule amount: settings.rate";
+    let source="spec settings\ndata rate: number\nspec invoice\nuses global settings\nrule amount: settings.rate";
     let formatted = lemma_engine::formatting::format_source(
         source,
         lemma_engine::parsing::source::SourceType::Volatile,
@@ -326,9 +333,12 @@ fn global_declaration_survives_formatting_and_inspection() -> Result<(), Error> 
     engine.load(&formatted)?;
     let global = engine
         .specs()
-        .find(|s| s.declaration.name == "settings")
-        .expect("settings");
-    assert!(global.declaration.global);
+        .find(|s| s.declaration.name == "invoice")
+        .expect("invoice");
+    assert!(matches!(
+        global.declaration.data[0].value,
+        lemma_engine::parsing::DataValue::Import { global: true, .. }
+    ));
     assert_eq!(
         engine
             .plan("invoice")?
@@ -348,7 +358,7 @@ data active: boolean
 rule recent: observed_at >= 2025-01-01
 rule late: false unless active then now >= 2025-01-01
 spec clock_only
-uses lemma std
+uses lemma units
 rule overdue: now >= 2025-01-01",
     )?;
     let plan = engine.plan("invoice")?;
@@ -375,22 +385,26 @@ rule overdue: now >= 2025-01-01",
 fn a_missing_binding_does_not_fall_through_to_the_book() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
-        "global spec policy
+        "spec policy
 data rate: number -> default 1
 spec payroll
 data custom: number
-uses independent: policy
-uses exception: policy -> with rate: custom
+uses global independent: policy
+uses global exception: policy -> with rate: custom
 rule original: independent.rate
 rule changed: exception.rate",
     )?;
     let plan = engine.plan("payroll")?;
-    let a = plan.evaluate("2026", "2026", data! {"policy.rate":3})?;
+    let a = plan.evaluate("2026", "2026", data! {"independent.rate":3})?;
     assert_eq!(a["original"], 3);
     assert!(a["changed"].open().contains("custom"));
-    assert!(!a["changed"].open().contains("policy.rate"));
+    assert!(!a["changed"].open().contains("independent.rate"));
     assert!(plan
-        .evaluate("2026", "2026", data! {"policy.rate":3,"POLICY.RATE":5})
+        .evaluate(
+            "2026",
+            "2026",
+            data! {"independent.rate":3,"INDEPENDENT.RATE":5}
+        )
         .is_err());
     Ok(())
 }
@@ -399,13 +413,13 @@ rule changed: exception.rate",
 fn dynamic_global_version_uses_only_the_selected_source() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
-        "global spec policy
+        "spec policy
 data rate: number
-global spec policy 2025
+spec policy 2025
 data rate: number
 spec income
 data filed: date
-uses levy: policy -> effective filed
+uses global levy: policy -> effective filed
 rule total: levy.rate",
     )?;
     let plan = engine.plan("income")?;
@@ -419,8 +433,8 @@ rule total: levy.rate",
         "2026",
         data! {"filed":InputValue::Date("2025".into())},
     )?;
-    assert!(old["total"].open().contains("policy.rate"));
-    assert!(!new["total"].open().contains("policy.rate"));
+    assert!(old["total"].open().contains("levy.rate"));
+    assert!(!new["total"].open().contains("levy.rate"));
     let missing = new["total"].violations();
     assert_eq!(missing.len(), 1);
     let mut data = data! {"filed":InputValue::Date("2025".into())};
@@ -430,32 +444,32 @@ rule total: levy.rate",
 }
 
 #[test]
-fn ordinary_descendants_of_a_global_spec_remain_local() -> Result<(), Error> {
+fn ordinary_descendants_of_a_global_alias_remain_local() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
         "spec exchange
 data spread: number
-global spec policy
+spec policy
 uses exchange
 data rate: number
 rule charge: rate + exchange.spread
 spec bills
-uses first_bank: policy
-uses second_bank: policy
+uses global first_bank: policy
+uses global second_bank: policy
 rule total: first_bank.charge + second_bank.charge",
     )?;
     let plan = engine.plan("bills")?;
     let a = plan.evaluate(
         "2026",
         "2026",
-        data! {"policy.rate":2,"first_bank.exchange.spread":1},
+        data! {"first_bank.rate":2,"second_bank.rate":2,"first_bank.exchange.spread":1},
     )?;
     assert!(a["total"].open().contains("second_bank.exchange.spread"));
     assert_eq!(
         plan.evaluate(
             "2026",
             "2026",
-            data! {"policy.rate":2,"first_bank.exchange.spread":1,"second_bank.exchange.spread":3}
+            data! {"first_bank.rate":2,"second_bank.rate":2,"first_bank.exchange.spread":1,"second_bank.exchange.spread":3}
         )?["total"],
         8
     );
@@ -463,16 +477,11 @@ rule total: first_bank.charge + second_bank.charge",
 }
 
 #[test]
-fn use_site_cannot_make_an_ordinary_spec_global() {
+fn global_cannot_qualify_a_spec_declaration() {
     let mut engine = Engine::new();
-    let result=engine.load("spec pricing\ndata rate: number\nspec invoice\nuses global pricing\nrule amount: pricing.rate");
-    assert!(
-        result.is_err()
-            || engine
-                .plan("invoice")
-                .and_then(|plan| plan.show("2026").map(drop))
-                .is_err()
-    );
+    assert!(engine
+        .load("global spec pricing\ndata rate: number")
+        .is_err());
 }
 
 #[test]
@@ -481,13 +490,13 @@ fn historical_pin_and_calculation_date_are_independent() -> Result<(), Error> {
     engine.load(
         "book tax
 spec income_tax
-uses lemma std
+uses lemma units
 data birth_date: date
 data observed_at: date
 rule age: birth_date...observed_at as year
 book payroll
 spec salary
-uses lemma std
+uses lemma units
 uses current: tax income_tax -> with observed_at: now
 uses historical: tax income_tax 2021 -> with observed_at: 2021-06-01
 rule age_months: current.age as month as number
@@ -512,10 +521,10 @@ fn one_clock_across_books_global_imports_and_rows() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
         "book billing
-global spec calendar
+spec calendar
 rule overdue: 2024-01-02 in past
 spec line
-uses calendar
+uses global calendar
 rule late: calendar.overdue and now >= 2024-01-03
 book payroll
 spec invoice
@@ -554,7 +563,7 @@ fn clock_migration_diagnostics() -> Result<(), Error> {
     for decl in [
         "data now: date",
         "rule now: 2024-01-01",
-        "uses now: lemma std",
+        "uses now: lemma units",
     ] {
         let mut engine = Engine::new();
         let problem = engine.load(&format!("spec invoice\n{decl}")).unwrap_err();
@@ -581,12 +590,12 @@ fn nested_global_inputs_in_rows_stay_local() -> Result<(), Error> {
     engine.load(
         "spec exchange
 data spread: number
-global spec policy
+spec policy
 uses exchange
 data rate: number
 rule charge: rate + exchange.spread
 spec line
-uses policy
+uses global policy
 data amount: number
 rule charge: amount * policy.charge
 spec bills
@@ -612,7 +621,7 @@ rule total: lines -> sum lines.charge",
 fn migrated_expressions_keep_their_grouping_after_formatting() -> Result<(), Error> {
     use lemma_engine::{formatting::format_source, parsing::source::SourceType};
     let source = "spec shift
-uses units: lemma std
+uses lemma units
 rule elapsed: (2024-01-01T03:30:00Z as time - 01:00:00) as minute
 rule negated_left: not(true) or true
 rule both: not(true or true)
@@ -643,38 +652,29 @@ rule grouped: sqrt(9 + 7)";
 }
 
 #[test]
-fn retired_import_and_subtraction_name_the_replacement() {
-    for (body, replacement) in [
-        (
-            "uses lemma units\nrule length: 1 meter",
-            "uses units: lemma std",
-        ),
-        (
-            "uses lemma std\nrule elapsed: 2024-01-01T03:30:00Z - 01:00:00",
-            "as time",
-        ),
-    ] {
-        let mut engine = Engine::new();
-        engine.load(&format!("spec shift\n{body}")).unwrap();
-        let problem = engine.plan("shift").err().expect("obsolete source");
-        assert!(problem.to_string().contains(replacement), "{problem}");
-    }
+fn elapsed_time_subtraction_names_the_required_conversion() {
+    let mut engine = Engine::new();
+    engine
+        .load("spec shift\nuses lemma units\nrule elapsed: 2024-01-01T03:30:00Z - 01:00:00")
+        .unwrap();
+    let problem = engine.plan("shift").err().expect("invalid subtraction");
+    assert!(problem.to_string().contains("as time"), "{problem}");
 }
 
 const SHARED_LIST: &str = "spec interval
 data minutes: number
 rule twice: minutes * 2
-global spec settings
+spec settings
 uses interval
 data intervals: interval list
 rule total: intervals -> sum intervals.twice
 spec line
-uses settings
+uses global settings
 data amount: number
 rule cost: amount * settings.total
 spec sheet
 uses line
-uses settings
+uses global settings
 data lines: line list
 rule total: lines -> sum lines.cost
 rule direct: settings.total + line.settings.total";
@@ -729,7 +729,7 @@ fn a_request_replaces_the_written_rows_of_a_global() -> Result<(), Error> {
 }
 
 #[test]
-fn each_row_of_a_global_spec_has_its_own_data() -> Result<(), Error> {
+fn each_row_of_a_global_alias_has_its_own_data() -> Result<(), Error> {
     for (binding, rows, input, total) in [
         ("", "\n  -> add a: 3", data! {}, 7),
         ("", "\n  -> add b: 4", data! {"rows.1.a":3}, 10),
@@ -739,13 +739,13 @@ fn each_row_of_a_global_spec_has_its_own_data() -> Result<(), Error> {
     ] {
         let mut engine = Engine::new();
         engine.load(&format!(
-            "global spec target
+            "spec target
 data a: number
 data b: number
   -> default 1
 rule d: a * 2 + b
 spec sheet
-uses target{binding}
+uses global target{binding}
 data rows: target list{rows}
 rule total: rows -> sum rows.d"
         ))?;
@@ -761,14 +761,14 @@ fn a_supplied_row_names_a_unit_that_a_shared_rate_sizes() -> Result<(), Error> {
         for (fallback, omitted) in [("", None), ("\n  -> default 3 usd", Some(3 * usd))] {
             let mut engine = Engine::new();
             engine.load(&format!(
-                "global spec rates
+                "spec rates
 data rate: number
 data money: measure
   -> unit eur: 1
   -> unit usd: {size}
 rule eur_per_usd: rate / 2
 spec line
-uses rates
+uses global rates
 data price: rates.money{fallback}
 rule euro: price as eur
 spec order
@@ -794,6 +794,93 @@ rule price: (lines -> first).price"
             );
             assert_eq!(total(data! {}).0, omitted.map(Into::into));
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_alias_selects_shared_inputs_while_ordinary_imports_stay_local() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "spec rates
+data factor: number
+
+spec line
+uses global purchase: rates
+uses global sale: rates
+uses local_rate: rates
+rule amount: purchase.factor + sale.factor + local_rate.factor
+
+spec invoice
+uses first_line: line
+uses second_line: line -> with purchase.factor: 7
+rule total: first_line.amount + second_line.amount",
+    )?;
+    let plan = engine.plan("invoice")?;
+    let missing = plan.evaluate("2026", "2026", data! {})?;
+    let paths = missing["total"]
+        .violations()
+        .into_iter()
+        .map(|cause| cause.path)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        paths,
+        [
+            "purchase.factor",
+            "sale.factor",
+            "first_line.local_rate.factor",
+            "second_line.local_rate.factor"
+        ]
+    );
+    let answer = plan.evaluate("2026", "2026", data! {"purchase.factor":2,"sale.factor":3,"first_line.local_rate.factor":5,"second_line.local_rate.factor":11})?;
+    assert_eq!(answer["total"], 31);
+    Ok(())
+}
+
+#[test]
+fn static_units_agree_across_local_and_global_aliases() -> Result<(), Error> {
+    for import in [
+        "uses second_set: lemma units",
+        "uses global second_set: lemma units",
+    ] {
+        let mut engine = Engine::new();
+        engine.load(&format!("spec parcel\nuses first_set: lemma units\n{import}\nrule weight: 1 first_set.kilogram + 2 second_set.kilogram"))?;
+        let answer = engine.evaluate("parcel", "2026", "2026", data! {})?;
+        assert_eq!(answer["weight"].format(), Some("3 first_set.mass.kilogram"));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_row_checks_its_inherited_minimum_through_a_shared_unit_wrapper() -> Result<(), Error> {
+    for import in ["uses lemma units", "uses global lemma units"] {
+        let mut engine = Engine::new();
+        engine.load(&format!(
+            "spec prices
+{import}
+data charge: measure
+  -> unit eur: 1
+  -> minimum 0 eur
+
+spec line
+uses global prices
+data fee: prices.charge
+rule amount: fee as eur as number
+
+spec order
+uses line
+data entries: line list
+rule total: entries -> sum amount"
+        ))?;
+        engine.validate().expect("validate shared unit wrapper");
+        let plan = engine.plan("order")?;
+        let valid = plan.evaluate("2026", "2026", data! {"entries":[{"fee":"3 eur"}]})?;
+        assert_eq!(valid["total"], 3);
+        let invalid = plan.evaluate("2026", "2026", data! {"entries":[{"fee":"-2 eur"}]})?;
+        let causes = invalid["total"].violations();
+        assert_eq!(causes.len(), 1);
+        assert_eq!(causes[0].path, "entries.1.fee");
+        assert_eq!(causes[0].requirement, lemma_engine::Requirement::Minimum);
     }
     Ok(())
 }

@@ -72,18 +72,18 @@ uses product_structure
 fn fill_bare_number_into_literal_measure_slot_returns_planning_error() {
     let code = r#"
 spec inner
-uses lemma std
+uses lemma units
 data weight: 5 kilogram
 
 spec outer
-uses lemma std
+uses lemma units
 uses inner
   -> with weight: 10
 "#;
     let err = document::load_err(code);
     assert_eq!(
         err,
-        "source-1.lemma:94..109: binding type mismatch: expected a compatible measure unit"
+        "source-1.lemma:98..113: binding type mismatch: expected a compatible measure unit"
     );
 }
 
@@ -108,11 +108,11 @@ uses inner
 fn fill_compatible_unit_into_literal_measure_slot_succeeds() {
     let code = r#"
 spec inner
-uses lemma std
+uses lemma units
 data weight: 5 kilogram
 
 spec outer
-uses lemma std
+uses lemma units
 uses inner
   -> with weight: 10 kilogram
 "#;
@@ -152,14 +152,14 @@ uses inner
 fn fill_foreign_unit_into_literal_measure_slot_returns_planning_error() {
     let code = r#"
 spec inner
-uses lemma std
+uses lemma units
 data weight: 5 kilogram
 
 spec outer
-uses lemma std
+uses lemma units
 uses inner
   -> with weight: 10 eur
 "#;
     let err = document::load_err(code);
-    assert_eq!(err, "source-1.lemma:94..113: Unknown unit 'eur'");
+    assert_eq!(err, "source-1.lemma:98..117: Unknown unit 'eur'");
 }

@@ -1706,8 +1706,8 @@ and passed, including documentation formatting and execution. The
 replacement lists to input resolution. CLI, HTTP and MCP tests confirm
 that replacing a list can supply a name sealed on the original row.
 
-The VS Code packaging gate checks images and SVG markup using the
-[HTML parser](cli/packages/vscode/vendor/vsce/out/package.js) directly.
+The VS Code packaging gate checks images and SVG markup against the
+[registry packager](cli/packages/vscode/test/markdown.test.js).
 The clean npm install and audit reported zero vulnerabilities. The three
 packaging tests, VSIX build and publishing-tool smoke checks passed.
 

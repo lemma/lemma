@@ -6,7 +6,7 @@
 pub mod document;
 
 const RECIPE: &str = r#"spec recipe
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1
 data weight_price: measure -> unit eur_per_kg: eur/kilogram
 data material_cost: 10 eur
@@ -62,7 +62,7 @@ rule omhoog: netto + btw -> ceil(0.05 eur) is 12.15 eur
 #[test]
 fn ceil_a_duration_to_quarter_hours() {
     let code = r#"spec uren
-uses lemma std
+uses lemma units
 data gewerkt: 52 minute
 rule gefactureerd: gewerkt -> ceil(15 minute) is 1 hour
 "#;
@@ -134,8 +134,8 @@ rule promille: r -> floor(1 permille) is 125 permille
 #[test]
 fn step_rounding_on_supplied_data_rounds_in_the_step_unit() {
     let code = r#"spec gewicht
-uses lemma std
-data weight: std.mass
+uses lemma units
+data weight: units.mass
 rule in_kilogram: weight -> round 1 kilogram
 rule in_gram: weight -> round 1 gram
 "#;
@@ -158,25 +158,25 @@ rule in_gram: weight -> round 1 gram
 fn step_of_another_measure_family_is_a_planning_error() {
     let error = document::load_err(
         r#"spec s
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1
 data weight: 2 kilogram
 rule r: weight -> round 0.01 eur"#,
     );
-    assert_eq!(error,"source-1.lemma:89..113: Cannot round weight to a step of measure of a different dimension.");
+    assert_eq!(error,"source-1.lemma:91..115: Cannot round weight to a step of measure of a different dimension.");
 }
 
 #[test]
 fn number_step_on_a_measure_is_a_planning_error() {
     let error = document::load_err(
         r#"spec s
-uses lemma std
+uses lemma units
 data weight: 2 kilogram
 rule r: weight -> round 0.01"#,
     );
     assert_eq!(
         error,
-        "source-1.lemma:54..74: Cannot round weight to a step of number."
+        "source-1.lemma:56..76: Cannot round weight to a step of number."
     );
 }
 
@@ -184,13 +184,13 @@ rule r: weight -> round 0.01"#,
 fn measure_step_on_a_number_is_a_planning_error() {
     let error = document::load_err(
         r#"spec s
-uses lemma std
+uses lemma units
 data x: 2.5
 rule r: x -> round 1 kilogram"#,
     );
     assert_eq!(
         error,
-        "source-1.lemma:42..63: Cannot round number to a step of measure."
+        "source-1.lemma:44..65: Cannot round number to a step of measure."
     );
 }
 
@@ -300,7 +300,7 @@ rule r: floor x"#,
 #[test]
 fn abs_on_a_measure_still_works() {
     let code = r#"spec s
-uses lemma std
+uses lemma units
 data weight: 2.6 kilogram
 rule r: abs(weight - 3 kilogram)"#;
     assert_eq!(document::formatted(code, "s", "r"), "0.4 kilogram");
@@ -309,7 +309,7 @@ rule r: abs(weight - 3 kilogram)"#;
 #[test]
 fn rounded_number_uses_step_unit_not_increment() {
     let code = r#"spec mass
-uses lemma std
+uses lemma units
 data weight: 2600.4 gram
 rule via_grams: (weight -> round 50 gram) as number
 rule via_kilos: (weight -> round 0.1 kilogram) as number"#;

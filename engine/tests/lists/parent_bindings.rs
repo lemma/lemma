@@ -928,11 +928,11 @@ rule total: runs -> sum runs.in_km
 fn rows_read_the_global_a_spec_writes() {
     let engine = load_ok(
         r#"
-global spec scale
+spec scale
 data factor: number
 
 spec line
-uses scale
+uses global scale
 data price: number
 data extra: number
 rule gross: price * scale.factor + extra
@@ -1401,7 +1401,7 @@ rule total: fees -> sum fees.cost
 fn show_lists_a_global_that_sizes_a_unit_row_data_can_carry() {
     let (listed, _) = show_inputs(
         r#"
-global spec rates
+spec rates
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -1409,7 +1409,7 @@ data money: measure
 rule eur_per_usd: 1 / rate
 
 spec line
-uses rates
+uses global rates
 data price: rates.money
 rule net: price
 

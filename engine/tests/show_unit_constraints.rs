@@ -15,7 +15,7 @@ rule out: cost_per_unit
 "#;
 const TRI_COMPOUND_COST_SPEC: &str = r#"
 spec s
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1

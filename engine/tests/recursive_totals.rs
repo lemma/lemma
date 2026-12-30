@@ -1,11 +1,11 @@
 #![cfg(feature = "compiler")]
 use lemma_engine::{data, Engine};
 
-const SHEET: &str = "global spec settings
+const SHEET: &str = "spec settings
 data factor: number
 
 spec line
-uses settings
+uses global settings
 data amount: number
 data parts: line list
 rule total: amount * settings.factor + (parts -> sum parts.total)
@@ -43,7 +43,7 @@ fn recursive_rows_share_one_global_input() {
 
 const TREE: &str = "
 spec tracks
-uses units: lemma std
+uses lemma units
 data track_length: units.length
 data distance: units.length
     -> unit lap: track_in_meter
@@ -56,7 +56,7 @@ rule track_in_meter:
     track_length as meter as number
 
 spec part
-uses units: lemma std
+uses lemma units
 uses tracks
     -> with track_length: track_length
 data track_length: units.length
@@ -65,7 +65,7 @@ rule effort:
     rate
 
 spec node
-uses units: lemma std
+uses lemma units
 uses part
     -> with track_length: track_length
 data segments: number
@@ -76,7 +76,7 @@ rule total:
     part.effort + (children -> sum children.total)
 
 spec node_data
-uses units: lemma std
+uses lemma units
 uses part
     -> with track_length: track_length
 data track_length: units.length
@@ -84,7 +84,7 @@ rule total:
     part.effort
 
 spec tree
-uses units: lemma std
+uses lemma units
 uses leaf: node
     -> with segments: 5
 uses trunk: node

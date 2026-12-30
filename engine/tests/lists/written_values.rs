@@ -734,7 +734,7 @@ spec ware
 data name: text
 data price: number
 
-global spec catalog
+spec catalog
 uses ware
 data products: ware list
   -> add name: "tea", price: 4
@@ -742,7 +742,7 @@ data products: ware list
 rule value: products -> sum price
 
 spec shop
-uses catalog
+uses global catalog
 rule total: catalog.value
 "#,
     );

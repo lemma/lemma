@@ -44,7 +44,7 @@ defmodule LemmaTest do
       assert {:ok, engine} = Lemma.new()
       assert is_reference(engine)
 
-      assert {:ok, [%{"specs" => []}, %{"book" => "lemma", "specs" => [%{"name" => "std"}]}]} =
+      assert {:ok, [%{"specs" => []}, %{"book" => "lemma", "specs" => [%{"name" => "units"}]}]} =
                Lemma.specs(engine)
     end
   end
@@ -282,6 +282,19 @@ defmodule LemmaTest do
       assert hd(errors)["kind"] == "request"
     end
 
+    test "specs preserve declaration spellings alongside lookup keys" do
+      {:ok, engine} = Lemma.new()
+      assert :ok = Lemma.load(engine, "spec Meter\ndata Energy: measure -> unit kWh: 1")
+      assert {:ok, groups} = Lemma.specs(engine)
+      [%{"specs" => [%{"name" => "meter", "declared" => declared}]}] = workspace_groups(groups)
+
+      assert declared == %{
+               "name" => "Meter",
+               "data" => %{"energy" => "Energy"},
+               "units" => %{"energy" => %{"kwh" => "kWh"}}
+             }
+    end
+
     test "inline labels skip names already in use and edits preserve document order" do
       {:ok, engine} = Lemma.new()
       assert :ok = Lemma.load(engine, %{"source-2.lemma" => "spec zebra\nrule amount: 1"})
@@ -454,7 +467,7 @@ defmodule LemmaTest do
       embedded = embedded_stdlib_group(groups)
       assert embedded != nil
       assert embedded["book"] == @embedded_book
-      assert hd(embedded["specs"])["name"] == "std"
+      assert hd(embedded["specs"])["name"] == "units"
     end
 
     test "effective_from is nil when not set" do
@@ -506,11 +519,11 @@ defmodule LemmaTest do
     test "returns embedded lemma book source" do
       {:ok, engine} = Lemma.new()
       assert {:ok, source} = Lemma.source(engine, @embedded_book, nil, nil)
-      assert {:ok, "global spec std\n" <> _ = std} = Lemma.source(engine, @embedded_book, "std")
-      assert source == "book lemma\n\n" <> std
-      assert "data duration: measure" in String.split(std, "\n")
-      assert "  -> unit hour: 3600" in String.split(std, "\n")
-      assert "  -> trait duration" in String.split(std, "\n")
+      assert {:ok, "spec units\n" <> _ = units} = Lemma.source(engine, @embedded_book, "units")
+      assert source == "book lemma\n\n" <> units
+      assert "data duration: measure" in String.split(units, "\n")
+      assert "  -> unit hour: 3600" in String.split(units, "\n")
+      assert "  -> trait duration" in String.split(units, "\n")
     end
 
     test "nil book returns default book source after load" do

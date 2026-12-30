@@ -312,14 +312,14 @@ fn compound_measure_and_instance_list_serialize() {
             "compound.lemma",
             r#"
 spec line
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1
-data weight: std.mass
+data weight: units.mass
 data price: measure -> unit eur_per_kg: eur/kilogram
 rule cost: price * weight
 
 spec order
-uses lemma std
+uses lemma units
 uses line
 data items: line list
   -> add weight: 2 kilogram, price: 3 eur_per_kg
@@ -333,7 +333,7 @@ rule total: items -> sum cost
     let row_price = &document["$defs"]["LemmaRow_line"]["properties"]["price"]["x-lemma-type"];
     assert_eq!(
         row_price["decomposition"],
-        json!({ "line.money": 1, "lemma std.mass": -1 })
+        json!({ "line.money": 1, "lemma units.mass": -1 })
     );
 }
 
@@ -533,13 +533,13 @@ fn malformed_inputs_are_rejected_even_when_all_other_fields_are_present() {
 #[test]
 fn calendar_trait_has_one_family_in_inputs_and_rule_results() {
     for source in [
-        "spec membership\nuses lemma std\ndata length: std.calendar\nrule term: length",
+        "spec membership\nuses lemma units\ndata length: units.calendar\nrule term: length",
         "spec membership\ndata length: measure\n  -> unit month: 1\n  -> trait calendar\nrule term: length",
     ] {
         let mut engine = Engine::new();
         engine.load(source).unwrap();
         let schema = document(&engine, "membership");
-        let family = json!({"lemma std.calendar": 1});
+        let family = json!({"lemma units.calendar": 1});
         assert_eq!(schema["properties"]["length"]["x-lemma-type"]["decomposition"], family);
         assert_eq!(schema["x-lemma-rules"]["term"]["type"]["decomposition"], family);
     }

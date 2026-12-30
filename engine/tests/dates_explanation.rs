@@ -73,7 +73,7 @@ fn probation_complete_ascii() {
 #[test]
 fn supplied_date_span_explains_the_two_projected_endpoints_once() {
     let source =
-        "spec membership\nuses lemma std\ndata period: date range\nrule days: period as day";
+        "spec membership\nuses lemma units\ndata period: date range\nrule days: period as day";
     let data = data! {
         "period": InputValue::Date("2024-06-01".into())..InputValue::Date("2024-06-15".into()),
     };

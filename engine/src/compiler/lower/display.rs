@@ -241,7 +241,7 @@ impl Formats {
         for scope in scopes {
             let Some(raw) = scope.storage else { continue };
             for (label, &table) in &scopes[raw].children {
-                if scopes[table].global {
+                if scopes[table].global_alias.is_some() {
                     self.shared_sizes.insert(table, scope.children[label]);
                 }
             }
@@ -663,7 +663,7 @@ impl Graph {
                 if candidates.is_empty() && super::units::date_type(elem) {
                     return Err(super::error(
                         at,
-                        "A duration result needs a named unit. Import 'uses lemma std' to display elapsed time, or use a date range to keep both dates.",
+                        "A duration result needs a named unit. Import 'uses lemma units' to display elapsed time, or use a date range to keep both dates.",
                     ));
                 }
                 let reason = if names.is_empty() {
@@ -708,7 +708,7 @@ impl Graph {
         let Form::Projection((d, label)) = field.form else {
             return None;
         };
-        if !matches!(self.nodes[field.parts[0]].form, Form::Binder(operand) if operand == list) {
+        if !matches!(self.nodes[field.parts[0]].form, Form::Binder(operand, 0) if operand == list) {
             return None;
         }
         let mut path = self.receiver(scopes, list)?;

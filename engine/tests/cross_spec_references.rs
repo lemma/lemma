@@ -356,7 +356,7 @@ fn cross_spec_dependency_rules_excluded_from_results() {
 
     let base_spec = r#"
 spec base_employee
-uses lemma std
+uses lemma units
 data monthly_salary: 5000
 data employment_duration: 3 year
 rule annual_salary: monthly_salary * 12
@@ -419,9 +419,9 @@ rule total: p.base_price
 fn cross_spec_lemma_duration_unless_short_is_yes_when_one_hour() {
     let code = r#"
 spec t
-uses lemma std
+uses lemma units
 rule short: yes
-  unless std.duration >= 2 hour then no
+  unless units.duration >= 2 hour then no
 "#;
 
     let mut engine = Engine::new();
@@ -431,7 +431,7 @@ rule short: yes
             "t",
             "2026",
             "2026",
-            data! {"std.duration":InputValue::Amount(1.into(),"hour".into())},
+            data! {"units.duration":InputValue::Amount(1.into(),"hour".into())},
         )
         .expect("evaluation must run");
 
@@ -442,9 +442,9 @@ rule short: yes
 fn cross_spec_lemma_duration_unless_short_is_no_when_three_hours() {
     let code = r#"
 spec t
-uses lemma std
+uses lemma units
 rule short: yes
-  unless std.duration >= 2 hour then no
+  unless units.duration >= 2 hour then no
 "#;
 
     let mut engine = Engine::new();
@@ -454,7 +454,7 @@ rule short: yes
             "t",
             "2026",
             "2026",
-            data! {"std.duration":InputValue::Amount(3.into(),"hour".into())},
+            data! {"units.duration":InputValue::Amount(3.into(),"hour".into())},
         )
         .expect("evaluation must run");
 

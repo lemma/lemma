@@ -13,7 +13,7 @@ fn division_promotes_despite_binding_aliases() {
         (
             "decomposition_binding_alias_collision.lemma",
             r#"spec units
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data mass: measure

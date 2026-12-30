@@ -12,7 +12,7 @@ pub mod document;
 #[test]
 fn cross_type_arithmetic_promotes_without_as_cast() {
     let code = r#"spec pay_calc
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -106,7 +106,7 @@ rule pressure: f / a"#;
 #[test]
 fn input_only_data_uses_decomposition() {
     let base = r#"spec rate_calc
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -135,7 +135,7 @@ rule pay: (rate_value * duration_value)"#;
 #[test]
 fn time_minus_time_gives_a_duration() {
     let code = r#"spec clock
-uses lemma std
+uses lemma units
 data start: 09:00:00
 data finish: 17:30:00
 rule worked: (finish - start) as hour"#;
@@ -146,7 +146,7 @@ rule worked: (finish - start) as hour"#;
 #[test]
 fn date_minus_date_gives_a_duration() {
     let code = r#"spec tenure
-uses lemma std
+uses lemma units
 data start: 2024-01-01
 data end_date: 2024-04-01
 rule tenure_days: (end_date - start) as day"#;
@@ -160,7 +160,7 @@ fn date_arithmetic_requires_duration_type_in_scope() {
 data start: 2024-01-01
 data finish: 2024-12-31
 rule gap: finish - start"#;
-    assert_eq!(document::load_err(code), "source-1.lemma:74..88: A duration result needs a named unit. Import 'uses lemma std' to display elapsed time, or use a date range to keep both dates.");
+    assert_eq!(document::load_err(code), "source-1.lemma:74..88: A duration result needs a named unit. Import 'uses lemma units' to display elapsed time, or use a date range to keep both dates.");
 }
 
 // ---------------------------------------------------------------------------
@@ -231,7 +231,7 @@ rule compound: amount * h / m"#;
 #[test]
 fn signature_combination_cancels_to_named_unit() {
     let code = r#"spec packaging
-uses lemma std
+uses lemma units
 data batch: measure
   -> unit ce: 1
 data packaging_speed: measure
@@ -283,7 +283,7 @@ rule total: a + b"#;
 #[test]
 fn measure_plus_measure_different_signature_converts_via_signature_factor() {
     let code = r#"spec rate_sum
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -305,7 +305,7 @@ rule total_rate: (a + b)"#;
 #[test]
 fn q_times_calendar_uses_builtin_calendar_factor() {
     let code = r#"spec monthly_pay
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -322,7 +322,7 @@ rule quarterly: monthly * 3 month"#;
 #[test]
 fn q_divide_rate_yields_months() {
     let code = r#"spec runway_inverse
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data rate_type: measure
@@ -341,7 +341,7 @@ rule month: (balance / burn) as month"#;
 #[test]
 fn q_times_calendar_mismatched_unit_keeps_operand_magnitudes() {
     let code = r#"spec annual_pay
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -368,7 +368,7 @@ data duration: measure
 #[test]
 fn uses_lemma_calendar_stdlib_loads() {
     let code = r#"spec calendar_smoke
-uses lemma std
+uses lemma units
 rule span: 3 month"#;
     document::load_ok(code);
 }
@@ -381,7 +381,7 @@ rule span: 3 month"#;
 #[test]
 fn burn_baby_burn_deadline_months() {
     let code = r#"spec burn_baby_burn
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit usd: 1.00
@@ -434,7 +434,7 @@ rule deadline: veto "Everything is fine: no deadline"
 #[test]
 fn plural_calendar_unit_rejected_with_import() {
     let plural_code = r#"spec pl
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -449,7 +449,7 @@ rule x: r * 3 months"#;
     );
 
     let singular_code = r#"spec sing
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -477,7 +477,7 @@ fn assert_packaging_duration(answer: &lemma_engine::Answer) {
 fn manufacturing_spec_full_eval_no_casts() {
     // All cross-type rules removed of `as eur` cast — planning must auto-promote.
     let code = r#"spec manufacturing
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1
@@ -542,7 +542,7 @@ rule manufacturing_cost_per_ce: (total_production_cost / batch_size_ce)"#;
 #[test]
 fn value_round_trip_via_evaluator_unit_conversion() {
     let code = r#"spec round_trip
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -560,7 +560,7 @@ rule hourly: (fee / hrs)"#;
 #[test]
 fn ce_divided_by_ce_per_minute_yields_minute() {
     let code = r#"spec packaging
-uses lemma std
+uses lemma units
 data batch_size: measure
   -> unit ce: 1
 data packaging_speed: measure
@@ -576,7 +576,7 @@ rule packaging_duration: batch_size_ce / speed"#;
 #[test]
 fn ce_per_minute_times_minute_yields_ce_with_correct_magnitude() {
     let code = r#"spec packaging
-uses lemma std
+uses lemma units
 data batch_size: measure
   -> unit ce: 1
 data packaging_speed: measure
@@ -592,7 +592,7 @@ rule throughput: speed * shift"#;
 #[test]
 fn ce_per_minute_times_hour_requires_as_cast() {
     let code = r#"spec packaging
-uses lemma std
+uses lemma units
 data batch_size: measure
   -> unit ce: 1
 data packaging_speed: measure
@@ -608,7 +608,7 @@ rule throughput: (speed * shift) as ce"#;
 #[test]
 fn manufacturing_packaging_duration_and_labor_cost() {
     let code = r#"spec manufacturing
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1.00
 data rate: measure
@@ -644,7 +644,7 @@ rule weird: x * y"#;
 #[test]
 fn derived_type_without_factor_one_unit_plans_and_runs() {
     let code = r#"spec rates
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1.00
 data rate: measure
@@ -666,7 +666,7 @@ rule charge: (fee * minute)"#;
 #[test]
 fn as_binding_division_rejects_operand_conversion() {
     let code = r#"spec burn
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -674,7 +674,7 @@ data rate: measure
 data balance: 120000 eur
 data burn_rate: 10000 eur_per_month
 rule runway: balance / burn_rate as month"#;
-    assert_eq!(document::load_err(code), "source-1.lemma:200..218: Cannot convert 'burn_rate as month': units belong to different measure families with incompatible unit dimensions");
+    assert_eq!(document::load_err(code), "source-1.lemma:202..220: Cannot convert 'burn_rate as month': units belong to different measure families with incompatible unit dimensions");
 }
 
 // Same pattern for multiplication: `fee * shift as eur` where shift is duration
@@ -699,7 +699,7 @@ rule wages: fee * shift as eur"#;
 #[test]
 fn as_binding_compound_operand_suggestion_is_readable() {
     let code = r#"spec burn
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -708,7 +708,7 @@ data balance: 120000 eur
 data burn_rate: 10000 eur_per_month
 data revenue: 2000 eur_per_month
 rule runway: balance / (burn_rate - revenue) as month"#;
-    assert_eq!(document::load_err(code), "source-1.lemma:233..263: Cannot convert '(burn_rate - revenue) as month': units belong to different measure families with incompatible unit dimensions");
+    assert_eq!(document::load_err(code), "source-1.lemma:235..265: Cannot convert '(burn_rate - revenue) as month': units belong to different measure families with incompatible unit dimensions");
 }
 
 // `speed * time as hour`: time and hour are same-family (duration).
@@ -716,7 +716,7 @@ rule runway: balance / (burn_rate - revenue) as month"#;
 #[test]
 fn as_binding_valid_operand_conversion_succeeds() {
     let code = r#"spec motion
-uses lemma std
+uses lemma units
 data speed_val: 10 meter_per_second
 data duration: 2 hour
 rule distance: speed_val * duration as second"#;
@@ -729,18 +729,18 @@ rule distance: speed_val * duration as second"#;
 #[test]
 fn as_binding_neither_interpretation_valid_emits_standard_error() {
     let code = r#"spec bad
-uses lemma std
+uses lemma units
 data mass_type: measure
   -> unit kilogram: 1
   -> unit gram: 0.001
 data m: 5 kilogram
 data t: 2 second
 rule weird: m / t as gram"#;
-    assert_eq!(document::load_err(code), "source-1.lemma:92..110: ambiguous unit kilogram, use mass_type.kilogram or std.mass.kilogram");
+    assert_eq!(document::load_err(code), "source-1.lemma:94..112: ambiguous unit kilogram, use mass_type.kilogram or units.mass.kilogram");
     let qualified = code
         .replace("5 kilogram", "5 mass_type.kilogram")
         .replace("as gram", "as mass_type.gram");
-    assert_eq!(document::load_err(qualified), "source-1.lemma:154..173: Cannot convert 't as mass_type.gram': units belong to different measure families with incompatible unit dimensions");
+    assert_eq!(document::load_err(qualified), "source-1.lemma:156..175: Cannot convert 't as mass_type.gram': units belong to different measure families with incompatible unit dimensions");
 }
 
 // `mass * acceleration as newton`: acceleration is not same-family as force.
@@ -748,13 +748,13 @@ rule weird: m / t as gram"#;
 #[test]
 fn as_binding_compound_unit_newton_rejects_operand_conversion() {
     let code = r#"spec mechanics
-uses lemma std
+uses lemma units
 data acceleration_type: measure
   -> unit mps2: meter/second^2
 data m: 10 kilogram
 data a: 5 mps2
 rule f: m * a as newton"#;
-    assert_eq!(document::load_err(code), "source-1.lemma:140..151: Cannot convert 'a as newton': units belong to different measure families with incompatible unit dimensions");
+    assert_eq!(document::load_err(code), "source-1.lemma:142..153: Cannot convert 'a as newton': units belong to different measure families with incompatible unit dimensions");
 }
 
 // `(mass * acceleration) as newton` with explicit parentheses must succeed.
@@ -762,7 +762,7 @@ rule f: m * a as newton"#;
 #[test]
 fn as_binding_compound_unit_newton_explicit_parentheses_succeeds() {
     let code = r#"spec mechanics
-uses lemma std
+uses lemma units
 data acceleration_type: measure
   -> unit mps2: meter/second^2
 data m: 10 kilogram
@@ -777,7 +777,7 @@ rule f: (m * a) as newton"#;
 #[test]
 fn as_binding_explicit_parentheses_succeeds() {
     let code = r#"spec burn
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1
 data rate: measure

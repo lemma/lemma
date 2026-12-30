@@ -16,7 +16,7 @@
 #[path = "support/document.rs"]
 pub mod document;
 
-const USES_UNITS: &str = "uses lemma std";
+const USES_UNITS: &str = "uses lemma units";
 
 fn assert_fraction(parts: &lemma_engine::Rational, numerator: u32, denominator: u32) {
     assert!(!parts.is_negative());
@@ -81,7 +81,7 @@ rule span: 2024-01-01...2024-01-02 as second as number"#
     #[test]
     fn span_as_years_calendar_unit() {
         let code = r#"spec test
-uses lemma std
+uses lemma units
 rule span: 2024-01-15...2025-01-15 as year as number"#;
         assert_span(code, 1, 1, "1");
     }
@@ -89,7 +89,7 @@ rule span: 2024-01-15...2025-01-15 as year as number"#;
     #[test]
     fn span_as_months_calendar_unit() {
         let code = r#"spec test
-uses lemma std
+uses lemma units
 rule span: 2024-01-16...2024-02-16 as month as number"#;
         assert_span(code, 1, 1, "1");
     }
@@ -102,7 +102,7 @@ rule span: 2024-01-16...2024-02-16 as month as number"#;
 {USES_UNITS}
 rule bad: 2024-01-01...2024-01-11 as number"#
         );
-        assert_eq!(document::load_err(&code), "source-1.lemma:35..68: Cannot use 'as number' on a measure range, date range or time range without an explicit unit");
+        assert_eq!(document::load_err(&code), "source-1.lemma:37..70: Cannot use 'as number' on a measure range, date range or time range without an explicit unit");
     }
 
     #[test]
@@ -113,7 +113,7 @@ rule bad: 2024-01-01...2024-01-11 as number"#
 {WEIGHT}
 rule bad: 2024-01-01...2024-01-11 as stone as number"#
         );
-        assert_eq!(document::load_err(&code), "source-1.lemma:92..124: Cannot convert '2024-01-01...2024-01-11 as stone': units belong to different measure families with incompatible unit dimensions");
+        assert_eq!(document::load_err(&code), "source-1.lemma:94..126: Cannot convert '2024-01-01...2024-01-11 as stone': units belong to different measure families with incompatible unit dimensions");
     }
 
     #[test]
@@ -177,7 +177,7 @@ rule bad: (0...100) as stone"#
         );
         assert_eq!(
             document::load_err(&code),
-            "source-1.lemma:92..110: cannot convert this range to a measure unit"
+            "source-1.lemma:94..112: cannot convert this range to a measure unit"
         );
     }
 
@@ -193,7 +193,7 @@ rule bad: (0...100) as percent"#;
 }
 
 // =============================================================================
-// MeasureRange (trait duration / std.duration)
+// MeasureRange (trait duration / units.duration)
 // =============================================================================
 
 mod duration_measure_range {
@@ -247,7 +247,7 @@ rule span: (7 day...2 week) as day as number"#
 {USES_UNITS}
 rule bad: (7 day...14 day) as number"#
         );
-        assert_eq!(document::load_err(&code), "source-1.lemma:35..61: Cannot use 'as number' on a measure range, date range or time range without an explicit unit");
+        assert_eq!(document::load_err(&code), "source-1.lemma:37..63: Cannot use 'as number' on a measure range, date range or time range without an explicit unit");
     }
 
     #[test]
@@ -258,7 +258,7 @@ rule bad: (7 day...14 day) as number"#
 {WEIGHT}
 rule bad: (7 day...14 day) as stone as number"#
         );
-        assert_eq!(document::load_err(&code), "source-1.lemma:92..117: Cannot convert '7 day...14 day as stone': units belong to different measure families with incompatible unit dimensions");
+        assert_eq!(document::load_err(&code), "source-1.lemma:94..119: Cannot convert '7 day...14 day as stone': units belong to different measure families with incompatible unit dimensions");
     }
 
     #[test]
@@ -270,7 +270,7 @@ rule bad: (7 day...14 day) as percent as number"#
         );
         assert_eq!(
             document::load_err(&code),
-            "source-1.lemma:35..62: cannot convert this range to a ratio"
+            "source-1.lemma:37..64: cannot convert this range to a ratio"
         );
     }
 }
@@ -291,7 +291,7 @@ mod mass_measure_range {
 {WEIGHT}
 rule bad: (3 stone...5 stone) as day as number"#
         );
-        assert_eq!(document::load_err(&code), "source-1.lemma:92..118: Cannot convert '3 stone...5 stone as day': units belong to different measure families with incompatible unit dimensions");
+        assert_eq!(document::load_err(&code), "source-1.lemma:94..120: Cannot convert '3 stone...5 stone as day': units belong to different measure families with incompatible unit dimensions");
     }
 
     #[test]
@@ -333,7 +333,7 @@ rule span: (1 stone...3 stone) as lb as number"#
 data cargo: measure -> unit crate: 1
 rule bad: (3 crate...5 crate) as day as number"#
         );
-        assert_eq!(document::load_err(&code), "source-1.lemma:72..98: Cannot convert '3 crate...5 crate as day': units belong to different measure families with incompatible unit dimensions");
+        assert_eq!(document::load_err(&code), "source-1.lemma:74..100: Cannot convert '3 crate...5 crate as day': units belong to different measure families with incompatible unit dimensions");
     }
 }
 
@@ -348,7 +348,7 @@ mod money_measure_range {
 {MONEY}
 rule bad: (10 eur...50 eur) as day as number"#
         );
-        assert_eq!(document::load_err(&code), "source-1.lemma:95..119: Cannot convert '10 eur...50 eur as day': units belong to different measure families with incompatible unit dimensions");
+        assert_eq!(document::load_err(&code), "source-1.lemma:97..121: Cannot convert '10 eur...50 eur as day': units belong to different measure families with incompatible unit dimensions");
     }
 
     #[test]
@@ -404,7 +404,7 @@ rule bad: (10%...50%) as day as number"#
         );
         assert_eq!(
             document::load_err(&code),
-            "source-1.lemma:35..53: cannot convert this range to a measure unit"
+            "source-1.lemma:37..55: cannot convert this range to a measure unit"
         );
     }
 
@@ -418,7 +418,7 @@ rule bad: (10%...50%) as stone as number"#
         );
         assert_eq!(
             document::load_err(&code),
-            "source-1.lemma:92..112: cannot convert this range to a measure unit"
+            "source-1.lemma:94..114: cannot convert this range to a measure unit"
         );
     }
 }
@@ -438,14 +438,14 @@ mod calendar_range_span {
 {USES_UNITS}
 rule bad: (18 year...67 year) as day as number"#
         );
-        assert_eq!(document::load_err(&code), "source-1.lemma:35..61: Cannot convert '18 year...67 year as day': units belong to different measure families with incompatible unit dimensions");
+        assert_eq!(document::load_err(&code), "source-1.lemma:37..63: Cannot convert '18 year...67 year as day': units belong to different measure families with incompatible unit dimensions");
     }
 
     #[test]
     fn rejects_bare_as_number() {
         let code = r#"spec test
-uses lemma std
+uses lemma units
 rule bad: (18 year...67 year) as number"#;
-        assert_eq!(document::load_err(code), "source-1.lemma:35..64: Cannot use 'as number' on a measure range, date range or time range without an explicit unit");
+        assert_eq!(document::load_err(code), "source-1.lemma:37..66: Cannot use 'as number' on a measure range, date range or time range without an explicit unit");
     }
 }

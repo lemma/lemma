@@ -75,6 +75,11 @@ defmodule Lemma do
   Each version's `"source"` contains the original document `"label"` and
   `"start"` and `"end"` positions. Lines and columns start at 1. Columns count
   Unicode scalar values. The end is just after the declaration's last token.
+
+  The optional "declared" map records spellings that differ from lowercase keys.
+  It can contain "name", "data", "rules" and "units". Units are grouped by measure.
+  For example, `get_in(version, ["declared", "data", "annualincome"]) || "annualincome"`
+  returns the spelling used in the declaration.
   """
   @spec specs(engine()) :: {:ok, [map()]} | {:error, map()}
   def specs(engine), do: Native.lemma_specs(engine) |> Native.decode_json()

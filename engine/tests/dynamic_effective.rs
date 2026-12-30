@@ -825,7 +825,7 @@ fn missing_field_under_a_nested_effective_slot_offers_its_options() {
 // `-> effective` slot read.
 #[test]
 fn missing_field_of_a_global_with_several_bodies_offers_the_read_body_options() {
-    let source = NESTED_OPTIONS.replace("spec tarief ", "global spec tarief ");
+    let source = NESTED_OPTIONS.replace("uses t: tarief", "uses global t: tarief");
     let engine = load(format!(
         "{source}\n\nspec bon 2026-01-01\n\nuses open: regel\n  -> with peildatum: 2021-01-01\n\nrule bedrag:\n  open.bedrag\n"
     ));
@@ -834,7 +834,7 @@ fn missing_field_of_a_global_with_several_bodies_offers_the_read_body_options() 
         .unwrap();
     assert_violation(
         &response["bedrag"],
-        "tarief@63713433600000000.code",
+        "t@63713433600000000.code",
         Requirement::Present,
     );
     assert_eq!(code_options(&engine, "tarief", "2021"), ["laag", "hoog"]);

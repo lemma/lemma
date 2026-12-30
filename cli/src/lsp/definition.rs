@@ -702,7 +702,12 @@ where
         text,
         source.span.start,
         source.span.end,
-        &[TokenKind::Data, TokenKind::Rule, TokenKind::Uses],
+        &[
+            TokenKind::Data,
+            TokenKind::Rule,
+            TokenKind::Test,
+            TokenKind::Uses,
+        ],
     )?;
     Some(DefinitionSite {
         source_type: source.source_type.clone(),
@@ -1143,7 +1148,7 @@ mod tests {
     #[test]
     fn typing_a_type_path() {
         let source = path_source("/storage.lemma");
-        let text = "spec storage\nuses lemma std\ndata retention: std.duration list\n";
+        let text = "spec storage\nuses lemma units\ndata retention: units.duration list\n";
         let engine = Engine::new();
         for end in 1..=text.len() {
             let typed = &text[..end];

@@ -8,7 +8,7 @@ fn lu_alone_allows_bare_and_path_forms() {
     let a = document::load_ok(
         r#"
 spec t
-uses lu: lemma std
+uses lu: lemma units
 rule bare: 5 kilogram
 rule alias_unit: 5 lu.kilogram
 rule alias_type: 5 lu.mass.kilogram
@@ -26,7 +26,7 @@ fn local_extension_of_imported_mass_owns_bare_kilogram() {
     let a = document::load_ok(
         r#"
 spec t
-uses lu: lemma std
+uses lu: lemma units
 data weight: lu.mass
 rule bare: 5 kilogram
 rule typed: 5 weight.kilogram
@@ -43,13 +43,13 @@ fn imported_type_unit_without_alias_rejected() {
     let msg = document::load_err(
         r#"
 spec t
-uses lu: lemma std
+uses lu: lemma units
 rule r: 5 mass.kilogram
 "#,
     );
     assert_eq!(
         msg,
-        "source-1.lemma:35..50: Unknown unit 'mass.kilogram', unknown qualifier 'mass'"
+        "source-1.lemma:37..52: Unknown unit 'mass.kilogram', unknown qualifier 'mass'"
     );
 }
 
@@ -58,14 +58,14 @@ fn two_different_factor_kilograms_make_bare_ambiguous() {
     let msg = document::load_err(
         r#"
 spec t
-uses lu: lemma std
+uses lu: lemma units
 data bag: measure -> unit kilogram: 999
 rule r: 5 kilogram
 "#,
     );
     assert_eq!(
         msg,
-        "source-1.lemma:75..85: ambiguous unit kilogram, use bag.kilogram or lu.mass.kilogram"
+        "source-1.lemma:77..87: ambiguous unit kilogram, use bag.kilogram or lu.mass.kilogram"
     );
 }
 
@@ -74,7 +74,7 @@ fn show_types_lists_local_weight_units() {
     let plan = document::load_ok(
         r#"
 spec line_item
-uses lu: lemma std
+uses lu: lemma units
 data weight: lu.mass
 data qty: number
 rule mass: weight

@@ -180,7 +180,7 @@ impl Graph {
                     let before = self.push(at, Form::Primitive(Op::Sub), vec![position, one]);
                     let predicates = self.push(at, Form::Map, vec![list, self.nodes[i].parts[1]]);
                     let prefix = self.push(at, Form::Top, vec![predicates, before]);
-                    let cond = self.push(at, Form::Binder(prefix), vec![]);
+                    let cond = self.push(at, Form::Binder(prefix, 0), vec![]);
                     let test = self.push(
                         at,
                         if any { Form::Any } else { Form::All },
@@ -235,7 +235,7 @@ impl Graph {
     }
 
     fn first_change(&mut self, at: &Span, stream: usize) -> usize {
-        let item = self.push(at, Form::Binder(stream), vec![]);
+        let item = self.push(at, Form::Binder(stream, 0), vec![]);
         let sorted = self.push(at, Form::Sort(false), vec![stream, item]);
         self.push(at, Form::First, vec![sorted])
     }
@@ -306,7 +306,7 @@ impl Graph {
             let event = self.push(at, Form::Choose, vec![otherwise, changed, date]);
             let events = self.push(at, Form::Map, vec![list, event]);
             let stream = self.push(at, Form::Append, vec![events, sentinel]);
-            let item = self.push(at, Form::Binder(stream), vec![]);
+            let item = self.push(at, Form::Binder(stream, 0), vec![]);
             let found = self.push(at, Form::Primitive(Op::Gt), vec![item, skip]);
             let first = self.push(at, Form::Find, vec![stream, found]);
             let active = self.push(at, Form::Primitive(Op::Is), vec![first, date]);
@@ -561,11 +561,7 @@ fn boundaries(
                 let mut source = until[parts[0]];
                 if matches!(
                     g.nodes[parts[0]].form,
-                    Form::Binder(_)
-                        | Form::OuterBinder(..)
-                        | Form::First
-                        | Form::Last
-                        | Form::Lookup
+                    Form::Binder(..) | Form::First | Form::Last | Form::Lookup
                 ) {
                     let pin = row_selection[&defs];
                     source = g.earliest(&at, source, pin, end);
@@ -655,11 +651,7 @@ fn boundaries(
                 let mut next = until[g.roots[&m]];
                 if matches!(
                     g.nodes[parts[0]].form,
-                    Form::Binder(_)
-                        | Form::OuterBinder(..)
-                        | Form::First
-                        | Form::Last
-                        | Form::Lookup
+                    Form::Binder(..) | Form::First | Form::Last | Form::Lookup
                 ) {
                     next = g.earliest(&at, dates[d], next, end);
                 }
@@ -672,7 +664,7 @@ fn boundaries(
                     .iter()
                     .map(|&l| until[g.roots[&(d, l)]])
                     .collect::<Vec<_>>();
-                let item = g.push(&at, Form::Binder(parts[0]), vec![]);
+                let item = g.push(&at, Form::Binder(parts[0], 0), vec![]);
                 let mut body = if let Some(defs) = g.row_versions.get(&d) {
                     row_selection[defs]
                 } else {
@@ -1124,7 +1116,7 @@ pub(crate) fn compile(
             scopes[0].rows.insert(label, row);
             g.push(&program, Form::Name((0, label)), vec![])
         };
-        let binder = g.push(&program, Form::Binder(list), vec![]);
+        let binder = g.push(&program, Form::Binder(list, 0), vec![]);
         let value = g.push(&program, Form::Projection((row, 2)), vec![binder]);
         let sum = g.push(&program, Form::Sum, vec![list, value]);
         let total = g.extra[&0].len();

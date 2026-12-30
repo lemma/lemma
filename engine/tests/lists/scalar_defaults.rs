@@ -26,8 +26,8 @@ fn default_measure_evaluates() {
     let engine = load_ok(
         r#"
 spec test
-uses lemma std
-data age: std.calendar -> default 25 year
+uses lemma units
+data age: units.calendar -> default 25 year
 rule r: age as year
 "#,
     );
@@ -42,8 +42,8 @@ fn default_overridden_by_caller() {
     let engine = load_ok(
         r#"
 spec test
-uses lemma std
-data age: std.calendar -> default 25 year
+uses lemma units
+data age: units.calendar -> default 25 year
 rule r: age as year
 "#,
     );

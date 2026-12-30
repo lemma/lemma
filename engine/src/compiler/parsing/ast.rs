@@ -107,6 +107,7 @@ use crate::compiler::parsing::source::Source;
 use crate::compiler::DecimalNumber;
 use serde::Serialize;
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 
@@ -282,12 +283,36 @@ impl fmt::Display for BookQualifier {
     }
 }
 
+/// Original spellings that differ from canonical lookup keys. An absent
+/// entry uses the key itself. Unit keys are scoped by their declaring measure.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct DeclaredNames {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub data: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub rules: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub units: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+impl DeclaredNames {
+    pub fn is_empty(&self) -> bool {
+        self.name.is_none()
+            && self.data.is_empty()
+            && self.rules.is_empty()
+            && self.units.is_empty()
+    }
+}
+
 /// A Lemma spec containing data and rules.
 ///
 /// Book identity is supplied by the containing document.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LemmaSpec {
-    pub global: bool,
+    pub declared: DeclaredNames,
+    pub test_suite: bool,
     pub name: String,
     pub effective_from: EffectiveDate,
     pub source_type: Option<crate::compiler::parsing::source::SourceType>,
@@ -334,6 +359,7 @@ pub struct UnlessClause {
 /// A rule with a single expression and optional unless clauses
 #[derive(Debug, Clone, PartialEq)]
 pub struct LemmaRule {
+    pub assertion: bool,
     pub name: String,
     pub expression: Expression,
     pub unless_clauses: Vec<UnlessClause>,
@@ -1417,6 +1443,7 @@ pub enum DataValue {
     /// `effective_ref` is `-> effective <ref>` on the uses block; mutually exclusive with
     /// a trailing literal pin on [`SpecRef::effective`].
     Import {
+        global: bool,
         spec_ref: SpecRef,
         bindings: Vec<UsesBinding>,
         effective_ref: Option<Reference>,
@@ -1464,6 +1491,7 @@ impl DataValue {
     #[must_use]
     pub fn import(spec_ref: SpecRef) -> Self {
         Self::Import {
+            global: false,
             spec_ref,
             bindings: Vec::new(),
             effective_ref: None,
@@ -1536,9 +1564,17 @@ impl LemmaData {
 impl LemmaSpec {
     #[must_use]
     pub fn new(name: String) -> Self {
+        let (name, spelling) = match canonical_logical_name(&name) {
+            std::borrow::Cow::Borrowed(_) => (name, None),
+            std::borrow::Cow::Owned(key) => (key, Some(name)),
+        };
         Self {
-            global: false,
-            name: ascii_lowercase_logical_name(name),
+            test_suite: false,
+            name,
+            declared: DeclaredNames {
+                name: spelling,
+                ..DeclaredNames::default()
+            },
             effective_from: EffectiveDate::Origin,
             source_type: None,
             start_line: 1,
@@ -2167,7 +2203,14 @@ impl<'a> fmt::Display for AsLemmaSource<'a, DataValue> {
                     write!(f, "{}", base_str)
                 }
             }
-            DataValue::Import { spec_ref, .. } => write!(f, "uses {}", spec_ref),
+            DataValue::Import {
+                global, spec_ref, ..
+            } => write!(
+                f,
+                "uses {}{}",
+                if *global { "global " } else { "" },
+                spec_ref
+            ),
             DataValue::ImportList { spec_ref, list: _ } => {
                 write!(f, "uses {}", spec_ref)
             }
@@ -2362,6 +2405,7 @@ pub(crate) fn canonicalize_data_value(data_value: &mut DataValue) {
             spec_ref,
             bindings,
             effective_ref,
+            ..
         } => {
             canonicalize_spec_ref(spec_ref);
             canonicalize_uses_bindings(bindings);
@@ -2439,9 +2483,41 @@ pub(crate) fn canonicalize_lemma_spec(spec: &mut LemmaSpec) {
         meta.key = ascii_lowercase_logical_name(std::mem::take(&mut meta.key));
     }
     for data in &mut spec.data {
+        let key = canonical_logical_name(&data.reference.name);
+        if key != data.reference.name {
+            spec.declared
+                .data
+                .insert(key.to_string(), data.reference.name.clone());
+        }
+        if let DataValue::Definition {
+            constraints: Some(constraints),
+            ..
+        } = &data.value
+        {
+            for constraint in constraints {
+                if constraint.command == TypeConstraintCommand::Unit {
+                    if let Some(CommandArg::Label(unit)) = constraint.args.first() {
+                        let canonical = canonical_logical_name(unit);
+                        if canonical != *unit {
+                            spec.declared
+                                .units
+                                .entry(key.to_string())
+                                .or_default()
+                                .insert(canonical.into_owned(), unit.clone());
+                        }
+                    }
+                }
+            }
+        }
         canonicalize_lemma_data(data);
     }
     for rule in &mut spec.rules {
+        let key = canonical_logical_name(&rule.name);
+        if key != rule.name {
+            spec.declared
+                .rules
+                .insert(key.into_owned(), rule.name.clone());
+        }
         canonicalize_lemma_rule(rule);
     }
 }

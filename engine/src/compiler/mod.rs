@@ -7,7 +7,7 @@ mod decimal_number;
 pub use api::{
     decimal, Answer, Bound, Choice, Data, Document, Effective, Engine, Explanation,
     ExplanationGraph, InputKind, InputPaths, InputValue, ListPipeline, ListStage, Outcome, Plan,
-    Requirement, Spec, SpecName, SpecSource, Value, Violation,
+    Requirement, Spec, SpecName, SpecSource, TestFailure, TestResult, Value, Violation,
 };
 pub use decimal_number::{DecimalNumber, DecimalNumberError};
 mod instances;
@@ -258,29 +258,8 @@ fn admitted(
         resources,
         &mut wrapper,
     )?;
-    compare_versions(&catalog, &program, root, resources, &scopes)?;
     let graph = lower::lower(&scopes)?;
     lower::emit(graph, scopes, program, resources, None)
-}
-
-/// A spec that is planned for each period of its imports still reads members with one
-/// type and one set of limits in all of them.
-fn compare_versions(
-    catalog: &resolve::Catalog,
-    at: &crate::runtime::Span,
-    root: Selection<'_>,
-    resources: &ResourceLimits,
-    scopes: &[resolve::Scope],
-) -> Result<(), Error> {
-    let Some(compared) = resolve::compared_versions(catalog, root, scopes) else {
-        return Ok(());
-    };
-    let mut wrapper = parsing::LemmaSpec::new("#family".into());
-    let mut resolution = resolve::Resolution::new(&compared);
-    let scopes = resolve::family(&mut resolution, at, root, resources, &mut wrapper)?;
-    let graph = lower::lower(&scopes)?;
-    lower::emit(graph, scopes, at.clone(), resources, None)?;
-    Ok(())
 }
 
 /// Compile a chronological list of numeric contributions over [selection.instant, end).
@@ -336,6 +315,7 @@ fn parse(
         text,
         resources,
         SourceType::Path(std::path::PathBuf::from(file).into()),
+        false,
     )
 }
 
@@ -344,6 +324,7 @@ fn parse_document(
     text: &str,
     resources: &ResourceLimits,
     origin: SourceType,
+    include_tests: bool,
 ) -> Result<(Span, parsing::ParseResult), Error> {
     let program = Span {
         file: file.into(),
@@ -356,7 +337,8 @@ fn parse_document(
             "a source file and declarations are required",
         ));
     }
-    let parsed = parsing::parse(text, origin, resources).map_err(|e| Error::Parse(Box::new(e)))?;
+    let parsed = parsing::parser::parse_document(text, origin, resources, include_tests)
+        .map_err(|e| Error::Parse(Box::new(e)))?;
     Ok((program, parsed))
 }
 
@@ -368,4 +350,4 @@ pub const API_V1_SCHEMA_JSON: &str = include_str!("../../schemas/api.v1.json");
 
 pub use resolve::STANDARD_BOOK;
 /// Source used to plan the built-in standard library.
-pub const STANDARD_SOURCE: &str = include_str!("std.lemma");
+pub const STANDARD_SOURCE: &str = include_str!("units.lemma");

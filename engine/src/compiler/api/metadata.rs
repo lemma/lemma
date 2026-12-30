@@ -303,7 +303,12 @@ impl serde::Serialize for super::Spec {
                 .expect("BUG: declaration lies within its source"),
             location: crate::compiler::resolve::span(location),
         };
-        let mut output = serializer.serialize_struct("Spec", 11)?;
+        let declared = self.declared_names();
+        let mut output =
+            serializer.serialize_struct("Spec", 10 + usize::from(!declared.is_empty()))?;
+        if !declared.is_empty() {
+            output.serialize_field("declared", declared)?;
+        }
         output.serialize_field("book", &self.book)?;
         output.serialize_field("dependency", &self.dependency)?;
         output.serialize_field("name", &spec.name)?;
@@ -311,7 +316,6 @@ impl serde::Serialize for super::Spec {
             "effective_from",
             &spec.effective_from.as_ref().map(ToString::to_string),
         )?;
-        output.serialize_field("global", &spec.global)?;
         output.serialize_field("location", &self.location)?;
         output.serialize_field("source", &self.provenance())?;
         output.serialize_field("commentary", &spec.commentary)?;

@@ -434,7 +434,7 @@ fn c4_unless_wins_releases_default_arm_data() {
     let engine = document::load_ok(
         r#"
 spec demo
-uses lemma std
+uses lemma units
 data expensive: number
 data threshold: number
 rule main: expensive * 2

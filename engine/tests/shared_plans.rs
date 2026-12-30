@@ -89,7 +89,7 @@ fn versions_globals_and_lists_plan_like_separate_passes() {
     assert_shared_like_separate(
         "temporal_globals_lists.lemma",
         r#"
-global spec scales
+spec scales
 data factor: number
 
 spec rates
@@ -105,13 +105,13 @@ data money: measure
   -> unit usd: per_unit
 
 spec component
-uses scales
+uses global scales
 uses r: rates
 data price: r.money
 rule scaled: price * scales.factor
 
 spec article
-uses scales -> with factor: 3
+uses global scales -> with factor: 3
 uses c: component -> with scales.factor: scales.factor
 uses pinned: component 2025-03-01 -> with scales.factor: scales.factor
 data parts: c list

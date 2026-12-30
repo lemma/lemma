@@ -354,7 +354,7 @@ data name: text
 data qty: number
 
 spec fuzz_test
-uses lemma std
+uses lemma units
 uses item
 data x: 100
 data y: 50

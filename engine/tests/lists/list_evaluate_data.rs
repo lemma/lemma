@@ -364,7 +364,7 @@ fn nested_list_row_object_binds_uses_qualified_scale() {
     let engine = load_ok(
         r#"
 spec fx
-uses lemma std
+uses lemma units
 data rate: number
 data money: measure
   -> unit eur: 1

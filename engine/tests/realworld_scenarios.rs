@@ -247,7 +247,7 @@ rule final_price: after_seasonal - coupon_discount * after_seasonal
 
 // ===========================================================================
 // SCENARIO 6: SI units and conversion
-// Tests: uses lemma std, unit conversion with `as`, compound units
+// Tests: uses lemma units, unit conversion with `as`, compound units
 // ===========================================================================
 
 #[test]
@@ -255,7 +255,7 @@ fn scenario_si_unit_conversion() {
     let mut engine = Engine::new();
     let code = r#"
 spec logistics
-uses lemma std
+uses lemma units
 
 data package_weight: 2500 gram
 data distance: 150 kilometer
@@ -289,7 +289,7 @@ fn scenario_date_range_membership() {
     let mut engine = Engine::new();
     let code = r#"
 spec employment
-uses lemma std
+uses lemma units
 
 data hire_date: 2023-03-15
 data review_date: 2024-03-15

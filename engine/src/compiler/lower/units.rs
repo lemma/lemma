@@ -423,7 +423,7 @@ impl Graph {
                         let id = self.measures.spans.len();
                         self.measures
                             .families
-                            .insert(id, "lemma std.calendar".to_owned());
+                            .insert(id, "lemma units.calendar".to_owned());
                         id
                     })
                 };
@@ -896,16 +896,12 @@ impl Graph {
                     if let Some(&source) = self.measures.inherited.get(&(d, measure, label)) {
                         (
                             source,
-                            self.import_receiver(scopes, d, source, None, &site)?,
+                            self.import_receiver(scopes, d, source, &site)?,
                             Some(measure),
                         )
                     } else if path.is_empty() {
                         let owner = factor_owner(self, d, unit, &site)?.ok_or_else(unknown)?;
-                        (
-                            owner,
-                            self.import_receiver(scopes, d, owner, None, &site)?,
-                            None,
-                        )
+                        (owner, self.import_receiver(scopes, d, owner, &site)?, None)
                     } else {
                         self.unit_owner(scopes, d, &path, &reference, &site)?
                     };
@@ -2202,11 +2198,10 @@ impl Graph {
         scopes: &[Scope],
         d: usize,
         owner: usize,
-        receiver: Option<usize>,
         at: &Span,
     ) -> Result<Option<usize>, Error> {
         let members = Self::import_path(scopes, d, owner, at)?;
-        Ok(self.unit_receiver(members, receiver, at))
+        Ok(self.unit_receiver(members, None, at))
     }
 
     pub(super) fn import_path(
@@ -2654,7 +2649,7 @@ impl Graph {
         let row = key.0;
         let unit = match self.amount_table(scopes, key, at)? {
             Some((owner, measure)) if owner != row => {
-                let receiver = self.import_receiver(scopes, row, owner, None, at)?;
+                let receiver = self.import_receiver(scopes, row, owner, at)?;
                 let unit = self.resolve_unit(scopes, owner, receiver, Some(measure), name, at)?;
                 // The author did not write this qualifier.
                 self.measures.qualified_uses.remove(&unit);
@@ -3674,18 +3669,10 @@ impl Graph {
         {
             return bare.to_owned();
         }
-        // A global declaration reached through multiple aliases still
-        // names one unit when all occurrences have the same static size.
-        // Independent instances keep their qualifiers even at equal sizes.
-        let global = scopes[owner].global;
-        let candidate = if global {
-            self.bare_unit(scopes, d, bare, at)
-        } else {
-            self.bare_unit_matching(scopes, d, bare, at, |_, _| false)
-        };
+        // Preserve the chosen instance when several aliases offer the same unit.
+        let candidate = self.bare_unit_matching(scopes, d, bare, at, |_, _| false);
         if let Ok(Some((source, resolved))) = candidate {
-            let same_owner = source == owner
-                || (global && std::ptr::eq(scopes[source].spec, scopes[owner].spec));
+            let same_owner = source == owner;
             if same_owner && resolved.measure == unit.measure && resolved.label == unit.label {
                 return bare.to_owned();
             }

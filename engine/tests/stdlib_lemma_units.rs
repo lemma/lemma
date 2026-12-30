@@ -4,10 +4,10 @@
 pub mod document;
 
 #[test]
-fn uses_lemma_std_duration_typedef_and_literals() {
+fn uses_lemma_units_duration_typedef_and_literals() {
     let code = r#"spec consumer
-uses lemma std
-data age: std.duration
+uses lemma units
+data age: units.duration
 rule hour: age as hour"#;
     let answer = document::load_ok(code)
         .evaluate(
@@ -21,9 +21,9 @@ rule hour: age as hour"#;
 }
 
 #[test]
-fn uses_lemma_std_length_and_duration_units_for_compound_cast() {
+fn uses_lemma_units_length_and_duration_units_for_compound_cast() {
     let code = r#"spec speed_test
-uses lemma std
+uses lemma units
 data velocity: measure -> unit mps: meter/second
 data dist: 100 meter
 data secs: 20 second
@@ -36,7 +36,7 @@ rule speed: (dist / secs) as mps"#;
 fn plural_duration_unit_is_unknown() {
     let combined = document::file_error(
         r#"spec bad
-uses lemma std
+uses lemma units
 rule x: 1 hours"#,
         "plural_hours.lemma",
     );
@@ -50,7 +50,7 @@ rule x: 1 hours"#,
 fn british_metre_unit_is_unknown() {
     let combined = document::file_error(
         r#"spec bad
-uses lemma std
+uses lemma units
 rule x: 1 metre"#,
         "british_metre.lemma",
     );
@@ -64,7 +64,7 @@ rule x: 1 metre"#,
 fn american_meter_converts() {
     let out = document::formatted(
         r#"spec length_test
-uses lemma std
+uses lemma units
 rule x: 1000 millimeter as meter"#,
         "length_test",
         "x",
@@ -76,7 +76,7 @@ rule x: 1000 millimeter as meter"#,
 fn inch_as_centimeter() {
     let out = document::formatted(
         r#"spec imperial_length
-uses lemma std
+uses lemma units
 rule x: 1 inch as centimeter"#,
         "imperial_length",
         "x",
@@ -88,7 +88,7 @@ rule x: 1 inch as centimeter"#,
 fn pound_as_kilogram() {
     let out = document::formatted(
         r#"spec imperial_mass
-uses lemma std
+uses lemma units
 rule x: 1 pound as kilogram"#,
         "imperial_mass",
         "x",
@@ -100,7 +100,7 @@ rule x: 1 pound as kilogram"#,
 fn liter_as_milliliter() {
     let out = document::formatted(
         r#"spec volume_test
-uses lemma std
+uses lemma units
 rule x: 1 liter as milliliter"#,
         "volume_test",
         "x",
@@ -112,7 +112,7 @@ rule x: 1 liter as milliliter"#,
 fn mass_times_accel_as_newton() {
     let out = document::formatted(
         r#"spec force_test
-uses lemma std
+uses lemma units
 data acceleration: measure -> unit mps2: meter/second^2
 data m: 10 kilogram
 data a: 5 mps2
@@ -127,7 +127,7 @@ rule f: (m * a) as newton"#,
 fn kilowatt_as_watt() {
     let out = document::formatted(
         r#"spec power_test
-uses lemma std
+uses lemma units
 rule x: 1 kilowatt as watt"#,
         "power_test",
         "x",
@@ -139,7 +139,7 @@ rule x: 1 kilowatt as watt"#,
 fn byte_as_bit() {
     let out = document::formatted(
         r#"spec info_test
-uses lemma std
+uses lemma units
 rule x: 1 byte as bit"#,
         "info_test",
         "x",
@@ -151,7 +151,7 @@ rule x: 1 byte as bit"#,
 fn kilobyte_as_bit() {
     let out = document::formatted(
         r#"spec info_test
-uses lemma std
+uses lemma units
 rule x: 1 kilobyte as bit"#,
         "info_test",
         "x",
@@ -163,14 +163,14 @@ rule x: 1 kilobyte as bit"#,
 fn megabyte_differs_from_mebibyte() {
     let mb = document::formatted(
         r#"spec info_test
-uses lemma std
+uses lemma units
 rule x: 1 megabyte as byte"#,
         "info_test",
         "x",
     );
     let mib = document::formatted(
         r#"spec info_test
-uses lemma std
+uses lemma units
 rule x: 1 mebibyte as byte"#,
         "info_test",
         "x",
@@ -182,10 +182,10 @@ rule x: 1 mebibyte as byte"#,
 #[test]
 fn show_lists_stdlib_typedefs_in_types() {
     let plan = lemma_engine::Engine::new()
-        .plan(("lemma", "std"))
-        .expect("show lemma std");
+        .plan(("lemma", "units"))
+        .expect("show lemma units");
     let spec = plan.show("2026").unwrap();
-    assert!(spec.declaration.global);
+    assert_eq!(spec.declaration.name, "units");
     assert!(spec.declaration.rules.is_empty());
     let fields = spec
         .declaration
@@ -217,19 +217,19 @@ fn show_lists_stdlib_typedefs_in_types() {
         "calendar",
     ];
     for name in expected {
-        assert!(fields.contains(&name), "missing {name} in std");
+        assert!(fields.contains(&name), "missing {name} in units");
         assert!(
             spec.source.contains(&format!("data {name}: measure")),
-            "missing {name} in std source"
+            "missing {name} in units source"
         );
     }
 }
 
 #[test]
-fn uses_lemma_std_kelvin_temperature() {
+fn uses_lemma_units_kelvin_temperature() {
     let display = document::formatted(
         r#"spec temp
-uses lemma std
+uses lemma units
 rule r: 300 kelvin"#,
         "temp",
         "r",

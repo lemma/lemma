@@ -17,9 +17,9 @@ use crate::lsp::completion;
 use crate::lsp::definition;
 use crate::lsp::diagnostics;
 use crate::lsp::semantic_tokens;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::lsp::workspace::file_path_of;
 use crate::lsp::workspace::WorkspaceModel;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::lsp::workspace::{cache_dir, file_path_of, units_view_path};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::lsp::workspace_files::{DiskLemmaFile, WatchGuard, WorkspaceFiles, WorkspaceFilesError};
 use lemma_engine::parsing::{DataValue, SpecRef};
@@ -507,12 +507,9 @@ impl LanguageServer for LemmaLanguageServer {
             let Some(parse_result) = workspace.parse_success_for_url(&uri) else {
                 return Ok(None);
             };
-            let Some(root) = workspace.workspace_root().cloned() else {
-                return Ok(None);
-            };
             let engine = workspace.engine();
             let text = text.as_str();
-            let root = root.as_path();
+            let root = workspace.workspace_root().map(std::path::PathBuf::as_path);
 
             let mut links: Vec<DocumentLink> = Vec::new();
             for consumer in parse_result.books.values().flatten() {
@@ -589,14 +586,14 @@ impl LanguageServer for LemmaLanguageServer {
 
         let workspace = self.state.workspace.read().await;
         let Some(mut locations) =
-            workspace.with_parsed_file(&uri, |text, parse, engine, sources, workspace_root| {
+            workspace.with_parsed_file(&uri, |text, parse, engine, sources| {
                 let sites =
                     definition::definitions_at(text, position, parse, engine, |source_type| {
                         text_for_definition(sources, source_type)
                     });
                 let mut locations = Vec::new();
                 for site in sites {
-                    if let Some(location) = location_for_site(sources, workspace_root, &site) {
+                    if let Some(location) = location_for_site(sources, &site) {
                         locations.push(location);
                     }
                 }
@@ -668,11 +665,10 @@ fn text_for_definition<'a>(
 
 fn location_for_site(
     sources: &[crate::lsp::workspace::LoadedSource],
-    workspace_root: Option<&std::path::Path>,
     site: &definition::DefinitionSite,
 ) -> Option<Location> {
     let text = text_for_definition(sources, &site.source_type)?;
-    let uri = uri_for_definition(sources, workspace_root, &site.source_type)?;
+    let uri = uri_for_definition(sources, &site.source_type)?;
     Some(Location {
         uri,
         range: definition_range(text, site.start, site.end),
@@ -696,20 +692,17 @@ fn definition_range(text: &str, start: usize, end: usize) -> Range {
 
 fn uri_for_definition(
     sources: &[crate::lsp::workspace::LoadedSource],
-    workspace_root: Option<&std::path::Path>,
     source_type: &lemma_engine::parsing::source::SourceType,
 ) -> Option<Uri> {
     if matches!(source_type,lemma_engine::parsing::source::SourceType::Dependency(id) if id==lemma_engine::STANDARD_BOOK)
     {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let root = workspace_root?;
-            let path = ensure_embedded_stdlib_view(root)?;
+            let path = ensure_embedded_stdlib_view(&cache_dir()?)?;
             return Uri::from_file_path(path);
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = workspace_root;
             return None;
         }
     }
@@ -763,8 +756,7 @@ fn full_ref_range(spec_ref: &SpecRef, text: &str) -> Option<Range> {
 /// target span) and pointing at the local on-disk file backing the reference:
 /// - Registry refs (`@user/book`): `<workspace>/lemma_deps/<qualifier>.lemma#L<line>` or the
 ///   actual `SourceType::Path` of the resolved spec if the workspace already has it.
-/// - Embedded stdlib (`uses lemma ...`): `<workspace>/lemma_deps/lemma.std#L<line>`, lazily
-///   materialised on first call.
+/// - Embedded units: a versioned copy in the user cache.
 ///
 /// Returns `None` when the reference is not a registry/embedded-stdlib qualifier, when
 /// no span information is available, when the qualifier isn't loaded into `ctx`, when
@@ -777,7 +769,7 @@ fn build_uses_document_link(
     spec_ref: &SpecRef,
     consumer_effective_from: Option<&lemma_engine::parsing::DateTimeValue>,
     text: &str,
-    workspace_root: &Path,
+    workspace_root: Option<&Path>,
     engine: &lemma_engine::Engine,
 ) -> Option<DocumentLink> {
     let book_qual = spec_ref.book.as_ref()?;
@@ -797,11 +789,11 @@ fn build_uses_document_link(
         .ok()?;
 
     let dep_path = if is_embedded_stdlib {
-        ensure_embedded_stdlib_view(workspace_root)?
+        ensure_embedded_stdlib_view(&cache_dir()?)?
     } else {
         match &shown.source_type {
             Some(lemma_engine::parsing::source::SourceType::Path(path)) => path.as_ref().clone(),
-            _ => crate::deps::dependency_cache_file(workspace_root, qualifier_name),
+            _ => crate::deps::dependency_cache_file(workspace_root?, qualifier_name),
         }
     };
     let file_url = format!(
@@ -823,34 +815,25 @@ fn build_uses_document_link(
     })
 }
 
-/// Path under `<workspace>/lemma_deps/` where the LSP writes a view-only copy of the embedded
-/// units standard library for editor navigation. The `.std` extension keeps the file out of
-/// every `.lemma` discovery pass (CLI loaders and watchers).
+/// Publish a complete snapshot even when several editors request it concurrently.
 #[cfg(not(target_arch = "wasm32"))]
-fn embedded_stdlib_view_path(workspace_root: &Path) -> std::path::PathBuf {
-    crate::deps::lemma_deps_dir(workspace_root).join("lemma.std")
-}
-
-/// Lazily write the embedded units standard library to `<workspace>/lemma_deps/lemma.std`.
-///
-/// Called from `document_link` only when a `uses lemma ...` reference is present in the
-/// active file, so the file appears in `lemma_deps/` the first time a user wants to navigate
-/// into the standard library and never otherwise. Returns the destination path on success
-/// (or when the file already exists with the current content); returns `None` if the
-/// filesystem write failed -- callers then skip emitting the link rather than producing
-/// a link to a non-existent target.
-#[cfg(not(target_arch = "wasm32"))]
-fn ensure_embedded_stdlib_view(workspace_root: &Path) -> Option<std::path::PathBuf> {
-    let destination = embedded_stdlib_view_path(workspace_root);
-    let expected = lemma_engine::STANDARD_SOURCE;
-    match std::fs::read_to_string(&destination) {
-        Ok(current) if current == expected => return Some(destination),
-        Ok(_) | Err(_) => {}
+fn ensure_embedded_stdlib_view(cache: &Path) -> Option<std::path::PathBuf> {
+    use std::io::Write;
+    let destination = units_view_path(cache);
+    let expected = lemma_engine::STANDARD_SOURCE.as_bytes();
+    if std::fs::read(&destination)
+        .as_deref()
+        .is_ok_and(|bytes| bytes == expected)
+    {
+        return Some(destination);
     }
-    if let Some(parent) = destination.parent() {
-        std::fs::create_dir_all(parent).ok()?;
-    }
-    std::fs::write(&destination, expected).ok()?;
+    let directory = destination
+        .parent()
+        .expect("BUG: units view has a version directory");
+    std::fs::create_dir_all(directory).ok()?;
+    let mut snapshot = tempfile::NamedTempFile::new_in(directory).ok()?;
+    snapshot.write_all(expected).ok()?;
+    snapshot.persist(&destination).ok()?;
     Some(destination)
 }
 
@@ -977,20 +960,22 @@ mod tests {
     }
 
     #[test]
-    fn embedded_stdlib_view_path_lives_under_lemma_deps() {
-        let workspace = test_workspace();
-        let path = embedded_stdlib_view_path(&workspace);
-        assert_eq!(path.file_name().and_then(|n| n.to_str()), Some("lemma.std"));
+    fn units_view_uses_versioned_cache() {
+        let cache = tempfile::tempdir().unwrap();
         assert_eq!(
-            path.parent()
-                .and_then(|p| p.file_name())
-                .and_then(|n| n.to_str()),
-            Some(crate::deps::LEMMA_DEPS_DIR_NAME),
+            units_view_path(cache.path()),
+            cache
+                .path()
+                .join("lemma")
+                .join(env!("CARGO_PKG_VERSION"))
+                .join("units.lemma")
         );
-        assert!(
-            path.extension().and_then(|e| e.to_str()) != Some("lemma"),
-            "view path must not use the .lemma extension or it would be picked up by workspace discovery",
-        );
+    }
+
+    #[test]
+    fn unavailable_cache_omits_navigation() {
+        let blocked = tempfile::NamedTempFile::new().unwrap();
+        assert_eq!(ensure_embedded_stdlib_view(blocked.path()), None);
     }
 
     #[test]
@@ -998,7 +983,7 @@ mod tests {
         let workspace = test_workspace();
         let view_path = ensure_embedded_stdlib_view(&workspace)
             .expect("first ensure_embedded_stdlib_view must succeed");
-        assert_eq!(view_path, embedded_stdlib_view_path(&workspace));
+        assert_eq!(view_path, units_view_path(&workspace));
         let written = std::fs::read_to_string(&view_path).expect("written file readable");
         assert_eq!(written, lemma_engine::STANDARD_SOURCE);
     }
@@ -1024,9 +1009,9 @@ mod tests {
     #[test]
     fn ensure_embedded_stdlib_overwrites_stale_content() {
         let workspace = test_workspace();
-        let destination = embedded_stdlib_view_path(&workspace);
-        std::fs::create_dir_all(destination.parent().expect("deps dir parent"))
-            .expect("create lemma_deps dir");
+        let destination = units_view_path(&workspace);
+        std::fs::create_dir_all(destination.parent().expect("cache parent"))
+            .expect("create cache directory");
         std::fs::write(&destination, "outdated stdlib snapshot").expect("seed stale content");
         let view_path = ensure_embedded_stdlib_view(&workspace)
             .expect("ensure_embedded_stdlib_view must succeed");
@@ -1034,15 +1019,11 @@ mod tests {
         assert_eq!(written, lemma_engine::STANDARD_SOURCE);
     }
 
-    /// Mirrors the link-resolution body of `document_link` for the embedded stdlib path,
-    /// so we can exercise it without constructing a `tower_lsp_server::Client`. Asserts both the
-    /// lazy write and that we can derive a valid `file://` URL at the resolved `spec units`
-    /// line number.
     #[test]
-    fn uses_lemma_std_produces_link_to_lemma_deps_lemma_std() {
+    fn units_navigation_keeps_the_workspace_clean() {
         let workspace = test_workspace();
         let workspace_root = workspace.as_path();
-        let source = "spec consumer\nuses lemma std\n";
+        let source = "spec consumer\nuses lemma units\n";
 
         let parse_result = lemma_engine::parsing::parse(
             source,
@@ -1083,20 +1064,31 @@ mod tests {
             "lemma is the reserved embedded stdlib book, not a registry id",
         );
 
-        let view_path = ensure_embedded_stdlib_view(workspace_root)
-            .expect("lazy ensure_embedded_stdlib_view must succeed");
-        assert_eq!(view_path, embedded_stdlib_view_path(workspace_root));
-        assert!(
-            view_path.exists(),
-            "embedded stdlib view file must exist on disk",
-        );
-
-        let book_link_target = Uri::from_file_path(&view_path).expect("file URL for book span");
+        let link = build_uses_document_link(spec_ref, None, source, None, &engine).unwrap();
+        let view_path = units_view_path(&cache_dir().unwrap());
+        let uri = uri_for_definition(
+            &[],
+            &lemma_engine::parsing::source::SourceType::Dependency(STANDARD_BOOK.into()),
+        )
+        .unwrap();
+        assert_eq!(uri, Uri::from_file_path(&view_path).unwrap());
         assert_eq!(
-            book_link_target.scheme().as_str(),
-            "file",
-            "book link must be a file:// URL",
+            std::fs::read_to_string(&view_path).unwrap(),
+            lemma_engine::STANDARD_SOURCE
         );
+        assert_eq!(std::fs::read_dir(workspace_root).unwrap().count(), 0);
+        let mut model = WorkspaceModel::new();
+        model.update_file(uri.clone(), lemma_engine::STANDARD_SOURCE.to_owned());
+        assert_eq!(model.get_file_text(&uri), None);
+        model.apply_disk_files(
+            &[(uri.clone(), lemma_engine::STANDARD_SOURCE.to_owned())],
+            &std::collections::HashSet::new(),
+        );
+        assert!(!model.is_disk_backed(&uri));
+        let local = Uri::from_file_path(workspace_root.join("units.lemma")).unwrap();
+        let local_text = "spec units\nrule count: 12\n";
+        model.update_file(local.clone(), local_text.to_owned());
+        assert_eq!(model.get_file_text(&local), Some(local_text));
 
         let shown = engine
             .spec_declaration(Some(STANDARD_BOOK), spec_ref.name.as_str(), None)
@@ -1121,6 +1113,7 @@ mod tests {
             Some(format!("L{}", shown.start_line).as_str()),
         );
 
+        assert_eq!(link.target, Some(target_link));
         let qualifier_span = spec_ref
             .book_span
             .as_ref()
@@ -1129,7 +1122,7 @@ mod tests {
             .target_span
             .as_ref()
             .expect("embedded stdlib uses must carry a target span");
-        let full = full_ref_range(spec_ref, source).expect("full_ref_range must succeed");
+        let full = link.range;
         let expected_full =
             diagnostics::span_to_range(source, qualifier_span.start, target_span.end);
         assert_eq!(
@@ -1307,7 +1300,7 @@ mod tests {
                         spec_ref,
                         consumer.effective_from(),
                         &consumer_source,
-                        &root,
+                        Some(&root),
                         engine,
                     ) {
                         links.push(link);

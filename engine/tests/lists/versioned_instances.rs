@@ -202,7 +202,7 @@ rule total: outer.cost
 #[test]
 fn a_global_input_is_supplied_once() {
     check(
-        &format!("global spec rates\ndata factor: number\n\nspec van\nuses rates\nrule cost: 95 * rates.factor\n\nspec van 2027\nuses rates\nrule cost: 200 * rates.factor\n\n{BUS}spec fleet\nuses a: van\nuses bus\n  -> with vehicles: a\nrule total: bus.total\n"),
+        &format!("spec rates\ndata factor: number\n\nspec van\nuses global rates\nrule cost: 95 * rates.factor\n\nspec van 2027\nuses global rates\nrule cost: 200 * rates.factor\n\n{BUS}spec fleet\nuses a: van\nuses bus\n  -> with vehicles: a\nrule total: bus.total\n"),
         || data! {"rates.factor": 2},
         ["190", "400"],
     );
@@ -282,5 +282,23 @@ fn rows_from_a_different_version_cannot_fill_the_list() {
             error.ends_with("row type or key does not match the receiving list"),
             "{error}"
         );
+    }
+}
+
+#[test]
+fn adding_a_missing_row_spec_and_then_a_version_matches_a_fresh_plan() {
+    let fleet =
+        format!("{BUS}{INSTANCES}uses bus\n  -> with vehicles: a, b\nrule total: bus.total\n");
+    let mut engine = Engine::new();
+    engine.load(("fleet.lemma", fleet.as_str())).unwrap();
+    assert!(engine.plan("fleet").is_err());
+    let (first, later) = VAN.split_once("\n\n").unwrap();
+    engine.load(("van.lemma", first)).unwrap();
+    assert_eq!(total(&engine, "fleet", 2027, Data::new()), "285");
+    engine.load(("van-2027.lemma", later)).unwrap();
+    let fresh = load_ok(format!("{VAN}{fleet}"));
+    for (year, expected) in [(2026, "285"), (2027, "600")] {
+        assert_eq!(total(&engine, "fleet", year, Data::new()), expected);
+        assert_eq!(total(&fresh, "fleet", year, Data::new()), expected);
     }
 }

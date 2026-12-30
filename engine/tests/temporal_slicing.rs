@@ -2173,11 +2173,11 @@ rule net: gross - tax
 #[test]
 fn global_inputs_stay_in_the_selected_root() {
     let mut engine = Engine::new();
-    engine.load("global spec rates\ndata vat: number\nspec invoice 2025\nuses current: rates\nrule tax: current.vat\nspec invoice 2026\nuses current: rates\nrule tax: current.vat * 2").unwrap();
+    engine.load("spec rates\ndata vat: number\nspec invoice 2025\nuses global current: rates\nrule tax: current.vat\nspec invoice 2026\nuses global current: rates\nrule tax: current.vat * 2").unwrap();
     let plan = engine.plan("invoice").unwrap();
     for (date, tax) in [("2026", 40), ("2025", 20)] {
         assert_eq!(
-            plan.evaluate(date, date, lemma_engine::data! {"rates.vat":20})
+            plan.evaluate(date, date, lemma_engine::data! {"current.vat":20})
                 .unwrap()["tax"],
             tax
         );

@@ -6,7 +6,7 @@ fn ingredient_cost_per_batch() {
     let mut engine = Engine::new();
     let code = r#"
 spec ingredient_costing
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00
@@ -107,7 +107,7 @@ fn production_throughput_per_shift() {
     let mut engine = Engine::new();
     let code = r#"
 spec production_throughput
-uses lemma std
+uses lemma units
 
 data units_per_hour: 200
 data shift_length: 8 hour
@@ -151,7 +151,7 @@ fn shelf_life_check() {
     let mut engine = Engine::new();
     let code = r#"
 spec shelf_life
-uses lemma std
+uses lemma units
 
 data production_date: 2025-06-01
 data shelf_life_days: 90 day
@@ -203,9 +203,9 @@ fn freight_cost_weight_tiers() {
     let mut engine = Engine::new();
     let code = r#"
 spec freight
-uses lemma std
+uses lemma units
 
-data shipment_weight: std.mass
+data shipment_weight: units.mass
 data is_refrigerated: boolean
 
 rule weight_kg: shipment_weight as kilogram as number
@@ -471,7 +471,7 @@ fn compound_unit_cost_per_kg() {
     let mut engine = Engine::new();
     let code = r#"
 spec cost_per_weight
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00
@@ -506,7 +506,7 @@ fn nutritional_density() {
     let mut engine = Engine::new();
     let code = r#"
 spec nutrition
-uses lemma std
+uses lemma units
 
 data sugar_per_batch: 450 gram
 data batch_weight: 2 kilogram
@@ -547,7 +547,7 @@ fn pallet_loading() {
     let mut engine = Engine::new();
     let code = r#"
 spec pallet_truck
-uses lemma std
+uses lemma units
 
 data box_weight: 18 kilogram
 data max_boxes_per_pallet: 24
@@ -681,7 +681,7 @@ fn temperature_danger_zone_hold_time() {
     let mut engine = Engine::new();
     let code = r#"
 spec food_safety
-uses lemma std
+uses lemma units
 
 data danger_zone_entry: 14:30
 data danger_zone_exit: 16:15
@@ -825,7 +825,7 @@ fn mass_conversion_chain() {
     let mut engine = Engine::new();
     let code = r#"
 spec warehouse
-uses lemma std
+uses lemma units
 
 data delivery_a: 2500 kilogram
 data delivery_b: 750000 gram
@@ -873,7 +873,7 @@ fn display_uses_signature_unit_after_as_cast() {
     let mut engine = Engine::new();
     let code = r#"
 spec mass_convert
-uses lemma std
+uses lemma units
 
 data sugar: 800 gram
 

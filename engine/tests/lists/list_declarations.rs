@@ -27,7 +27,7 @@ fn derived_measure_list_rows_use_resolved_unit_factors() {
     let engine = load_ok(
         r#"
 spec trip
-uses lemma std
+uses lemma units
 data velocity: measure
   -> unit mps: meter/second
   -> unit kmh: kilometer/hour

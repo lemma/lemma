@@ -60,7 +60,7 @@ impl Graph {
         let mut found = Vec::new();
         for (id, node) in self.nodes.iter().enumerate() {
             match &node.form {
-                Form::Violation(..) | Form::BooleanViolation(_) | Form::DateViolation(_) => {
+                Form::Violation(..) | Form::BooleanViolation(_) | Form::DateViolation => {
                     found.push(id)
                 }
                 Form::Name(member) | Form::Projection(member) => {
@@ -194,7 +194,7 @@ impl Graph {
         let at = self.nodes[id].at.clone();
         let form = match witness {
             Witness::Node(node) => Form::Violation(crate::runtime::goal::VETO, node),
-            Witness::Date => Form::DateViolation(crate::runtime::goal::VETO),
+            Witness::Date => Form::DateViolation,
         };
         let result = self.push(&at, form, vec![]);
         let read = self.nodes.len();

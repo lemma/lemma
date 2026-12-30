@@ -16,7 +16,7 @@ use std::str::FromStr;
 fn test_veto_blocks_rule_evaluation() {
     let code = r#"
 spec age_check
-uses lemma std
+uses lemma units
 data age: 15
 rule is_adult: age >= 18
     unless age < 18 then veto "Must be at least 18 year old"
@@ -62,7 +62,7 @@ rule is_valid: value > 0
 fn test_veto_does_not_trigger_when_condition_false() {
     let code = r#"
 spec age_check
-uses lemma std
+uses lemma units
 data age: 25
 rule is_adult: age >= 18
     unless age < 18 then veto "Must be at least 18 year old"

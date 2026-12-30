@@ -469,7 +469,7 @@ fn edge_measure_to_number_conversion() {
     let mut engine = Engine::new();
     let code = r#"
 spec unit_strip
-uses lemma std
+uses lemma units
 
 data weight: 5 kilogram
 

@@ -7,7 +7,7 @@ pub mod document;
 fn test_timezone_comparison_same_instant() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data time_nyc: 2024-03-15T10:00:00-05:00
 data time_london: 2024-03-15T15:00:00+00:00
 rule are_equal: time_nyc is time_london
@@ -19,7 +19,7 @@ rule are_equal: time_nyc is time_london
 fn test_timezone_comparison_different_instants() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data time_nyc: 2024-03-15T10:00:00-05:00
 data time_tokyo: 2024-03-15T10:00:00+09:00
 rule nyc_is_later: time_nyc > time_tokyo
@@ -31,7 +31,7 @@ rule nyc_is_later: time_nyc > time_tokyo
 fn test_timezone_arithmetic_preserved() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data start_time: 2024-03-15T10:00:00+01:00
 rule later: start_time + 2 hour
     "#;
@@ -48,7 +48,7 @@ rule later: start_time + 2 hour
 fn test_negative_timezone_offset() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data west_coast: 2024-03-15T09:00:00-08:00
 rule later: west_coast + 3 hour
     "#;
@@ -62,7 +62,7 @@ rule later: west_coast + 3 hour
 fn test_timezone_crossing_midnight() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data evening: 2024-03-15T23:00:00+05:30
 rule next_day: evening + 2 hour
     "#;
@@ -76,7 +76,7 @@ rule next_day: evening + 2 hour
 fn test_timezone_date_difference() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data time1: 2024-03-15T10:00:00-05:00
 data time2: 2024-03-15T16:00:00+01:00
 rule hours_diff: time1...time2 as hour as number
@@ -88,7 +88,7 @@ rule hours_diff: time1...time2 as hour as number
 fn test_timezone_45_minute_offset() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data nepal_time: 2024-03-15T14:30:00+05:45
 rule preserved: nepal_time
     "#;
@@ -113,7 +113,7 @@ rule same_instant: st_johns is utc
 fn test_negative_half_hour_offset_arithmetic_keeps_instant() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data marquesas: 2024-01-01T12:00:00-09:30
 data utc: 2024-01-01T22:30:00+00:00
 rule same_instant: marquesas + 1 hour is utc
@@ -149,7 +149,7 @@ rule kept: behind
 fn test_extreme_western_timezone() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data hawaii: 2024-03-15T12:00:00-10:00
 rule later: hawaii + 1 hour
     "#;
@@ -163,7 +163,7 @@ rule later: hawaii + 1 hour
 fn test_extreme_eastern_timezone() {
     let code = r#"
 spec test
-uses lemma std
+uses lemma units
 data kiribati: 2024-03-15T12:00:00+14:00
 rule earlier: kiribati - 1 hour
     "#;

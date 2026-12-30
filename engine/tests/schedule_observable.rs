@@ -388,11 +388,11 @@ rule last_doubled: (items -> last).doubled
 rule total: items -> sum items.doubled
 rule many: items -> count
 
-global spec scales
+spec scales
 data factor: number
 
 spec reader
-uses scales
+uses global scales
 data amount: number
 rule scaled: amount * scales.factor
 

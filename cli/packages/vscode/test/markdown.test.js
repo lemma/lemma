@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { ReadmeProcessor } = require('./vsce/out/package');
+const { ReadmeProcessor } = require('@vscode/vsce/out/package');
 const manifest = require('../package.json');
 
 async function processReadme(markdown, options) {

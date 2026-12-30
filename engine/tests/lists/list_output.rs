@@ -576,7 +576,7 @@ fn left_shaped_row_rule_explanation() {
     let engine = crate::document::load_ok(
         r#"
 spec units
-uses lu: lemma std
+uses lu: lemma units
 data money: measure
   -> unit eur: 1
   -> unit usd: 0.84
@@ -585,7 +585,7 @@ data price_per_weight: measure
 
 spec processing
 uses units
-uses lu: lemma std
+uses lu: lemma units
 data type: text
   -> options "finish_a", "finish_b"
 data weight: lu.mass
@@ -596,7 +596,7 @@ rule cost:
   unless enabled then price * weight
 
 spec line_item
-uses lu: lemma std
+uses lu: lemma units
 uses units
 uses step: processing
 data processing: step list

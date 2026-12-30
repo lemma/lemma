@@ -93,7 +93,7 @@ fn cost_in(field: &str, unit: &str) -> String {
 }
 const COST_PRICE_SPEC: &str = r#"
 spec cost_price
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00
@@ -140,7 +140,7 @@ rule band: allowed_band
 "#;
 const NON_BASE_MEASURE_SPEC: &str = r#"
 spec pricing
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1.00
   -> unit inr: 0.0092
@@ -149,7 +149,7 @@ rule out: money
 "#;
 const PREFILLED_INR_SPEC: &str = r#"
 spec base
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1.00
   -> unit inr: 0.0092
@@ -162,7 +162,7 @@ rule out: base.out
 "#;
 const UNIT_SCOPED_RANGE_SPEC: &str = r#"
 spec band
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1.00
   -> unit inr: 0.0092
@@ -711,7 +711,7 @@ fn mixed_unit_measure_range_keeps_each_endpoint_unit() {
     let plan = document::load_ok(
         r#"
 spec band
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1.00
   -> unit usd: 0.92
@@ -733,7 +733,7 @@ fn mixed_unit_qualified_measure_range_suggest_resolves_bare_units() {
     let plan = document::load_ok(
         r#"
 spec band
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1.00
   -> unit usd: 0.92

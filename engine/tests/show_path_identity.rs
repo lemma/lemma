@@ -161,7 +161,7 @@ fn show_lemma_units_segment_has_lemma_book() {
             "units_user.lemma",
             r#"
 spec s
-uses u: lemma std
+uses u: lemma units
 data elapsed: u.duration
 rule r: elapsed
 "#,
@@ -169,7 +169,7 @@ rule r: elapsed
         .unwrap();
     let plan = engine.plan("s").unwrap();
     let id = plan.identity_at("2026", "u").unwrap();
-    assert_eq!(id.name, "std");
+    assert_eq!(id.name, "units");
     assert_eq!(id.book.as_deref(), Some("lemma"));
     assert_eq!(plan.needed_by("2026", "elapsed"), Some(vec!["r"]));
     let lemma_engine::parsing::DataValue::Definition {

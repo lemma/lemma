@@ -6,7 +6,7 @@
 pub mod document;
 use lemma_engine::InputValue;
 
-const USES_UNITS: &str = "uses lemma std";
+const USES_UNITS: &str = "uses lemma units";
 
 #[test]
 fn declared_time_range_default_and_containment() {

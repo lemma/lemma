@@ -11,7 +11,7 @@ fn test_duration_conversion_properties() {
             "test",
             r#"
 spec test
-uses lemma std
+uses lemma units
 data duration: 60 minute
 rule to_hours: duration as hour
 "#,

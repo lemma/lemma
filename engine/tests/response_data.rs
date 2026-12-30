@@ -23,7 +23,7 @@ fn missing_data_only_for_requested_rules_live_inputs() {
     let plan = load_ok(
         r#"
 spec demo
-uses lemma std
+uses lemma units
 data expensive: 10
 data threshold: number
 data unrelated: 5

@@ -491,11 +491,11 @@ rule price: 18 unless suspended then veto "No service""#
 #[test]
 fn recursive_rows_recover_locally_and_share_the_global_input() {
     use lemma_engine::data;
-    let source = r#"global spec settings
+    let source = r#"spec settings
 data factor: number
 
 spec line
-uses settings
+uses global settings
 data amount: number
 data parts: line list
 rule charge: amount * settings.factor unless amount < 0 then veto "Refund"
@@ -648,7 +648,7 @@ rule succeeded: offset is not veto"#,
 #[test]
 fn a_shared_global_preserves_distinct_missing_and_final_causes() {
     let engine = document::load_ok(
-        r#"global spec rates
+        r#"spec rates
 data base: number
 data fuel: number
 rule base_factor: 1 / base
@@ -656,7 +656,7 @@ rule fuel_factor: 1 / fuel
 rule total: base_factor + fuel_factor
 
 spec quote
-uses rates
+uses global rates
 rule price: rates.total
 
 spec dispatch

@@ -4,7 +4,7 @@ Explain fixture from cli/tests/integrations/examples/05_date_handling.lemma.
 Adds membership_active: now in start...(start + length).
 """
 
-uses lemma std
+uses lemma units
 
 data contract_end:        2024-12-31
 data contract_start:      2024-01-15
@@ -16,7 +16,7 @@ data probation_period:    90 day
 data project_deadline:    2024-10-01T17:00:00Z
 data current_date:        date
 data membership_start:    date
-data membership_length:   std.calendar
+data membership_length:   units.calendar
 
 rule contract_duration:
   contract_start...contract_end as day as number

@@ -1,13 +1,13 @@
-global spec scales
+spec scales
 
-uses lemma std
+uses lemma units
 
-data pack_weight: std.mass
+data pack_weight: units.mass
 
 data money: measure
   -> unit eur: 1.00
 
-data pack_mass: std.mass
+data pack_mass: units.mass
   -> unit pack: pack_in_kilogram
 
 data mass_price: measure
@@ -20,11 +20,11 @@ rule pack_in_kilogram:
 
 spec component
 
-uses lemma std
+uses lemma units
 
-uses scales
+uses global scales
 
-data pack_net_weight: std.mass
+data pack_net_weight: units.mass
 
 data price: scales.mass_price
 
@@ -34,7 +34,7 @@ rule per_ce:
 
 spec article
 
-uses scales
+uses global scales
   -> with pack_weight: component.pack_net_weight
 
 uses component

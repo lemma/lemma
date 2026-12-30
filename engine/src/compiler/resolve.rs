@@ -4,7 +4,8 @@ use super::instances::{self, copied_use, receiving_row, typed_list};
 use super::{error, Error, Selection, Spec};
 use crate::compiler::parsing::arena::ExprId;
 use crate::compiler::parsing::{
-    DataValue, DateTimeValue, Expression, LemmaRule, LemmaSpec, ParseResult, Source,
+    DataValue, DateTimeValue, Expression, LemmaRule, LemmaSpec, ParseResult, Reference, Source,
+    UsesBinding, UsesBindingRhs,
 };
 use crate::runtime::Span;
 use chrono::NaiveDate;
@@ -62,13 +63,14 @@ pub(super) struct Scope<'a> {
     pub variant_rows: BTreeMap<usize, Vec<usize>>,
     /// The declaration owning request inputs and local measure identities.
     pub request_root: usize,
-    /// Whether the data without a value are shared inputs. Each row of a list has its own data.
-    pub global: bool,
+    /// The import name shared by consumers in this book. List elements stay local.
+    pub global_alias: Option<&'a str>,
     pub book: Option<String>,
     pub effective: Option<u64>,
     pub at: Span,
     pub labels: BTreeMap<&'a str, usize>,
     pub children: BTreeMap<usize, usize>,
+    pub expanded_bindings: BTreeMap<usize, Vec<UsesBinding>>,
     pub alternatives: BTreeMap<usize, Vec<(Option<u64>, usize)>>,
     pub rows: BTreeMap<usize, usize>,
     pub forwarded_rows: BTreeMap<usize, usize>,
@@ -152,9 +154,6 @@ fn unknown_spec(
     at: Option<&Span>,
     consumer: Option<&LemmaSpec>,
 ) -> Error {
-    if let (Some("lemma"), "units", Some(at)) = (book, name, at) {
-        return error(at,"lemma units moved to lemma std. Write uses units: lemma std to keep the units qualifier");
-    }
     let message = match consumer {
         Some(owner) => format!("unknown spec {name} required by {}", owner.name),
         None => format!("unknown spec {name}"),
@@ -221,6 +220,9 @@ fn select<'a>(
         }
         return Err(error(at, format!("no effective version of {name}")));
     };
+    if spec.declaration.test_suite && (parent.is_some() || consumer.is_some()) {
+        return Err(error(at, format!("Test spec '{name}' cannot be imported")));
+    }
     let mut scope = Scope::new(
         &spec.declaration,
         spec.book.clone(),
@@ -277,12 +279,13 @@ impl<'a> Scope<'a> {
             variant_rows: BTreeMap::new(),
             spec,
             request_root: 0,
-            global: spec.global,
+            global_alias: None,
             book,
             effective,
             at: location.clone(),
             labels,
             children: BTreeMap::new(),
+            expanded_bindings: BTreeMap::new(),
             alternatives: BTreeMap::new(),
             rows: BTreeMap::new(),
             forwarded_rows: BTreeMap::new(),
@@ -468,6 +471,17 @@ impl<'a> Scope<'a> {
             .map(|b| (b.path.clone(), span(&b.source_location)))
             .chain(self.bound_below(alias))
             .collect()
+    }
+
+    /// Local aliases are copied by the named-row builder. An instance read
+    /// through a rule or another import supplies a singleton list value.
+    pub fn singleton_source(&self, label: usize, path: &Reference) -> Option<&[usize]> {
+        self.row_results.get(&label).map(Vec::as_slice).or_else(|| {
+            self.children
+                .get(&label)
+                .filter(|_| !path.segments.is_empty())
+                .map(std::slice::from_ref)
+        })
     }
 
     pub fn mapped_list(&self, label: usize) -> bool {
@@ -729,7 +743,7 @@ fn seal_path(
             "a template cannot bind a key field: the rows of a list differ in their key",
         ));
     }
-    if !s.global {
+    if s.global_alias.is_none() {
         sealed.entry(owner).or_default().insert(field);
     }
     Ok(())
@@ -741,7 +755,7 @@ fn seal_children(
     owner: usize,
 ) -> Result<(), Error> {
     for (&alias, &child) in &scopes[owner].children {
-        if scopes[child].global {
+        if scopes[child].global_alias.is_some() {
             continue;
         }
         let (source, field) = scopes[owner]
@@ -1281,7 +1295,7 @@ fn defer_selections<'a>(
 pub const STANDARD_BOOK: &str = "lemma";
 
 pub(super) fn standard() -> &'static Arc<Spec> {
-    &standard_catalog()[&(Some(STANDARD_BOOK.into()), "std".into())][&None]
+    &standard_catalog()[&(Some(STANDARD_BOOK.into()), "units".into())][&None]
 }
 
 fn standard_catalog() -> &'static Catalog {
@@ -1289,10 +1303,11 @@ fn standard_catalog() -> &'static Catalog {
     STANDARD.get_or_init(|| {
         let source = crate::compiler::STANDARD_SOURCE;
         let (program, parsed) = crate::compiler::parse_document(
-            "lemma/std.lemma",
+            "lemma/units.lemma",
             source,
             &crate::compiler::ResourceLimits::representation(),
             crate::compiler::SourceType::Dependency(STANDARD_BOOK.into()),
+            false,
         )
         .expect("BUG: embedded standard library must parse");
         catalog(parsed, source, &program, None).expect("BUG: valid standard library catalog")
@@ -1453,6 +1468,9 @@ fn catalog(
         let book = book.name.as_deref().or(dependency).map(str::to_owned);
         for spec in specs {
             let at = &lines[spec.start_line - 1];
+            if spec.test_suite && !spec.rules.iter().any(|rule| rule.assertion) {
+                return Err(error(at, format!("Test spec '{}' has no tests", spec.name)));
+            }
             let date = spec
                 .effective_from
                 .as_ref()
@@ -1461,6 +1479,16 @@ fn catalog(
             let versions = catalog
                 .entry((book.clone(), spec.name.clone()))
                 .or_default();
+            if versions
+                .values()
+                .next()
+                .is_some_and(|first| first.declaration.test_suite != spec.test_suite)
+            {
+                return Err(error(
+                    at,
+                    "A test spec and a production spec cannot share a name",
+                ));
+            }
             let std::collections::btree_map::Entry::Vacant(slot) = versions.entry(date) else {
                 return Err(error(at, format!("duplicate version of {}", spec.name)));
             };
@@ -1562,11 +1590,14 @@ pub(super) fn resolve_catalog<'a>(
             let mut template = None;
             let mut follows = scopes[i].follows;
             let mut fallback = Vec::new();
+            let global_alias = matches!(data.value, DataValue::Import { global: true, .. })
+                .then_some(data.reference.name.as_str());
             let (mut child, is_list) = match &data.value {
                 DataValue::Import {
                     spec_ref,
                     effective_ref,
                     bindings,
+                    ..
                 } => {
                     use crate::compiler::parsing::ParentType;
                     if spec_ref.name == spec.name
@@ -1604,7 +1635,8 @@ pub(super) fn resolve_catalog<'a>(
                         )?;
                         if !inherited || candidates.len() > 1 {
                             let mut versions = Vec::new();
-                            for (start, child) in candidates {
+                            for (start, mut child) in candidates {
+                                child.global_alias = global_alias;
                                 let index =
                                     add_scope(&mut scopes, &mut count, child, &at, resources)?;
                                 versions.push((start, index));
@@ -1741,7 +1773,7 @@ pub(super) fn resolve_catalog<'a>(
                                 Some(i),
                                 s.key,
                             )?;
-                            child.global = false;
+                            child.global_alias = None;
                             child.follows = s.follows;
                             child.next = s.next;
                             let row =
@@ -1860,7 +1892,7 @@ pub(super) fn resolve_catalog<'a>(
                 }
             }
             child.inherit_selection(&scopes[i], follows);
-            child.global &= !is_list;
+            child.global_alias = global_alias;
             let index = add_scope(&mut scopes, &mut count, child, &at, resources)?;
             if is_list {
                 listed.insert(index);
@@ -2312,7 +2344,7 @@ pub(super) fn resolve_catalog<'a>(
             shared.entry(d).or_default();
         }
         for (&field, &child) in &scopes[d].children {
-            if scopes[child].global {
+            if scopes[child].global_alias.is_some() {
                 shared.entry(d).or_default().insert(field);
             } else if shared.contains_key(&child) {
                 shared.entry(d).or_default();
@@ -2351,7 +2383,7 @@ pub(super) fn resolve_catalog<'a>(
                             .children
                             .values()
                             .copied()
-                            .filter(|&v| !scopes[v].global),
+                            .filter(|&v| scopes[v].global_alias.is_none()),
                     );
                 }
             }
@@ -2454,18 +2486,18 @@ pub(super) fn resolve_catalog<'a>(
             // reads both a shared input and data local to the row.
             let mut storage = Vec::new();
             while let Some((owner, mut fields)) = sealed.pop_first() {
-                // Global data are shared, but ordinary children of a global
-                // wrapper still have one request path per row.
+                // Keep the wrapper in row storage. Inherited constraints can
+                // reference its units even when all descendants are shared.
                 for (&field, &child) in &scopes[owner].children {
                     let wrapper = &scopes[child];
-                    if wrapper.global && wrapper.children.values().any(|&v| !scopes[v].global) {
+                    if wrapper.global_alias.is_some() && !wrapper.children.is_empty() {
                         fields.remove(&field);
                         let shared = sealed.entry(child).or_default();
                         shared.extend((0..wrapper.spec.data.len()).filter(|label| {
                             wrapper
                                 .children
                                 .get(label)
-                                .is_none_or(|&v| scopes[v].global)
+                                .is_none_or(|&v| scopes[v].global_alias.is_some())
                         }));
                     }
                 }
@@ -2503,7 +2535,7 @@ pub(super) fn resolve_catalog<'a>(
                 // calculated row reads the sizes that depend on them.
                 for (&field, child) in &mut raw.children {
                     let source = &scopes[*child];
-                    if !source.global
+                    if source.global_alias.is_none()
                         || !source.children.is_empty()
                         || !source.alternatives.is_empty()
                     {
@@ -2553,8 +2585,52 @@ pub(super) fn resolve_catalog<'a>(
             scopes[d].variant_rows.insert(list, rows);
         }
     }
+    // A rule used as an argument can supply either one instance or a list.
+    // Resolve those sources before linking their destinations. Other programs
+    // need only the final pass over the linked rows.
+    if scopes.iter().enumerate().any(|(host, scope)| {
+        scope.children.iter().any(|(&alias, &child)| {
+            let Some(DataValue::Import { bindings, .. }) =
+                scope.spec.data.get(alias).map(|d| &d.value)
+            else {
+                return false;
+            };
+            bindings.iter().any(|binding| {
+                let UsesBindingRhs::References { targets } = &binding.rhs else {
+                    return false;
+                };
+                let [target] = targets.as_slice() else {
+                    return false;
+                };
+                binding_member(&scopes, child, &binding.path).is_some_and(|(d, l)| {
+                    scopes[d].rows.contains_key(&l) || scopes[d].children.contains_key(&l)
+                }) && binding_member(&scopes, host, target)
+                    .is_some_and(|(d, l)| l >= scopes[d].spec.data.len())
+            })
+        })
+    }) {
+        resolve_instances(&mut scopes)?;
+    }
+    expand_import_bindings(&mut scopes)?;
     link_list_arguments(&mut scopes, resources)?;
     resolve_instances(&mut scopes)?;
+    let mut aliases = BTreeMap::new();
+    for scope in &scopes {
+        let Some(alias) = scope.global_alias else {
+            continue;
+        };
+        let owner = scope.parent.expect("BUG: global alias has a consumer");
+        let target = (&scope.book, &scope.spec.name);
+        if aliases
+            .insert((&scopes[owner].book, alias), target)
+            .is_some_and(|other| other != target)
+        {
+            return Err(error(
+                &scope.at,
+                format!("global alias {alias} refers to different specs in the same book"),
+            ));
+        }
+    }
     Ok(scopes)
 }
 
@@ -2832,6 +2908,105 @@ fn resolve_instances(scopes: &mut [Scope]) -> Result<(), Error> {
     Ok(())
 }
 
+/// Resolve a binding path through the caller's selected imports.
+pub(super) fn binding_member(
+    scopes: &[Scope],
+    mut owner: usize,
+    path: &Reference,
+) -> Option<(usize, usize)> {
+    for name in &path.segments {
+        let scope = &scopes[owner];
+        owner = *scope.children.get(scope.labels.get(name.as_str())?)?;
+    }
+    Some((owner, *scopes[owner].labels.get(path.name.as_str())?))
+}
+
+/// A whole import supplies its open inputs lazily. Keeping the receiving
+/// application local gives each copy its own instance and row paths.
+fn expand_import_bindings(scopes: &mut [Scope]) -> Result<(), Error> {
+    for host in 0..scopes.len() {
+        let mut expanded = BTreeMap::new();
+        for (&alias, &child) in &scopes[host].children {
+            let Some(DataValue::Import { bindings, .. }) =
+                scopes[host].spec.data.get(alias).map(|d| &d.value)
+            else {
+                continue;
+            };
+            let mut result = Vec::new();
+            let mut start = 0;
+            for (index, binding) in bindings.iter().enumerate() {
+                let Some((owner, field)) = binding_member(scopes, child, &binding.path) else {
+                    continue;
+                };
+                let Some(&receiver) = scopes[owner].children.get(&field) else {
+                    continue;
+                };
+                if scopes[owner].rows.contains_key(&field) {
+                    continue;
+                }
+                let UsesBindingRhs::References { targets } = &binding.rhs else {
+                    continue;
+                };
+                let [target] = targets.as_slice() else {
+                    continue;
+                };
+                let at = span(&binding.source_location);
+                let Some((source, label)) = binding_member(scopes, host, target) else {
+                    continue;
+                };
+                let sources = super::lower::instances_of(&scopes[source], label);
+                if sources.is_empty() {
+                    continue;
+                }
+                if sources
+                    .iter()
+                    .any(|&v| !std::ptr::eq(scopes[v].spec, scopes[receiver].spec))
+                {
+                    return Err(error(
+                        &at,
+                        format!(
+                            "{} requires an instance of {}, got {}",
+                            binding.path,
+                            scopes[receiver].identity(),
+                            instances::names(scopes, &sources)
+                        ),
+                    ));
+                }
+                if !scopes[owner].bound_on(field).is_empty() {
+                    return Err(error(&at, format!("{} already has bindings", binding.path)));
+                }
+                result.extend_from_slice(&bindings[start..index]);
+                start = index + 1;
+                let project = |prefix: &Reference, path: &Reference| {
+                    let mut segments = prefix.full_path();
+                    segments.extend_from_slice(&path.segments);
+                    Reference {
+                        segments,
+                        name: path.name.clone(),
+                    }
+                };
+                for (_, path) in
+                    super::lower::inherited_inputs(scopes, receiver, std::iter::empty(), true)
+                {
+                    result.push(UsesBinding {
+                        path: project(&binding.path, &path),
+                        rhs: UsesBindingRhs::References {
+                            targets: vec![project(target, &path)],
+                        },
+                        source_location: binding.source_location.clone(),
+                    });
+                }
+            }
+            if start != 0 {
+                result.extend_from_slice(&bindings[start..]);
+                expanded.insert(alias, result);
+            }
+        }
+        scopes[host].expanded_bindings = expanded;
+    }
+    Ok(())
+}
+
 fn link_list_arguments(
     scopes: &mut [Scope],
     resources: &crate::compiler::ResourceLimits,
@@ -2860,7 +3035,7 @@ fn link_list_arguments(
             else {
                 continue;
             };
-            for b in bindings {
+            for b in scope.expanded_bindings.get(&alias).unwrap_or(bindings) {
                 let Some(child) = b.path.segments.iter().try_fold(child, |d, part| {
                     let owner = &scopes[d];
                     owner
@@ -2908,10 +3083,16 @@ fn link_list_arguments(
                             ),
                         ));
                     }
-                    let rows = if let Some(&target) = owner.children.get(&member) {
-                        if !r.segments.is_empty() {
-                            return Err(error(&at, "a row copy needs a local use"));
+                    let rows = if let Some(rows) = owner.singleton_source(member, r) {
+                        if targets.len() != 1 {
+                            return Err(error(
+                                &at,
+                                "expected one list or a sequence of named uses",
+                            ));
                         }
+                        forwarded = Some((origin, member));
+                        rows.to_vec()
+                    } else if let Some(&target) = owner.children.get(&member) {
                         copies[child].push(target);
                         placed.push((declared, target));
                         if std::ptr::eq(scopes[declared].spec, scopes[child].spec) {
@@ -3216,16 +3397,66 @@ fn link_list_arguments(
     Ok(())
 }
 
-/// The declaration without the rows that it gives to a list of an import or of a row,
-/// or that it names as rows of its own list. `None` if it has no such rows. They have
-/// the definition of the list that receives them, so they need one version of it.
-fn without_given_rows(catalog: &mut Resolution, version: &Spec) -> Option<LemmaSpec> {
+/// Positions of named rows that require a single version of the receiving list.
+/// Only the cross-period comparison needs a copy without these rows.
+enum GivenRows {
+    Bindings(usize, Vec<bool>),
+    List(usize),
+    Fields(usize, usize, ExprId, Vec<bool>),
+}
+
+impl GivenRows {
+    fn remove(self, spec: &mut LemmaSpec) {
+        use super::parsing::{ExpressionKind, ListAddRows, ListCommand};
+
+        fn remove_marked<T>(values: &mut Vec<T>, marks: Vec<bool>) {
+            let mut marks = marks.into_iter();
+            values.retain(|_| !marks.next().expect("BUG: one mark per value"));
+        }
+
+        match self {
+            Self::Bindings(index, marks) => {
+                let DataValue::Import { bindings, .. } = &mut spec.data[index].value else {
+                    unreachable!("BUG: the copy has the same import");
+                };
+                remove_marked(bindings, marks);
+            }
+            Self::List(index) => {
+                let DataValue::Definition {
+                    list: Some(body), ..
+                } = &mut spec.data[index].value
+                else {
+                    unreachable!("BUG: the copy has the same list");
+                };
+                body.rows.clear();
+            }
+            Self::Fields(index, position, id, marks) => {
+                let e = expressions_mut(&mut spec.rules[index])
+                    .nth(position)
+                    .expect("BUG: the copy has the same expressions");
+                let ExpressionKind::ListCommand {
+                    command:
+                        ListCommand::Add {
+                            rows: ListAddRows::FieldPairs(pairs),
+                        },
+                    ..
+                } = e.table.kind_mut(id)
+                else {
+                    unreachable!("BUG: the copy has the same commands");
+                };
+                remove_marked(pairs, marks);
+            }
+        }
+    }
+}
+
+fn given_rows(catalog: &mut Resolution, version: &Spec) -> Vec<GivenRows> {
     use crate::compiler::parsing::{
         ExpressionKind, InstanceListRow, ListAddRows, ListCommand, UsesBindingRhs, WithRhs,
     };
     let source = &version.declaration;
     let owner = (version.book.clone(), source);
-    let mut declaration = None;
+    let mut edits = Vec::new();
     for (index, data) in source.data.iter().enumerate() {
         match &data.value {
             DataValue::Import { bindings, .. } => {
@@ -3238,15 +3469,9 @@ fn without_given_rows(catalog: &mut Resolution, version: &Spec) -> Option<LemmaS
                         }
                     })
                     .collect::<Vec<_>>();
-                if !given.contains(&true) {
-                    continue;
+                if given.contains(&true) {
+                    edits.push(GivenRows::Bindings(index, given));
                 }
-                let spec = declaration.get_or_insert_with(|| source.clone());
-                let DataValue::Import { bindings, .. } = &mut spec.data[index].value else {
-                    unreachable!("BUG: the copy has the same data");
-                };
-                let mut given = given.into_iter();
-                bindings.retain(|_| !given.next().expect("BUG: one answer for each binding"));
             }
             DataValue::Definition {
                 list: Some(body), ..
@@ -3262,17 +3487,9 @@ fn without_given_rows(catalog: &mut Resolution, version: &Spec) -> Option<LemmaS
                     }),
                     InstanceListRow::Fields { .. } => false,
                 });
-                if !named {
-                    continue;
+                if named {
+                    edits.push(GivenRows::List(index));
                 }
-                let spec = declaration.get_or_insert_with(|| source.clone());
-                let DataValue::Definition {
-                    list: Some(body), ..
-                } = &mut spec.data[index].value
-                else {
-                    unreachable!("BUG: the copy has the same data");
-                };
-                body.rows.clear();
             }
             _ => (),
         }
@@ -3291,36 +3508,20 @@ fn without_given_rows(catalog: &mut Resolution, version: &Spec) -> Option<LemmaS
                 else {
                     continue;
                 };
-                let kept = pairs
+                let given = pairs
                     .iter()
-                    .filter(|(field, value)| {
-                        !matches!(e.table.kind(*value), ExpressionKind::Reference(_))
-                            || !names_instance_list(catalog, rows.clone(), field)
+                    .map(|(field, value)| {
+                        matches!(e.table.kind(*value), ExpressionKind::Reference(_))
+                            && names_instance_list(catalog, rows.clone(), field)
                     })
-                    .cloned()
                     .collect::<Vec<_>>();
-                if kept.len() == pairs.len() {
-                    continue;
+                if given.contains(&true) {
+                    edits.push(GivenRows::Fields(index, position, id, given));
                 }
-                let spec = declaration.get_or_insert_with(|| source.clone());
-                let e = expressions_mut(&mut spec.rules[index])
-                    .nth(position)
-                    .expect("BUG: the copy has the same expressions");
-                let ExpressionKind::ListCommand {
-                    command:
-                        ListCommand::Add {
-                            rows: ListAddRows::FieldPairs(pairs),
-                        },
-                    ..
-                } = e.table.kind_mut(id)
-                else {
-                    unreachable!("BUG: the copy has the same commands");
-                };
-                *pairs = kept;
             }
         }
     }
-    declaration
+    edits
 }
 
 type Owner<'s> = (Option<String>, &'s LemmaSpec);
@@ -3403,8 +3604,9 @@ fn row_specs<'a>(catalog: &mut Resolution<'a>, owner: &Owner) -> Vec<Owner<'a>> 
 /// The same catalog, with a root that gives no rows. Planning the root for each period
 /// does not compare the versions of its imports. This root reads all of them at once,
 /// so its plan does. `None` if no version of the root has several periods.
-pub(super) fn compared_versions(
+fn compared_versions(
     specs: &Catalog,
+    mut rows: BTreeMap<Option<u64>, Vec<GivenRows>>,
     request: Selection<'_>,
     scopes: &[Scope],
 ) -> Option<Catalog> {
@@ -3424,16 +3626,23 @@ pub(super) fn compared_versions(
     );
     let mut resolution = Resolution::new(specs);
     let mut compared = specs.clone();
-    for version in compared
+    for (start, version) in compared
         .get_mut(&family)
         .expect("BUG: a resolved root is in the catalog")
-        .values_mut()
     {
-        if let Some(declaration) = without_given_rows(&mut resolution, version) {
-            *version = Arc::new(Spec {
-                declaration,
-                ..version.as_ref().clone()
-            });
+        // Variant lists already require periods, so discovery skipped them.
+        let edits = rows.remove(start).unwrap_or_else(|| {
+            assert!(
+                !version.variants.is_empty(),
+                "BUG: ordinary versions were scanned"
+            );
+            given_rows(&mut resolution, version)
+        });
+        if !edits.is_empty() {
+            let spec = &mut Arc::make_mut(version).declaration;
+            for edit in edits {
+                edit.remove(spec);
+            }
         }
     }
     Some(compared)
@@ -3469,9 +3678,7 @@ fn periods<'a>(
     }
 }
 
-/// The public root is an ordinary selected application. Resolve each consumer
-/// in its own interval before joining the scopes so its reads are checked
-/// against exactly the versions it can observe.
+/// Check the interfaces of imports across periods before emitting the selected family.
 pub(super) fn family<'a>(
     catalog: &mut Resolution<'a>,
     at: &Span,
@@ -3479,14 +3686,50 @@ pub(super) fn family<'a>(
     resources: &crate::compiler::ResourceLimits,
     wrapper: &'a mut LemmaSpec,
 ) -> Result<Vec<Scope<'a>>, Error> {
+    let mut rows = BTreeMap::new();
+    let scopes = family_scopes(catalog, at, request, resources, wrapper, &mut rows)?;
+    if let Some(compared) = compared_versions(catalog.specs, rows, request, &scopes) {
+        let mut comparison = LemmaSpec::new("#family".into());
+        let other = family_scopes(
+            &mut Resolution::new(&compared),
+            at,
+            request,
+            resources,
+            &mut comparison,
+            &mut BTreeMap::new(),
+        )?;
+        let graph = super::lower::lower(&other)?;
+        super::lower::emit(graph, other, at.clone(), resources, None)?;
+    }
+    Ok(scopes)
+}
+
+/// The public root is an ordinary selected application. Resolve each consumer
+/// in its own interval before joining the scopes so its reads are checked
+/// against exactly the versions it can observe.
+fn family_scopes<'a>(
+    catalog: &mut Resolution<'a>,
+    at: &Span,
+    request: Selection<'_>,
+    resources: &crate::compiler::ResourceLimits,
+    wrapper: &'a mut LemmaSpec,
+    rows: &mut BTreeMap<Option<u64>, Vec<GivenRows>>,
+) -> Result<Vec<Scope<'a>>, Error> {
     use super::parsing::{source::SourceType, LemmaData, Reference, SpecRef};
     let name = request.name.to_ascii_lowercase();
     let book = request.book.map(str::to_owned);
     let versions = catalog.versions(request.book, &name);
+    let mut needs_periods = |catalog: &mut Resolution, start, version: &Spec| {
+        !version.variants.is_empty()
+            || !rows
+                .entry(start)
+                .or_insert_with(|| given_rows(catalog, version))
+                .is_empty()
+    };
     let fills = versions.is_some_and(|versions| {
-        versions.values().any(|version| {
-            !version.variants.is_empty() || without_given_rows(catalog, version).is_some()
-        })
+        versions
+            .iter()
+            .any(|(&start, version)| needs_periods(catalog, start, version))
     });
     let Some(versions) = versions.filter(|v| fills || v.len() > 1) else {
         return resolve_catalog(catalog, at, request, resources, RootSelection::Declaration);
@@ -3503,7 +3746,7 @@ pub(super) fn family<'a>(
     let first = *versions.first_key_value().expect("BUG: nonempty family").0;
     let mut batches = Vec::new();
     for (&start, version) in versions {
-        if !version.variants.is_empty() || without_given_rows(catalog, version).is_some() {
+        if needs_periods(catalog, start, version) {
             periods(catalog, at, request, start, resources, &mut batches)?;
             continue;
         }

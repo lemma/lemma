@@ -100,3 +100,43 @@ rule heavy: upper band",
     assert_eq!(answer["light"].format(), Some("1 gram"));
     assert_eq!(answer["heavy"].format(), Some("5 gram"));
 }
+
+#[test]
+fn declaration_spelling_survives_references_and_case_only_edits() {
+    let source = "spec Mortgage
+data AnnualIncome: number
+data Energy: measure -> unit kWh: 1
+rule MaximumLoan: annualincome * 4.5
+rule Eligible: MAXIMUMLOAN >= 500000
+rule Usage: 5 KWH";
+    let mut engine = lemma_engine::Engine::new();
+    engine.load(("loans.lemma", source)).unwrap();
+    let original = engine.plan("MORTGAGE").unwrap();
+    let spec = original.show("2026").unwrap();
+    assert_eq!(
+        serde_json::to_value(spec).unwrap()["declared"],
+        serde_json::json!({
+            "name":"Mortgage", "data":{"annualincome":"AnnualIncome","energy":"Energy"},
+            "rules":{"maximumloan":"MaximumLoan","eligible":"Eligible","usage":"Usage"},
+            "units":{"energy":{"kwh":"kWh"}}
+        })
+    );
+    for key in ["AnnualIncome", "annualincome", "ANNUALINCOME"] {
+        let mut data = lemma_engine::Data::new();
+        data.extend([(key, 120000.into())]);
+        let answer = engine.evaluate("Mortgage", "2026", "2026", data).unwrap();
+        assert_eq!(answer["maximumloan"], 540000);
+        assert_eq!(answer["eligible"].format(), Some("true"));
+    }
+    engine
+        .replace("loans.lemma", &source.to_ascii_lowercase())
+        .unwrap();
+    let revised = engine.plan("Mortgage").unwrap();
+    let version = revised.show("2026").unwrap();
+    assert_eq!(version.declaration.name, "mortgage");
+    assert!(version.declared_names().is_empty());
+    assert_eq!(spec.declared_names().name.as_deref(), Some("Mortgage"));
+    let data = lemma_engine::data! {"AnnualIncome":120000};
+    let answer = engine.evaluate("Mortgage", "2026", "2026", data).unwrap();
+    assert_eq!(answer["maximumloan"], 540000);
+}

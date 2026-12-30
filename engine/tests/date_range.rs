@@ -10,7 +10,7 @@ use lemma_engine::InputValue;
 #[test]
 fn a1_date_range_in_years() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule age: 1990-05-20...2024-06-15 as year as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["age"], 34);
@@ -19,7 +19,7 @@ rule age: 1990-05-20...2024-06-15 as year as number"#;
 #[test]
 fn a2_date_range_in_months() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule month: 2024-01-15...2024-06-15 as month as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["month"], 5);
@@ -28,7 +28,7 @@ rule month: 2024-01-15...2024-06-15 as month as number"#;
 #[test]
 fn a3_date_range_in_days() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule r: 2024-06-01...2024-06-15 as day as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["r"], 14);
@@ -37,7 +37,7 @@ rule r: 2024-06-01...2024-06-15 as day as number"#;
 #[test]
 fn a4_date_range_in_hours() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule hour: 2024-01-01...2024-01-02 as hour as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["hour"], 24);
@@ -50,7 +50,7 @@ rule hour: 2024-01-01...2024-01-02 as hour as number"#;
 #[test]
 fn b1_indirect_in_years() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data d1: 1990-05-20
 data d2: 2024-06-15
 rule span: d1...d2
@@ -62,7 +62,7 @@ rule age: span as year as number"#;
 #[test]
 fn b2_indirect_in_days() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data d1: 2024-06-01
 data d2: 2024-06-15
 rule span: d1...d2
@@ -74,7 +74,7 @@ rule day: span as day as number"#;
 #[test]
 fn b3_chained_refs() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data d1: 1990-05-20
 data d2: 2024-06-15
 rule span: d1...d2
@@ -87,7 +87,7 @@ rule age: mid as year as number"#;
 #[test]
 fn b4_indirect_comparison() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data d1: 2000-01-01
 data d2: 2026-01-01
 rule span: d1...d2
@@ -102,7 +102,7 @@ rule adult: span as year as number >= 18"#;
 #[test]
 fn c1_date_range_plus_duration_uses_span() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule value: ((2024-02-15...2024-03-15) + 1 day) as day as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["value"], 30);
@@ -111,18 +111,18 @@ rule value: ((2024-02-15...2024-03-15) + 1 day) as day as number"#;
 #[test]
 fn c2_duration_plus_number_rejected() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule value: 1 day + (2024-02-15...2024-03-15) as day as number"#;
     assert_eq!(
         document::load_planning_err(code),
-        "source-1.lemma:37..87: Cannot apply '+' to measure and number."
+        "source-1.lemma:39..89: Cannot apply '+' to measure and number."
     );
 }
 
 #[test]
 fn c4_date_range_times_number() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule scaled: (((2024-02-28...2024-03-01 as day) * 3) as day) as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["scaled"], 6);
@@ -135,7 +135,7 @@ rule scaled: (((2024-02-28...2024-03-01 as day) * 3) as day) as number"#;
 #[test]
 fn d1_plus_calendar_months_uses_span() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule value: ((2024-01-01...2024-06-15) + 1 month) as month as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["value"], 6);
@@ -144,7 +144,7 @@ rule value: ((2024-01-01...2024-06-15) + 1 month) as month as number"#;
 #[test]
 fn d2_plus_calendar_years_uses_span() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule value: ((2024-01-01...2024-06-15) + 1 year) as month as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["value"], 17);
@@ -153,7 +153,7 @@ rule value: ((2024-01-01...2024-06-15) + 1 year) as month as number"#;
 #[test]
 fn d3_plus_calendar_in_days_uses_span() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule value: ((2024-01-01...2024-06-15) + 1 month) as day as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["value"], 196);
@@ -162,7 +162,7 @@ rule value: ((2024-01-01...2024-06-15) + 1 month) as day as number"#;
 #[test]
 fn d4_minus_calendar_uses_span() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule value: ((2024-01-01...2024-06-15) - 2 month) as month as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["value"], 3);
@@ -175,7 +175,7 @@ rule value: ((2024-01-01...2024-06-15) - 2 month) as month as number"#;
 #[test]
 fn e1_gte_duration() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule ok: (2024-06-01...2024-06-15) >= 7 day"#;
     assert!(document::eval_bool(code, "test", "ok"));
 }
@@ -183,7 +183,7 @@ rule ok: (2024-06-01...2024-06-15) >= 7 day"#;
 #[test]
 fn e2_lt_duration() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule ok: (2024-06-01...2024-06-15) < 7 day"#;
     assert!(!document::eval_bool(code, "test", "ok"));
 }
@@ -191,7 +191,7 @@ rule ok: (2024-06-01...2024-06-15) < 7 day"#;
 #[test]
 fn e3_gte_calendar() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule ok: (2024-01-01...2024-06-15) >= 3 month"#;
     assert!(document::eval_bool(code, "test", "ok"));
 }
@@ -199,7 +199,7 @@ rule ok: (2024-01-01...2024-06-15) >= 3 month"#;
 #[test]
 fn e4_gte_number_after_conversion() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule ok: (2024-06-01...2024-06-15) as day as number >= 7"#;
     assert!(document::eval_bool(code, "test", "ok"));
 }
@@ -211,7 +211,7 @@ rule ok: (2024-06-01...2024-06-15) as day as number >= 7"#;
 #[test]
 fn f1_hours() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data rate: measure
   -> unit eur_per_second: eur/second
@@ -225,7 +225,7 @@ rule cost: (hourly_rate * (2024-01-01...2024-01-02 as hour))"#;
 #[test]
 fn f2_months() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data monthly_rate: measure -> unit eur_per_month: eur/month
 data rate: 50 eur_per_month
@@ -241,7 +241,7 @@ rule cost: (rate * (2024-01-01...2024-06-15 as month))"#;
 #[test]
 fn g1_same_date_zero_years() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule span: 2024-06-15...2024-06-15 as year as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["span"], 0);
@@ -250,7 +250,7 @@ rule span: 2024-06-15...2024-06-15 as year as number"#;
 #[test]
 fn g2_same_date_zero_months() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule span: 2024-06-15...2024-06-15 as month as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["span"], 0);
@@ -259,7 +259,7 @@ rule span: 2024-06-15...2024-06-15 as month as number"#;
 #[test]
 fn g3_one_day_short_of_year() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule span: 2024-01-15...2025-01-14 as year as number"#;
     let answer = document::evaluate(code, "test");
     let Some(lemma_engine::Value::Number(years)) = answer["span"].value() else {
@@ -277,7 +277,7 @@ rule span: 2024-01-15...2025-01-14 as year as number"#;
 #[test]
 fn g4_exactly_one_year() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule span: 2024-01-15...2025-01-15 as year as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["span"], 1);
@@ -286,7 +286,7 @@ rule span: 2024-01-15...2025-01-15 as year as number"#;
 #[test]
 fn g5_leap_year_boundary() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule span: 2023-03-01...2024-02-29 as month as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["span"], 11);
@@ -295,7 +295,7 @@ rule span: 2023-03-01...2024-02-29 as month as number"#;
 #[test]
 fn g6_reversed_range_span_is_absolute_months() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule span: 2024-06-01...2024-01-01 as month as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["span"], 5);
@@ -304,7 +304,7 @@ rule span: 2024-06-01...2024-01-01 as month as number"#;
 #[test]
 fn g6b_reversed_date_range_span_as_days_matches_forward() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule forward: (2024-01-01...2024-01-03) as day as number
 rule reversed: (2024-01-03...2024-01-01) as day as number"#;
     assert_eq!(
@@ -316,7 +316,7 @@ rule reversed: (2024-01-03...2024-01-01) as day as number"#;
 #[test]
 fn g7_reversed_range_span_is_absolute_years() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule span: 2024-01-01...2020-01-01 as year as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["span"], 4);
@@ -325,7 +325,7 @@ rule span: 2024-01-01...2020-01-01 as year as number"#;
 #[test]
 fn g8_partial_month_floor() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule span: 2024-01-16...2024-02-15 as month as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["span"], 0);
@@ -334,7 +334,7 @@ rule span: 2024-01-16...2024-02-15 as month as number"#;
 #[test]
 fn g9_exactly_one_month() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule span: 2024-01-16...2024-02-16 as month as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["span"], 1);
@@ -347,7 +347,7 @@ rule span: 2024-01-16...2024-02-16 as month as number"#;
 #[test]
 fn h1_date_plus_months_plus_hours() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule end: 2024-01-15 + 2 month + 12 hour"#;
     let val = document::formatted(code, "test", "end");
     assert_eq!(val, "2024-03-15T12:00:00Z");
@@ -356,7 +356,7 @@ rule end: 2024-01-15 + 2 month + 12 hour"#;
 #[test]
 fn h2_date_plus_years_plus_days() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule end: 2024-01-01 + 1 year + 30 day"#;
     let val = document::formatted(code, "test", "end");
     assert_eq!(val, "2025-01-31T00:00:00Z");
@@ -365,7 +365,7 @@ rule end: 2024-01-01 + 1 year + 30 day"#;
 #[test]
 fn h3_date_plus_months_minus_days() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule end: 2024-06-15 + 3 month - 10 day"#;
     let val = document::formatted(code, "test", "end");
     assert_eq!(val, "2024-09-05T00:00:00Z");
@@ -378,7 +378,7 @@ rule end: 2024-06-15 + 3 month - 10 day"#;
 #[test]
 fn i1_employee_age() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data employee_birth_date: 1990-05-20
 data current_date: 2024-06-15
 rule employee_age: employee_birth_date...current_date as year as number"#;
@@ -389,7 +389,7 @@ rule employee_age: employee_birth_date...current_date as year as number"#;
 #[test]
 fn i2_years_employed_indirect() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data hire_date: 2024-03-01
 data current_date: 2026-03-01
 rule time_employed: hire_date...current_date
@@ -401,7 +401,7 @@ rule years_employed: time_employed as year as number"#;
 #[test]
 fn i3_age_comparison() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data d1: 2000-01-01
 data d2: 2026-01-01
 rule age: d1...d2 as year as number
@@ -412,7 +412,7 @@ rule adult: age >= 18"#;
 #[test]
 fn i4_candrive_pattern() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data dob: 2000-01-01
 rule candrive: dob...now >= 16 year"#;
     assert!(document::boolean_with_clock(
@@ -430,7 +430,7 @@ rule candrive: dob...now >= 16 year"#;
 #[test]
 fn j1_time_plus_time() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule total: (1 day + 12 hour) as hour as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["total"], 36);
@@ -439,7 +439,7 @@ rule total: (1 day + 12 hour) as hour as number"#;
 #[test]
 fn j2_calendar_plus_calendar() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule total: (1 year + 6 month) as month"#;
     let answer = document::evaluate(code, "test");
     let Some(lemma_engine::Value::Amount(months, dimensions)) = answer["total"].value() else {
@@ -455,37 +455,37 @@ rule total: (1 year + 6 month) as month"#;
 #[test]
 fn j3_time_plus_calendar_rejected() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule total: 1 week + 1 month"#;
-    assert_eq!(document::load_planning_err(code),"source-1.lemma:37..53: Cannot add unrelated measure types: measure and measure. Combining duration and calendar amounts requires a reference date.");
+    assert_eq!(document::load_planning_err(code),"source-1.lemma:39..55: Cannot add unrelated measure types: measure and measure. Combining duration and calendar amounts requires a reference date.");
 }
 
 #[test]
 fn j4_duration_ref_as_number_rejected() {
     let code = r#"spec test
-uses lemma std
-data elapsed: std.duration
+uses lemma units
+data elapsed: units.duration
 data d: elapsed -> suggest 90 day
 rule total: d as number"#;
-    assert_eq!(document::load_planning_err(code),"source-1.lemma:98..109: Cannot use 'as number' on a measure without a unit. Convert to a unit first, then use 'as number'.");
+    assert_eq!(document::load_planning_err(code),"source-1.lemma:102..113: Cannot use 'as number' on a measure without a unit. Convert to a unit first, then use 'as number'.");
 }
 
 #[test]
 fn j5_calendar_ref_as_days_rejected() {
     let code = r#"spec test
-uses lemma std
-data span: std.calendar -> suggest 6 month
+uses lemma units
+data span: units.calendar -> suggest 6 month
 rule total: span as day as number"#;
-    assert_eq!(document::load_planning_err(code),"source-1.lemma:80..91: Cannot convert 'span as day': units belong to different measure families with incompatible unit dimensions");
+    assert_eq!(document::load_planning_err(code),"source-1.lemma:84..95: Cannot convert 'span as day': units belong to different measure families with incompatible unit dimensions");
 }
 
 #[test]
 fn j6_duration_slot_rejects_calendar() {
     let code = r#"spec test
-uses lemma std
-data duration: std.duration
+uses lemma units
+data duration: units.duration
 data x: duration -> suggest 1 month"#;
-    assert_eq!(document::load_planning_err(code),"source-1.lemma:70..88: Unit 'month' is for calendar data. suggestion type mismatch: expected a compatible measure unit. Valid 'duration' units are second, millisecond, microsecond, nanosecond, minute, hour, day, week.");
+    assert_eq!(document::load_planning_err(code),"source-1.lemma:74..92: Unit 'month' is for calendar data. suggestion type mismatch: expected a compatible measure unit. Valid 'duration' units are second, millisecond, microsecond, nanosecond, minute, hour, day, week.");
 }
 
 // =============================================================================
@@ -495,18 +495,18 @@ data x: duration -> suggest 1 month"#;
 #[test]
 fn k1_duration_slot_rejects_date_range_default() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data elapsed: duration -> suggest 2024-01-01...2024-01-02"#;
     assert_eq!(
         document::load_planning_err(code),
-        "source-1.lemma:25..82: unknown type duration"
+        "source-1.lemma:27..84: unknown type duration"
     );
 }
 
 #[test]
 fn k1_date_range_literal_span_as_days() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule span: 2024-01-01...2024-01-02 as day as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["span"], 1);
@@ -515,11 +515,11 @@ rule span: 2024-01-01...2024-01-02 as day as number"#;
 #[test]
 fn k2_rejects_calendar_slot() {
     let code = r#"spec test
-uses lemma std
-data elapsed: std.calendar -> suggest 2024-01-01...2024-06-15"#;
+uses lemma units
+data elapsed: units.calendar -> suggest 2024-01-01...2024-06-15"#;
     assert_eq!(
         document::load_planning_err(code),
-        "source-1.lemma:52..86: a calendar amount cannot have a range suggestion"
+        "source-1.lemma:56..90: a calendar amount cannot have a range suggestion"
     );
 }
 
@@ -530,7 +530,7 @@ data elapsed: std.calendar -> suggest 2024-01-01...2024-06-15"#;
 #[test]
 fn l1_literal_basic() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule span: 2024-01-01...2024-06-15 as day as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["span"], 166);
@@ -539,7 +539,7 @@ rule span: 2024-01-01...2024-06-15 as day as number"#;
 #[test]
 fn l2_literal_with_spaces() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule span: 2024-01-01 ... 2024-06-15 as month as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["span"], 5);
@@ -548,7 +548,7 @@ rule span: 2024-01-01 ... 2024-06-15 as month as number"#;
 #[test]
 fn l3_literal_in_years() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule span: 1990-05-20 ... 2024-06-15 as year as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["span"], 34);
@@ -578,7 +578,7 @@ rule check: 2028-01-01 in 2028-01-01...2024-01-01"#;
 #[test]
 fn l5_user_declared_type() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data period: date range -> suggest 2024-01-01...2025-01-01
 rule month: period as month as number"#;
     let data = lemma_engine::data! {"period":InputValue::Date("2024-01-01".into())..InputValue::Date("2025-01-01".into())};
@@ -611,7 +611,7 @@ rule check: event in period"#;
 #[test]
 fn m1_past_containment() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data event: 2026-03-05
 rule check: event in past 7 day"#;
     assert!(document::boolean_with_clock(
@@ -625,7 +625,7 @@ rule check: event in past 7 day"#;
 #[test]
 fn m2_past_outside() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data event: 2026-02-15
 rule check: event in past 7 day"#;
     assert!(!document::boolean_with_clock(
@@ -639,7 +639,7 @@ rule check: event in past 7 day"#;
 #[test]
 fn m3_future_containment() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data event: 2026-03-20
 rule check: event in future 30 day"#;
     assert!(document::boolean_with_clock(
@@ -653,7 +653,7 @@ rule check: event in future 30 day"#;
 #[test]
 fn m4_past_as_standalone_rule() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data event: 2026-03-05
 rule window: past 7 day
 rule check: event in window"#;
@@ -679,7 +679,7 @@ rule check: event in window"#;
 #[test]
 fn m6_past_calendar() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data event: 2026-02-15
 rule check: event in past 3 month"#;
     assert!(document::boolean_with_clock(
@@ -698,16 +698,16 @@ rule check: event in past 3 month"#;
 fn n1_date_minus_date_rejected() {
     let code = r#"spec test
 rule range: 2024-06-15 - 2024-01-01"#;
-    assert_eq!(document::load_planning_err(code),"source-1.lemma:22..45: A duration result needs a named unit. Import 'uses lemma std' to display elapsed time, or use a date range to keep both dates.");
+    assert_eq!(document::load_planning_err(code),"source-1.lemma:22..45: A duration result needs a named unit. Import 'uses lemma units' to display elapsed time, or use a date range to keep both dates.");
 }
 
 #[test]
 fn n2_with_conversion_rejected() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data dob: 2000-01-01
 rule age: (now - dob) as number"#;
-    assert_eq!(document::load_planning_err(code),"source-1.lemma:56..77: Cannot use 'as number' on measure values without an explicit unit. Use 'as day as number' for elapsed days or a date range for calendar periods.");
+    assert_eq!(document::load_planning_err(code),"source-1.lemma:58..79: Cannot use 'as number' on measure values without an explicit unit. Use 'as day as number' for elapsed days or a date range for calendar periods.");
 }
 
 #[test]
@@ -716,7 +716,7 @@ fn n3_indirect_rejected() {
 data d1: date
 data d2: date
 rule range: d1 - d2"#;
-    assert_eq!(document::load_planning_err(code),"source-1.lemma:50..57: A duration result needs a named unit. Import 'uses lemma std' to display elapsed time, or use a date range to keep both dates.");
+    assert_eq!(document::load_planning_err(code),"source-1.lemma:50..57: A duration result needs a named unit. Import 'uses lemma units' to display elapsed time, or use a date range to keep both dates.");
 }
 
 // =============================================================================
@@ -726,7 +726,7 @@ rule range: d1 - d2"#;
 #[test]
 fn date_range_can_cross_march_first_boundary() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule span: 2024-02-28...2024-03-01 as day as number"#;
     let answer = document::evaluate(code, "test");
     assert_eq!(answer["span"], 2);
@@ -749,7 +749,7 @@ rule check: 2024-02-29 in 2024-02-28...2024-03-01"#;
 #[test]
 fn past_range_is_window_relative_to_supplied_now() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data event: 2026-02-28T12:00:00Z
 rule check: event in past 7 day"#;
     let val = document::boolean_with_clock(
@@ -764,7 +764,7 @@ rule check: event in past 7 day"#;
 #[test]
 fn future_range_is_window_relative_to_supplied_now() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data event: 2026-03-14T11:00:00Z
 rule check: event in future 7 day"#;
     let val = document::boolean_with_clock(
@@ -779,7 +779,7 @@ rule check: event in future 7 day"#;
 #[test]
 fn candrive_pattern_reads_cleanly_with_now() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data dob: 2012-03-07
 rule candrive: dob...now >= 16 year"#;
     let val = document::boolean_with_clock(
@@ -794,7 +794,7 @@ rule candrive: dob...now >= 16 year"#;
 #[test]
 fn readable_shifted_range_expression() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data dob: 2000-01-01
 rule older: (dob + 12 year)...now as year as number"#;
     let answer = document::with_clock(code, "2026-01-01T00:00:00Z");
@@ -805,9 +805,9 @@ rule older: (dob + 12 year)...now as year as number"#;
 // =============================================================================
 
 const PREMIUM_MEMBERSHIP_SPEC: &str = r#"spec premium_membership
-uses lemma std
+uses lemma units
 data start: date
-data length: std.duration
+data length: units.duration
 rule valid: now in start...start + length
 "#;
 #[test]
@@ -843,21 +843,21 @@ fn premium_membership_inside_period() {
 #[test]
 fn premium_membership_rejects_parenthesized_span_add_with_in() {
     let code = r#"spec premium_membership_bad
-uses lemma std
+uses lemma units
 data start: date
-data length: std.duration
+data length: units.duration
 rule bad: now in (start...start) + length
 "#;
     assert_eq!(
         document::load_planning_err(code),
-        "source-1.lemma:96..127: Right side of 'in' must be a range"
+        "source-1.lemma:100..131: Right side of 'in' must be a range"
     );
 }
 
 #[test]
 fn month_span_at_midnight_in_a_fixed_offset() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data start: 2024-01-31T00:00:00+02:00
 data end: 2024-02-29T00:00:00+02:00
 rule months: start...end as month as number"#;
@@ -868,7 +868,7 @@ rule months: start...end as month as number"#;
 #[test]
 fn calendar_span_keeps_each_endpoint_offset_independent() {
     let code = r#"spec subscription
-uses lemma std
+uses lemma units
 data start: 2024-01-31T00:00:00+02:00
 data anniversary: 2024-02-28T22:00:00
 data midnight: 2024-01-31T00:00:00

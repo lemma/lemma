@@ -87,8 +87,7 @@ pub(super) fn dependencies(g: &Graph, scopes: &[Scope]) -> Vec<Vec<usize>> {
                 deps.extend(ds.iter().map(|&d| g.roots[&(d, *l)]));
             }
             if let Form::AddedItems(operand)
-            | Form::Binder(operand)
-            | Form::OuterBinder(operand, _)
+            | Form::Binder(operand, _)
             | Form::Selection(_, operand)
             | Form::CastReadsUnit(operand)
             | Form::Violation(_, operand) = o.form
@@ -940,7 +939,6 @@ fn widen_projections(
                     | Form::Filter
                     | Form::Index(..) => first(),
                     Form::Map => o.parts[1],
-                    Form::AddedItems(id) if o.parts.is_empty() => *id,
                     Form::AddedItems(_) => {
                         let ds = o
                             .parts
@@ -952,7 +950,7 @@ fn widen_projections(
                         }
                         continue;
                     }
-                    Form::Binder(id) | Form::OuterBinder(id, _) => *id,
+                    Form::Binder(id, _) => *id,
                     Form::Argument(m) => g.bindings[m],
                     _ => continue,
                 };
@@ -988,7 +986,7 @@ fn emit_nodes<'s>(
             scopes
                 .iter()
                 .enumerate()
-                .filter(|(_, scope)| scope.global)
+                .filter(|(_, scope)| scope.global_alias.is_some())
                 .flat_map(|(d, scope)| scope.rows.keys().map(move |&l| (d, l))),
         )
         .collect::<std::collections::BTreeSet<_>>();
@@ -1251,7 +1249,7 @@ fn emit_nodes<'s>(
         }
         let temporal = match o.form {
             Form::Across(ref ds, l) => get(g.roots[&(ds[0], l)]).temporal,
-            Form::Date | Form::DateViolation(_) => Temporal::Date,
+            Form::Date | Form::DateViolation => Temporal::Date,
             Form::Time | Form::AsTime(_) => Temporal::Time,
             Form::Shift(_) | Form::Range | Form::Endpoint(_) => get(o.parts[0]).temporal,
             Form::Violation(_, raw) => get(raw).temporal,
@@ -1264,9 +1262,7 @@ fn emit_nodes<'s>(
                 g.time_items.contains(&i),
                 g.duration_items.contains(&i),
             ),
-            Form::Binder(operand) | Form::OuterBinder(operand, _) | Form::AddedItems(operand) => {
-                get(operand).temporal
-            }
+            Form::Binder(operand, _) | Form::AddedItems(operand) => get(operand).temporal,
             Form::Map => get(o.parts[1]).temporal,
             Form::Find
             | Form::First
@@ -1377,9 +1373,7 @@ fn emit_nodes<'s>(
                         .unwrap_or(0);
                     (target.max(at(parts[0]).0) + 2, 0)
                 }
-                (Node::Binder(_), Form::Binder(operand) | Form::OuterBinder(operand, _)) => {
-                    at(get(*operand).ann)
-                }
+                (Node::Binder(_), Form::Binder(operand, _)) => at(get(*operand).ann),
                 (
                     Node::Index(_) | Node::Unique(_),
                     Form::Index(d, fields) | Form::Unique(d, fields),
@@ -1722,8 +1716,8 @@ impl Emission<'_> {
             Form::Shift(op) => (Node::Prim(*op, children), duration()),
             Form::DateCount => (Node::Prim(Op::Div, children), Elem::Number),
             Form::Date | Form::Time => (Node::Prim(Op::Mul, children), duration()),
-            Form::DateViolation(goal) => (
-                Node::Violate(*goal, children, Ty::Elem(duration())),
+            Form::DateViolation => (
+                Node::Violate(crate::runtime::goal::VETO, children, Ty::Elem(duration())),
                 duration(),
             ),
             Form::IsVeto => (Node::IsVeto(children[0]), Elem::Boolean),
@@ -1944,16 +1938,12 @@ impl Emission<'_> {
                     clone_elem(&fallback.elem),
                 )
             }
-            Form::Binder(operand) | Form::OuterBinder(operand, _) => {
+            Form::Binder(operand, depth) => {
                 let list = get(*operand);
                 if !list.list {
                     return Err(error(&g.nodes[*operand].at, "expected a list operand"));
                 }
-                let depth = match o.form {
-                    Form::OuterBinder(_, depth) => depth,
-                    _ => 0,
-                };
-                (Node::Binder(depth), clone_elem(&list.elem))
+                (Node::Binder(*depth), clone_elem(&list.elem))
             }
             Form::Unique(..) => (Node::Unique(children[0]), Elem::Boolean),
             Form::Index(..) => {
@@ -2431,7 +2421,7 @@ pub(crate) fn build(
         || graph
             .nodes
             .iter()
-            .any(|o| matches!(o.form, Form::Unit(_) | Form::DateViolation(_)));
+            .any(|o| matches!(o.form, Form::Unit(_) | Form::DateViolation));
     let mut units = Vec::new();
     if temporal {
         for (name, scale) in [("second", 1), ("microsecond", 1_000_000)] {
@@ -2497,14 +2487,34 @@ pub(crate) fn build(
     let is_public = |site: usize| {
         site == 0 || (scopes[0].spec.name == "#family" && scopes[site].parent == Some(0))
     };
+    for (public, scope) in scopes
+        .iter()
+        .enumerate()
+        .filter(|(_, scope)| scope.spec.test_suite)
+    {
+        for rule in scope.spec.rules.iter().filter(|rule| rule.assertion) {
+            let label = scope.labels[rule.name.as_str()];
+            let member = (public, label);
+            // An unconditional veto has every result type, including Boolean.
+            if graph.polymorphic.contains_key(&member) {
+                continue;
+            }
+            let kind = results[graph.roots[&member]]
+                .as_ref()
+                .and_then(Emitted::primitive_kind);
+            if kind != Some(crate::compiler::parsing::PrimitiveKind::Boolean) {
+                return Err(error(
+                    &crate::compiler::resolve::span(&rule.source_location),
+                    format!("Test '{}' must return a boolean", rule.name),
+                ));
+            }
+        }
+    }
     let mut formats = formats;
-    let shared_inputs = graph
-        .book_declarations
-        .values()
-        .copied()
-        .collect::<std::collections::BTreeSet<_>>();
+    let mut shared_inputs = std::collections::BTreeSet::new();
     if let Some(out) = formats.as_mut() {
         for (input, &(definition, field)) in &graph.book_declarations {
+            shared_inputs.insert((definition, field));
             if let Some(path) = member_path(&scopes, definition, field) {
                 out.book_declarations.insert(input.clone(), path);
             }
@@ -3027,6 +3037,7 @@ pub(crate) fn build(
     .admit_with(host)
     .map_err(Error::Admission)?;
     let mut constants = BTreeMap::new();
+    let collect = formats.as_ref().map(|_| &mut constants);
     let artifact = if graph
         .range_checks
         .iter()
@@ -3043,7 +3054,7 @@ pub(crate) fn build(
             Ctx::new(&prepared, &Default::default()),
             &graph,
             &results,
-            &mut constants,
+            collect,
             host,
         )?;
         source.program = prepared.program;
@@ -3066,7 +3077,7 @@ pub(crate) fn build(
             },
             &graph,
             &results,
-            &mut constants,
+            collect,
             host,
         )?;
         artifact
@@ -3251,7 +3262,7 @@ fn check_constants<M: crate::runtime::eval::storage::Storage>(
     ctx: crate::runtime::eval::context::Ctx,
     graph: &Graph,
     results: &[Option<Emitted>],
-    constants: &mut BTreeMap<usize, bool>,
+    mut constants: Option<&mut BTreeMap<usize, bool>>,
     host: &mut M,
 ) -> Result<(), Error> {
     use crate::runtime::eval::storage::append;
@@ -3326,8 +3337,10 @@ fn check_constants<M: crate::runtime::eval::storage::Storage>(
                 }
                 Outcome::Val(id) => {
                     if owner.is_none() {
-                        if let Cell::Bool(value) = heap.cells[id] {
-                            constants.insert(expr, value);
+                        if let (Some(constants), Cell::Bool(value)) =
+                            (constants.as_mut(), &heap.cells[id])
+                        {
+                            constants.insert(expr, *value);
                         }
                     }
                     None

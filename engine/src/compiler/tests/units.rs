@@ -868,7 +868,7 @@ rule distance: (3 meters_per_second * 4 second) as meter as number";
 #[test]
 fn elapsed_time_and_ratio_scaling_use_typed_arithmetic() {
     let source = "spec annual_return
-uses lemma std
+uses lemma units
 data closed: 2024-01-02T03:30:00Z
 rule elapsed: (closed - 2024-01-01T23:30:00Z) as minute as number
 rule clock: ((closed as time) - 01:00:00) as minute as number

@@ -799,7 +799,7 @@ fn test_cli_explain_date_range_conversion_format() {
         temp_dir.path().join("test.lemma"),
         r#"
 spec test_cli_date_conversion_explain
-uses lemma std
+uses lemma units
 data age: date range -> suggest 2024-06-01...2024-06-15
 rule result: age as day
 "#,
@@ -1169,7 +1169,7 @@ data x: 1
 
 spec outer
 uses inner
-uses u: lemma std
+uses u: lemma units
 rule r: inner.x
 "#,
     )
@@ -1183,7 +1183,7 @@ rule r: inner.x
         default_out.status.success(),
         "lemma specs should succeed: {default_text}"
     );
-    assert_eq!(default_text, "inner\nouter\n  inner\n  lemma std\n");
+    assert_eq!(default_text, "inner\nouter\n  inner\n  lemma units\n");
 
     let mut all_cmd = cargo_bin_cmd!("lemma");
     all_cmd
@@ -1198,11 +1198,11 @@ rule r: inner.x
         "lemma specs --all should succeed: {all_text}"
     );
     assert!(
-        all_text.starts_with("inner\nouter\n\nlemma\n  std\n"),
+        all_text.starts_with("inner\nouter\n\nlemma\n  units\n"),
         "{all_text}"
     );
     assert!(
-        !all_text.contains("  lemma std\n"),
+        !all_text.contains("  lemma units\n"),
         "--all must not nest uses: {all_text}"
     );
 
@@ -1235,7 +1235,7 @@ rule r: inner.x
         outer["dependencies"],
         serde_json::json!([
             { "name": "inner" },
-            { "book": "lemma", "name": "std" }
+            { "book": "lemma", "name": "units" }
         ])
     );
 }
@@ -1842,7 +1842,7 @@ fn test_cli_explain_nested_stored_row_references() {
 #[test]
 fn calendar_rule_and_independent_number_input_share_a_plan() {
     let dir = TempDir::new().unwrap();
-    fs::write(dir.path().join("membership.lemma"), "spec membership\nuses lemma std\ndata fee: number\nrule total: fee * 2\nrule term: 1 year\n").unwrap();
+    fs::write(dir.path().join("membership.lemma"), "spec membership\nuses lemma units\ndata fee: number\nrule total: fee * 2\nrule term: 1 year\n").unwrap();
     cargo_bin_cmd!("lemma")
         .arg("evaluate")
         .arg("now=2026-03-15")
@@ -1862,7 +1862,7 @@ fn calendar_rule_and_independent_number_input_share_a_plan() {
     let document: serde_json::Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
     assert_eq!(
         document["x-lemma-rules"]["term"]["type"]["decomposition"],
-        serde_json::json!({"lemma std.calendar":1})
+        serde_json::json!({"lemma units.calendar":1})
     );
 }
 

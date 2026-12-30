@@ -1,6 +1,6 @@
 #![cfg(feature = "compiler")]
 
-//! Imported types need the alias: `data age: std.calendar`.
+//! Imported types need the alias: `data age: units.calendar`.
 //! A bare name that an import declares is a planning Error naming that alias.
 
 #[path = "support/document.rs"]
@@ -12,11 +12,11 @@ use lemma_engine::{data, Engine, InputValue};
 fn bare_imported_type_errors_naming_alias() {
     let joined = document::load_err(
         r#"spec test
-uses lemma std
+uses lemma units
 data age: calendar
 rule value: age as year"#,
     );
-    assert_eq!(joined, "source-1.lemma:25..43: unknown type calendar");
+    assert_eq!(joined, "source-1.lemma:27..45: unknown type calendar");
 }
 
 #[test]
@@ -26,7 +26,7 @@ fn bare_imported_type_error_reported_once_when_spec_is_imported() {
         .load((
             "production.lemma",
             r#"spec production
-uses lemma std
+uses lemma units
 data material_weight: mass
 rule heavy: material_weight > 0 kilogram
 
@@ -41,15 +41,15 @@ rule ok: production.heavy"#,
         .expect("bare imported type");
     assert_eq!(
         error.to_string(),
-        "production.lemma:31..57: unknown type mass"
+        "production.lemma:33..59: unknown type mass"
     );
 }
 
 #[test]
 fn imported_type_with_constraints_needs_alias() {
     let code = r#"spec test
-uses lemma std
-data age: std.calendar -> minimum 1 year
+uses lemma units
+data age: units.calendar -> minimum 1 year
 rule value: age as year"#;
     let engine = load_ok(code);
     let data = data! {"age":InputValue::Amount("36".parse().unwrap(),"month".into())};
@@ -63,8 +63,8 @@ rule value: age as year"#;
 #[test]
 fn imported_type_range_needs_alias() {
     let code = r#"spec test
-uses lemma std
-data span: std.calendar range
+uses lemma units
+data span: units.calendar range
 rule value: span"#;
     document::load_ok(code);
 }
@@ -101,7 +101,7 @@ rule value: elapsed"#;
 #[test]
 fn unqualified_type_shadowed_by_local_typedef() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data length: measure
   -> unit span: 1
   -> unit rod: 16.5
@@ -122,11 +122,14 @@ rule value: height as rod"#;
 #[test]
 fn unqualified_type_import_alias_still_errors() {
     let code = r#"spec test
-uses lemma std
-data x: std
+uses lemma units
+data x: units
 rule r: x"#;
     let joined = document::load_err(code);
-    assert_eq!(joined, "source-1.lemma:25..36: std does not declare a type");
+    assert_eq!(
+        joined,
+        "source-1.lemma:27..40: units does not declare a type"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -135,11 +138,11 @@ rule r: x"#;
 #[test]
 fn unqualified_type_still_errors_when_no_import_has_it() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data x: nonexistent
 rule r: x"#;
     let joined = document::load_err(code);
-    assert_eq!(joined, "source-1.lemma:25..44: unknown type nonexistent");
+    assert_eq!(joined, "source-1.lemma:27..46: unknown type nonexistent");
 }
 
 // ---------------------------------------------------------------------------
@@ -148,8 +151,8 @@ rule r: x"#;
 #[test]
 fn qualified_form_still_works() {
     let code = r#"spec test
-uses lemma std
-data age: std.calendar
+uses lemma units
+data age: units.calendar
 rule value: age as year"#;
     let engine = load_ok(code);
     let data = data! {"age":InputValue::Amount("36".parse().unwrap(),"month".into())};

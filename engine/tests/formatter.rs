@@ -1086,24 +1086,24 @@ rule top_salary:
 }
 
 #[test]
-fn round_trip_global_declarations_and_imports() {
-    let source = r#"global spec scales
+fn round_trip_global_aliases_and_imports() {
+    let source = r#"spec scales
 data pack_weight: number
 
 spec article
 
-uses scales
+uses global scales
 
-uses kilo: scales 2026-01-01
+uses global kilo: scales 2026-01-01
   -> with pack_weight: 1 kilogram
 
 uses rate: @iso/rates eur
 "#;
     let formatted = format_source(source, SourceType::Volatile).unwrap();
     for line in [
-        "global spec scales",
-        "uses scales",
-        "uses kilo: scales 2026-01-01",
+        "spec scales",
+        "uses global scales",
+        "uses global kilo: scales 2026-01-01",
         "  -> with pack_weight: 1 kilogram",
         "uses rate: @iso/rates eur",
     ] {
@@ -1115,10 +1115,7 @@ uses rate: @iso/rates eur
         );
     }
     let reformatted = format_source(&formatted, SourceType::Volatile).unwrap();
-    assert_eq!(
-        formatted, reformatted,
-        "global spec layout is not idempotent"
-    );
+    assert_eq!(formatted, reformatted, "spec layout is not idempotent");
 }
 
 #[test]
@@ -1150,7 +1147,7 @@ fn format_large_rule_catalog_preserves_every_rule_in_order() {
 fn format_keeps_every_denominator_of_a_compound_unit() {
     let source = r#"spec storage
 
-uses units: lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1
@@ -1178,7 +1175,7 @@ rule storage_cost:
 fn format_keeps_a_leading_negative_unit_exponent_loadable() {
     let source = r#"spec schedule
 
-uses units: lemma std
+uses lemma units
 
 data frequency: measure
   -> unit per_week: units.week^-1

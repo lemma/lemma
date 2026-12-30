@@ -6,7 +6,7 @@ pub mod document;
 #[test]
 fn uses_lemma_compound_wage_rate_units_plan_without_unknown_unit_error() {
     let code = r#"spec contractor
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00
@@ -20,14 +20,14 @@ rule smoke: true
     document::plan_file(
         code,
         "contractor.lemma",
-        "planning must accept eur/second and eur/hour when uses lemma std brings duration units",
+        "planning must accept eur/second and eur/hour when uses lemma units brings duration units",
     );
 }
 
 #[test]
 fn uses_lemma_insurance_premium_per_vehicle_compound_plans() {
     let code = r#"spec fleet_motor_quote
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00
@@ -54,12 +54,12 @@ rule smoke: true
 #[test]
 fn compound_newton_force_unit_plans() {
     let code = r#"spec mechanics
-uses lemma std
+uses lemma units
 
-data mass: std.mass
+data mass: units.mass
   -> unit kg: 1
 
-data length: std.length
+data length: units.length
   -> unit km: 1000
 
 data acceleration: measure
@@ -80,9 +80,9 @@ rule smoke: true
 #[test]
 fn compound_pascal_pressure_unit_plans() {
     let code = r#"spec mechanics_pressure
-uses lemma std
+uses lemma units
 
-data mass: std.mass
+data mass: units.mass
   -> unit kg: 1
 
 data acceleration: measure
@@ -109,12 +109,12 @@ rule smoke: true
 #[test]
 fn compound_population_density_multi_unit_plans() {
     let code = r#"spec demography
-uses lemma std
+uses lemma units
 
 data population: measure
   -> unit person: 1
 
-data length: std.length
+data length: units.length
   -> unit km: 1000
 
 data area: measure
@@ -137,7 +137,7 @@ rule smoke: true
 #[test]
 fn compound_annual_growth_rate_multi_unit_plans() {
     let code = r#"spec growth
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1
@@ -162,7 +162,7 @@ rule smoke: true
 #[test]
 fn compound_three_level_chain_plans() {
     let code = r#"spec chain
-uses lemma std
+uses lemma units
 
 data a: measure
   -> unit au: 1
@@ -188,7 +188,7 @@ rule smoke: true
 #[test]
 fn compound_cycle_between_measure_types_rejected() {
     let code = r#"spec cycle
-uses lemma std
+uses lemma units
 
 data x: measure
   -> unit xu: yu/second
@@ -208,12 +208,12 @@ rule smoke: true
 #[test]
 fn compound_kilonewton_with_prefix_plans() {
     let code = r#"spec force_prefix
-uses lemma std
+uses lemma units
 
-data mass: std.mass
+data mass: units.mass
   -> unit kg: 1
 
-data length: std.length
+data length: units.length
   -> unit km: 1000
 
 data acceleration: measure
@@ -237,12 +237,12 @@ rule smoke: true
 fn compound_kilonewton_to_gram_kmh2_conversion() {
     let a = document::load_ok(
         r#"spec force_conv
-uses lemma std
+uses lemma units
 
-data mass: std.mass
+data mass: units.mass
   -> unit kg: 1
 
-data length: std.length
+data length: units.length
   -> unit km: 1000
 
 data acceleration: measure
@@ -266,9 +266,9 @@ rule converted: f as gram_kmh2
 #[test]
 fn compound_volume_liter_and_cubic_meter_plans() {
     let code = r#"spec volume
-uses lemma std
+uses lemma units
 
-data length: std.length
+data length: units.length
   -> unit km: 1000
 
 data volume: measure
@@ -289,7 +289,7 @@ fn imported_compound_wage_rate_times_local_hours_preserves_magnitude() {
     let a = document::load_ok(
         r#"spec dimensions
 
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00
@@ -298,7 +298,7 @@ data wage_rate: measure
 
 spec remuneration
 
-uses lemma std
+uses lemma units
 uses dimensions
 
 data rate: dimensions.wage_rate
@@ -322,7 +322,7 @@ rule shift_pay:
 fn imported_dimensionless_compound_alias_preserves_scale() {
     let source = r#"spec dimensions
 
-uses lemma std
+uses lemma units
 
 data mass_ratio: measure
   -> unit kilogram_per_kilogram: kilogram/kilogram
@@ -330,7 +330,7 @@ data mass_ratio: measure
 
 spec consumer
 
-uses lemma std
+uses lemma units
 uses dimensions
 
 data mass_fraction: dimensions.mass_ratio
@@ -359,7 +359,7 @@ fn imported_wage_rate_additive_eur_per_minute_resolves_once() {
     let a = document::load_ok(
         r#"spec dimensions
 
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00
@@ -368,7 +368,7 @@ data wage_rate: measure
 
 spec remuneration
 
-uses lemma std
+uses lemma units
 uses dimensions
 
 data rate: dimensions.wage_rate
@@ -395,7 +395,7 @@ fn imported_wage_rate_alias_does_not_poison_later_local_compound() {
     let a = document::load_ok(
         r#"spec dimensions
 
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00
@@ -404,12 +404,12 @@ data wage_rate: measure
 
 spec travel
 
-uses lemma std
+uses lemma units
 uses dimensions
 
 data imported_rate: dimensions.wage_rate
 
-data length: std.length
+data length: units.length
   -> unit km: 1000
 
 data velocity: measure
@@ -432,7 +432,7 @@ fn same_spec_compound_wage_rate_times_hours_preserves_magnitude() {
     let a = document::load_ok(
         r#"spec remuneration
 
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00
@@ -454,9 +454,9 @@ rule shift_pay:
 #[test]
 fn duration_extension_unit_as_multiple_of_inherited_unit_plans() {
     let code = r#"spec shift
-uses lemma std
+uses lemma units
 
-data worked: std.duration
+data worked: units.duration
   -> unit workday: 8 hour
 
 rule smoke: true
@@ -464,7 +464,7 @@ rule smoke: true
     document::plan_file(
         code,
         "shift.lemma",
-        "extending std.duration with -> unit workday: 8 hour must plan",
+        "extending units.duration with -> unit workday: 8 hour must plan",
     );
 }
 
@@ -472,10 +472,10 @@ rule smoke: true
 fn fresh_measure_scaled_qualified_hour_is_not_a_derivation() {
     let message = document::file_error(
         r#"spec deel_spec
-uses lemma std
+uses lemma units
 
 data deel: measure
-  -> unit hundredth_hour: 0.01 std.duration.hour
+  -> unit hundredth_hour: 0.01 units.duration.hour
 
 rule smoke: true
 "#,
@@ -493,7 +493,7 @@ rule smoke: true
 fn fresh_measure_scaled_bare_hour_is_not_a_derivation() {
     let message = document::file_error(
         r#"spec deel_spec
-uses lemma std
+uses lemma units
 
 data deel: measure
   -> unit hundredth_hour: 0.01 hour
@@ -514,7 +514,7 @@ rule smoke: true
 fn fresh_measure_alias_of_hour_or_second_is_not_a_derivation() {
     let hour_message = document::file_error(
         r#"spec deel_spec
-uses lemma std
+uses lemma units
 
 data deel: measure
   -> unit my_hour: hour
@@ -532,7 +532,7 @@ rule smoke: true
 
     let second_message = document::file_error(
         r#"spec deel_spec
-uses lemma std
+uses lemma units
 
 data deel: measure
   -> unit my_second: 1 second
@@ -553,9 +553,9 @@ rule smoke: true
 fn duration_extension_hundredth_hour_converts_to_hour() {
     let a = document::load_ok(
         r#"spec deel_spec
-uses lemma std
+uses lemma units
 
-data deel: std.duration
+data deel: units.duration
   -> unit hundredth_hour: 0.01 hour
 
 data one: 1 hundredth_hour
@@ -574,14 +574,14 @@ fn duration_extension_workday_times_wage_rate_is_money() {
     let a = document::load_ok(
         r#"spec pay
 
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00
 data wage_rate: measure
   -> unit eur_per_hour: eur/hour
 
-data worked: std.duration
+data worked: units.duration
   -> unit workday: 8 hour
 
 data rate: 50 eur_per_hour
@@ -601,7 +601,7 @@ fn money_times_hours_at_rule_boundary_is_anonymous_intermediate() {
     document::file_error_contains(
         r#"spec pay
 
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00
@@ -620,9 +620,9 @@ rule shift_pay:
 fn duration_extension_workday_family_casts() {
     let plan = document::load_ok(
         r#"spec shift_conv
-uses lemma std
+uses lemma units
 
-data worktime: std.duration
+data worktime: units.duration
   -> unit workday: 8 hour
 
 data shift: 1 workday
@@ -647,7 +647,7 @@ rule bare_hour: 5 hour
 fn duplicate_compound_signature_across_types_still_errors() {
     document::file_error_contains(
         r#"spec rates
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1
@@ -670,12 +670,12 @@ fn duration_extension_workday_beside_dimensional_compound() {
     let a = document::load_ok(
         r#"spec mixed
 
-uses lemma std
+uses lemma units
 
-data worktime: std.duration
+data worktime: units.duration
   -> unit workday: 8 hour
 
-data length: std.length
+data length: units.length
   -> unit km: 1000
 
 data velocity: measure

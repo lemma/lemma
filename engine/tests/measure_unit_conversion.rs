@@ -19,7 +19,7 @@ rule out: cost_per_unit
 "#;
 const TRI_COMPOUND_COST_VALIDATION_SPEC: &str = r#"
 spec s
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1
@@ -859,7 +859,7 @@ rule quotient: ten / zero
 fn shadowed_duration_rejects_minutes_alias_at_load() {
     let code = r#"
 spec s
-uses lemma std
+uses lemma units
 data duration: measure
   -> unit minute: 60
 rule r: 5 as minutes
@@ -880,8 +880,8 @@ fn stdlib_duration_minute_loads_and_runs() {
     let a = document::load_ok(
         r#"
 spec t
-uses lemma std
-data duration: std.duration
+uses lemma units
+data duration: units.duration
 data x: number -> suggest 5
 rule r: x as minute
 "#,

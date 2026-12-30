@@ -5,10 +5,10 @@ Base Employee Page
 Defines basic employee data that can be referenced and extended.
 """
 
-uses lemma std
+uses lemma units
 
 data department: "Engineering"
-data employment_duration: std.calendar
+data employment_duration: units.calendar
   -> suggest 0 year
 
 data is_full_time: true
@@ -54,7 +54,7 @@ Contractor Page
 Shows a different employment model using spec references.
 """
 
-uses lemma std
+uses lemma units
 
 uses person: base_employee
   -> with is_full_time: false

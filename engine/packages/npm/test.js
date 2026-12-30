@@ -209,17 +209,17 @@ export async function test() {
       assert(fresh.evaluate({ spec: 'label', data: { now } }).results.title.text === text);
     });
 
-    await run('embedded lemma std in list and source', () => {
+    await run('embedded lemma units in list and source', () => {
       const fresh = new Engine();
       const group = fresh.specs().find((g) => g.book === 'lemma');
       const [version] = group.specs;
-      deepStrictEqual(group.specs, [{ name: 'std', source: version.source }]);
-      assert(version.source.label === 'lemma/std.lemma');
+      deepStrictEqual(group.specs, [{ name: 'units', source: version.source }]);
+      assert(version.source.label === 'lemma/units.lemma');
       assert(version.source.start.column === 1);
-      const std = fresh.source('lemma', 'std', null);
-      assert(fresh.source('lemma', null, null) === `book lemma\n\n${std}`);
-      assert(std.startsWith('global spec std\n'));
-      assert(/^data duration: measure\n(  -> unit \w+: [\d.]+\n)+  -> trait duration$/m.test(std));
+      const units = fresh.source('lemma', 'units', null);
+      assert(fresh.source('lemma', null, null) === `book lemma\n\n${units}`);
+      assert(units.startsWith('spec units\n'));
+      assert(/^data duration: measure\n(  -> unit \w+: [\d.]+\n)+  -> trait duration$/m.test(units));
     });
 
     await run('load inline volatile source', () => {
@@ -900,7 +900,7 @@ rule r: x` });
 
     await run('cost_price measure suggestions and response JSON', () => {
       engine.load({ 'cost_price.lemma': `spec cost_price
-uses lemma std
+uses lemma units
 data money: measure
   -> unit eur: 1.00
   -> unit inr: 0.0092

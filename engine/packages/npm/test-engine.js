@@ -61,6 +61,15 @@ assert.deepEqual(tax().map(v => v.source), [
 ]);
 editions.free();
 
+const named = new Engine();
+named.load('spec Mortgage\ndata AnnualIncome: number\nrule MaximumLoan: annualincome * 4.5');
+const mortgage = named.specs()[0].specs[0];
+assert.equal(mortgage.name, 'mortgage');
+assert.deepEqual(mortgage.declared, {
+  name: 'Mortgage', data: { annualincome: 'AnnualIncome' }, rules: { maximumloan: 'MaximumLoan' },
+});
+named.free();
+
 const zebra = { name: 'zebra', source: source('source-2.lemma', 1, 1, 2, 15) };
 const alpha = { name: 'alpha', source: source('source-3.lemma', 1, 1, 2, 15) };
 const ordered = new Engine();

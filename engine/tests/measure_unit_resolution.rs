@@ -68,8 +68,8 @@ rule r: 5 eur as money_b.eur
 fn bare_kilogram_binds_stdlib_mass() {
     let plan = document::load_ok(
         r#"spec test
-uses lemma std
-data weight: std.mass -> minimum 1 kilogram
+uses lemma units
+data weight: units.mass -> minimum 1 kilogram
 rule bare: 5 kilogram
 rule qualified: 5 weight.kilogram
 "#,
@@ -92,8 +92,8 @@ rule qualified: 5 weight.kilogram
 fn new_kg_binds_weight_inherited_kilogram_binds_mass() {
     let plan = document::load_ok(
         r#"spec test
-uses lemma std
-data weight: std.mass -> unit kg: 1
+uses lemma units
+data weight: units.mass -> unit kg: 1
 rule new_unit: 5 kg
 rule inherited_bare: 5 kilogram
 rule inherited_qualified: 5 weight.kilogram
@@ -113,9 +113,9 @@ rule inherited_qualified: 5 weight.kilogram
 fn units_mass_kilogram_binds_stdlib_mass() {
     let plan = document::load_ok(
         r#"spec test
-uses lemma std
-data weight: std.mass -> minimum 1 kilogram
-rule r: 5 std.mass.kilogram
+uses lemma units
+data weight: units.mass -> minimum 1 kilogram
+rule r: 5 units.mass.kilogram
 "#,
     )
     .plan("test")
@@ -157,11 +157,11 @@ rule r: 5 eur
 fn local_kilogram_beside_stdlib_qualifies_at_use() {
     let plan = document::load_ok(
         r#"spec test
-uses lemma std
+uses lemma units
 data bag: measure -> unit kilogram: 999
 rule local: 5 bag.kilogram
-rule stdlib: 5 std.kilogram
-rule stdlib_alias: 5 std.mass.kilogram
+rule stdlib: 5 units.kilogram
+rule stdlib_alias: 5 units.mass.kilogram
 "#,
     )
     .plan("test")
@@ -176,12 +176,12 @@ fn bare_kilogram_beside_stdlib_must_be_qualified() {
     assert_eq!(
         document::load_err(
             r#"spec test
-uses lemma std
+uses lemma units
 data bag: measure -> unit kilogram: 999
 rule r: 5 kilogram
 "#
         ),
-        "source-1.lemma:73..83: ambiguous unit kilogram, use bag.kilogram or std.mass.kilogram"
+        "source-1.lemma:75..85: ambiguous unit kilogram, use bag.kilogram or units.mass.kilogram"
     );
 }
 
@@ -189,8 +189,8 @@ rule r: 5 kilogram
 fn extension_new_unit_beside_independent_inherited_name_declarer() {
     let plan = document::load_ok(
         r#"spec test
-uses lemma std
-data weight: std.mass -> unit kg: 1
+uses lemma units
+data weight: units.mass -> unit kg: 1
 data other: measure -> unit kilogram: 1
 rule new_unit: 5 kg
 rule inherited: 5 weight.kilogram
@@ -205,13 +205,13 @@ rule independent: 5 other.kilogram
     assert_eq!(
         document::load_err(
             r#"spec test
-uses lemma std
-data weight: std.mass -> unit kg: 1
+uses lemma units
+data weight: units.mass -> unit kg: 1
 data other: measure -> unit kilogram: 1
 rule r: 5 kilogram
 "#
         ),
-        "source-1.lemma:109..119: ambiguous unit kilogram, use other.kilogram or weight.kilogram"
+        "source-1.lemma:113..123: ambiguous unit kilogram, use other.kilogram or weight.kilogram"
     );
 }
 

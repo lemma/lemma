@@ -10,6 +10,7 @@ pub enum TokenKind {
     Book,
     Data,
     Rule,
+    Test,
     Unless,
     Then,
     That,
@@ -132,6 +133,7 @@ impl std::fmt::Display for TokenKind {
             TokenKind::Spec => write!(f, "'spec'"),
             TokenKind::Book => write!(f, "'book'"),
             TokenKind::Data => write!(f, "'data'"),
+            TokenKind::Test => write!(f, "'test'"),
             TokenKind::Rule => write!(f, "'rule'"),
             TokenKind::Unless => write!(f, "'unless'"),
             TokenKind::Then => write!(f, "'then'"),
@@ -331,6 +333,49 @@ impl Lexer {
             return Ok(token);
         }
         self.lex_token()
+    }
+
+    /// Skip a test declaration without parsing its expressions or adding them
+    /// to the production arena. Strings and commentary can contain headers.
+    pub(super) fn skip_test_body(&mut self) -> Result<(), Error> {
+        debug_assert!(self.peeked.is_none() && self.peeked2.is_none());
+        loop {
+            self.skip_whitespace();
+            match self.current_char() {
+                None => return Ok(()),
+                Some('"') => {
+                    // Without a closing delimiter the next header is ambiguous.
+                    self.lex_token()?;
+                }
+                Some(ch) if Self::is_logical_name_char(ch) => {
+                    let start = self.checkpoint();
+                    let word = self.next_logical_name()?;
+                    let name = word.text.of(&self.source_text);
+                    let boundary = match keyword_from_identifier(name) {
+                        TokenKind::Book => true,
+                        TokenKind::Spec => !self.next_word_is("list"),
+                        _ => {
+                            name.eq_ignore_ascii_case("test")
+                                && self.test_header_follows()
+                                && self.next_word_is("spec")
+                        }
+                    };
+                    if boundary {
+                        self.restore(start);
+                        return Ok(());
+                    }
+                }
+                Some(_) => self.advance(),
+            }
+        }
+    }
+
+    fn next_word_is(&self, expected: &str) -> bool {
+        self.source_text[self.byte_offset..]
+            .trim_start()
+            .split(|c: char| !Self::is_logical_name_char(c))
+            .next()
+            .is_some_and(|word| word.eq_ignore_ascii_case(expected))
     }
 
     /// Opaque spec / book / registry name for name positions only.
@@ -780,6 +825,16 @@ impl Lexer {
         }
     }
 
+    fn test_header_follows(&self) -> bool {
+        let rest = self.source_text[self.byte_offset..].trim_start_matches([' ', '\t']);
+        let end = rest
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .unwrap_or(rest.len());
+        let (name, suffix) = rest.split_at(end);
+        name.eq_ignore_ascii_case("spec")
+            || (!name.is_empty() && suffix.trim_start_matches([' ', '\t']).starts_with(':'))
+    }
+
     fn scan_identifier(&mut self, start_byte: usize, start_line: usize, start_col: usize) -> Token {
         while let Some(ch) = self.current_char() {
             if ch.is_ascii_alphanumeric() || ch == '_' {
@@ -790,7 +845,14 @@ impl Lexer {
         }
 
         let span = self.make_span(start_byte, start_line, start_col);
-        let kind = keyword_from_identifier(&self.source_text[start_byte..self.byte_offset]);
+        let word = &self.source_text[start_byte..self.byte_offset];
+        // Only a declaration introduces a test. In particular, "spec test"
+        // and a field named "test" use ordinary identifiers.
+        let kind = if word.eq_ignore_ascii_case("test") && self.test_header_follows() {
+            TokenKind::Test
+        } else {
+            keyword_from_identifier(word)
+        };
         Token {
             kind,
             text: TokenText {
@@ -1043,7 +1105,12 @@ pub fn is_prefix_rounding(kind: &TokenKind) -> bool {
 pub fn is_spec_body_keyword(kind: &TokenKind) -> bool {
     matches!(
         kind,
-        TokenKind::Data | TokenKind::Rule | TokenKind::Meta | TokenKind::Uses | TokenKind::Global
+        TokenKind::Data
+            | TokenKind::Rule
+            | TokenKind::Test
+            | TokenKind::Meta
+            | TokenKind::Uses
+            | TokenKind::Global
     )
 }
 

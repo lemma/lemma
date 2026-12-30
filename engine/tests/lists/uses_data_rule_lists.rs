@@ -1597,13 +1597,13 @@ rule services_available: radios -> sum service_count
 }
 
 #[test]
-fn catalog_row_using_std_frequency_does_not_require_std_now() {
+fn catalog_row_using_units_frequency_does_not_require_the_clock() {
     let engine = load_ok(
         r#"
 spec radio
-uses lemma std
+uses lemma units
 data band: text
-data bandwidth: std.frequency
+data bandwidth: units.frequency
   -> unit megahertz: 1000000 hertz
 
 spec catalog
@@ -1623,10 +1623,10 @@ rule total_bandwidth: radios -> sum bandwidth
 fn catalog_rows_read_one_book_input() {
     let engine = load_ok(
         r#"
-global spec policy
+spec policy
 data rate: number
 spec employee
-uses policy
+uses global policy
 data salary: number
 rule tax: salary * policy.rate
 spec payroll
@@ -1859,4 +1859,218 @@ rule total: c.total
     );
     // 1 + 10, then 12, then 100 + 100 + 1000.
     assert_eq!(value(&response, "total"), "1223");
+}
+
+#[test]
+fn nested_import_takes_an_instance_and_only_demands_the_inputs_it_reads() {
+    for source in ["contract", "selected"] {
+        let engine = load_ok(format!(
+            "spec charges
+data amount: number
+
+spec rates
+uses charges
+  -> with amount: price
+data price: number
+data unused: number
+rule total: charges.amount
+
+spec shipping
+uses rates
+rule cost: rates.total
+
+spec sale
+uses contract: rates
+  -> with price: negotiated
+data negotiated: number
+rule selected: contract
+uses shipping
+  -> with rates: {source}
+rule total: shipping.cost
+"
+        ));
+        let empty = evaluate(&engine, "sale", Data::new());
+        assert_eq!(missing_sorted(&empty, "total"), ["negotiated"]);
+        let answer = evaluate(&engine, "sale", lemma_engine::data! {"negotiated":42});
+        assert_eq!(value(&answer, "total"), "42");
+        assert_eq!(
+            answer["total"].explain().root().unwrap().format(),
+            Some("42")
+        );
+        assert!(engine
+            .evaluate(
+                "sale",
+                "2026",
+                "2026",
+                lemma_engine::data! {"shipping.rates.price":1}
+            )
+            .is_err());
+    }
+}
+
+#[test]
+fn projected_instance_and_instance_rule_supply_a_single_row() {
+    for source in ["template.inner", "template.chosen"] {
+        let engine = load_ok(format!(
+            "spec part
+data price: number
+
+spec package
+uses part
+data parts: part list
+rule count_parts: parts -> count
+rule total: parts -> sum price
+
+spec template
+uses inner: part
+  -> with price: quoted
+data quoted: number
+rule chosen: inner
+
+spec sale
+uses template
+uses shipment: package
+  -> with parts: {source}
+rule count_parts: shipment.count_parts
+rule total: shipment.total
+"
+        ));
+        let empty = evaluate(&engine, "sale", Data::new());
+        assert_eq!(value(&empty, "count_parts"), "1");
+        assert_eq!(missing_sorted(&empty, "total"), ["template.quoted"]);
+        let answer = evaluate(&engine, "sale", lemma_engine::data! {"template.quoted":3});
+        assert_eq!(value(&answer, "total"), "3");
+        assert_eq!(
+            answer["total"].explain().root().unwrap().format(),
+            Some("3")
+        );
+    }
+}
+
+#[test]
+fn matching_fields_do_not_make_two_specs_interchangeable() {
+    let source = "spec rates
+data price: number
+spec fees
+data price: number
+spec shipping
+uses rates
+spec sale
+uses fees
+uses shipping
+  -> with rates: fees
+";
+    assert_eq!(
+        load_planning_err(source),
+        "source-1.lemma:123..139: rates requires an instance of rates, got fees"
+    );
+}
+
+#[test]
+fn an_instance_rule_keeps_the_selected_binding_in_both_destinations() {
+    let source = "spec part
+data price: number
+spec order
+uses part
+data parts: part list
+rule direct: part.price
+rule listed: parts -> sum price
+spec sale
+data imported: boolean
+uses local: part
+  -> with price: 4
+uses overseas: part
+  -> with price: 9
+rule selected: local
+  unless imported then overseas
+uses order
+  -> with part: selected
+  -> with parts: selected
+rule direct: order.direct
+rule listed: order.listed
+";
+    let engine = load_ok(source);
+    for (flag, expected) in [(true, "9"), (false, "4")] {
+        let answer = evaluate(&engine, "sale", lemma_engine::data! {"imported": flag});
+        assert_eq!(value(&answer, "direct"), expected);
+        assert_eq!(value(&answer, "listed"), expected);
+    }
+}
+
+#[test]
+fn an_import_transfers_nested_lists_and_keeps_other_instances_independent() {
+    let source = "spec part
+data price: number
+spec order
+uses part
+data parts: part list
+rule total: parts -> sum price
+spec invoice
+uses order
+rule total: order.total
+spec sale
+uses item: part
+  -> with price: 8
+uses filled: order
+  -> with parts: item
+uses invoice
+  -> with order: filled
+uses separate: invoice
+rule copied: invoice.total
+rule other: separate.total
+";
+    let engine = load_ok(source);
+    let answer = evaluate(
+        &engine,
+        "sale",
+        lemma_engine::data! {"separate.order.parts":[{"price": 11}]},
+    );
+    assert_eq!(value(&answer, "copied"), "8");
+    assert_eq!(value(&answer, "other"), "11");
+}
+
+#[test]
+fn an_import_cannot_replace_a_different_effective_version() {
+    let source = "spec rates 2025
+data price: number
+spec rates 2026
+data price: number
+spec shipping
+uses rates 2026
+spec sale
+uses earlier: rates 2025
+uses shipping
+  -> with rates: earlier
+";
+    let error = load_planning_err(source);
+    assert_eq!(error, "source-1.lemma:154..173: rates requires an instance of rates effective 2026-01-01T00:00:00Z, got rates effective 2025-01-01T00:00:00Z");
+}
+
+#[test]
+fn a_whole_instance_cannot_replace_or_complement_sealed_bindings() {
+    for field in ["weight", "volume"] {
+        let source = format!(
+            "spec units
+data weight: number
+data volume: number
+
+spec logistics
+uses units
+  -> with weight: 10
+
+spec order
+uses u: units
+  -> with {field}: 20
+uses logistics
+  -> with units: u"
+        );
+        let start = source.rfind("with units: u").unwrap();
+        assert_eq!(
+            load_planning_err(&source),
+            format!(
+                "source-1.lemma:{start}..{}: units already has bindings",
+                source.len()
+            )
+        );
+    }
 }

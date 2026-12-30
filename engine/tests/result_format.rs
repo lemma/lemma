@@ -55,7 +55,7 @@ fn result_units_are_per_occurrence() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
         "spec freight
-uses lemma std
+uses lemma units
 data load: 1250 gram
 rule weight: load as kilogram
 rule grams: load as gram

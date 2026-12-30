@@ -50,6 +50,17 @@ pub(crate) struct ServerArgs {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Run assertions in local test specs, including every effective version.
+    Test {
+        /// Limit execution to suites with this name.
+        suite: Option<String>,
+        /// Workspace directory or Lemma file.
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+        /// Write a machine-readable report.
+        #[arg(long)]
+        json: bool,
+    },
     /// Evaluate rules and display results
     ///
     /// Load a workspace (see `--path`), evaluate the specified spec, and display results.
@@ -269,8 +280,71 @@ pub fn dispatch(command: &mut Command, mut matches: ArgMatches) -> ExitCode {
     }
 }
 
+fn test_command(path: &Path, suite: Option<&str>, json: bool) -> Result<ExitCode> {
+    let run = crate::workspace::compile_into(path, lemma_engine::Engine::with_tests())
+        .and_then(|engine| Ok(engine.run_tests(suite)?));
+    let tests = match run {
+        Ok(tests) => tests,
+        Err(error) if json => {
+            let report =
+                serde_json::json!({"passed":0,"failed":0,"tests":[],"error":error.to_string()});
+            output::print(format_args!("{report}\n"))?;
+            return Ok(ExitCode::FAILURE);
+        }
+        Err(error) => return Err(error),
+    };
+    let failed = tests.iter().filter(|t| t.failure.is_some()).count();
+    let passed = tests.len() - failed;
+    let empty = tests.is_empty().then(|| match suite {
+        Some(name) => format!("No test spec named '{name}'"),
+        None => "No test specs found".to_owned(),
+    });
+    if json {
+        let report =
+            serde_json::json!({"passed":passed,"failed":failed,"tests":tests,"error":empty});
+        output::print(format_args!("{report}\n"))?;
+    } else if let Some(message) = &empty {
+        output::print(format_args!("{message}\n"))?;
+    } else {
+        for test in &tests {
+            let status = if test.failure.is_none() {
+                "PASS"
+            } else {
+                "FAIL"
+            };
+            let book = test
+                .book
+                .as_ref()
+                .map(|b| format!("{b} "))
+                .unwrap_or_default();
+            let date = test
+                .effective_from
+                .as_ref()
+                .map(|d| format!(" {d}"))
+                .unwrap_or_default();
+            output::print(format_args!(
+                "{status} {book}{}{date}.{} ({}:{}:{})\n",
+                test.spec, test.name, test.source, test.line, test.column
+            ))?;
+            if let Some(failure) = &test.failure {
+                if failure.violations.is_empty() {
+                    output::print(format_args!("  Expected true, got false\n"))?;
+                }
+                output::print(format_args!("{}\n", failure.explanation))?;
+            }
+        }
+        output::print(format_args!("{passed} passed, {failed} failed\n"))?;
+    }
+    Ok(if failed == 0 && !tests.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
 fn execute(command: &mut Command, selected: &Commands) -> Result<ExitCode> {
     match selected {
+        Commands::Test { suite, path, json } => return test_command(path, suite.as_deref(), *json),
         Commands::Evaluate {
             args,
             path,

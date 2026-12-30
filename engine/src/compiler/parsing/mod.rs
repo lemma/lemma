@@ -475,7 +475,7 @@ rule is_adult: age >= 21"#;
     #[test]
     fn parse_rejects_token_after_unit_conversion() {
         let result = parse(
-            "spec test\nuses lemma std\nrule ok: (2024-06-01...2024-06-15) as day foo",
+            "spec test\nuses lemma units\nrule ok: (2024-06-01...2024-06-15) as day foo",
             crate::compiler::parsing::source::SourceType::Volatile,
             &ResourceLimits::representation(),
         );
@@ -534,7 +534,7 @@ rule b: 1"#,
         let result = parse(
             r#"spec s
 rule rate: 10 usd as eur
-uses lemma std
+uses lemma units
 rule hour: 1 hour"#,
             crate::compiler::parsing::source::SourceType::Volatile,
             &ResourceLimits::representation(),
@@ -651,21 +651,21 @@ rule z: 5 as usd + c as usd"#,
             (
                 "duration + literal",
                 r#"spec test
-uses lemma std
+uses lemma units
 rule z: duration as hour + 1"#,
             ),
             (
                 "duration + comparison",
                 r#"spec test
-uses lemma std
-data duration: std.duration
+uses lemma units
+data duration: units.duration
   -> suggest 1 hour
 rule z: duration as hour + 1 > 0"#,
             ),
             (
                 "date range + ref",
                 r#"spec test
-uses lemma std
+uses lemma units
 data age: date range
 data c: measure
   -> unit eur: 1
@@ -754,7 +754,7 @@ data money: measure
     fn parse_unit_colon_compound_only_payload() {
         let spec = parse_single_spec(
             r#"spec rates
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00
@@ -790,7 +790,7 @@ data rate: measure
     fn parse_unit_colon_numeric_prefix_and_compound_payload() {
         let spec = parse_single_spec(
             r#"spec speed
-uses lemma std
+uses lemma units
 
 data velocity: measure
   -> unit kmh: 3.6 meter/second
@@ -891,7 +891,7 @@ data money: measure
         // first factor of a compound expression.
         let spec = parse_single_spec(
             r#"spec rates
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur_per_hour: eur/hour
@@ -941,7 +941,7 @@ data money: measure
     fn parse_unit_deprecated_space_compound_only_payload() {
         let spec = parse_single_spec(
             r#"spec rates
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur 1.00
@@ -977,7 +977,7 @@ data rate: measure
     fn parse_unit_deprecated_space_numeric_prefix_and_compound_payload() {
         let spec = parse_single_spec(
             r#"spec speed
-uses lemma std
+uses lemma units
 
 data velocity: measure
   -> unit kmh 3.6 meter/second
@@ -1010,7 +1010,7 @@ data velocity: measure
     fn parse_unit_deprecated_space_matches_colon_payload() {
         let canonical = parse_single_spec(
             r#"spec rates
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur: 1.00
@@ -1021,7 +1021,7 @@ data rate: measure
         );
         let deprecated = parse_single_spec(
             r#"spec rates
-uses lemma std
+uses lemma units
 
 data money: measure
   -> unit eur 1.00
@@ -1105,7 +1105,7 @@ data money: measure
     #[test]
     fn parse_range_binds_tighter_than_multiply() {
         let base = r#"spec test
-uses lemma std
+uses lemma units
 data rate: measure -> unit eur: 1
 data period_start: 2026-01-01
 data period_end: 2026-01-02
@@ -1126,9 +1126,9 @@ data period_end: 2026-01-02
     fn parse_range_additive_right_endpoint_binds_inside_literal() {
         let expression = rule_expression(
             r#"spec test
-uses lemma std
+uses lemma units
 data start: date
-data length: std.duration
+data length: units.duration
 rule valid: now in start...start + length"#,
             "valid",
         );
@@ -1179,7 +1179,7 @@ rule valid: now in start...start + length"#,
     fn parse_range_multiply_with_conversion_without_inner_parens() {
         let expression = rule_expression(
             r#"spec test
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1
 data rate: measure -> unit eur_per_hour: eur/hour
 data hourly_rate: 50 eur_per_hour
@@ -2591,7 +2591,7 @@ data period: date range
     #[test]
     fn parse_prefix_operand_is_call_or_one_operand() {
         let message = prefix_parse_error(
-            "spec test\nuses lemma std\ndata x: 1\ndata p: number range\ndata ok: boolean\nrule out: not x > 1",
+            "spec test\nuses lemma units\ndata x: 1\ndata p: number range\ndata ok: boolean\nrule out: not x > 1",
         );
         assert!(message.contains("found '>' after it"), "{message}");
         for (bare, grouped) in [

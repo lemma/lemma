@@ -72,7 +72,7 @@ Invalid source, selection or input returns `{:error, diagnostic}`. Loading and i
 :ok = Lemma.remove(engine, "pricing.lemma")
 ```
 
-`Lemma.specs/1` groups versions by book and includes the embedded `lemma std` spec. `Lemma.show/4` returns the input schema, the selected version's time window and its rule definitions. `Lemma.Show.from_map/1` exposes the properties, row schemas and rules as typed structs.
+`Lemma.specs/1` groups versions by book and includes the embedded `lemma units` spec. `Lemma.show/4` returns the input schema, the selected version's time window and its rule definitions. `Lemma.Show.from_map/1` exposes the properties, row schemas and rules as typed structs.
 
 ## Install from LemmaBase
 

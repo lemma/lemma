@@ -195,7 +195,7 @@ rule cmp: (10%...50%) >= 40%"#;
 #[test]
 fn date_mixed_duration_arithmetic_uses_range_size() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule plus: (2024-02-15...2024-03-15 + 1 day) as day as number
 rule minus: (2024-02-15...2024-03-15 - 1 day) as day as number
 rule rminus: (40 day - (2024-02-15...2024-03-15)) as day as number"#;
@@ -208,7 +208,7 @@ rule rminus: (40 day - (2024-02-15...2024-03-15)) as day as number"#;
 #[test]
 fn date_range_arithmetic_and_comparison_use_sizes() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule added: ((2024-01-01...2024-01-03) + (2024-02-01...2024-02-02)) as day as number
 rule diff: ((2024-01-01...2024-01-03) - (2024-02-01...2024-02-02)) as day as number
 rule cmp: (2024-01-01...2024-01-03) >= 2 day

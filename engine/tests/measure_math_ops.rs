@@ -9,7 +9,7 @@ pub mod document;
 #[test]
 fn ceil_duration_to_whole_weeks() {
     let code = r#"spec duration_math
-uses lemma std
+uses lemma units
 data storage_duration: 10 day
 rule weeks_billed: storage_duration -> ceil 1 week"#;
     assert_eq!(
@@ -21,7 +21,7 @@ rule weeks_billed: storage_duration -> ceil 1 week"#;
 #[test]
 fn warehousing_storage_cost_with_ceil_weeks() {
     let code = r#"spec warehousing
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1
 data rate: measure -> unit eur_per_week: eur/week
 data storage_per_pallet_per_week: 10 eur_per_week
@@ -35,7 +35,7 @@ rule storage_cost_per_pallet:
 #[test]
 fn floor_round_abs_on_measure() {
     let code = r#"spec mass_math
-uses lemma std
+uses lemma units
 data weight: 2.6 kilogram
 rule floored: weight -> floor 1 kilogram
 rule rounded: weight -> round 1 kilogram
@@ -57,7 +57,7 @@ rule absolute: abs (0 kilogram - weight)"#;
 #[test]
 fn sqrt_on_measure_rejected_at_plan() {
     let code = r#"spec bad_math
-uses lemma std
+uses lemma units
 data storage_duration: 10 day
 rule bad: sqrt (storage_duration as week)"#;
     let error = document::load_err(code);
@@ -70,7 +70,7 @@ rule bad: sqrt (storage_duration as week)"#;
 #[test]
 fn ceil_velocity_quotient_to_a_step_of_the_stdlib_unit() {
     let code = r#"spec compound_ceil
-uses lemma std
+uses lemma units
 data dist: 100 meter
 data elapsed: 20 second
 rule speed:
@@ -136,7 +136,7 @@ fn bare_round_on_a_converted_rule_reference_points_to_step() {
 fn bare_ceil_on_a_compound_quotient_points_to_step() {
     let error = document::load_err(
         r#"spec compound_ceil
-uses lemma std
+uses lemma units
 data dist: 100 meter
 data elapsed: 20 second
 rule speed: dist / elapsed -> ceil"#,
@@ -231,7 +231,7 @@ fn abs_on_measure_arithmetic_needs_no_unit() {
 #[test]
 fn ceil_negative_duration_to_whole_weeks() {
     let code = r#"spec negative_duration
-uses lemma std
+uses lemma units
 data storage_duration: -10 day
 rule weeks_billed: storage_duration -> ceil 1 week"#;
     assert_eq!(

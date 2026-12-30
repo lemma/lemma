@@ -9,11 +9,13 @@ mod validation;
 pub(crate) use data::path_string;
 pub mod decimal;
 mod dependencies;
+mod testing;
 pub use answer::{
     Answer, Choice, Explanation, ExplanationGraph, InputPaths, ListPipeline, ListStage, Outcome,
     Requirement, Value, Violation,
 };
 pub use data::{Data, InputValue};
+pub use testing::{TestFailure, TestResult};
 
 use crate::compiler::{lower, parsing, resolve, Error, ResourceLimits, Selection};
 use crate::runtime::{ExecutionPlan, Span};
@@ -170,7 +172,12 @@ pub struct SpecSource<'a> {
 }
 
 impl Spec {
-    /// Location in the document supplied to the engine, including any global modifier.
+    /// Authored spelling overrides for this version, independent of reference casing.
+    pub fn declared_names(&self) -> &parsing::DeclaredNames {
+        &self.declaration.declared
+    }
+
+    /// Location in the document supplied to the engine, including any test modifier.
     pub fn provenance(&self) -> SpecSource<'_> {
         let range = self
             .declaration
@@ -203,6 +210,7 @@ pub struct Engine {
     specs: Arc<Catalog>,
     prepared: Arc<RwLock<Prepared>>,
     documents: usize,
+    include_tests: bool,
 }
 
 // Shared by clones of one immutable catalog. A family may have been
@@ -217,6 +225,15 @@ struct Prepared {
 impl Engine {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Load local test specs alongside production declarations for development
+    /// and test execution. Installed dependencies always exclude tests.
+    pub fn with_tests() -> Self {
+        Self {
+            include_tests: true,
+            ..Self::default()
+        }
     }
 
     /// Check every loaded root at every boundary of its reachable composition.
@@ -265,7 +282,9 @@ impl Engine {
     }
 
     fn unchanged_document(&self, label: &str, source: &str) -> bool {
-        let mut matches = self.specs().filter(|spec| spec.location.file == label);
+        let mut matches = self
+            .declarations()
+            .filter(|spec| spec.location.file == label);
         let Some(first) = matches.next() else {
             return false;
         };
@@ -351,8 +370,13 @@ impl Engine {
             Some(id) if id == label => parsing::source::SourceType::Dependency(id.clone()),
             _ => parsing::source::SourceType::Path(std::path::PathBuf::from(label).into()),
         };
-        let (program, parsed) =
-            super::parse_document(label, source, &ResourceLimits::representation(), origin)?;
+        let (program, parsed) = super::parse_document(
+            label,
+            source,
+            &ResourceLimits::representation(),
+            origin,
+            self.include_tests && dependency.is_none(),
+        )?;
         let additions = resolve::user_catalog(parsed, source, &program, dependency.as_deref())?;
         for (family, versions) in &additions {
             if let Some(book) = &family.0 {
@@ -374,6 +398,14 @@ impl Engine {
             }
             if let Some(existing) = self.specs.get(family) {
                 for (start, added) in versions {
+                    if existing.values().next().is_some_and(|first| {
+                        first.declaration.test_suite != added.declaration.test_suite
+                    }) {
+                        return Err(super::error(
+                            &added.location,
+                            "A test spec and a production spec cannot share a name",
+                        ));
+                    }
                     if let Some(first) = existing.get(start) {
                         return Err(Error::DuplicateSpec {
                             first: first.location.clone(),
@@ -414,8 +446,12 @@ impl Engine {
         }));
     }
 
-    /// Declarations loaded into this catalog, without version selection.
+    /// Production declarations, without version selection.
     pub fn specs(&self) -> impl Iterator<Item = &Spec> {
+        self.declarations().filter(|s| !s.declaration.test_suite)
+    }
+
+    fn declarations(&self) -> impl Iterator<Item = &Spec> {
         self.specs
             .values()
             .flat_map(|versions| versions.values().map(Arc::as_ref))
@@ -449,6 +485,7 @@ impl Engine {
             .get(&(book.clone(), name.clone()))
             .and_then(|versions| versions.range(..=Some(instant)).next_back())
             .map(|(_, spec)| spec.as_ref())
+            .filter(|s| !s.declaration.test_suite)
             .ok_or(Error::SpecNotFound { book, name })
     }
 
@@ -474,6 +511,7 @@ impl Engine {
                 .range(..=Some(instant))
                 .next_back()
                 .map(|(_, spec)| spec.as_ref())
+                .filter(|s| !s.declaration.test_suite)
         }))
     }
 
@@ -486,6 +524,17 @@ impl Engine {
             start: 0,
             end: name.len(),
         };
+        if self
+            .specs
+            .get(&family)
+            .and_then(|v| v.values().next())
+            .is_some_and(|s| s.declaration.test_suite)
+        {
+            return Err(Error::SpecNotFound {
+                book: family.0,
+                name: family.1,
+            });
+        }
         self.family_plan(&family, &at)
     }
 
@@ -522,9 +571,7 @@ impl Engine {
         let mut resolution = resolve::Resolution::new(&self.specs);
         let scopes = if family {
             let resources = ResourceLimits::representation();
-            let scopes = resolve::family(&mut resolution, at, root, &resources, &mut wrapper)?;
-            super::compare_versions(&self.specs, at, root, &resources, &scopes)?;
-            scopes
+            resolve::family(&mut resolution, at, root, &resources, &mut wrapper)?
         } else {
             resolve::resolve_catalog(
                 &mut resolution,
@@ -1054,7 +1101,7 @@ rule previous: original_items -> sum amount";
         engine.load(("revision.lemma", revision)).unwrap();
         // An explicitly prepared standard family cannot stand in for the
         // invoice that the new boundary invalidated.
-        engine.plan(("lemma", "std")).unwrap();
+        engine.plan(("lemma", "units")).unwrap();
         engine.plan("tariff").unwrap();
         let mut fresh = Engine::new();
         fresh.load(("rates.lemma", rates)).unwrap();

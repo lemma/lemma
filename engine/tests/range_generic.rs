@@ -564,7 +564,7 @@ data bad: label range"#;
 #[test]
 fn s5_date_vs_duration() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 rule bad: 2024-01-01...7 day"#;
     document::expect_plan_error(code, "range");
 }
@@ -589,7 +589,7 @@ rule bad: (30 kilogram...35 kilogram) as number"#;
 #[test]
 fn s9_measure_times_number_range() {
     let code = r#"spec test
-uses lemma std
+uses lemma units
 data money: measure -> unit eur: 1.00
 data rate: measure
   -> unit eur_per_second: eur/second

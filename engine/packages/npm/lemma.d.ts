@@ -53,7 +53,16 @@ export interface SpecSource {
   end: { line: number; column: number };
 }
 
+/** Declaration spellings that differ from lookup keys. Units are grouped by measure. */
+export interface DeclaredNames {
+  name?: string;
+  data?: Record<string, string>;
+  rules?: Record<string, string>;
+  units?: Record<string, Record<string, string>>;
+}
+
 export interface SpecVersion {
+  declared?: DeclaredNames;
   source: SpecSource;
   name: string;
   effective_from?: string;
